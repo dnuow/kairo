@@ -2,7 +2,7 @@
 AppId={{8A048F03-1EB1-404F-82F2-DBD9A94A4395}
 AppName=KAIRO Media Player
 AppVersion=0.6.5
-AppVerName=KAIRO Media Player 0.6.5 (R6.5 Studio)
+AppVerName=KAIRO Media Player 0.6.5
 AppPublisher=KAIRO
 VersionInfoVersion=0.6.5.0
 VersionInfoDescription=KAIRO Media Player Setup and Updater
@@ -17,6 +17,7 @@ UsePreviousTasks=yes
 CloseApplications=force
 CloseApplicationsFilter=mpv.exe,kairo-tray.exe,kairo-sound.exe
 ChangesEnvironment=yes
+ChangesAssociations=yes
 WizardStyle=modern
 SetupIconFile={#StageDir}\config\kairo.ico
 UninstallDisplayName=KAIRO Media Player
@@ -30,11 +31,12 @@ OutputBaseFilename=KAIRO-Setup
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "addpath"; Description: "Add mpv, yt-dlp, and Deno to your User PATH"
+Name: "addpath"; Description: "Add mpv, FFmpeg, yt-dlp, and Deno to your User PATH"
 Name: "installfonts"; Description: "Install bundled KAIRO studio typefaces (for exact typography)"
 Name: "keepconf"; Description: "Keep existing mpv.conf and input.conf (recommended when updating)"; Flags: unchecked
 Name: "desktopicon"; Description: "Create a Desktop shortcut"
 Name: "startmenuicon"; Description: "Create a Start Menu shortcut"
+Name: "defaultvideo"; Description: "Register KAIRO as a video player and open Default Apps to set as default"; Flags: unchecked
 
 [InstallDelete]
 Type: filesandordirs; Name: "{userappdata}\mpv\kairo-modules\r6.5-system"
@@ -92,7 +94,44 @@ Source: "{#StageDir}\config\fonts\IBMPlexSans-ThinItalic.ttf"; DestDir: "{userfo
 Name: "{userprograms}\KAIRO Media Player"; Filename: "{app}\bin\mpv.exe"; WorkingDir: "{app}\bin"; IconFilename: "{userappdata}\mpv\kairo.ico"; Tasks: startmenuicon
 Name: "{userdesktop}\KAIRO Media Player"; Filename: "{app}\bin\mpv.exe"; WorkingDir: "{app}\bin"; IconFilename: "{userappdata}\mpv\kairo.ico"; Tasks: desktopicon
 
+[Registry]
+Root: HKCU; Subkey: "Software\Classes\KAIRO.Video"; ValueType: string; ValueName: ""; ValueData: "KAIRO Media File"; Flags: uninsdeletekey; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\Classes\KAIRO.Video\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{userappdata}\mpv\kairo.ico,0"; Flags: uninsdeletekey; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\Classes\KAIRO.Video\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\bin\mpv.exe"" -- ""%1"""; Flags: uninsdeletekey; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\Classes\.mp4\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Video"; ValueData: ""; Flags: uninsdeletevalue; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\Classes\.mkv\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Video"; ValueData: ""; Flags: uninsdeletevalue; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\Classes\.webm\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Video"; ValueData: ""; Flags: uninsdeletevalue; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\Classes\.avi\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Video"; ValueData: ""; Flags: uninsdeletevalue; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\Classes\.mov\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Video"; ValueData: ""; Flags: uninsdeletevalue; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\Classes\.m4v\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Video"; ValueData: ""; Flags: uninsdeletevalue; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\Classes\.wmv\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Video"; ValueData: ""; Flags: uninsdeletevalue; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\Classes\.flv\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Video"; ValueData: ""; Flags: uninsdeletevalue; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\Classes\.ts\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Video"; ValueData: ""; Flags: uninsdeletevalue; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\Classes\.m2ts\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Video"; ValueData: ""; Flags: uninsdeletevalue; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\Classes\.mpg\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Video"; ValueData: ""; Flags: uninsdeletevalue; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\Classes\.mpeg\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Video"; ValueData: ""; Flags: uninsdeletevalue; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\Classes\.ogv\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Video"; ValueData: ""; Flags: uninsdeletevalue; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\Classes\.3gp\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Video"; ValueData: ""; Flags: uninsdeletevalue; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\KAIRO\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "KAIRO Media Player"; Flags: uninsdeletekey; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\KAIRO\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Lightweight studio media player for mpv"; Flags: uninsdeletekey; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\KAIRO\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mp4"; ValueData: "KAIRO.Video"; Flags: uninsdeletekey; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\KAIRO\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mkv"; ValueData: "KAIRO.Video"; Flags: uninsdeletekey; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\KAIRO\Capabilities\FileAssociations"; ValueType: string; ValueName: ".webm"; ValueData: "KAIRO.Video"; Flags: uninsdeletekey; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\KAIRO\Capabilities\FileAssociations"; ValueType: string; ValueName: ".avi"; ValueData: "KAIRO.Video"; Flags: uninsdeletekey; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\KAIRO\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mov"; ValueData: "KAIRO.Video"; Flags: uninsdeletekey; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\KAIRO\Capabilities\FileAssociations"; ValueType: string; ValueName: ".m4v"; ValueData: "KAIRO.Video"; Flags: uninsdeletekey; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\KAIRO\Capabilities\FileAssociations"; ValueType: string; ValueName: ".wmv"; ValueData: "KAIRO.Video"; Flags: uninsdeletekey; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\KAIRO\Capabilities\FileAssociations"; ValueType: string; ValueName: ".flv"; ValueData: "KAIRO.Video"; Flags: uninsdeletekey; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\KAIRO\Capabilities\FileAssociations"; ValueType: string; ValueName: ".ts"; ValueData: "KAIRO.Video"; Flags: uninsdeletekey; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\KAIRO\Capabilities\FileAssociations"; ValueType: string; ValueName: ".m2ts"; ValueData: "KAIRO.Video"; Flags: uninsdeletekey; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\KAIRO\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mpg"; ValueData: "KAIRO.Video"; Flags: uninsdeletekey; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\KAIRO\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mpeg"; ValueData: "KAIRO.Video"; Flags: uninsdeletekey; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\KAIRO\Capabilities\FileAssociations"; ValueType: string; ValueName: ".ogv"; ValueData: "KAIRO.Video"; Flags: uninsdeletekey; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\KAIRO\Capabilities\FileAssociations"; ValueType: string; ValueName: ".3gp"; ValueData: "KAIRO.Video"; Flags: uninsdeletekey; Tasks: defaultvideo
+Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "KAIRO Media Player"; ValueData: "Software\KAIRO\Capabilities"; Flags: uninsdeletevalue; Tasks: defaultvideo
+
 [Run]
+Filename: "ms-settings:defaultapps"; Flags: shellexec nowait skipifsilent; Tasks: defaultvideo
 Filename: "{app}\bin\mpv.exe"; WorkingDir: "{app}\bin"; Description: "Launch KAIRO Media Player"; Flags: nowait postinstall skipifsilent
 
 [Code]
@@ -108,8 +147,8 @@ procedure InitializeWizard();
 begin
   if IsExistingInstall() then
   begin
-    WizardForm.WelcomeLabel1.Caption := 'Update KAIRO Media Player (R6.5 Studio)';
-    WizardForm.WelcomeLabel2.Caption := 'An existing KAIRO installation was detected.' + #13#10 + #13#10 + 'Setup will update KAIRO, mpv, yt-dlp, Deno, and studio fonts in place while preserving your library, history, favorites, bookmarks, and preferences.';
+    WizardForm.WelcomeLabel1.Caption := 'Update KAIRO Media Player';
+    WizardForm.WelcomeLabel2.Caption := 'An existing KAIRO installation was detected.' + #13#10 + #13#10 + 'Setup will update KAIRO, mpv, FFmpeg, yt-dlp, Deno, and studio fonts in place while preserving your library, history, favorites, bookmarks, and preferences.';
   end;
 end;
 
@@ -223,14 +262,15 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  RuntimePath, MpvExe, Json: String;
+  RuntimePath, MpvExe, FfmpegExe, Json: String;
 begin
   if CurStep = ssPostInstall then
   begin
     EnsureMpvFontDirs();
     MpvExe := ExpandConstant('{app}\bin\mpv.exe');
+    FfmpegExe := ExpandConstant('{app}\bin\ffmpeg.exe');
     RuntimePath := ExpandConstant('{userappdata}\mpv\kairo-runtime.json');
-    Json := '{"version":"0.6.5","mpv":"' + EscapeJsonPath(MpvExe) + '"}';
+    Json := '{"version":"0.6.5","mpv":"' + EscapeJsonPath(MpvExe) + '","ffmpeg":"' + EscapeJsonPath(FfmpegExe) + '"}';
     SaveStringToFile(RuntimePath, Json, False);
     if WizardIsTaskSelected('addpath') then
       UpdateUserPath(True);

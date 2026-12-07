@@ -166,6 +166,8 @@ cats={
     uin('プリアンプ','EQ preamp (dB)','eq_preamp',-18,0,1,0)}},
  {j='情報',e='System',rows={
     {j='KAIRO バージョン',e='KAIRO version',value=function() return KAIRO_VERSION end,read_only=true,system_only=true},
+    ui('自動更新確認','Auto-check updates','auto_update_check',yn,'yes'),
+    act('更新を確認','Check for updates',function() X.update_action() end,function() return X.update_status_text and X.update_status_text() or '' end),
     ui('最小化時に格納','Minimize to tray','minimize_to_tray',yn,'no'),
     ui('閉じる時に格納','Close to tray','close_to_tray',yn,'no'),
     act('トレイに格納','Hide to tray',function() X.tray_start() end),
@@ -187,7 +189,7 @@ cats={
     act('設定の書出','Export preferences',function() X.transfer('preferences','export') end),
     act('設定の読込','Import preferences',function() X.transfer('preferences','import') end),
     act('統計情報','Playback statistics',function() set_mode(idle() and 'home' or 'clean'); mp.commandv('script-binding','stats/display-stats-toggle') end),
-    act('設定フォルダ','Open config folder',function() mp.command_native_async({name='subprocess',args={'explorer.exe',path('~~/')},playback_only=false},function() end) end)}}
+    act('設定フォルダ','Open config folder',function() local a=package.config:sub(1,1)=='\\' and {'explorer.exe',path('~~/')} or {'xdg-open',path('~~/')};mp.command_native_async({name='subprocess',args=a,playback_only=false},function() end) end)}}
 }
 
 X.keybind_specs={
