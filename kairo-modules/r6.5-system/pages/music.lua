@@ -209,28 +209,31 @@ function X.draw_music()
     local q_editing=X.inline_setting and X.inline_setting.row==queue_search_row
     local q_active=type(X.query)=='string' and X.query~=''
     local q_open=q_editing or q_active or X.music_queue_searching
-    local qbw=62;local qbx=g.qx+g.qw-qbw-44;local qby=g.qy+3
+    local qbw=66;local qbx=g.qx+g.qw-qbw-42;local qby=g.qy+3
     if qbx>g.qx+74 then
         local qhot=hover_id=='music-queue-search'
-        rect(qbx,qby,qbw,19,qhot and C.chrome or (q_open and mix(C.deep,C.jade,.24) or C.deep))
-        rect(qbx,qby,qbw,1,(qhot or q_open) and C.jade or C.line);rect(qbx,qby+18,qbw,1,(qhot or q_open) and C.jade or C.line)
-        txt(qbx+qbw/2,qby+9,q_open and X.ui_text('Clear') or X.ui_text('Search'),9,(qhot or q_open) and C.pearl or C.mute,5,EN,{qbx+3,qby,qbx+qbw-3,qby+19},false,true)
+        local qa=tween('music-queue-search',(qhot or q_open) and 1 or 0)
+        local qfg=X.key_face(qbx,qby,qbw,19,qhot and .85 or (q_open and .48 or qa*.35))
+        if q_open then rect(qbx,qby+18,qbw,1,C.jade) end
+        txt(qbx+qbw/2,qby+9,q_open and X.ui_text('Clear') or X.ui_text('Search'),9,qfg,5,EN,{qbx+3,qby,qbx+qbw-3,qby+19},false,true)
         hit('music-queue-search',qbx,qby,qbw,19,function() if q_open then X.settings_search_finish();X.query='';X.music_queue_searching=nil;X.music_queue_offset=0;X.music_queue_cache=nil;dirty=true else X.music_queue_search_begin() end end)
     end
     bevel(g.qx,g.qy+25,g.qw,math.max(1,qh-25),mix(C.panel,C.deep,.22),C.deep,1)
     local q_top=g.qy+27
     if q_open and qh>68 then
         local sx0,sy0,sw0,sh0=g.qx+6,g.qy+29,g.qw-12,24
-        rect(sx0-1,sy0-1,sw0+2,sh0+2,C.black,'44')
+        rect(sx0-1,sy0-1,sw0+2,sh0+2,C.black,'48')
+        rect(sx0,sy0,sw0,sh0,C.deep)
+        rect(sx0,sy0,sw0,1,C.line)
         if not X.inline_field(queue_search_row,sx0,sy0,sw0-24,sh0) then
-            rect(sx0,sy0,sw0-24,sh0,C.deep);rect(sx0,sy0+sh0-1,sw0-24,1,C.jade)
-            txt(sx0+6,sy0+sh0/2,q_active and X.query or X.language_text('再生一覧を検索…','Search queue…'),11,q_active and C.pearl or C.mute,4,EN,{sx0+4,sy0,sx0+sw0-28,sy0+sh0},false,true)
+            rect(sx0,sy0+sh0-1,sw0-24,1,q_active and C.jade or C.edge)
+            txt(sx0+7,sy0+sh0/2,q_active and X.query or X.language_text('再生一覧を検索…','Search queue…'),11,q_active and C.pearl or C.mute,4,EN,{sx0+5,sy0,sx0+sw0-28,sy0+sh0},false,true)
         end
         hit('music-queue-input',sx0,sy0,sw0-24,sh0,function(px) if X.inline_setting and X.inline_setting.row==queue_search_row then X.text_field_click(X.inline_setting.geometry,px) else X.music_queue_search_begin() end end)
         local chot=hover_id=='music-queue-clear'
-        rect(sx0+sw0-22,sy0,22,sh0,chot and C.chrome or C.deep);rect(sx0+sw0-22,sy0+sh0-1,22,1,chot and C.amber or C.line)
-        txt(sx0+sw0-11,sy0+sh0/2,'×',12,chot and C.pearl or C.mute,5,EN,nil,false,true)
-        hit('music-queue-clear',sx0+sw0-22,sy0,22,sh0,function() X.settings_search_finish();X.query='';X.music_queue_searching=nil;X.music_queue_offset=0;X.music_queue_cache=nil;dirty=true end)
+        local cfg=X.key_face(sx0+sw0-23,sy0+1,22,sh0-2,chot and .85 or 0)
+        txt(sx0+sw0-12,sy0+sh0/2,'×',12,chot and C.amber or cfg,5,EN,nil,false,true)
+        hit('music-queue-clear',sx0+sw0-23,sy0,23,sh0,function() X.settings_search_finish();X.query='';X.music_queue_searching=nil;X.music_queue_offset=0;X.music_queue_cache=nil;dirty=true end)
         q_top=sy0+sh0+5
     end
     local q_body_h=math.max(1,g.qe-q_top-3)
