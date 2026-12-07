@@ -138,7 +138,6 @@ function X.draw_profiles()
     X.role_soft(x+10,y+h-44,w-20,{
         {'戻る','Back',back,false,'nav'},
         {'比較 A/B',X.ab_saved and 'A/B: Original' or 'Compare A/B',X.compare_toggle,X.ab_saved~=nil,X.ab_saved and 'primary' or 'mode'},
-        {'シェーダー','Shaders',function() set_mode('shaders') end,false,'mode'},
-        {'イコライザー','Equalizer',function() set_mode('equalizer') end,false,'utility'}
+        {'シェーダー','Shaders',function() set_mode('shaders') end,false,'mode'}
     },36)
 end
