@@ -244,8 +244,25 @@ local online_file=path('~~/kairo-online.json')
 X.online=read(online_file);if type(X.online.history)~='table' then X.online.history={} end
 local formats={{'Automatic',nil},{'Best quality','bestvideo+bestaudio/bestaudio/best'},{'Up to 1080p','bestvideo[height<=1080]+bestaudio/best[height<=1080]/bestaudio/best'},{'Up to 720p','bestvideo[height<=720]+bestaudio/best[height<=720]/bestaudio/best'},{'Audio only','bestaudio/best'}}
 local function format_choice() for _,v in ipairs(formats) do if v[1]==X.online.format then return v end end;return formats[1] end
-function X.online_format_label() return format_choice()[1] end
 local function online_save() if not write(online_file,{history=X.online.history,format=X.online.format}) then toast(label('履歴を保存できません','Online preferences could not be saved'));return false end;return true end
+function X.online_format_label() return format_choice()[1] end
+function X.online_cycle_format()
+    local cur=format_choice()[1];local idx=1
+    for i,v in ipairs(formats) do if v[1]==cur then idx=i;break end end
+    X.online.format=formats[idx%#formats+1][1]
+    online_save();dirty=true
+    toast(label('画質: ','Quality: ')..X.ui_text(X.online.format))
+end
+local function online_record(url)
+    if type(url)~='string' or not url:match('^https?://') then return end
+    local hist={};local low=url:lower()
+    hist[1]={url=url,time=os.time()}
+    for _,v in ipairs(X.online.history or {}) do
+        local u=type(v)=='table' and v.url or v
+        if type(u)=='string' and u:lower()~=low and #hist<25 then hist[#hist+1]=type(v)=='table' and v or {url=u} end
+    end
+    X.online.history=hist;online_save()
+end
 local function yt_candidates()
     local args={};local opts=mp.get_property_native('script-opts')
     local configured=type(opts)=='table' and opts['ytdl_hook-ytdl_path'] or nil
@@ -333,6 +350,7 @@ function X.online_load(p,append)
     if not append then X.return_library=false;update_current();save_history();pending=nil;X.online_pending=p end
     local ok=mp.commandv('loadfile',p,append and 'append' or 'replace')
     if not ok then X.online_pending=nil;toast(label('URL を開けません','Could not open URL'));return false end
+    online_record(p)
     if append then toast(label('再生一覧に追加しました','Added to queue')) end;return true
 end
 function X.online_prompt(append)

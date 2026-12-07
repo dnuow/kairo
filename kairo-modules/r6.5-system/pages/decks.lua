@@ -1,0 +1,492 @@
+local online_url_row={}
+local function deck_heading(hx,hy,hw,jp,en,badge)
+    bevel(hx,hy,hw,25,mix(C.panel,C.chrome,.26),C.deep,1)
+    rect(hx,hy,hw,1,C.edge)
+    txt(hx+10,hy+12,X.language_text(jp,en),10,C.jade,4,NUM,{hx+8,hy,hx+hw-80,hy+25},true,true)
+    if badge and badge~='' then txt(hx+hw-10,hy+12,tostring(badge),10,C.mute,6,NUM) end
+end
+local function online_source_tag(u)
+    local low=tostring(u or ''):lower()
+    if low:find('youtube.com/',1,true) or low:find('youtu.be/',1,true) then return 'YOUTUBE' end
+    if low:find('soundcloud.com/',1,true) then return 'SOUNDCLOUD' end
+    if low:find('twitch.tv/',1,true) then return 'TWITCH' end
+    if low:find('bandcamp.com',1,true) then return 'BANDCAMP' end
+    if low:find('vimeo.com/',1,true) then return 'VIMEO' end
+    if low:find('bilibili.com/',1,true) then return 'BILIBILI' end
+    return 'WEB'
+end
+local function online_host(u)
+    return tostring(u or ''):match('^https?://([^/%?#]+)') or tostring(u or '')
+end
+local function online_recent_items()
+    local out,seen={},{}
+    local function push(url,title)
+        if type(url)~='string' or not url:match('^https?://') then return end
+        local k=url:lower()
+        if seen[k] then return end
+        seen[k]=true
+        out[#out+1]={url=url,title=(type(title)=='string' and title~='' and title) or online_host(url),tag=online_source_tag(url)}
+    end
+    for _,v in ipairs((X.online and X.online.history) or {}) do
+        if type(v)=='table' then push(v.url,v.title) elseif type(v)=='string' then push(v,nil) end
+    end
+    for _,v in ipairs(history or {}) do
+        if type(v)=='table' and type(v.path)=='string' and v.path:match('^https?://') then push(v.path,v.title) end
+    end
+    return out
+end
+function X.online_deck_focus()
+    if X.editing or X.dialog then return end
+    X.online_deck_text=X.online_deck_text or ''
+    X.inline_begin(online_url_row,X.online_deck_text,function(v)
+        local u=tostring(v or ''):match('^%s*(.-)%s*$')
+        X.online_deck_text=u
+        if u~='' and X.online_load(u,false) then X.online_deck_text='';close_ui() end
+    end,4096,function(v)
+        X.online_deck_text=tostring(v or '')
+    end,X.language_text('YouTube・SoundCloud・Twitch・配信 URL を入力または貼付け…','Paste a YouTube, SoundCloud, Twitch, Bandcamp or stream URL…'),function()
+        X.online_deck_text=''
+    end)
+    if X.inline_setting then X.settings_search_anchor=nil end
+end
+local function online_deck_submit(append)
+    local raw=(X.inline_setting and X.inline_setting.row==online_url_row and X.inline_setting.text) or X.online_deck_text or ''
+    local u=tostring(raw):match('^%s*(.-)%s*$')
+    if u=='' then
+        if X.clipboard_read then
+            X.clipboard_read(function(clip)
+                local cu=tostring(clip or ''):match('^%s*(.-)%s*$')
+                if cu:match('^https?://') then
+                    X.online_deck_text=cu
+                    if X.online_load(cu,append) then X.online_deck_text='';if not append then close_ui() end end
+                else
+                    X.online_deck_focus()
+                    toast(X.language_text('URL を入力してください','Paste or type a URL first'))
+                end
+            end)
+        else
+            X.online_deck_focus()
+        end
+        return
+    end
+    X.settings_search_finish()
+    if X.online_load(u,append) then
+        X.online_deck_text=''
+        if not append then close_ui() end
+    else
+        X.online_deck_focus()
+    end
+end
+function X.draw_online_deck()
+    local w,h=math.min(900,W-24),X.adaptive_height(504,680)
+    local x,y=frame(w,h,'オンラインメディア','ONLINE MEDIA')
+    local px,py,pw,ph=x+12,y+52,w-24,104
+    X.shadow(px,py,pw,ph,.55)
+    bevel(px,py,pw,ph,mix(C.panel,C.deep,.25),C.deep,1)
+    if X.optical_sheen then X.optical_sheen(px+1,py+1,pw-2,24,.38) end
+    rect(px,py,pw,2,C.jade)
+    txt(px+12,py+13,X.language_text('ストリーム URL','STREAM URL'),9,C.jade,4,NUM,nil,true,true)
+    local yt_ok=X.online and X.online.bin~=nil
+    local yt_lbl=(X.online and X.online.status) or X.language_text('未確認','Not checked')
+    local dot_col=yt_ok and C.jade or C.amber
+    txt(px+pw-12,py+13,yt_lbl,9,yt_ok and C.mute or C.amber,6,NUM,{px+140,py+4,px+pw-10,py+22},false,true)
+    local ix,iy,iw,ih=px+12,py+26,pw-24,30
+    local active=X.inline_setting and X.inline_setting.row==online_url_row
+    local val=active and (X.inline_setting.text or '') or (X.online_deck_text or '')
+    local has_val=val~=''
+    local ihot=hover_id=='online-url-input'
+    local border=(active or has_val) and mix(C.edge,C.jade,.45) or (ihot and mix(C.line,C.edge,.45) or C.line)
+    rect(ix-1,iy-1,iw+2,ih+2,C.black,'44')
+    grad(ix,iy,iw,ih,mix(C.deep,C.black,.28),mix(C.panel,C.deep,.74))
+    local cw=has_val and 22 or 0
+    if not X.inline_field(online_url_row,ix+2,iy+1,iw-4-cw,ih-2,true) then
+        txt(ix+10,iy+ih/2,has_val and val or X.language_text('YouTube・SoundCloud・Twitch・配信 URL を入力または貼付け…','Paste a YouTube, SoundCloud, Twitch, Bandcamp or stream URL…'),11,has_val and C.pearl or C.mute,4,EN,{ix+8,iy,ix+iw-8-cw,iy+ih},false,true)
+    end
+    rect(ix,iy,iw,1,border);rect(ix,iy+ih-1,iw,1,active and C.jade or border);rect(ix,iy,1,ih,border);rect(ix+iw-1,iy,1,ih,border)
+    hit('online-url-input',ix,iy,iw-cw,ih,function(mx_p)
+        if active then X.text_field_click(X.inline_setting.geometry,mx_p) else X.online_deck_focus() end
+    end)
+    if cw>0 then
+        local bx,by_c,bw,bh=ix+iw-cw-3,iy+4,cw,ih-8
+        local chot=hover_id=='online-url-clear'
+        local cfg=X.key_face(bx,by_c,bw,bh,chot and .85 or .14)
+        txt(bx+bw/2,by_c+bh/2,'×',11,chot and C.amber or cfg,5,EN,nil,false,true)
+        hit('online-url-clear',bx,by_c,bw,bh,function() X.settings_search_finish();X.online_deck_text='';dirty=true end)
+    end
+    local by=py+66;local bh=26
+    local play_w,queue_w=108,92
+    local ph1=hover_id=='online-play-btn';local fg1=X.key_face(px+12,by,play_w,bh,ph1 and .92 or .34)
+    rect(px+12,by+bh-1,play_w,1,C.jade)
+    txt(px+12+play_w/2,by+bh/2,'▶  '..X.language_text('再生','Play URL'),10,fg1,5,EN,nil,false,true)
+    hit('online-play-btn',px+12,by,play_w,bh,function() online_deck_submit(false) end)
+    local qx=px+12+play_w+8
+    local ph2=hover_id=='online-queue-btn';local fg2=X.key_face(qx,by,queue_w,bh,ph2 and .88 or .16)
+    txt(qx+queue_w/2,by+bh/2,'+  '..X.language_text('追加','Queue'),10,fg2,5,EN,nil,false,true)
+    hit('online-queue-btn',qx,by,queue_w,bh,function() online_deck_submit(true) end)
+    local qual_x=qx+queue_w+12
+    local qual_lbl=X.ui_text(X.online_format_label())
+    local qual_w=math.min(184,math.max(118,#qual_lbl*7+34))
+    local ph3=hover_id=='online-qual-btn';local fg3=X.key_face(qual_x,by,qual_w,bh,ph3 and .86 or .14)
+    txt(qual_x+qual_w/2,by+bh/2,qual_lbl..'  ▾',10,fg3,5,EN,{qual_x+4,by,qual_x+qual_w-4,by+bh},false,true)
+    hit('online-qual-btn',qual_x,by,qual_w,bh,function() if X.online_cycle_format then X.online_cycle_format() else set_mode('online-format') end end)
+    local guide_w,upd_w=64,96
+    local gx=px+pw-12-guide_w
+    local ph5=hover_id=='online-guide-btn';local fg5=X.key_face(gx,by,guide_w,bh,ph5 and .86 or .12)
+    txt(gx+guide_w/2,by+bh/2,X.language_text('ガイド','Guide'),10,fg5,5,EN,nil,false,true)
+    hit('online-guide-btn',gx,by,guide_w,bh,function() X.guide_open('online') end)
+    local ux=gx-upd_w-6
+    if ux>qual_x+qual_w+8 then
+        local ph4=hover_id=='online-upd-btn';local fg4=X.key_face(ux,by,upd_w,bh,ph4 and .86 or .12)
+        txt(ux+upd_w/2,by+bh/2,X.language_text('yt-dlp 更新','Update yt-dlp'),10,fg4,5,EN,nil,false,true)
+        hit('online-upd-btn',ux,by,upd_w,bh,function() X.online_update() end)
+    end
+    local items=online_recent_items()
+    local ly=py+ph+12
+    local lh=h-62-(ly-y)
+    deck_heading(x+12,ly,w-24,'最近のストリーム','RECENT STREAMS',tostring(#items))
+    if #items>0 then
+        local clw=54;local clx=x+w-12-clw-34;local cly=ly+3
+        local chot=hover_id=='online-clear-hist'
+        local cfg=X.key_face(clx,cly,clw,19,chot and .85 or .16)
+        txt(clx+clw/2,cly+9,X.language_text('消去','Clear'),9,chot and C.amber or cfg,5,EN,nil,false,true)
+        hit('online-clear-hist',clx,cly,clw,19,function() set_mode('online-clear') end)
+    end
+    local body_y=ly+26;local body_h=math.max(40,lh-26)
+    bevel(x+12,body_y,w-24,body_h,mix(C.panel,C.deep,.28),C.deep,1)
+    if X.online and X.online.last_error and X.online.last_error~='' then
+        local ey=body_y+6
+        rect(x+20,ey,w-40,22,mix(C.deep,C.amber,.14))
+        rect(x+20,ey,2,22,C.amber)
+        txt(x+28,ey+11,X.online.last_error,9,C.amber,4,EN,{x+26,ey,x+w-50,ey+22},false,true)
+        local dhot=hover_id=='online-err-dismiss'
+        txt(x+w-30,ey+11,'×',11,dhot and C.pearl or C.amber,5,EN)
+        hit('online-err-dismiss',x+w-42,ey,22,22,function() X.online.last_error=nil;dirty=true end)
+        body_y=body_y+30;body_h=math.max(30,body_h-30)
+    end
+    if #items==0 then
+        local cy=body_y+math.floor(body_h*.44)
+        txt(x+w/2,cy-8,X.language_text('URL を貼り付けて再生を開始','Paste any stream URL above to start playing'),13,C.pearl,5,EN,nil,false,true)
+        txt(x+w/2,cy+16,X.language_text('例: YouTube / SoundCloud / Twitch / Bandcamp / 直接配信','e.g. YouTube / SoundCloud / Twitch / Bandcamp / Direct streams'),10,C.mute,5,EN,nil,false,true)
+    else
+        local rh=46;local cap=math.max(1,math.floor((body_h-8)/rh))
+        sel=clamp(sel,1,#items);offset=clamp(offset,0,math.max(0,#items-cap))
+        if input_mode=='keyboard' then X.scroll_selection(#items,cap) end
+        X.list_geometry={x=x+12,y=body_y,w=w-24,h=body_h}
+        for j=1,cap do local idx=offset+j;local it=items[idx];if it then
+            local ry=body_y+4+(j-1)*rh;local ch=rh-4
+            local hot=hover_id=='online-item-'..idx or hover_id=='online-item-q-'..idx
+            local sel_here=input_mode=='keyboard' and sel==idx
+            local a=tween('online-item-'..idx,(hot or sel_here) and 1 or 0)
+            local fg,subfg=X.key_face(x+18,ry,w-36,ch,a*.85)
+            local tag_w=math.max(58,#it.tag*7+14)
+            rect(x+26,ry+math.floor((ch-20)/2),tag_w,20,C.deep)
+            rect(x+26,ry+math.floor((ch-20)/2),tag_w,1,C.line)
+            txt(x+26+tag_w/2,ry+ch/2,it.tag,8,C.jade,5,NUM,nil,true,true)
+            local tx=x+34+tag_w
+            txt(tx,ry+7,it.title,12,fg,7,'KAIRO_MEDIA_EN',{tx,ry+2,x+w-108,ry+23},false,true)
+            txt(tx,ry+24,it.url,9,subfg,7,NUM,{tx,ry+21,x+w-108,ry+ch-2},false,true)
+            local qbx=x+w-88;local qby=ry+math.floor((ch-22)/2)
+            local qhot=hover_id=='online-item-q-'..idx
+            local qfg=X.key_face(qbx,qby,62,22,qhot and .90 or .18)
+            txt(qbx+31,qby+11,'+ '..X.language_text('追加','Queue'),9,qfg,5,EN,nil,false,true)
+            hit('online-item-q-'..idx,qbx,qby,62,22,function() X.online_load(it.url,true) end)
+            hit('online-item-'..idx,x+18,ry,w-112,ch,function() sel=idx;if X.online_load(it.url,false) then close_ui() end end,idx)
+        end end
+        X.scrollbar('scroll-online',x+w-10,body_y+4,body_h-8,#items,cap,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.min(#items,offset+cap)) end)
+    end
+    X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',back,false,'nav'},{'メニュー','Menu',function() set_mode('home') end,false,'nav'},{'閉じる','Close',close_ui,false,'utility'}})
+end
+
+function X.draw_playlist_deck()
+    local data=get_list()
+    local w,h=math.min(900,W-24),X.adaptive_height(500,680)
+    local x,y=frame(w,h,'再生一覧','PLAYLIST')
+    local pl=mp.get_property_native('playlist') or {}
+    local cur_pos=(mp.get_property_number('playlist-pos',-1) or -1)+1
+    local cur_title=''
+    for _,item in ipairs(pl) do if item.current then cur_title=item.title or X.title(item.filename or '') end end
+    local bar_y=y+52;local bar_h=30
+    bevel(x+12,bar_y,w-24,bar_h,mix(C.panel,C.deep,.30),C.deep,1)
+    local stat_txt=#pl>0 and (tostring(#pl)..' '..X.language_text('件','tracks')..(cur_title~='' and ('   ·   ▶ '..cur_title) or '')) or X.language_text('再生一覧は空です','Queue is empty')
+    local lf=gp('loop-file','no');local lp=gp('loop-playlist','no')
+    local loop_lbl=(lf=='inf' or lf=='yes') and X.language_text('1曲','One') or ((lp=='inf' or lp=='yes') and X.language_text('全曲','All') or X.language_text('なし','Off'))
+    local pills={
+        {id='pl-shuffle',label=X.language_text('シャッフル','Shuffle'),w=68,active=false,fn=function() if #pl>1 then mp.commandv('playlist-shuffle');toast(X.language_text('シャッフルしました','Playlist shuffled'));X.invalidate() end end},
+        {id='pl-loop',label=X.language_text('リピート: ','Loop: ')..loop_lbl,w=82,active=(loop_lbl~=X.language_text('なし','Off')),fn=function()
+            if lf=='inf' or lf=='yes' then mp.set_property('loop-file','no');mp.set_property('loop-playlist','inf')
+            elseif lp=='inf' or lp=='yes' then mp.set_property('loop-playlist','no');mp.set_property('loop-file','no')
+            else mp.set_property('loop-file','inf');mp.set_property('loop-playlist','no') end;dirty=true
+        end},
+        {id='pl-search',label=X.language_text('検索','Search'),w=60,active=(X.inline_search_open or (X.query or '')~=''),fn=function() X.search() end},
+        {id='pl-rm',label=X.playlist_remove_mode and X.language_text('完了','Done') or X.language_text('削除','Remove'),w=62,active=X.playlist_remove_mode==true,danger=X.playlist_remove_mode==true,fn=function() X.playlist_remove_mode=not X.playlist_remove_mode;dirty=true end},
+        {id='pl-clear',label=X.language_text('消去','Clear'),w=54,active=false,danger=true,fn=X.playlist_clear},
+    }
+    local px_r=x+w-18
+    for i=#pills,1,-1 do
+        local p=pills[i]
+        px_r=px_r-p.w
+        local hot=hover_id==p.id
+        local fg=X.key_face(px_r,bar_y+4,p.w,bar_h-8,hot and .88 or (p.active and .45 or .14))
+        if p.active then rect(px_r,bar_y+bar_h-5,p.w,1,p.danger and C.amber or C.jade) end
+        txt(px_r+p.w/2,bar_y+bar_h/2,p.label,9,(p.danger and (hot or p.active)) and C.amber or fg,5,EN,nil,false,true)
+        hit(p.id,px_r,bar_y+3,p.w,bar_h-6,p.fn)
+        px_r=px_r-5
+    end
+    txt(x+22,bar_y+bar_h/2,stat_txt,10,cur_title~='' and C.jade or C.mute,4,'KAIRO_MEDIA_EN',{x+20,bar_y,px_r-6,bar_y+bar_h},false,true)
+    local show_s=X.inline_search_open or (X.query or '')~='' or (X.inline_setting and X.inline_setting.row==X.inline_search_row)
+    local top=show_s and 122 or 88
+    if show_s then X.draw_inline_search_bar('list-search',x+12,y+88,w-24,28,'',X.language_text('絞り込み検索…','Type to filter…'),false) end
+    local count=7;local rh=(h-66-top)/count
+    sel=clamp(sel,1,math.max(1,#data));offset=clamp(offset,0,math.max(0,#data-count))
+    if input_mode=='keyboard' then X.scroll_selection(#data,count) end
+    X.list_geometry={x=x+12,y=y+top,w=w-24,h=h-66-top}
+    if #data==0 then
+        pair(x+w/2,y+h*.46,'項目がありません',#pl==0 and 'Queue is empty — add media from Library or File browser' or 'No matching tracks',15,C.mute,C.mute,8)
+    end
+    for j=1,count do local i=offset+j;local v=data[i];if v then
+        local by=y+top+(j-1)*rh;local ch=rh-4
+        local is_cur=v.value=='PLAYING' or (v.playlist_index~=nil and v.playlist_index+1==cur_pos)
+        local sel_here=input_mode=='keyboard' and sel==i
+        local hot=hover_id=='row'..i
+        local a=tween('row'..i,(focused('row'..i,sel==i) or sel_here) and 1 or 0)
+        local fg,subfg=X.key_face(x+12,by,w-24,ch,is_cur and math.max(a,.32) or a)
+        if is_cur then rect(x+12,by,3,ch,C.jade) end
+        txt(x+24,by+ch/2,is_cur and '▶' or string.format('%02d',i),10,is_cur and C.jade or (a>.3 and fg or C.mute),4,NUM)
+        local tx=x+48
+        if v.thumb and prefs.thumbnails=='yes' then
+            local is_sq=v.thumb.preview_shape=='music-cover' or (v.thumb.path and X.media_kind(v.thumb.path)=='Music')
+            local th=math.min(36,ch-6);local tw=math.floor(th*(is_sq and 1 or 16/9))
+            rect(tx-1,by+math.floor((ch-th)/2)-1,tw+2,th+2,C.line)
+            rect(tx,by+math.floor((ch-th)/2),tw,th,C.black)
+            X.thumb(v.thumb,tx,by+math.floor((ch-th)/2),tw,th,is_sq and 'music-cover' or nil)
+            tx=tx+tw+10
+        end
+        X.row_text(tx,by,v,is_cur and C.pearl or fg,subfg,x+w-(X.playlist_remove_mode and 80 or 110),by+ch,true)
+        if X.playlist_remove_mode and v.playlist_index~=nil then
+            local rx_del=x+w-54;local ry_del=by+math.floor((ch-20)/2);local bw_del=34
+            local bcol=hot and C.amber or C.line
+            rect(x+12,by,2,ch,hot and C.amber or mix(C.amber,C.deep,.45))
+            rect(rx_del,ry_del,bw_del,20,hot and mix(C.deep,C.amber,.24) or C.deep)
+            rect(rx_del,ry_del,bw_del,1,bcol);rect(rx_del,ry_del+19,bw_del,1,bcol);rect(rx_del,ry_del,1,20,bcol);rect(rx_del+bw_del-1,ry_del,1,20,bcol)
+            txt(rx_del+bw_del/2,ry_del+10,'DEL',9,hot and C.pearl or C.amber,5,NUM,nil,true,true)
+        elseif is_cur then
+            txt(x+w-22,by+ch/2,X.language_text('再生中','NOW'),9,C.jade,6,NUM,nil,true,true)
+        end
+        hit('row'..i,x+12,by,w-24,ch,function() sel=i;if X.playlist_remove_mode and v.playlist_index~=nil then X.playlist_remove(v.playlist_index) else v.fn() end end,i)
+    end end
+    X.scrollbar('scroll-list',x+w-9,y+top,h-66-top,#data,count,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.max(offset+1,math.min(#data,offset+count))) end)
+    X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',function() if X.playlist_remove_mode then X.playlist_remove_mode=nil;dirty=true else back() end end,false,'nav'},{'音楽画面','Music view',function() set_mode('music') end,false,'mode'},{'ファイル追加','Add file',function() open_media() end,false,'primary'},{'閉じる','Close',close_ui,false,'utility'}})
+end
+
+function X.draw_favorites_deck()
+    local w,h=math.min(940,W-24),X.adaptive_height(516,690)
+    local x,y=frame(w,h,'お気に入り','FAVORITES')
+    X.fav_filter=X.fav_filter or 'All'
+    local all_paths=X.favorite_paths and X.favorite_paths() or {}
+    local counts={All=0,Music=0,Videos=0,Online=0}
+    local filtered={}
+    local q=tostring(X.query or ''):lower():match('^%s*(.-)%s*$')
+    for _,p in ipairs(all_paths) do
+        local is_web=p:match('^https?://')~=nil
+        local meta=(X.library.favorite_metadata or {})[X.key(p)] or {}
+        local kind=is_web and 'Online' or ((meta.kind=='music' or X.media_kind(p)=='Music') and 'Music' or 'Videos')
+        counts.All=counts.All+1;counts[kind]=counts[kind]+1
+        local title=meta.title or X.title(p)
+        local sub=is_web and online_source_tag(p) or (kind=='Music' and ((meta.artist or '')..(meta.album and meta.album~='' and (' · '..meta.album) or '')) or X.basename(X.dirname(p)))
+        if sub=='' then sub=kind end
+        local hay=(title..' '..sub..' '..p):lower()
+        if (X.fav_filter=='All' or X.fav_filter==kind) and (q=='' or hay:find(q,1,true)) then
+            filtered[#filtered+1]={path=p,title=title,sub=sub,kind=kind,is_web=is_web,thumb=not is_web and {path=p,preview_shape=kind=='Music' and 'music-cover' or nil} or nil}
+        end
+    end
+    local bar_y=y+52;local bar_h=28
+    local tabs={{'All','すべて','All'},{'Music','音楽','Music'},{'Videos','動画','Videos'},{'Online','オンライン','Online'}}
+    local tx=x+12
+    for _,t in ipairs(tabs) do
+        local key,jp,en=t[1],t[2],t[3]
+        local lbl=X.language_text(jp,en)..'  '..tostring(counts[key])
+        local tw=math.max(66,#lbl*6+20)
+        local act=X.fav_filter==key;local hot=hover_id=='fav-tab-'..key
+        local fg=X.key_face(tx,bar_y,tw,bar_h,hot and .88 or (act and .45 or .14))
+        if act then rect(tx,bar_y+bar_h-1,tw,1,C.jade) end
+        txt(tx+tw/2,bar_y+bar_h/2,lbl,9,act and C.pearl or fg,5,EN,nil,false,true)
+        hit('fav-tab-'..key,tx,bar_y,tw,bar_h,function() X.fav_filter=key;sel=1;offset=0;dirty=true end)
+        tx=tx+tw+6
+    end
+    local rx_r=x+w-12
+    local sw=math.min(180,math.max(110,rx_r-tx-180))
+    if sw>=110 then
+        rx_r=rx_r-sw
+        X.draw_inline_search_bar('fav-search',rx_r,bar_y,sw,bar_h,'',X.language_text('絞り込み…','Filter…'),false)
+        rx_r=rx_r-8
+    end
+    if #filtered>0 then
+        local qw=78;rx_r=rx_r-qw
+        local qhot=hover_id=='fav-queue-all';local qfg=X.key_face(rx_r,bar_y,qw,bar_h,qhot and .88 or .16)
+        txt(rx_r+qw/2,bar_y+bar_h/2,'+ '..X.language_text('全追加','Queue all'),9,qfg,5,EN,nil,false,true)
+        hit('fav-queue-all',rx_r,bar_y,qw,bar_h,function() for _,it in ipairs(filtered) do mp.commandv('loadfile',it.path,'append') end;toast(X.language_text('すべて再生一覧に追加しました','Added favorites to queue')) end)
+        rx_r=rx_r-6
+        local pw=72;rx_r=rx_r-pw
+        local phot=hover_id=='fav-play-all';local pfg=X.key_face(rx_r,bar_y,pw,bar_h,phot and .90 or .30)
+        rect(rx_r,bar_y+bar_h-1,pw,1,C.jade)
+        txt(rx_r+pw/2,bar_y+bar_h/2,'▶ '..X.language_text('全再生','Play all'),9,pfg,5,EN,nil,false,true)
+        hit('fav-play-all',rx_r,bar_y,pw,bar_h,function() for i,it in ipairs(filtered) do if i==1 then X.play(it.path) else mp.commandv('loadfile',it.path,'append') end end;close_ui() end)
+    end
+    local top=88;local avail_h=h-62-top
+    local cols=w>=760 and 4 or 3;local rows=2;local cap=cols*rows
+    local gap=8;local cw=(w-24-(cols-1)*gap)/cols;local rh=avail_h/rows
+    sel=clamp(sel,1,math.max(1,#filtered));offset=clamp(offset,0,math.max(0,#filtered-cap))
+    X.list_geometry={x=x+12,y=y+top,w=w-24,h=avail_h}
+    if #filtered==0 then
+        pair(x+w/2,y+h*.46,'お気に入りがありません',counts.All==0 and 'Save favorite tracks, movies, or streams to build your shelf' or 'No favorites match this filter',15,C.mute,C.mute,8)
+    end
+    for j=1,cap do local idx=offset+j;local it=filtered[idx];if it then
+        local cx=x+12+((j-1)%cols)*(cw+gap);local cy=y+top+math.floor((j-1)/cols)*rh;local ch=rh-8
+        local hot=hover_id=='favcard'..idx or hover_id=='favact'..idx
+        local sel_here=input_mode=='keyboard' and sel==idx
+        local a=tween('favcard'..idx,(hot or sel_here) and 1 or 0)
+        X.shadow(cx,cy,cw,ch,.60)
+        rect(cx-1,cy-1,cw+2,ch+2,C.black,'50')
+        grad(cx,cy,cw,ch,C.panel,C.deep)
+        if a>.01 then X.hover_coat(cx,cy,cw,ch,mix(C.chrome,C.lcd,.54),mix(C.panel,C.jade,.26),a*.86,C.jade) end
+        rect(cx,cy,cw,2,sel_here and C.pearl or (hot and C.lcd or C.jade))
+        local mid=mix(C.panel,C.lcd,a*.48);local fg=X.legible(mid)
+        local subfg=fg=='000000' and mix(C.ink,'000000',.35) or C.mute
+        local pad=7;local th=math.max(28,ch-48)
+        if it.is_web then
+            rect(cx+pad,cy+pad,cw-pad*2,th,C.deep)
+            rect(cx+pad,cy+pad,cw-pad*2,1,C.line)
+            txt(cx+cw/2,cy+pad+th/2,it.sub,11,C.jade,5,NUM,nil,true,true)
+        else
+            local ratio=it.kind=='Music' and 1 or 16/9
+            local dw=math.min(cw-pad*2,th*ratio);local dh=dw/ratio
+            local dx=cx+(cw-dw)/2;local dy=cy+pad+(th-dh)/2
+            rect(dx-1,dy-1,dw+2,dh+2,C.line);rect(dx,dy,dw,dh,C.black)
+            if it.thumb and prefs.thumbnails=='yes' then X.thumb(it.thumb,dx,dy,dw,dh,it.kind=='Music' and 'library-square' or 'library-frame') end
+        end
+        txt(cx+pad+2,cy+th+12,it.title,12,fg,7,'KAIRO_MEDIA_EN',{cx+pad,cy+th+8,cx+cw-28,cy+th+28},sel_here,true)
+        txt(cx+pad+2,cy+ch-18,it.sub,9,subfg,7,EN,{cx+pad,cy+ch-21,cx+cw-28,cy+ch-4},false,true)
+        if hot or sel_here then
+            local mx_b,my_b=cx+cw-25,cy+th+11
+            local ahot=hover_id=='favact'..idx
+            local dc=X.key_face(mx_b,my_b,19,19,ahot and .85 or .16)
+            X.vector_glyph('dots',mx_b+9,my_b+9,11,dc)
+            hit('favact'..idx,mx_b-2,my_b-2,23,23,function() sel=idx;X.favorite_selected=it.path;set_mode('favorite-actions') end)
+        end
+        hit('favcard'..idx,cx,cy,cw,ch,function() sel=idx;if it.is_web then X.online_load(it.path,false);close_ui() else X.play(it.path) end end,idx)
+    end end
+    X.scrollbar('scroll-fav',x+w-9,y+top,avail_h,#filtered,cap,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.min(#filtered,offset+cap)) end)
+    local cur_p=not idle() and gp('path','') or ''
+    local soft_items={{'戻る','Back',back,false,'nav'}}
+    if cur_p~='' then
+        local is_f=X.favorite_current_active and X.favorite_current_active()
+        soft_items[#soft_items+1]={'現在メディア',is_f and '★ Unfavorite current' or '☆ Favorite current',function() X.favorite(cur_p);dirty=true end,is_f,'primary'}
+    end
+    soft_items[#soft_items+1]={'閉じる','Close',close_ui,false,'utility'}
+    X.role_soft(x+10,y+h-44,w-20,soft_items)
+end
+
+function X.draw_bookmarks_deck()
+    local w,h=math.min(900,W-24),X.adaptive_height(500,680)
+    local x,y=frame(w,h,'しおり','BOOKMARKS')
+    local cur_p=not idle() and gp('path','') or ''
+    if cur_p~='' and not cur_p:match('^%a[%w+.-]*://') then cur_p=absolute(cur_p) end
+    if cur_p=='' then X.bm_scope='all' else X.bm_scope=X.bm_scope or 'current' end
+    local items={}
+    local function add_for(fp)
+        local list=X.bookmarks and X.bookmarks[fp]
+        if type(list)~='table' then return end
+        for idx,b in ipairs(list) do
+            if type(b)=='table' and type(b.name)=='string' and type(b.time)=='number' then
+                items[#items+1]={path=fp,index=idx,name=b.name,time=b.time,title=X.title(fp),is_cur=(fp==cur_p)}
+            end
+        end
+    end
+    if X.bm_scope=='current' and cur_p~='' then
+        add_for(cur_p)
+    else
+        local paths={};for fp in pairs(X.bookmarks or {}) do paths[#paths+1]=fp end;table.sort(paths)
+        for _,fp in ipairs(paths) do add_for(fp) end
+    end
+    local bar_y=y+52;local bar_h=30
+    bevel(x+12,bar_y,w-24,bar_h,mix(C.panel,C.deep,.30),C.deep,1)
+    if cur_p~='' then
+        local pos_s=clock(gn('time-pos',0))
+        local add_lbl='+  '..X.language_text('しおり追加','Add bookmark at')..' '..pos_s
+        local aw=math.min(220,math.max(150,#add_lbl*7+20))
+        local ahot=hover_id=='bm-add-now';local afg=X.key_face(x+18,bar_y+3,aw,bar_h-6,ahot and .92 or .34)
+        rect(x+18,bar_y+bar_h-4,aw,1,C.jade)
+        txt(x+18+aw/2,bar_y+bar_h/2,add_lbl,10,afg,5,EN,nil,false,true)
+        hit('bm-add-now',x+18,bar_y+3,aw,bar_h-6,function() X.bookmark_prompt() end)
+        local sw1,sw2=106,86
+        local sx2=x+w-18-sw2;local sx1=sx2-sw1-6
+        local h1=hover_id=='bm-scope-cur';local f1=X.key_face(sx1,bar_y+4,sw1,bar_h-8,h1 and .86 or (X.bm_scope=='current' and .45 or .14))
+        if X.bm_scope=='current' then rect(sx1,bar_y+bar_h-5,sw1,1,C.jade) end
+        txt(sx1+sw1/2,bar_y+bar_h/2,X.language_text('現在のメディア','Current media'),9,X.bm_scope=='current' and C.pearl or f1,5,EN,nil,false,true)
+        hit('bm-scope-cur',sx1,bar_y+3,sw1,bar_h-6,function() X.bm_scope='current';sel=1;offset=0;dirty=true end)
+        local h2=hover_id=='bm-scope-all';local f2=X.key_face(sx2,bar_y+4,sw2,bar_h-8,h2 and .86 or (X.bm_scope=='all' and .45 or .14))
+        if X.bm_scope=='all' then rect(sx2,bar_y+bar_h-5,sw2,1,C.jade) end
+        txt(sx2+sw2/2,bar_y+bar_h/2,X.language_text('すべて','All saved'),9,X.bm_scope=='all' and C.pearl or f2,5,EN,nil,false,true)
+        hit('bm-scope-all',sx2,bar_y+3,sw2,bar_h-6,function() X.bm_scope='all';sel=1;offset=0;dirty=true end)
+    else
+        txt(x+22,bar_y+bar_h/2,tostring(#items)..' '..X.language_text('件のしおり','saved bookmarks')..'   ·   '..X.language_text('再生中にしおりを追加できます','Play media to add new bookmarks'),10,C.mute,4,EN,{x+20,bar_y,x+w-20,bar_y+bar_h},false,true)
+    end
+    local top=90;local count=6;local rh=(h-66-top)/count
+    sel=clamp(sel,1,math.max(1,#items));offset=clamp(offset,0,math.max(0,#items-count))
+    if input_mode=='keyboard' then X.scroll_selection(#items,count) end
+    X.list_geometry={x=x+12,y=y+top,w=w-24,h=h-66-top}
+    if #items==0 then
+        pair(x+w/2,y+h*.46,'しおりがありません',cur_p~='' and 'Click "Add bookmark" above to save a timestamp in this media' or 'No saved bookmarks yet',15,C.mute,C.mute,8)
+    end
+    local cur_dur=cur_p~='' and gn('duration',0) or 0
+    for j=1,count do local idx=offset+j;local it=items[idx];if it then
+        local by=y+top+(j-1)*rh;local ch=rh-5
+        local hot=hover_id=='bmrow'..idx or hover_id=='bmren'..idx or hover_id=='bmdel'..idx
+        local sel_here=input_mode=='keyboard' and sel==idx
+        local a=tween('bmrow'..idx,(hot or sel_here) and 1 or 0)
+        local fg,subfg=X.key_face(x+12,by,w-24,ch,a)
+        local tx=x+22
+        if not it.path:match('^%a[%w+.-]*://') and prefs.thumbnails=='yes' then
+            local is_sq=X.media_kind(it.path)=='Music'
+            local th=math.min(38,ch-8);local tw=math.floor(th*(is_sq and 1 or 16/9))
+            rect(tx-1,by+math.floor((ch-th)/2)-1,tw+2,th+2,C.line)
+            rect(tx,by+math.floor((ch-th)/2),tw,th,C.black)
+            X.thumb({path=it.path,preview_time=is_sq and nil or it.time,preview_shape=is_sq and 'music-cover' or nil},tx,by+math.floor((ch-th)/2),tw,th,is_sq and 'music-cover' or nil)
+            tx=tx+tw+10
+        end
+        local badge_w=64;local badge_y=by+math.floor((ch-22)/2)
+        rect(tx,badge_y,badge_w,22,C.deep)
+        rect(tx,badge_y,badge_w,1,C.line);rect(tx,badge_y+21,badge_w,1,C.jade)
+        txt(tx+badge_w/2,badge_y+11,clock(it.time),10,C.jade,5,NUM,nil,true,true)
+        tx=tx+badge_w+12
+        local right_lim=x+w-116
+        txt(tx,by+7,it.name,13,fg,7,'KAIRO_MEDIA_EN',{tx,by+2,right_lim,by+25},sel_here,true)
+        txt(tx,by+25,it.title,10,subfg,7,'KAIRO_MEDIA_EN',{tx,by+22,right_lim,by+ch-9},false,true)
+        if it.is_cur and cur_dur>0 then
+            local bw_p=math.min(220,math.max(60,right_lim-tx-8))
+            local frac=clamp(it.time/cur_dur,0,1)
+            rect(tx,by+ch-7,bw_p,2,C.line)
+            rect(tx,by+ch-7,bw_p*frac,2,C.jade)
+            rect(tx+bw_p*frac-2,by+ch-9,4,6,C.pearl)
+        end
+        local del_x=x+w-42;local ren_x=del_x-56;local btn_y=by+math.floor((ch-22)/2)
+        local rhot=hover_id=='bmren'..idx;local rfg=X.key_face(ren_x,btn_y,50,22,rhot and .88 or .16)
+        txt(ren_x+25,btn_y+11,X.language_text('名前','Edit'),9,rfg,5,EN,nil,false,true)
+        hit('bmren'..idx,ren_x,btn_y,50,22,function()
+            X.text_input('Bookmark name',it.name,function(n) if n~='' and #n<=240 then X.bookmark_modify(it.path,it.index,n:gsub('[\r\n]',' ')) end end)
+        end)
+        local dhot=hover_id=='bmdel'..idx;local dfg=X.key_face(del_x,btn_y,24,22,dhot and .88 or .14)
+        txt(del_x+12,btn_y+11,'×',11,dhot and C.amber or dfg,5,EN,nil,false,true)
+        hit('bmdel'..idx,del_x,btn_y,24,22,function()
+            X.bookmark_modify(it.path,it.index,nil,nil,true)
+            toast(X.language_text('しおりを削除しました','Bookmark deleted'))
+        end)
+        hit('bmrow'..idx,x+12,by,ren_x-x-16,ch,function()
+            sel=idx
+            if it.is_cur then mp.commandv('seek',tostring(it.time),'absolute','exact');close_ui()
+            else X.return_library=false;update_current();save_history();pending={path=it.path,pos=it.time};mp.commandv('loadfile',it.path,'replace');close_ui() end
+        end,idx)
+    end end
+    X.scrollbar('scroll-bm',x+w-9,y+top,h-66-top,#items,count,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.min(#items,offset+count)) end)
+    X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',back,false,'nav'},{'クイック追加','Quick bookmark',function() X.bookmark_quick() end,false,'primary'},{'閉じる','Close',close_ui,false,'utility'}})
+end

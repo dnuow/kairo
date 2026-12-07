@@ -183,6 +183,7 @@ local modules = {
     'pages/home',
     'media/open_subtitles',
     'pages/lists',
+    'pages/decks',
     'pages/playback_utilities',
     'ui/navigation',
     'input/scroll',

@@ -1,4 +1,5 @@
 local inline_search_row={}
+X.inline_search_row=inline_search_row
 function X.inline_search_begin(is_global)
     if X.editing or X.dialog then return end
     X.inline_search_open=true
@@ -344,6 +345,10 @@ function draw_list()
     if mode=='media-info' then X.draw_media_info();return end
     if mode=='guide-detail' then X.draw_guide_detail();return end
     if mode=='online-input' then X.draw_url_entry();return end
+    if mode=='online-media' and X.draw_online_deck then X.draw_online_deck();return end
+    if mode=='playlist' and X.draw_playlist_deck then X.draw_playlist_deck();return end
+    if mode=='favorites' and X.draw_favorites_deck then X.draw_favorites_deck();return end
+    if mode=='bookmarks' and X.draw_bookmarks_deck then X.draw_bookmarks_deck();return end
     if mode=='language-priority-input' then X.draw_language_priority_input();return end
     local data=get_list()
     local wide=(mode=='global-search' or mode=='history' or mode=='favorites' or mode=='bookmarks')
