@@ -166,6 +166,7 @@ cats={
     {j='KAIRO バージョン',e='KAIRO version',value=function() return KAIRO_VERSION end,read_only=true,system_only=true},
     ui('自動更新確認','Auto-check updates','auto_update_check',yn,'yes'),
     act('更新を確認','Check for updates',function() X.update_action() end,function() return X.update_status_text and X.update_status_text() or '' end),
+    act('GitHub から同期','Sync from GitHub',function() X.github_sync() end,function() return X.github_sync_status and X.github_sync_status() or 'Sync now' end),
     ui('最小化時に格納','Minimize to tray','minimize_to_tray',yn,'no'),
     ui('閉じる時に格納','Close to tray','close_to_tray',yn,'no'),
     act('トレイに格納','Hide to tray',function() X.tray_start() end),

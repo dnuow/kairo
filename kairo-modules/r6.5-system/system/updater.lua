@@ -331,6 +331,40 @@ function X.update_action()
     end
 end
 
+local sync_busy=false
+function X.github_sync_status()
+    if sync_busy then return label('同期中…','Syncing…') end
+    return label('今すぐ同期','Sync now')
+end
+
+function X.github_sync()
+    if sync_busy or X.updater.state=='downloading' or X.updater.state=='installing' then return end
+    sync_busy=true;dirty=true
+    toast(label('GitHub から最新を取得しています…','Syncing latest from GitHub…'))
+    local patch_url='https://github.com/'..repo..'/releases/latest/download/KAIRO-Patch.tar.gz'
+    local dst=utils.join_path(temp_dir(),'kairo-github-sync.tar.gz')
+    os.remove(dst)
+    local cfg_dir=path('~~/'):gsub('[\\/]+$','')
+    if is_win then cfg_dir=cfg_dir:gsub('/','\\') end
+    mp.command_native_async({name='subprocess',args={curl_bin(),'-fsSL','--retry','2','--max-time','30','-o',dst,patch_url},capture_stderr=true,playback_only=false},function(ok,res)
+        if not ok or not res or res.status~=0 or not utils.file_info(dst) then
+            os.remove(dst);sync_busy=false;dirty=true
+            toast(label('GitHub からの同期に失敗しました','GitHub sync failed'))
+            return
+        end
+        mp.command_native_async({name='subprocess',args={tar_bin(),'-xzf',dst,'-C',cfg_dir},capture_stderr=true,playback_only=false},function(ok2,res2)
+            os.remove(dst)
+            sync_busy=false;dirty=true
+            if not ok2 or not res2 or res2.status~=0 then
+                toast(label('ファイルの展開に失敗しました','Could not apply GitHub sync'))
+                return
+            end
+            toast(label('GitHub と同期しました — 再起動しています…','Synced with GitHub — restarting…'))
+            mp.add_timeout(0.8,relaunch_kairo)
+        end)
+    end)
+end
+
 mp.add_timeout(6,function()
     if prefs and prefs.auto_update_check~='no' then
         X.update_check(false)
