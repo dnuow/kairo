@@ -150,6 +150,7 @@ local modules = {
     'core/state_history',
     'library/state',
     'locales/strings',
+    'locales/pt',
     'themes/colors',
     'themes/design',
     'themes/typography',

@@ -1,4 +1,5 @@
 function names(j,e)
+    if prefs.language=='Português' then return '\1'..X.pt_text(e),nil,EN,EN end
     if prefs.language=='English only' then return '\1'..e,nil,EN,JP end
     if prefs.language=='Japanese only' then return '\1'..j,nil,JP,EN end
     if prefs.language=='EN / JP' then return '\1'..e,'\1'..j,EN,JP end
@@ -12,6 +13,11 @@ function pair(x,y,j,e,size,c,sub,align,clip)
     end
 end
 function X.row_text(x,y,v,fg,muted,right,bottom,plain)
+    if prefs.language=='Português' and not plain then
+        txt(x,y+5,X.pt_text(v.title),14,fg,7,EN,{x,y,right,y+26},false,false)
+        txt(x,y+28,X.pt_text(v.sub),9,muted,7,EN,{x,y+26,right,bottom},false,false)
+        return
+    end
     local j=not plain and X.translations[v.title]
     if j then
         pair(x,y+4,j,v.title,13,fg,muted,7,{x,y,right,y+30})
@@ -80,7 +86,7 @@ function frame(w,h,j,e)
     rect(x,y+44,w,1,C.line)
     rect(x+1,y+h-1,w-2,1,mix(C.line,C.black,.45))
     txt(x+15,y+4,'K A I R O',22,C.pearl,7,THIN,nil,false,false,C.pearl,true,.32,C.black)
-    txt(x+17,y+29,prefs.language=='Japanese only' and 'メディアプレーヤー' or 'M E D I A   P L A Y E R',8,C.mute,7,EN,nil,false,false,nil,true,nil,C.black)
+    txt(x+17,y+29,prefs.language=='Japanese only' and 'メディアプレーヤー' or (prefs.language=='Português' and 'R E P R O D U T O R   D E   M Í D I A' or 'M E D I A   P L A Y E R'),8,C.mute,7,EN,nil,false,false,nil,true,nil,C.black)
     local a,b,f,g=names(j,e)
     txt(x+w-15,y+(b and 6 or 12),a,16,C.pearl,9,f,nil,false,false,nil,true,nil,C.black)
     if b then txt(x+w-15,y+28,b,9,C.mute,9,g,nil,false,false,nil,true,nil,C.black) end

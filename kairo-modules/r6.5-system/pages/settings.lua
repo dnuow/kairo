@@ -227,7 +227,9 @@ function X.dropdown_open(r,x,y,w,h)
     for _,v in ipairs(r.values or {}) do
         local val=v
         local is_cur=tostring(val)==cur
-        items[#items+1]={label=r.k=='hwdec' and X.hwdec_label(val) or tostring(val),value=val,selected=is_cur,palette=r.k=='color_theme' and val or nil,fn=function() X.dropdown=nil;X.setting_choose(r,val) end}
+        local raw_lbl=r.k=='hwdec' and X.hwdec_label(val) or tostring(val)
+        local lbl=(r.font or r.k=='color_theme' or r.k=='language') and raw_lbl or X.ui_text(raw_lbl)
+        items[#items+1]={label=lbl,value=val,selected=is_cur,palette=r.k=='color_theme' and val or nil,fn=function() X.dropdown=nil;X.setting_choose(r,val) end}
         if is_cur then cur_idx=#items end
     end
     local vis=math.min(#items,8)
@@ -342,7 +344,7 @@ draw_settings=function()
         rect(rx+4,by+sh-pad,rw-8,1,C.line)
         if focus or hot then rect(rx,by,2,sh-pad,C.jade) end
         pair(rx+10,by+(prefs.density=='Compact' and 3 or 7),r.j,r.e,prefs.density=='Compact' and 12 or 14,C.pearl,C.mute,7,{rx+7,by,cx-36,by+sh-3})
-        if filtering and prefs.language=='English only' then txt(rx+10,by+(prefs.density=='Compact' and 19 or 24),results[i].sub,9,C.mute,7,EN,{rx+7,by+17,cx-36,by+sh-3}) end
+        if filtering and (prefs.language=='English only' or prefs.language=='Japanese only' or prefs.language=='Português') then txt(rx+10,by+(prefs.density=='Compact' and 19 or 24),X.ui_text(results[i].sub),9,C.mute,7,EN,{rx+7,by+17,cx-36,by+sh-3}) end
         local function select() if X.inline_setting and X.inline_setting.row~=r then X.settings_search_finish() end;if filtering then if not X.inline_setting then X.settings_search_finish() end;sel=i else settings_focus='rows';settings_row=i;X.settings_store() end end
         if not r.system_only then X.info_circle('info'..i,cx-19,cy,function() select();X.setting_info(r) end) end
         local kind=X.setting_kind(r)
@@ -358,8 +360,8 @@ draw_settings=function()
         end
         if kind=='boolean' then
             local on=X.setting_value(r)=='yes';local half=(control-12)/2
-            control_face('off'..i,cx,half-2,not on,prefs.language=='Japanese only' and '無効' or 'OFF',function() choose('no') end)
-            control_face('on'..i,cx+half+2,half-2,on,prefs.language=='Japanese only' and '有効' or 'ON',function() choose('yes') end)
+            control_face('off'..i,cx,half-2,not on,prefs.language=='Japanese only' and '無効' or (prefs.language=='Português' and 'NÃO' or 'OFF'),function() choose('no') end)
+            control_face('on'..i,cx+half+2,half-2,on,prefs.language=='Japanese only' and '有効' or (prefs.language=='Português' and 'SIM' or 'ON'),function() choose('yes') end)
         elseif kind=='number' then
             local b=math.min(26,math.floor(control*.22));local vw=control-2*b-12
             local yy=math.floor(cy-ch/2+.5)

@@ -71,7 +71,7 @@ cats={
     ui('チャプター表示','Chapter markers','timeline_chapters',yn,'yes'),
     ui('ブックマーク表示','Bookmark markers','timeline_bookmarks',yn,'yes')}},
  {j='表示',e='Interface',rows={
-    ui('表示言語','Interface language','language',{'JP / EN','EN / JP','English only','Japanese only'},'JP / EN'),
+    ui('表示言語','Interface language','language',{'JP / EN','EN / JP','English only','Japanese only','Português'},'JP / EN'),
     ui('画面更新頻度','Interface refresh rate','ui_refresh',{'Adaptive','30 FPS','60 FPS','120 FPS','144 FPS','165 FPS','240 FPS','360 FPS'},'Adaptive'),
     uin('動作時間','Animation (ms)','motion',0,500,20,180),
     ui('省電力','Reduce idle UI work','idle_saving',yn,'yes'),
@@ -338,7 +338,9 @@ local value_labels={yes='ON',no='OFF',inf='INFINITE',['-1']='Original',jpg='JPEG
 function displayval(r)
     if r.k=='language' then return prefs.language=='Japanese only' and '日本語のみ' or prefs.language end
     local v=getval(r);if r.k=='hwdec' then return X.hwdec_label(v) end; if type(v)=='number' then return string.format('%.2f',v):gsub('0+$',''):gsub('%.$','') end
-    return value_labels[v] or tostring(v)
+    local lbl=value_labels[v] or tostring(v)
+    if r.font or r.k=='color_theme' then return lbl end
+    return X.ui_text(lbl)
 end
 function X.setting_value(r) return getval(r) end
 function X.setting_choose(r,v)

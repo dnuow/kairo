@@ -208,20 +208,21 @@ function X.draw_font_preview()
     soft(x+8,y+h-43,w-16,{{'戻る','Back',back}})
 end
 
+local function lp_spec() return (X.setting_detail and X.setting_detail.language_priority) and X.setting_detail or X.setting_specs.slang end
 local function lp_label(j,e) return X.language_text(j,e) end
-local function lp_codes() return X.language_priority_parse(X.setting_value(X.setting_specs.slang)) or {'jpn','eng'} end
+local function lp_codes() return X.language_priority_parse(X.setting_value(lp_spec())) or {'jpn','eng'} end
 local function lp_name(code)
-    if code=='jpn' then return lp_label('日本語','Japanese') elseif code=='eng' then return lp_label('英語','English') end
+    if code=='jpn' then return lp_label('日本語','Japanese') elseif code=='eng' then return lp_label('英語','English') elseif code=='por' then return lp_label('ポルトガル語','Portuguese') end
     return code
 end
-local function lp_save(a) return X.setting_choose(X.setting_specs.slang,table.concat(a,',')) end
+local function lp_save(a) return X.setting_choose(lp_spec(),table.concat(a,',')) end
 function X.language_priority_rows()
     local a,rows,seen=lp_codes(),{},{}
     for i,code in ipairs(a) do
         local k=code;seen[k]=true
         rows[#rows+1]={title=lp_name(k),sub=lp_label('選択して順序変更・削除','Select to reorder or remove'),value=k,fn=function() X.language_priority_code=k;set_mode('language-priority-item') end}
     end
-    for _,code in ipairs({'jpn','eng'}) do if not seen[code] then
+    for _,code in ipairs({'jpn','eng','por'}) do if not seen[code] then
         local k=code;rows[#rows+1]={title=lp_label('追加','Add')..': '..lp_name(k),value='+',fn=function() local b=lp_codes();b[#b+1]=k;lp_save(b) end}
     end end
     rows[#rows+1]={title=lp_label('言語コードを編集','Edit language codes'),sub=lp_label('カンマ区切りで任意の言語を追加・並べ替え','Add or reorder any language using comma-separated codes'),value='>',fn=function() X.language_priority_begin() end}
