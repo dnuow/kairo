@@ -107,6 +107,21 @@ function X.music_queue_scroll(delta)
     local g=X.music_queue_geometry;if not g then return end
     X.music_queue_offset=clamp((X.music_queue_offset or 0)+delta,0,math.max(0,g.total-g.count));dirty=true
 end
+local queue_search_row={}
+function X.music_queue_search_begin()
+    if X.editing or X.dialog then return end
+    X.music_queue_searching=true
+    X.inline_begin(queue_search_row,X.query or '',function(v)
+        X.query=tostring(v or '');X.music_queue_offset=0;X.music_queue_cache=nil
+        if X.query=='' then X.music_queue_searching=nil end
+        dirty=true
+    end,120,function(v)
+        X.query=tostring(v or '');X.music_queue_offset=0;X.music_queue_cache=nil;dirty=true
+    end,X.language_text('再生一覧を検索…','Search queue…'),function()
+        X.query='';X.music_queue_searching=nil;X.music_queue_offset=0;X.music_queue_cache=nil;dirty=true
+    end)
+    if X.inline_setting then X.settings_search_anchor=nil end
+end
 function X.music_lyric_set(offset)
     local g=X.music_lyric_geometry
     if not g or g.total<=g.count then return end
@@ -191,27 +206,45 @@ function X.draw_music()
         if ww>30 then music_button('music-albums',tx,by,ww,28,'アルバム','Albums',function() X.open_library();X.nav_to(X.nav_index('albums')) end);music_button('music-details',tx+ww+6,by,ww,28,'楽曲情報','Details',function() set_mode('music-details') end) end
     end
     local rows,index=X.music_queue_data();local qh=g.qe-g.qy;heading(g.qx,g.qy,g.qw,'再生一覧','QUEUE',(X.music_queue_focus and 'TAB  /  ' or '')..tostring(#rows))
+    local q_editing=X.inline_setting and X.inline_setting.row==queue_search_row
     local q_active=type(X.query)=='string' and X.query~=''
-    local qbw=q_active and math.min(148,math.max(66,g.qw*.38)) or 58;local qbx=g.qx+g.qw-qbw-42;local qby=g.qy+3
-    if qbx>g.qx+70 then
+    local q_open=q_editing or q_active or X.music_queue_searching
+    local qbw=62;local qbx=g.qx+g.qw-qbw-44;local qby=g.qy+3
+    if qbx>g.qx+74 then
         local qhot=hover_id=='music-queue-search'
-        rect(qbx,qby,qbw,19,qhot and C.chrome or (q_active and mix(C.deep,C.jade,.22) or C.deep))
-        rect(qbx,qby+18,qbw,1,(qhot or q_active) and C.jade or C.line)
-        txt(qbx+qbw/2,qby+9,q_active and (X.query..'  ×') or X.ui_text('Search'),9,(qhot or q_active) and C.pearl or C.mute,5,EN,{qbx+3,qby,qbx+qbw-3,qby+19},false,true)
-        hit('music-queue-search',qbx,qby,qbw,19,function() if q_active then X.query='';X.music_queue_offset=0;X.music_queue_cache=nil;dirty=true else X.search() end end)
+        rect(qbx,qby,qbw,19,qhot and C.chrome or (q_open and mix(C.deep,C.jade,.24) or C.deep))
+        rect(qbx,qby,qbw,1,(qhot or q_open) and C.jade or C.line);rect(qbx,qby+18,qbw,1,(qhot or q_open) and C.jade or C.line)
+        txt(qbx+qbw/2,qby+9,q_open and X.ui_text('Clear') or X.ui_text('Search'),9,(qhot or q_open) and C.pearl or C.mute,5,EN,{qbx+3,qby,qbx+qbw-3,qby+19},false,true)
+        hit('music-queue-search',qbx,qby,qbw,19,function() if q_open then X.settings_search_finish();X.query='';X.music_queue_searching=nil;X.music_queue_offset=0;X.music_queue_cache=nil;dirty=true else X.music_queue_search_begin() end end)
     end
     bevel(g.qx,g.qy+25,g.qw,math.max(1,qh-25),mix(C.panel,C.deep,.22),C.deep,1)
-    local rowh=math.max(24,math.floor(28*clamp(tonumber(prefs.text_scale) or 100,80,120)/100));local cap=math.max(1,math.floor((qh-30)/rowh));local actual=index+1
+    local q_top=g.qy+27
+    if q_open and qh>68 then
+        local sx0,sy0,sw0,sh0=g.qx+6,g.qy+29,g.qw-12,24
+        rect(sx0-1,sy0-1,sw0+2,sh0+2,C.black,'44')
+        if not X.inline_field(queue_search_row,sx0,sy0,sw0-24,sh0) then
+            rect(sx0,sy0,sw0-24,sh0,C.deep);rect(sx0,sy0+sh0-1,sw0-24,1,C.jade)
+            txt(sx0+6,sy0+sh0/2,q_active and X.query or X.language_text('再生一覧を検索…','Search queue…'),11,q_active and C.pearl or C.mute,4,EN,{sx0+4,sy0,sx0+sw0-28,sy0+sh0},false,true)
+        end
+        hit('music-queue-input',sx0,sy0,sw0-24,sh0,function(px) if X.inline_setting and X.inline_setting.row==queue_search_row then X.text_field_click(X.inline_setting.geometry,px) else X.music_queue_search_begin() end end)
+        local chot=hover_id=='music-queue-clear'
+        rect(sx0+sw0-22,sy0,22,sh0,chot and C.chrome or C.deep);rect(sx0+sw0-22,sy0+sh0-1,22,1,chot and C.amber or C.line)
+        txt(sx0+sw0-11,sy0+sh0/2,'×',12,chot and C.pearl or C.mute,5,EN,nil,false,true)
+        hit('music-queue-clear',sx0+sw0-22,sy0,22,sh0,function() X.settings_search_finish();X.query='';X.music_queue_searching=nil;X.music_queue_offset=0;X.music_queue_cache=nil;dirty=true end)
+        q_top=sy0+sh0+5
+    end
+    local q_body_h=math.max(1,g.qe-q_top-3)
+    local rowh=math.max(24,math.floor(28*clamp(tonumber(prefs.text_scale) or 100,80,120)/100));local cap=math.max(1,math.floor(q_body_h/rowh));local actual=index+1
     if X.music_queue_last~=index then X.music_queue_offset=math.max(0,actual-cap+1);X.music_queue_last=index end
     local off=clamp(X.music_queue_offset or 0,0,math.max(0,#rows-cap));X.music_queue_offset=off
     X.music_queue_geometry={x=g.qx,y=g.qy,w=g.qw,h=qh,count=cap,total=#rows}
-    for j=1,cap do local i=off+j;local v=rows[i];if v then local y=g.qy+27+(j-1)*rowh;local real_i=v.real_index or (i-1);local active=real_i==index or v.current;local hot=hover_id=='music-track'..i or X.music_queue_focus and X.music_queue_selected==i
+    for j=1,cap do local i=off+j;local v=rows[i];if v then local y=q_top+(j-1)*rowh;local real_i=v.real_index or (i-1);local active=real_i==index or v.current;local hot=hover_id=='music-track'..i or X.music_queue_focus and X.music_queue_selected==i
         local ink,muted=X.key_face(g.qx+4,y,g.qw-15,rowh-3,hot and .84 or active and .44 or 0)
         txt(g.qx+9,y+6,string.format('%02d',v.display_index or i),10,muted,7,EN);local name=v.title or X.basename(v.filename or '')
         local duration=tonumber(v.duration);local endpad=duration and 54 or 17;txt(g.qx+34,y+6,name,12,ink,7,'KAIRO_MEDIA',{g.qx+32,y,g.qx+g.qw-endpad,y+rowh-2},false,true);if duration then txt(g.qx+g.qw-17,y+6,clock(duration),10,muted,9,NUM) end
         hit('music-track'..i,g.qx+2,y,g.qw-12,rowh-2,function() mp.set_property_number('playlist-pos',real_i);dirty=true end)
     end end
-    X.scrollbar('scroll-music-queue',g.qx+g.qw-6,g.qy+27,math.max(1,qh-30),#rows,cap,off,function(v) X.music_queue_offset=v end)
+    X.scrollbar('scroll-music-queue',g.qx+g.qw-6,q_top,q_body_h,#rows,cap,off,function(v) X.music_queue_offset=v end)
     if #rows==0 then txt(g.qx+g.qw/2,g.qy+25+math.max(1,qh-25)/2,X.language_text('再生一覧は空です','Queue is empty'),12,C.mute,5,EN) end
     local lx,ly,lw,lh=p,g.ly,g.left,g.lh;heading(lx,ly,lw,'歌詞','LYRICS');bevel(lx,ly+25,lw,math.max(1,lh-25),mix(C.panel,C.deep,.22),C.deep,1)
     local lines,timed=X.music_lyrics(file);local pitch=math.max(23,math.floor(27*clamp(tonumber(prefs.text_scale) or 100,80,120)/100));local n=math.max(1,math.floor((lh-30)/pitch));local active=0

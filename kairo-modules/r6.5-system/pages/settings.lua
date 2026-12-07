@@ -58,21 +58,54 @@ function X.settings_search_focus(inline)
     bind('Ctrl+z','undo',function() history_step(false) end)
     bind('Ctrl+y','redo',function() history_step(true) end)
     bind('Ctrl+Shift+z','redo-alt',function() history_step(true) end)
+    local function word_left(s,c)
+        local i=c
+        while i>0 and s:sub(i,i):match('%s') do i=i-1 end
+        if i>0 and s:sub(i,i):match('[%w_]') then
+            while i>0 and s:sub(i,i):match('[%w_]') do i=i-1 end
+        elseif i>0 then
+            while i>0 and not s:sub(i,i):match('[%w_%s]') do i=i-1 end
+        end
+        return i
+    end
+    local function word_right(s,c)
+        local n,i=#s,c
+        while i<n and s:sub(i+1,i+1):match('%s') do i=i+1 end
+        if i<n and s:sub(i+1,i+1):match('[%w_]') then
+            while i<n and s:sub(i+1,i+1):match('[%w_]') do i=i+1 end
+        elseif i<n then
+            while i<n and not s:sub(i+1,i+1):match('[%w_%s]') do i=i+1 end
+        end
+        return i
+    end
     local function replace(text,del)
         local limit=inline and inline.limit or 240
         local q,a,b,c=range()
-        if a==b then if del=='back' then a=prev(q,c) elseif del=='forward' then b=nextchar(q,c) end end
+        if a==b then
+            if del=='back' then a=prev(q,c)
+            elseif del=='forward' then b=nextchar(q,c)
+            elseif del=='word-back' then a=word_left(q,c)
+            elseif del=='word-forward' then b=word_right(q,c) end
+        end
         text=tostring(text or ''):gsub('[%c]','')
         local updated=q:sub(1,a)..text..q:sub(b+1)
         if #updated>limit or updated==q then return end
         undo[#undo+1]=snapshot();if #undo>100 then table.remove(undo,1) end;redo={}
-        if inline then if #updated<=limit then inline.text=updated;X.settings_search_cursor=a+#text;X.settings_search_anchor=nil;dirty=true end else X.settings_search_update(updated,a+#text) end
+        if inline then
+            if #updated<=limit then
+                inline.text=updated;X.settings_search_cursor=a+#text;X.settings_search_anchor=nil
+                if inline.on_change then inline.on_change(updated) end
+                dirty=true
+            end
+        else X.settings_search_update(updated,a+#text) end
     end
     local function cursor(dir,extend)
         local q,a,b,c=range()
         if extend and X.settings_search_anchor==nil then X.settings_search_anchor=c end
         if not extend then X.settings_search_anchor=nil end
         if dir=='home' then c=0 elseif dir=='end' then c=#q
+        elseif dir=='word-left' then c=word_left(q,c)
+        elseif dir=='word-right' then c=word_right(q,c)
         elseif dir=='left' then c=not extend and a~=b and a or prev(q,c)
         else c=not extend and a~=b and b or nextchar(q,c) end
         X.settings_search_cursor=c;dirty=true
@@ -83,7 +116,13 @@ function X.settings_search_focus(inline)
     end,{complex=true,repeatable=true})
     X.settings_clear_text=function() X.settings_search_anchor=0;X.settings_search_cursor=#(inline and inline.text or X.settings_query or '');replace('') end
     bind('BS','erase',function() replace('','back') end)
+    bind('Ctrl+BS','erase-word',function() replace('','word-back') end)
     bind('DEL','delete',function() replace('','forward') end)
+    bind('Ctrl+DEL','delete-word',function() replace('','word-forward') end)
+    bind('Ctrl+LEFT','word-left',function() cursor('word-left',false) end)
+    bind('Ctrl+RIGHT','word-right',function() cursor('word-right',false) end)
+    bind('Ctrl+Shift+LEFT','shift-word-left',function() cursor('word-left',true) end)
+    bind('Ctrl+Shift+RIGHT','shift-word-right',function() cursor('word-right',true) end)
     bind('Ctrl+a','select-all',function() X.settings_search_anchor=0;X.settings_search_cursor=#(inline and inline.text or X.settings_query or '');dirty=true end)
     local function clipboard_write(text)
         if text=='' then return end
@@ -119,7 +158,7 @@ function X.settings_search_focus(inline)
     for _,k in ipairs({'LEFT','RIGHT','HOME','END'}) do
         local d=k:lower();bind(k,k,function() cursor(d,false) end);bind('Shift+'..k,'shift-'..k,function() cursor(d,true) end)
     end
-    bind('ESC','escape',function() if mode=='text-entry' then X.text_entry_cancel();return end;if mode=='online-input' then X.url_cancel();return end;if mode=='language-priority-input' then back();return end;X.settings_search_finish();if not inline then back() end end)
+    bind('ESC','escape',function() if mode=='text-entry' then X.text_entry_cancel();return end;if mode=='online-input' then X.url_cancel();return end;if mode=='language-priority-input' then back();return end;local oc=inline and inline.on_cancel;X.settings_search_finish();if oc then oc() elseif not inline then back() end end)
     bind('ENTER','enter',function() X.settings_search_finish();if inline then inline.commit(inline.text);return end;local rows=X.setting_search_rows();if rows[sel] then rows[sel].fn() end end)
     bind('TAB','tab',function() X.settings_search_finish();if inline and mode~='online-input' then inline.commit(inline.text) end end)
     for c in ('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'):gmatch('.') do
@@ -129,15 +168,15 @@ function X.settings_search_focus(inline)
     for _,char in ipairs({',','.','[',']',';','/','-','=','+','_','%','#',':','?','&','@','~','!','$','(',')','*'}) do
         local literal=char;bind(literal,'punct-'..string.byte(literal),function() replace(literal) end)
     end
-    local blocked={'Ctrl+i','Ctrl+k','Ctrl+f','Ctrl+,','Ctrl+l','Ctrl+m','Ctrl+e','Ctrl+o','Ctrl+w','Ctrl+h','Ctrl+p','Ctrl+j','Ctrl+u','Ctrl+b','Ctrl+d','Ctrl+Shift+r','Ctrl+Shift+p','Ctrl+Shift+l','Ctrl+Shift+f','Ctrl+Shift+b','Ctrl+Alt+b','F1','F2','F3','F4','F9','F11','F12','Shift+F12','Alt+LEFT','Ctrl+LEFT','Ctrl+RIGHT'}
+    local blocked={'Ctrl+i','Ctrl+k','Ctrl+f','Ctrl+,','Ctrl+l','Ctrl+m','Ctrl+e','Ctrl+o','Ctrl+w','Ctrl+h','Ctrl+p','Ctrl+j','Ctrl+u','Ctrl+b','Ctrl+d','Ctrl+Shift+r','Ctrl+Shift+p','Ctrl+Shift+l','Ctrl+Shift+f','Ctrl+Shift+b','Ctrl+Alt+b','F1','F2','F3','F4','F9','F11','F12','Shift+F12','Alt+LEFT'}
     for i,k in ipairs(blocked) do bind(k,'block-'..i,function() end) end
     bind('DOWN','down',function() if not inline then X.settings_search_finish();sel=1;dirty=true end end)
     bind('UP','up',function() if not inline then X.settings_search_finish();sel=1;dirty=true end end)
     for _,k in ipairs({'PGUP','PGDWN'}) do bind(k,k,function() if not inline then X.settings_search_finish();move(k=='PGUP' and 'left' or 'right') end end) end
 end
-function X.inline_begin(r,value,commit,limit)
+function X.inline_begin(r,value,commit,limit,on_change,placeholder,on_cancel)
     X.settings_search_finish()
-    local e={row=r,text=tostring(value or ''),commit=commit,limit=limit}
+    local e={row=r,text=tostring(value or ''),commit=commit,limit=limit,on_change=on_change,placeholder=placeholder,on_cancel=on_cancel}
     X.settings_search_focus(e)
     if X.inline_setting==e then X.settings_search_cursor=#e.text;X.settings_search_anchor=0;dirty=true end
 end
@@ -145,9 +184,10 @@ function X.inline_field(r,x,y,w,h)
     local e=X.inline_setting;if not e or e.row~=r then return false end
     rect(x,y,w,h,C.deep);rect(x,y+h-1,w,1,C.jade)
     local q=e.text;local cursor=X.settings_search_cursor or #q;local anchor=X.settings_search_anchor or cursor
-    local g=X.text_field_layout(q,cursor,anchor,x+4,y,w-8,h,EN)
+    local g=X.text_field_layout(q,cursor,anchor,x+6,y,w-12,h,EN)
     e.geometry=g
-    txt(x+4,y+h/2,q=='' and mode=='online-input' and X.language_text('URL を貼り付け','Paste a URL') or g.value,12,q=='' and C.mute or C.pearl,4,EN,{x+3,y,x+w-3,y+h},false,true)
+    local ph=e.placeholder or (mode=='online-input' and X.language_text('URL を貼り付け','Paste a URL') or nil)
+    txt(x+6,y+h/2,q=='' and ph or g.value,11,q=='' and C.mute or C.pearl,4,EN,{x+4,y,x+w-4,y+h},false,true)
     rect(g.caret,y+4,1,h-8,C.pearl)
     return true
 end
@@ -188,6 +228,7 @@ end
 
 function X.search()
     if mode=='settings' or mode=='setting-search' then X.begin_settings_search();return end
+    if mode=='music' and X.music_queue_search_begin then X.music_queue_search_begin();return end
     if X.editing or X.dialog then return end
     local origin=mode
     local filter=origin=='library' or origin=='history' or origin=='series' or origin=='file-browser' or origin=='favorites' or origin=='playlist' or origin=='music'

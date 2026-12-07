@@ -310,6 +310,18 @@ local function ensure_flat_playlist()
         mp.set_property('demuxer-max-bytes','64MiB')
         mp.set_property('demuxer-max-back-bytes','16MiB')
     end
+    local is_win=package.config:sub(1,1)=='\\'
+    local rt=read(path('~~/kairo-runtime.json'))
+    if type(rt)=='table' and type(rt.mpv)=='string' and rt.mpv~='' then
+        local dir=rt.mpv:gsub('[\\/][^\\/]+$','')
+        local yt=utils.join_path(dir,is_win and 'yt-dlp.exe' or 'yt-dlp')
+        if utils.file_info(yt) then
+            local opts=mp.get_property_native('script-opts') or {}
+            if opts['ytdl_hook-ytdl_path']~=yt then
+                mp.commandv('change-list','script-opts','append','ytdl_hook-ytdl_path='..yt)
+            end
+        end
+    end
 end
 ensure_flat_playlist()
 function X.online_open() set_mode('online-media');if not X.online.status then X.online_check() end end

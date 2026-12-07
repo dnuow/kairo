@@ -101,22 +101,27 @@ render=function(now,sw,sh)
     local show_load=(X.buffering==true) or (X.online_pending~=nil) or (X.loading_media and (now-X.loading_media)>=.15)
     if show_load then
         active_animation=true
-        local lw,lh=176,34
+        local lw,lh=188,36
         local lx=math.floor((W-lw)/2)
         local ly=(notice and now<notice_until) and 54 or 16
-        rect(lx-1,ly-1,lw+2,lh+2,C.black,'54',true)
-        rect(lx,ly,lw,lh,C.deep,'12',true)
-        rect(lx,ly,lw,1,C.edge,nil,true)
-        rect(lx,ly+lh-1,lw,1,C.line,nil,true)
+        rect(lx-3,ly-2,lw+6,lh+6,C.black,'68',true)
+        rect(lx-1,ly-1,lw+2,lh+2,mix(C.edge,C.jade,.30),'20',true)
+        grad(lx,ly,lw,lh,mix(C.panel,C.chrome,.32),C.deep)
+        rect(lx+1,ly+1,lw-2,1,mix(C.edge,C.pearl,.28),nil,true)
+        rect(lx,ly+lh-1,lw,1,C.black,'40',true)
         local pct=tonumber(X.buffer_pct)
-        local lbl=X.buffering and (X.language_text('バッファ中','BUFFERING')..(pct and pct>=0 and pct<100 and (' '..math.floor(pct)..'%') or '…')) or X.language_text('読込中…','LOADING…')
-        txt(lx+lw/2,ly+12,lbl,10,C.pearl,5,NUM,nil,true,true)
-        local track_x,track_y,track_w=lx+14,ly+25,lw-28
-        rect(track_x,track_y,track_w,3,C.line,nil,true)
-        local seg_w=40
-        local pos_f=(math.sin(now*5.2)+1)*.5
+        local lbl=X.buffering and (X.language_text('バッファ中','Buffering')..(pct and pct>=0 and pct<100 and ('  '..math.floor(pct)..'%') or '…')) or X.language_text('読込中…','Loading…')
+        local pulse=(math.sin(now*6)+1)*.5
+        local dot_col=mix(C.line,C.jade,.35+pulse*.65)
+        rect(lx+14,ly+11,6,6,dot_col,nil,true)
+        txt(lx+28,ly+14,lbl,11,C.pearl,4,EN,{lx+26,ly+2,lx+lw-10,ly+24},false,true)
+        local track_x,track_y,track_w=lx+14,ly+27,lw-28
+        rect(track_x,track_y,track_w,2,mix(C.line,C.deep,.35),nil,true)
+        local seg_w=46
+        local pos_f=(math.sin(now*4.4)+1)*.5
         local seg_x=track_x+math.floor((track_w-seg_w)*pos_f+.5)
-        rect(seg_x,track_y,seg_w,3,C.jade,nil,true)
+        rect(seg_x,track_y,seg_w,2,mix(C.jade,C.deep,.45),nil,true)
+        rect(seg_x+10,track_y,seg_w-20,2,C.jade,nil,true)
     end
     if perf_report then draw_perf_report() end
     X.pause_thumbs=perf~=nil or resizing or leaving
