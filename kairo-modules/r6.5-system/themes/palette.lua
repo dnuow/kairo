@@ -58,10 +58,14 @@ function X.palette_manage_rows()
     for _,name in ipairs(theme_names) do local n=name;rows[#rows+1]={title=n,sub=n==prefs.color_theme and 'Active palette' or 'Edit colors / Apply',palette=n,fn=function() X.palette_target=n;set_mode('palette') end} end
     return rows
 end
+function X.palette_apply_current()
+    local name=X.palette_target or 'Custom'
+    X.setting_apply(X.setting_specs.color_theme,name)
+    toast('Palette applied')
+end
 function X.palette_rows()
     local rows={};local name=X.palette_target or 'Custom';local colors=X.palette_colors(name)
     local labels={bg='Background',deep='Deep background',panel='Panel surface',edge='Edge',line='Divider',jade='Accent',pearl='Primary text',mute='Secondary text',lcd='Timer background',ink='Timer text',amber='Warning',chrome='Elevated surface',black='Dark contrast'}
-    rows[#rows+1]={title='Apply preset',sub=name,fn=function() X.setting_apply(X.setting_specs.color_theme,name);toast('Palette applied') end}
     for _,key in ipairs({'bg','deep','panel','edge','line','jade','pearl','mute','lcd','ink','amber','chrome','black'}) do local k=key
         rows[#rows+1]={title=labels[k],sub='Choose color or enter RGB hex',swatch=true,value=colors[k],fn=function() X.palette_begin(k,labels[k],colors[k]);X.palette_edit.target=name end}
     end

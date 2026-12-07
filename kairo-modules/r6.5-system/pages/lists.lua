@@ -285,6 +285,8 @@ function draw_list()
         X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',back,false,'nav'},{'メニュー','Menu',home,false,'nav'},{'検索','Search',X.search,false,'mode'},{'履歴消去','Clear history',function() X.history_clear_origin='history';set_mode('confirm') end,false,'danger'}})
     elseif searchable then
         X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',back,false,'nav'},{'メニュー','Menu',home,false,'nav'},{'検索','Search',X.search,false,'mode'},{'開く','Open',function() local r=data[sel];if r then r.fn() end end,false,'primary'}})
+    elseif mode=='palette' then
+        X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',back,false,'nav'},{'適用','Apply',X.palette_apply_current,false,'primary'},{'閉じる','Close',close_ui,false,'utility'}})
     else
         X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',back,false,'nav'},{'メニュー','Menu',home,false,'nav'},{'閉じる','Close',close_ui,false,'utility'}})
     end
