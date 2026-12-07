@@ -1,3 +1,12 @@
+function X.toggle_fullscreen()
+    local now=mp.get_time()
+    X.clear_images()
+    X.resize_until=math.max(X.resize_until or 0,now+.22)
+    X.active_until=math.max(X.active_until or 0,X.resize_until+.05)
+    dirty=true
+    if X.wake then X.wake('resize') end
+    mp.commandv('cycle','fullscreen')
+end
 function X.remember_settings_tab()
     local tab=cats[category] and cats[category].e
     if tab and prefs.last_settings_tab~=tab then prefs.last_settings_tab=tab;save_prefs() end

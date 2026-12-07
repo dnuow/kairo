@@ -23,7 +23,7 @@ bind('panel',function() if mode=='setting-search' then X.settings_search_focus()
 bind('back',function() if X.editing or X.dialog then return end;if perf_report then perf_report=nil;dirty=true else back() end end);bind('enter',function() if X.editing then return end;if perf_report then perf_report=nil;dirty=true else input_mode='keyboard';hover_id=nil;activate() end end)
 for _,v in ipairs({'left','right','up','down'}) do local d=v;bind(d,function() if not perf_report then move(d) end end) end
 bind('wheel-up',function() X.wheel(-1) end);bind('wheel-down',function() X.wheel(1) end)
-bind('fullscreen',function() mp.commandv('cycle','fullscreen');dirty=true end)
+bind('fullscreen',function() X.toggle_fullscreen() end)
 bind('capture',X.capture_media)
 mp.add_key_binding('Ctrl+r','record-clip',function() if not X.editing and not X.dialog and not X.settings_search_edit then X.wake();X.record_toggle() end end)
 mp.add_key_binding('l','ab-loop',function() if not X.editing and not X.dialog and not X.settings_search_edit then X.wake();X.ab_loop_toggle() end end)
@@ -90,7 +90,7 @@ function X.update_library_right_binding()
     end
 end
 mp.add_key_binding('MBTN_RIGHT','right-back',X.mouse_back)
-mp.add_key_binding(nil,'double-click',function() if mode=='clean' or mode=='panel' then mp.commandv('cycle','fullscreen') end end)
+mp.add_key_binding(nil,'double-click',function() if mode=='clean' or mode=='panel' then X.toggle_fullscreen() end end)
 mp.add_key_binding('PGUP','page-up',function() if mode=='settings' then if settings_focus=='categories' then X.settings_category(category-X.settings_capacity(),'categories') else settings_row=math.max(1,settings_row-X.settings_capacity());rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then local count=X.list_capacity();sel=math.max(1,sel-count);X.scroll_selection(math.max(1,#get_list()),count,X.list_step());dirty=true else mp.commandv('add','chapter','-1') end end)
 mp.add_key_binding('PGDWN','page-down',function() if mode=='settings' then if settings_focus=='categories' then X.settings_category(category+X.settings_capacity(),'categories') else settings_row=math.min(#cats[category].rows,settings_row+X.settings_capacity());rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then local count=X.list_capacity();sel=math.min(math.max(1,#get_list()),sel+count);X.scroll_selection(math.max(1,#get_list()),count,X.list_step());dirty=true else mp.commandv('add','chapter','1') end end)
 

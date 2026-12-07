@@ -82,8 +82,9 @@ function X.ui_icon(name,x,y,size,active,foreground)
 end
 function X.sync_icons(blocked)
     if #X.icons==0 and not next(X.icon_shown) then return end
-    local sw,sh=X.osd_w,X.osd_h;if not sw or not sh then sw,sh=mp.get_osd_size() end
+    local sw,sh=mp.get_osd_size()
     if not sw or sw<=0 or not sh or sh<=0 then return end
+    if X.osd_w and X.osd_h and (sw~=X.osd_w or sh~=X.osd_h) then blocked=true end
     local wanted={}
     if not blocked then
         for i,t in ipairs(X.icons) do

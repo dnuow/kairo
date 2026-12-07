@@ -89,7 +89,7 @@ cats={
     uin('操作音量','UI sound volume (%)','sound_volume',0,100,5,100),
     opt('最前面表示','Always on top','ontop',yn,'no'),
     opt('ウィンドウ枠','Window border','border',yn,'yes'),
-    act('全画面','Fullscreen',function() mp.commandv('cycle','fullscreen') end)}},
+    act('全画面','Fullscreen',function() X.toggle_fullscreen() end)}},
  {j='外観',e='Appearance',rows={
     uin('UI倍率','Interface scale (%)','ui_scale',80,120,5,100),
     act('カスタム配色','Color presets',function() set_mode('palette-presets') end),
