@@ -85,7 +85,7 @@ activate=function()
     elseif mode=='guide-detail' then X.guide_turn(1)
     elseif list_names[mode] then local r=get_list()[sel];if r then r.fn() end
     elseif mode=='confirm' then if sel==2 then clear_history() else back() end
-    elseif mode=='update-confirm' then if sel==2 then X.update_install() else back() end
+    elseif mode=='update-confirm' then if sel==3 then X.update_install() elseif sel==2 and X.open_release_page then X.open_release_page() else back() end
     else mp.commandv('cycle','pause') end
 end
 function move(dir)
@@ -145,7 +145,8 @@ function move(dir)
         elseif dir=='left' then b.focus='nav'
         elseif dir=='right' then activate()
         else local data=X.library_rows();sel=clamp(sel+(dir=='up' and -1 or 1),1,math.max(1,#data));X.scroll_selection(math.max(1,#get_list()),X.list_capacity(),X.list_step()) end
-    elseif mode=='confirm' or mode=='update-confirm' then sel=3-sel
+    elseif mode=='confirm' then sel=3-sel
+    elseif mode=='update-confirm' then sel=clamp((sel or 3)+(dir=='left' and -1 or dir=='right' and 1 or 0),1,3)
     elseif list_names[mode] then local a=get_list();local count=X.list_capacity();local d=({left=-count,right=count,up=-1,down=1})[dir];sel=clamp(sel+d,1,math.max(1,#a));X.scroll_selection(math.max(1,#get_list()),X.list_capacity(),X.list_step())
     elseif mode=='music' and X.music_queue_focus and (dir=='up' or dir=='down') then X.music_queue_key(dir=='up' and -1 or 1)
     elseif mode=='clean' or mode=='panel' or mode=='music' then if dir=='left' or dir=='right' then mp.commandv('seek',tostring((dir=='left' and -1 or 1)*(tonumber(prefs.seek) or 5))) else mp.commandv('add','volume',tostring((dir=='down' and -1 or 1)*(tonumber(prefs.volume_step) or 2))) end end

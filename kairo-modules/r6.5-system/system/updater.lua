@@ -27,11 +27,22 @@ local function curl_bin()
     return is_win and 'curl.exe' or 'curl'
 end
 
+local function tar_bin()
+    return is_win and 'C:\\Windows\\System32\\tar.exe' or 'tar'
+end
+
 local function temp_dir()
     if is_win then
         return os.getenv('TEMP') or os.getenv('TMP') or path('~~/kairo-cache')
     end
     return os.getenv('TMPDIR') or '/tmp'
+end
+
+local function fmt_size(bytes)
+    local n=tonumber(bytes) or 0
+    if n<=0 then return '' end
+    if n>=1048576 then return string.format('%.1f MB',n/1048576) end
+    return string.format('%d KB',math.max(1,math.floor(n/1024)))
 end
 
 local function desired_asset()
@@ -47,23 +58,70 @@ local function clean_notes(body)
     local lines={}
     for raw in (tostring(body or '')..'\n'):gmatch('(.-)\n') do
         local s=raw:gsub('\r',''):gsub('^#+%s*',''):gsub('%*%*',''):gsub('`',''):match('^%s*(.-)%s*$')
-        if s~='' and not s:match('^|') and not s:match('^```') then
+        if s~='' and not s:match('^|') and not s:match('^```') and not s:match('^tar %-xzf') and not s:match('^cd KAIRO') and not s:match('^%./install') then
             lines[#lines+1]=s
-            if #lines>=8 then break end
+            if #lines>=12 then break end
         end
     end
     return lines
 end
 
-X.updater={state='idle',latest=nil,title=nil,notes={},variant='full',asset_name=nil,asset_url=nil,page_url='https://github.com/'..repo..'/releases/latest',err=nil}
+X.updater={
+    state='idle',latest=nil,title=nil,notes={},variant='full',
+    asset_name=nil,asset_url=nil,asset_size=0,is_patch=false,
+    downloaded=0,progress=0,
+    page_url='https://github.com/'..repo..'/releases/latest',err=nil
+}
+
+local prog_timer=nil
+local function stop_progress()
+    if prog_timer then prog_timer:kill();prog_timer=nil end
+end
+
+local function start_progress(file_path,total_size)
+    stop_progress()
+    X.updater.downloaded=0;X.updater.progress=0
+    prog_timer=mp.add_periodic_timer(0.2,function()
+        local u=X.updater
+        if u.state~='downloading' then stop_progress();return end
+        local info=utils.file_info(file_path)
+        if info and info.size then
+            u.downloaded=info.size
+            if total_size and total_size>0 then
+                u.progress=clamp(info.size/total_size,0,1)
+            end
+            dirty=true
+        end
+    end)
+end
+
+local function open_release_page()
+    local url=X.updater.page_url
+    local args=is_win and {'rundll32.exe','url.dll,FileProtocolHandler',url} or {'xdg-open',url}
+    mp.command_native_async({name='subprocess',args=args,playback_only=false},function() end)
+    toast(label('リリースページを開きました','Opened GitHub release page'))
+end
+X.open_release_page=open_release_page
+
+local function relaunch_kairo()
+    local rt=read(path('~~/kairo-runtime.json'))
+    local mpv_bin=type(rt)=='table' and type(rt.mpv)=='string' and rt.mpv~='' and rt.mpv or (is_win and 'mpv.exe' or 'mpv')
+    mp.command_native_async({name='subprocess',args={mpv_bin},detach=true,playback_only=false},function() end)
+    mp.add_timeout(0.35,function() mp.commandv('quit') end)
+end
 
 function X.update_status_text()
     local u=X.updater
     if u.state=='checking' then return label('確認中…','Checking…') end
-    if u.state=='downloading' then return label('ダウンロード中…','Downloading…') end
+    if u.state=='downloading' then
+        if u.asset_size>0 then
+            return string.format('%s %d%%',label('ダウンロード中','Downloading'),math.floor((u.progress or 0)*100))
+        end
+        return label('ダウンロード中…','Downloading…')
+    end
     if u.state=='installing' then return label('更新を適用中…','Installing…') end
     if u.state=='available' and u.latest then return label(u.latest..' へ更新','Update to '..u.latest) end
-    if u.state=='updated' and u.latest then return label('更新完了（再起動）','Updated ('..u.latest..')') end
+    if u.state=='updated' and u.latest then return label('再起動して適用','Restart to finish ('..u.latest..')') end
     if u.state=='uptodate' then return label('最新 ('..KAIRO_VERSION..')','Up to date') end
     if u.state=='error' then return label('確認失敗','Check failed') end
     return label('今すぐ確認','Check now')
@@ -93,110 +151,180 @@ function X.update_check(manual)
         u.page_url=type(data.html_url)=='string' and data.html_url or u.page_url
         local want,variant=desired_asset()
         local fallback=is_win and 'KAIRO-Setup.exe' or 'KAIRO-Linux.tar.gz'
-        local asset_url,fallback_url=nil,nil
+        local patch_url,patch_size=nil,0
+        local asset_url,asset_size=nil,0
+        local fallback_url,fallback_size=nil,0
         if type(data.assets)=='table' then
             for _,a in ipairs(data.assets) do
                 if type(a)=='table' and type(a.browser_download_url)=='string' then
-                    if a.name==want then asset_url=a.browser_download_url end
-                    if a.name==fallback then fallback_url=a.browser_download_url end
+                    local sz=tonumber(a.size) or 0
+                    if a.name=='KAIRO-Patch.tar.gz' then patch_url=a.browser_download_url;patch_size=sz end
+                    if a.name==want then asset_url=a.browser_download_url;asset_size=sz end
+                    if a.name==fallback then fallback_url=a.browser_download_url;fallback_size=sz end
                 end
             end
         end
         u.variant=variant
-        u.asset_name=asset_url and want or fallback
+        if patch_url then
+            u.is_patch=true;u.asset_name='KAIRO-Patch.tar.gz';u.asset_url=patch_url;u.asset_size=patch_size
+        elseif asset_url then
+            u.is_patch=false;u.asset_name=want;u.asset_url=asset_url;u.asset_size=asset_size
+        else
+            u.is_patch=false;u.asset_name=fallback;u.asset_url=fallback_url;u.asset_size=fallback_size
+        end
         if is_newer(data.tag_name,KAIRO_VERSION) then
             u.state='available'
             u.latest=data.tag_name
             u.title=type(data.name)=='string' and data.name~='' and data.name or ('KAIRO '..data.tag_name)
             u.notes=clean_notes(data.body)
-            u.asset_url=asset_url or fallback_url
-            toast(label('新しいバージョンがあります: '..data.tag_name..'（設定 → 情報）','Update available: '..data.tag_name..' (Settings -> System)'))
+            toast(label('新しいバージョンがあります: '..data.tag_name,'Update available: '..data.tag_name))
         else
             u.state='uptodate'
             u.latest=data.tag_name
-            u.title=nil
-            u.notes={}
-            u.asset_url=nil
+            u.title=nil;u.notes={};u.asset_url=nil;u.asset_size=0;u.is_patch=false
             if manual then toast(label('KAIRO は最新です ('..KAIRO_VERSION..')','KAIRO is up to date ('..KAIRO_VERSION..')')) end
         end
         if X.invalidate then X.invalidate() end
     end)
 end
 
+local function apply_patch(tar_path,tag)
+    local u=X.updater
+    local cfg_dir=path('~~/'):gsub('[\\/]+$','')
+    if is_win then cfg_dir=cfg_dir:gsub('/','\\') end
+    u.state='installing';dirty=true
+    local args={tar_bin(),'-xzf',tar_path,'-C',cfg_dir}
+    mp.command_native_async({name='subprocess',args=args,capture_stderr=true,playback_only=false},function(ok,res)
+        os.remove(tar_path)
+        if not ok or not res or res.status~=0 then
+            u.state='available'
+            toast(label('パッチの適用に失敗しました','Patch install failed'))
+            dirty=true
+            return
+        end
+        local rt=read(path('~~/kairo-runtime.json'))
+        if type(rt)=='table' then
+            rt.version=tostring(tag):gsub('^v','')
+            write(path('~~/kairo-runtime.json'),rt)
+        end
+        u.state='updated'
+        toast(label('更新が完了しました — 再起動しています…','Updated to '..tostring(tag)..' — restarting…'))
+        dirty=true
+        mp.add_timeout(0.8,relaunch_kairo)
+    end)
+end
+
 function X.update_install()
     local u=X.updater
+    if u.state=='updated' then relaunch_kairo();return end
     if u.state=='downloading' or u.state=='installing' then return end
-    if mode=='update-confirm' then back() end
-    if not u.asset_url then
-        local open_args=is_win and {'cmd','/c','start','',u.page_url} or {'xdg-open',u.page_url}
-        mp.command_native_async({name='subprocess',args=open_args,playback_only=false},function() end)
-        toast(label('リリースページを開きました','Opened GitHub release page'))
+    if not u.asset_url then open_release_page();return end
+    u.state='downloading';u.downloaded=0;u.progress=0
+    toast(label('更新をダウンロードしています…','Downloading update '..(u.latest or '')..'…'))
+    dirty=true
+    local tag=(u.latest or 'latest'):gsub('[^%w%._%-]','')
+    if u.is_patch then
+        local dst=utils.join_path(temp_dir(),'KAIRO-Patch-'..tag..'.tar.gz')
+        os.remove(dst)
+        start_progress(dst,u.asset_size)
+        local args={curl_bin(),'-fsSL','--retry','2','-o',dst,u.asset_url}
+        mp.command_native_async({name='subprocess',args=args,capture_stderr=true,playback_only=false},function(ok,res)
+            stop_progress()
+            if not ok or not res or res.status~=0 or not utils.file_info(dst) then
+                os.remove(dst);u.state='available'
+                toast(label('ダウンロードに失敗しました','Update download failed'))
+                dirty=true;return
+            end
+            u.progress=1;apply_patch(dst,u.latest or tag)
+        end)
         return
     end
-    u.state='downloading'
-    toast(label('更新をダウンロードしています…','Downloading update '..(u.latest or '')..'…'))
-    if X.invalidate then X.invalidate() end
-    local tag=(u.latest or 'latest'):gsub('[^%w%._%-]','')
     if is_win then
         local stem=(u.asset_name or 'KAIRO-Setup.exe'):gsub('%.exe$','')
         local dst=utils.join_path(temp_dir(),stem..'-'..tag..'.exe')
+        os.remove(dst)
+        start_progress(dst,u.asset_size)
         local args={curl_bin(),'-fsSL','--retry','2','-o',dst,u.asset_url}
         mp.command_native_async({name='subprocess',args=args,capture_stderr=true,playback_only=false},function(ok,res)
+            stop_progress()
             if not ok or not res or res.status~=0 or not utils.file_info(dst) then
-                u.state='available'
+                os.remove(dst);u.state='available'
                 toast(label('ダウンロードに失敗しました','Update download failed'))
-                if X.invalidate then X.invalidate() end
-                return
+                dirty=true;return
             end
-            u.state='installing'
+            u.progress=1;u.state='installing'
             toast(label('インストーラーを起動しています…','Launching KAIRO updater…'))
-            if X.invalidate then X.invalidate() end
-            mp.command_native_async({name='subprocess',args={dst,'/CLOSEAPPLICATIONS','/RESTARTAPPLICATIONS'},detach=true,playback_only=false},function() end)
+            dirty=true
+            mp.command_native_async({name='subprocess',args={dst,'/SILENT','/CLOSEAPPLICATIONS','/RESTARTAPPLICATIONS'},detach=true,playback_only=false},function() end)
         end)
     else
         local tar_path=utils.join_path(temp_dir(),'KAIRO-Linux-'..tag..'.tar.gz')
         local ext_dir=utils.join_path(temp_dir(),'kairo-update-'..tag)
+        os.remove(tar_path)
+        start_progress(tar_path,u.asset_size)
         local cmd='set -e; curl -fsSL --retry 2 -o "$1" "$2"; rm -rf "$3"; mkdir -p "$3"; tar -xzf "$1" -C "$3"; bash "$3/KAIRO-Linux/install.sh"; rm -rf "$1" "$3"'
         mp.command_native_async({name='subprocess',args={'bash','-c',cmd,'_',tar_path,u.asset_url,ext_dir},capture_stdout=true,capture_stderr=true,playback_only=false},function(ok,res)
+            stop_progress()
             if not ok or not res or res.status~=0 then
                 u.state='available'
                 toast(label('更新の適用に失敗しました','Update install failed'))
-                if X.invalidate then X.invalidate() end
-                return
+                dirty=true;return
             end
             u.state='updated'
-            toast(label('更新が完了しました（再起動してください）','Updated to '..(u.latest or 'latest')..' — restart KAIRO'))
-            if X.invalidate then X.invalidate() end
+            toast(label('更新が完了しました — 再起動しています…','Updated to '..(u.latest or 'latest')..' — restarting…'))
+            dirty=true
+            mp.add_timeout(0.8,relaunch_kairo)
         end)
     end
 end
 
 function X.draw_update_confirm()
     local u=X.updater
-    local w,h=math.min(680,W-24),math.min(360,H-24)
+    local w,h=math.min(700,W-24),math.min(410,H-24)
     local x,y=frame(w,h,'ソフトウェア更新','UPDATE AVAILABLE')
-    local clip={x+20,y+52,x+w-20,y+h-56}
+    local clip={x+20,y+52,x+w-20,y+h-60}
     txt(x+20,y+60,u.title or ('KAIRO '..(u.latest or '')),16,C.pearl,7,EN,clip,true)
-    local sub=KAIRO_VERSION..'  ->  '..(u.latest or '')..(u.asset_name and ('   •   '..u.asset_name) or '')
+    local sz=fmt_size(u.asset_size)
+    local kind_tag=u.is_patch and label('高速パッチ','Instant patch') or (u.asset_name or '')
+    local sub=KAIRO_VERSION..'  ->  '..(u.latest or '')..(kind_tag~='' and ('   •   '..kind_tag) or '')..(sz~='' and (' ('..sz..')') or '')
     txt(x+20,y+84,sub,11,C.jade,7,NUM,clip)
     rect(x+20,y+106,w-40,1,C.line)
+    local body_bottom=(u.state=='downloading' or u.state=='installing' or u.state=='updated') and (y+h-92) or (y+h-56)
     local ly=y+116
     local notes=u.notes or {}
     if #notes==0 then
         txt(x+20,ly,label('新しいリリースをインストールしますか？','Download and install this release?'),12,C.mute,7,EN,clip)
     else
         for _,line in ipairs(notes) do
-            if ly+18<=y+h-58 then
-                txt(x+20,ly,line,11,C.pearl,7,EN,{x+20,ly,x+w-20,ly+19},false,true)
-                ly=ly+20
+            local wrapped=X.wrap_readable and X.wrap_readable(line,w-44,11,EN,false) or {line}
+            for _,wl in ipairs(wrapped) do
+                if ly+17<=body_bottom then
+                    txt(x+20,ly,wl,11,C.pearl,7,EN,{x+20,ly,x+w-20,ly+18},false,true)
+                    ly=ly+18
+                end
             end
         end
     end
-    soft(x+8,y+h-43,w-16,{{'取消','Cancel',back,sel==1},{'更新','Download & Install',X.update_install,sel==2}})
+    if u.state=='downloading' or u.state=='installing' or u.state=='updated' then
+        local py=y+h-84;local pw=w-40
+        local pct=u.state=='downloading' and (u.progress or 0) or 1
+        local status_txt=u.state=='downloading' and (label('ダウンロード中… ','Downloading… ')..string.format('%d%%',math.floor(pct*100))..(u.asset_size>0 and ('  ('..fmt_size(u.downloaded)..' / '..fmt_size(u.asset_size)..')') or '')) or (u.state=='installing' and label('更新を適用中…','Installing update…') or label('更新が完了しました','Update installed — ready to restart'))
+        txt(x+20,py,status_txt,10,C.jade,7,NUM,{x+20,py,x+w-20,py+16})
+        rect(x+20,py+19,pw,6,C.deep);rect(x+20,py+19,pw,1,C.line)
+        rect(x+20,py+19,math.floor(pw*clamp(pct,0,1)),6,C.jade)
+    end
+    local primary_j=u.state=='updated' and '再起動' or (u.state=='downloading' or u.state=='installing') and '処理中' or '今すぐ更新'
+    local primary_e=u.state=='updated' and 'Restart now' or (u.state=='downloading' or u.state=='installing') and 'Updating…' or 'Update now'
+    soft(x+8,y+h-43,w-16,{
+        {'閉じる','Later',back,sel==1},
+        {'GitHub','Open on GitHub',open_release_page,sel==2},
+        {primary_j,primary_e,X.update_install,sel==3}
+    })
 end
 
 function X.update_action()
-    if X.updater.state=='available' then
+    local st=X.updater.state
+    if st=='available' or st=='downloading' or st=='installing' or st=='updated' then
         set_mode('update-confirm')
     else
         X.update_check(true)

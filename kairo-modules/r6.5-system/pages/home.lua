@@ -136,7 +136,20 @@ local function draw_home_matrix()
     button('library',rx+8,ry+rh-38,rw-16,31,'履歴一覧','View history',function() set_mode('history') end,false,nil,1)
     local info=sel
     if input_mode=='mouse' then info=tonumber((hover_id or ''):match('^tile(%d+)$')) or sel end
-    txt(x+16,y+h-72,menu[info] and menu[info][4] or '',12,C.mute,7,EN,{x+14,y+h-78,x+left,y+h-50})
+    local u=X.updater
+    local show_upd=u and (u.state=='available' or u.state=='downloading' or u.state=='installing' or u.state=='updated')
+    local info_right=show_upd and (x+w-200) or (x+left)
+    txt(x+16,y+h-72,menu[info] and menu[info][4] or '',12,C.mute,7,EN,{x+14,y+h-78,info_right,y+h-50})
+    if show_upd then
+        local bw,bh=176,22;local bx,by=x+w-16-bw,y+h-75
+        local uhot=hover_id=='home-update'
+        local ucol=u.state=='updated' and C.jade or C.amber
+        rect(bx,by,bw,bh,uhot and mix(C.deep,ucol,.26) or C.deep)
+        rect(bx,by,bw,1,ucol);rect(bx,by+bh-1,bw,1,ucol);rect(bx,by,1,bh,ucol);rect(bx+bw-1,by,1,bh,ucol)
+        local utxt=u.state=='available' and (X.ui_text('Update')..' '..tostring(u.latest or '')) or X.update_status_text()
+        txt(bx+bw/2,by+bh/2,utxt,10,uhot and C.pearl or ucol,5,NUM,{bx+4,by,bx+bw-4,by+bh},true,true)
+        hit('home-update',bx,by,bw,bh,function() set_mode('update-confirm');sel=3 end)
+    end
     home_footer(x+10,y+h-44,w-20)
 end
 
