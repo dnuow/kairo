@@ -35,6 +35,7 @@ function X.mouse_back()
     if mode=='music' then X.music_back();return end
     if mode=='clean' and X.music_visualizer_full then X.music_visualizer_full=nil;set_mode('music');return end
     if mode=='clean' then set_mode('home')
+    elseif mode=='home' and idle() then return
     else back() end
 end
 
