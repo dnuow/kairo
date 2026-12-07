@@ -294,9 +294,25 @@ function X.online_update()
         end
     end)
 end
+local function ensure_flat_playlist()
+    local cur=mp.get_property_native('ytdl-raw-options') or {}
+    if cur['flat-playlist']==nil then
+        mp.commandv('change-list','ytdl-raw-options','append','flat-playlist=')
+    end
+    local lo=gp('stream-lavf-o','')
+    if lo=='' or not lo:find('reconnect=1',1,true) then
+        mp.set_property('stream-lavf-o','reconnect=1,reconnect_streamed=1,reconnect_delay_max=5')
+    end
+    if (tonumber(mp.get_property_number('demuxer-max-bytes',0)) or 0)<67108864 then
+        mp.set_property('demuxer-max-bytes','64MiB')
+        mp.set_property('demuxer-max-back-bytes','16MiB')
+    end
+end
+ensure_flat_playlist()
 function X.online_open() set_mode('online-media');if not X.online.status then X.online_check() end end
 function X.online_load(p,append)
     if not is_url(p) or #p>4096 or p:find('[%c]') then toast(label('HTTP または HTTPS の URL を入力','Enter a valid HTTP or HTTPS URL'));return false end
+    ensure_flat_playlist()
     if X.online_original_format==nil then X.online_original_format=gp('ytdl-format','') end
     local f=format_choice();if f[2] then mp.set_property('ytdl-format',f[2]) elseif X.online_original_format~=nil then mp.set_property('ytdl-format',X.online_original_format) end
     if not append then X.return_library=false;update_current();save_history();pending=nil;X.online_pending=p end

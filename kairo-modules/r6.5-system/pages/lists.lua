@@ -53,7 +53,7 @@ function get_list()
     elseif mode=='library' or mode=='series' then return X.library_rows()
     elseif mode=='subtitles' or mode=='secondary' then return X.subtitle_rows(mode=='secondary')
     elseif mode=='history' then for _,v in ipairs(history) do if X.match((v.title or '')..' '..v.path) then a[#a+1]={title=v.title or v.path,sub=(v.web or v.path:match('^https?://')) and (X.language_text('ウェブ','Web')..'  /  '..(v.date or '')) or (v.date or ''),value=clock(v.pos)..' / '..clock(v.duration),progress=clamp((tonumber(v.pos) or 0)/math.max(1,tonumber(v.duration) or 0),0,1),thumb=not (v.web or v.path:match('^https?://')) and v or nil,history_item=v,fn=function() recent(v) end} end end
-    elseif mode=='playlist' then for i,v in ipairs(mp.get_property_native('playlist') or {}) do local n=i-1; a[#a+1]={title=v.title or v.filename,sub=v.current and 'Now playing' or '',value=string.format('%02d',i),playlist_index=n,fn=function() mp.set_property_number('playlist-pos',n); close_ui() end} end
+    elseif mode=='playlist' then for i,v in ipairs(mp.get_property_native('playlist') or {}) do if X.match((v.title or '')..' '..(v.filename or '')) then local n=i-1; a[#a+1]={title=v.title or v.filename,sub=v.current and 'Now playing' or '',value=string.format('%02d',i),playlist_index=n,fn=function() mp.set_property_number('playlist-pos',n); close_ui() end} end end
     elseif mode=='chapters' then for i,v in ipairs(mp.get_property_native('chapter-list') or {}) do local n=i-1; a[#a+1]={title=v.title or 'Chapter '..i,sub='Chapter',value=clock(v.time),fn=function() mp.set_property_number('chapter',n);if not X.return_to_playback_panel() then close_ui() end end} end
     elseif mode=='devices' then for _,v in ipairs(mp.get_property_native('audio-device-list') or {}) do local n=v.name; a[#a+1]={title=v.description or n,sub=n,value=gp('audio-device')==n and 'SELECTED' or '',fn=function() if setopt('audio-device',n) then stored['audio-device']=n;save_prefs() end;dirty=true end} end end
     return a
@@ -335,7 +335,7 @@ function draw_list()
         end
     end end
     X.scrollbar('scroll-list',x+w-9,y+top,h-72-top,#data,count,offset,function(value) offset=value;sel=clamp(sel,offset+1,math.max(offset+1,math.min(#data,offset+count))) end)
-    local searchable=mode=='favorites' or mode=='series' or mode=='history' or mode=='setting-values'
+    local searchable=mode=='favorites' or mode=='series' or mode=='history' or mode=='playlist' or mode=='setting-values'
     txt(x+14,y+h-61,list_position(#data,count)..(mode=='series' and ('   ·   '..tostring(X.group or '')) or '')..(searchable and ('   ·   '..(X.query~='' and ('Filter: '..X.query) or ('Ctrl+K: '..X.ui_text('Search')))) or ''),10,C.mute,7,NUM,{x+12,y+h-64,x+w-12,y+h-46})
     if mode=='global-search' then
         X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',back,false,'nav'},{'消去','Clear',function() X.global_query='';X.global_results={};sel=1;offset=0;X.invalidate() end,false,'utility'},{'検索語入力','Search',X.global_search_prompt,false,'primary'}})
@@ -344,7 +344,7 @@ function draw_list()
     elseif mode=='history' then
         X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',function() if X.history_remove_mode then X.history_remove_mode=nil;dirty=true else back() end end,false,'nav'},{'検索','Search',X.search,false,'mode'},{'削除',X.history_remove_mode and 'Done removing' or 'Remove',function() X.history_remove_mode=not X.history_remove_mode;if X.history_remove_mode then toast(X.language_text('削除する項目をクリックしてください','Click an item to remove it from history')) end;dirty=true end,X.history_remove_mode==true,X.history_remove_mode and 'danger' or 'utility'},{'履歴消去','Clear history',function() X.history_remove_mode=nil;X.history_clear_origin='history';set_mode('confirm') end,false,'danger'}})
     elseif mode=='playlist' then
-        X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',function() if X.playlist_remove_mode then X.playlist_remove_mode=nil;dirty=true else back() end end,false,'nav'},{'削除',X.playlist_remove_mode and 'Done removing' or 'Remove',function() X.playlist_remove_mode=not X.playlist_remove_mode;if X.playlist_remove_mode then toast(X.language_text('削除する項目をクリックしてください','Click an item to remove it from playlist')) end;dirty=true end,X.playlist_remove_mode==true,X.playlist_remove_mode and 'danger' or 'utility'},{'全消去','Clear playlist',X.playlist_clear,false,'danger'},{'閉じる','Close',close_ui,false,'utility'}})
+        X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',function() if X.playlist_remove_mode then X.playlist_remove_mode=nil;dirty=true else back() end end,false,'nav'},{'検索','Search',X.search,false,'mode'},{'削除',X.playlist_remove_mode and 'Done removing' or 'Remove',function() X.playlist_remove_mode=not X.playlist_remove_mode;if X.playlist_remove_mode then toast(X.language_text('削除する項目をクリックしてください','Click an item to remove it from playlist')) end;dirty=true end,X.playlist_remove_mode==true,X.playlist_remove_mode and 'danger' or 'utility'},{'全消去','Clear playlist',X.playlist_clear,false,'danger'}})
     elseif searchable then
         X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',back,false,'nav'},{'メニュー','Menu',home,false,'nav'},{'検索','Search',X.search,false,'mode'},{'開く','Open',function() local r=data[sel];if r then r.fn() end end,false,'primary'}})
     elseif mode=='palette' then

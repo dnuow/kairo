@@ -190,7 +190,7 @@ function X.search()
     if mode=='settings' or mode=='setting-search' then X.begin_settings_search();return end
     if X.editing or X.dialog then return end
     local origin=mode
-    local filter=origin=='library' or origin=='history' or origin=='series' or origin=='file-browser' or origin=='favorites'
+    local filter=origin=='library' or origin=='history' or origin=='series' or origin=='file-browser' or origin=='favorites' or origin=='playlist' or origin=='music'
     if not filter and origin~='home' and not list_names[origin] then
         toast(X.ui_text('Search')..' / '..X.ui_text('No items available'));return
     end
@@ -198,7 +198,7 @@ function X.search()
         if mode~=origin then return end
         local q=text:match('^%s*(.-)%s*$'):lower()
         local function matches(value) return tostring(value or ''):lower():find(q,1,true)~=nil end
-        if filter then X.query=text;offset=0;sel=1
+        if filter then X.query=text;offset=0;sel=1;if origin=='music' then X.music_queue_offset=0;X.music_queue_cache=nil end
         elseif q=='' then return
         else
             local rows=mode=='home' and menu or get_list()
