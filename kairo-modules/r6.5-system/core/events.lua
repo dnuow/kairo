@@ -1,11 +1,13 @@
 function X.toggle_fullscreen()
     local now=mp.get_time()
     X.clear_images()
-    X.resize_until=math.max(X.resize_until or 0,now+.22)
+    X.resize_until=math.max(X.resize_until or 0,now+.28)
     X.active_until=math.max(X.active_until or 0,X.resize_until+.05)
     dirty=true
     if X.wake then X.wake('resize') end
-    mp.commandv('cycle','fullscreen')
+    mp.add_timeout(.025,function()
+        if not X.quitting then mp.commandv('cycle','fullscreen') end
+    end)
 end
 function X.remember_settings_tab()
     local tab=cats[category] and cats[category].e
@@ -55,7 +57,7 @@ mp.observe_property('osd-dimensions','native',function()
     render(now,w,h)
     if X.wake then X.wake('resize') end
 end)
-for _,key in ipairs({'pause','volume','speed','mute','fullscreen','sub-delay','audio-delay'}) do mp.observe_property(key,'native',function(k,v) if k=='pause' or k=='speed' then X.timeline_anchor=nil;X.timeline_visual=nil elseif k=='fullscreen' then local now=mp.get_time();X.clear_images();X.resize_until=math.max(X.resize_until or 0,now+.22);X.active_until=math.max(X.active_until or 0,X.resize_until+.05) end;X.osd_observe(k,v);dirty=true;if X.wake then X.wake(k=='fullscreen' and 'resize' or 'background') end end) end
+for _,key in ipairs({'pause','volume','speed','mute','fullscreen','window-maximized','sub-delay','audio-delay'}) do mp.observe_property(key,'native',function(k,v) if k=='pause' or k=='speed' then X.timeline_anchor=nil;X.timeline_visual=nil elseif k=='fullscreen' or k=='window-maximized' then local now=mp.get_time();X.clear_images();X.resize_until=math.max(X.resize_until or 0,now+.25);X.active_until=math.max(X.active_until or 0,X.resize_until+.05) end;if k~='window-maximized' then X.osd_observe(k,v) end;dirty=true;if X.wake then X.wake((k=='fullscreen' or k=='window-maximized') and 'resize' or 'background') end end) end
 
 mp.register_event('seek',function() X.timeline_anchor=nil;X.timeline_visual=nil;if X.media_loaded and mp.get_time()>=(X.osd_ready_at or 0) then X.osd_seek_pending=true end end)
 mp.register_event('playback-restart',function() if X.osd_seek_pending then X.osd_seek_pending=nil;if not X.drag and not (X.osd_event and X.osd_event.kind=='Chapter' and X.osd_event.expires>mp.get_time()) then local pos=gn('time-pos',0);local duration=gn('duration',0);X.osd_emit('再生位置','Seek',clock(pos),duration>0 and clamp(pos/duration,0,1) or nil) end end end)
