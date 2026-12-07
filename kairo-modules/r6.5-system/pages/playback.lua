@@ -122,11 +122,12 @@ draw_panel=function()
     local header_h=X.playback_header_height()
     X.playback_surface(0,0,W,header_h,C.panel,C.deep,opacity)
     rect(0,header_h-1,W,1,C.edge,X.alpha(opacity))
-    local bw=math.min(78,math.max(52,math.floor((W-95)/3)));local bx=W-8-3*bw-12
+    local bw=math.min(78,math.max(52,math.floor((W-110)/4)));local bx=W-8-4*bw-18
     txt(14,header_h/2,gp('media-title','KAIRO'),15,C.pearl,4,'KAIRO_MEDIA',{12,0,bx-8,header_h},false,true,opacity<60 and C.black or nil)
-    header_button('panel-bookmarks',bx,4,bw,header_h-8,'しおり','Bookmarks',X.bookmark_open)
-    header_button('panel-settings',bx+bw+6,4,bw,header_h-8,'設定','Settings',function() set_mode('settings') end)
-    header_button('panel-top-menu',bx+2*(bw+6),4,bw,header_h-8,'メニュー','Menu',home)
+    header_button('panel-playlist',bx,4,bw,header_h-8,'再生一覧','Playlist',function() set_mode('playlist') end)
+    header_button('panel-bookmarks',bx+bw+6,4,bw,header_h-8,'しおり','Bookmarks',X.bookmark_open)
+    header_button('panel-settings',bx+2*(bw+6),4,bw,header_h-8,'設定','Settings',function() set_mode('settings') end)
+    header_button('panel-top-menu',bx+3*(bw+6),4,bw,header_h-8,'メニュー','Menu',home)
     shift=old_shift
     if show then
         X.playback_backing(y,h,9,y+8,lw,lh,opacity)
