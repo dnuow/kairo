@@ -90,7 +90,18 @@ function X.update_library_right_binding()
     end
 end
 mp.add_key_binding('MBTN_RIGHT','right-back',X.mouse_back)
-mp.add_key_binding(nil,'double-click',function() if mode=='clean' or mode=='panel' then X.toggle_fullscreen() end end)
+mp.add_key_binding(nil,'double-click',function()
+    if mode~='clean' and mode~='panel' then return end
+    if mode=='panel' then
+        local p=mp.get_property_native('mouse-pos');local sw,sh=mp.get_osd_size()
+        if p and p.x and p.y and sw and sh and sw>0 and sh>0 then
+            local x,y=p.x*W/sw,p.y*H/sh
+            if X.playback_pointer_zone and X.playback_pointer_zone(x,y) then return end
+            for _,b in ipairs(hits) do if contains(b,x,y) then return end end
+        end
+    end
+    X.toggle_fullscreen()
+end)
 mp.add_key_binding('PGUP','page-up',function() if mode=='settings' then if settings_focus=='categories' then X.settings_category(category-X.settings_capacity(),'categories') else settings_row=math.max(1,settings_row-X.settings_capacity());rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then local count=X.list_capacity();sel=math.max(1,sel-count);X.scroll_selection(math.max(1,#get_list()),count,X.list_step());dirty=true else mp.commandv('add','chapter','-1') end end)
 mp.add_key_binding('PGDWN','page-down',function() if mode=='settings' then if settings_focus=='categories' then X.settings_category(category+X.settings_capacity(),'categories') else settings_row=math.min(#cats[category].rows,settings_row+X.settings_capacity());rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then local count=X.list_capacity();sel=math.min(math.max(1,#get_list()),sel+count);X.scroll_selection(math.max(1,#get_list()),count,X.list_step());dirty=true else mp.commandv('add','chapter','1') end end)
 
