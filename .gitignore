@@ -1,0 +1,17 @@
+kairo-library.json
+kairo-history.json
+kairo-preferences.json
+kairo-progress.json
+kairo-bookmarks.json
+kairo-online.json
+kairo-lyrics-cache.json
+kairo-preview-seeks.json
+kairo-cache-index.json
+kairo-runtime.json
+*.bak
+*.tmp
+*.log
+kairo-cache/
+screenshots/
+kairo-update-backups/
+KAIRO-Setup.exe

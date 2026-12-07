@@ -1,0 +1,351 @@
+X.nav={{'All media','all'},{'Series','series'},{'Movies','movies'},{'Music','music'},{'Favorites','favorites'},{'Continue watching','progress'},{'Folders','folders'},{'Artists','artists'},{'Albums','albums'},{'Recently added','added'},{'Search','search'},{'Manage library','manage'}}
+X.nav_offset=0
+for _,key in ipairs({'added','overrides','artwork','media'}) do if type(X.library[key])~='table' then X.library[key]={} end end
+function X.ensure_library()
+    for _,key in ipairs({'roots','files','favorites','progress','added','overrides','artwork','media'}) do if type(X.library[key])~='table' then X.library[key]={} end end
+end
+function X.nav_index(view)
+    for i,v in ipairs(X.nav) do if v[2]==view then return i end end
+    return 1
+end
+function X.coverflow_view()
+    local v=X.browser.view
+    return prefs.library_layout=='Cover flow' and v~='manage' and v~='remove' and v~='root'
+end
+function X.card_view()
+    local v=X.browser.view
+    return prefs.library_layout=='Cards' and v~='manage' and v~='remove' and v~='root'
+end
+local audio_extensions={mp3=true,flac=true,wav=true,m4a=true,ogg=true,opus=true,aac=true,wma=true,aiff=true,alac=true}
+function X.media_kind(p,key)
+    key=key or X.key(p)
+    local o=X.library.overrides[key]
+    if o and o.kind and o.kind~='Auto' then return o.kind end
+    local ext=p:lower():match('%.([^%.\\/]+)$') or ''
+    if audio_extensions[ext] then return 'Music' end
+    local _,ep=X.metadata(p,key)
+    local folder=X.basename(X.dirname(p))
+    return (ep or (o and o.series and o.series~='') or folder:match('^[Ss]eason%s*%d+') or folder:match('^[Ss]%d+$')) and 'Series' or 'Movies'
+end
+function X.metadata(p,key)
+    local o=X.library.overrides[key or X.key(p)]
+    local title=(o and o.title) or X.title(p);local group,ep=X.series(p,title)
+    local season=tonumber(title:match('[Ss](%d+)[Ee]%d+'))
+    local dir=X.dirname(p);local folder=X.basename(dir)
+    local ds=folder:match('^[Ss]eason%s*(%d+)') or folder:match('^[Ss](%d+)$') or folder:match('シーズン%s*(%d+)')
+    if ds then season=season or tonumber(ds);if not ep then group=X.basename(X.dirname(dir)) end end
+    return (o and o.series and o.series~='') and o.series or group,tonumber(o and o.episode) or ep,tonumber(o and o.season) or season or 1
+end
+function X.tags(p,key)
+    if not key then X.ensure_library();key=X.key(p) end
+    local rec=X.records_by_key and X.records_by_key[key]
+    if rec and X.records_rev==(X.index_rev or 0) then
+        return {title=rec.title,artist=rec.artist,album=rec.album,year=rec.year,track=rec.track}
+    end
+    local m=X.library.media[key] or {}
+    local o=X.library.overrides[key] or {}
+    return {
+        title=o.title and o.title~='' and o.title or m.title or X.title(p),
+        artist=o.artist and o.artist~='' and o.artist or m.artist or 'Unknown artist',
+        album=o.album and o.album~='' and o.album or m.album or X.basename(X.dirname(p)),
+        year=o.year or m.year or '',
+        track=tonumber(o.track) or tonumber(m.track) or 0
+    }
+end
+function X.remember_tags()
+    local p=gp('path');if not p or p:match('^%a[%w+.-]*://') then return end
+    p=absolute(p)
+    local raw=mp.get_property_native('metadata') or {};local tags={}
+    for k,v in pairs(raw) do tags[tostring(k):lower()]=v end
+    local artist=tags.artist or tags.album_artist or tags.albumartist
+    if type(artist)=='table' then artist=table.concat(artist,', ') end
+    local key=X.key(p)
+    local cached=X.library.media[key] or {}
+    for k,v in pairs({title=tags.title,artist=artist,album=tags.album,year=tags.date or tags.year,track=tonumber(tostring(tags.track or ''):match('^%d+'))}) do if v and v~='' then cached[k]=v end end
+    if X.audio_file() then local has_art=false;for _,track in ipairs(mp.get_property_native('track-list') or {}) do if track.type=='video' and (track.image or track.albumart) then has_art=true end end;cached.has_art=has_art end
+    X.library.media[key]=cached
+    if not X.library.added[key] then X.library.added[key]=os.time() end
+    X.save_library();X.invalidate()
+end
+function X.filter_cycle()
+    local values={'All','Video','Music','Unwatched','In progress','Watched'}
+    local index=1;for i,v in ipairs(values) do if v==prefs.library_filter then index=i end end
+    prefs.library_filter=values[index%#values+1];sel=1;offset=0;save_prefs();X.invalidate()
+end
+
+function X.index_records()
+    X.ensure_library()
+    local rev=X.index_rev or 0
+    local files=X.library.files
+    if X.records and X.records_rev==rev and X.records_count==#files then
+        return X.records
+    end
+    local records,by_key,seen={},{},{}
+    local media_map=X.library.media
+    local over_map=X.library.overrides
+    local added_map=X.library.added
+    for i=1,#files do
+        local p=files[i]
+        if type(p)=='string' then
+            local norm=p:gsub('\\','/'):gsub('/+$','')
+            local key=norm:lower()
+            if not seen[key] then
+                seen[key]=true
+                local dir=norm:match('^(.*)/[^/]+$') or ''
+                local dir_key=dir:lower()
+                local base=norm:match('([^/]+)$') or norm
+                local stem=base:gsub('%.[^%.]+$','')
+                local ext=base:lower():match('%.([^%.]+)$') or ''
+                local folder=dir:match('([^/]+)$') or dir
+                local o=over_map[key]
+                local m=media_map[key]
+                local is_audio=audio_extensions[ext]==true
+                local raw_title=(o and o.title and o.title~='' and o.title) or (m and m.title and m.title~='' and m.title) or stem
+                local kind,series,ep,season
+                if o and o.kind and o.kind~='Auto' then
+                    kind=o.kind
+                elseif is_audio then
+                    kind='Music'
+                end
+                if kind=='Music' then
+                    series=folder~='' and folder or 'Other'
+                    ep=tonumber(o and o.episode) or nil
+                    season=tonumber(o and o.season) or 1
+                else
+                    local grp,ep_num=X.series(norm,raw_title)
+                    local s_num=tonumber(raw_title:match('[Ss](%d+)[Ee]%d+'))
+                    local ds=folder:match('^[Ss]eason%s*(%d+)') or folder:match('^[Ss](%d+)$') or folder:match('シーズン%s*(%d+)')
+                    if ds then
+                        s_num=s_num or tonumber(ds)
+                        if not ep_num then
+                            local parent=dir:match('^(.*)/[^/]+$') or ''
+                            grp=parent:match('([^/]+)$') or grp
+                        end
+                    end
+                    series=(o and o.series and o.series~='' and o.series) or grp
+                    ep=tonumber(o and o.episode) or ep_num
+                    season=tonumber(o and o.season) or s_num or 1
+                    if not kind then
+                        kind=(ep or (o and o.series and o.series~='') or ds~=nil) and 'Series' or 'Movies'
+                    end
+                end
+                local artist=(o and o.artist and o.artist~='' and o.artist) or (m and m.artist and m.artist~='' and m.artist) or 'Unknown artist'
+                local album=(o and o.album and o.album~='' and o.album) or (m and m.album and m.album~='' and m.album) or (folder~='' and folder or 'Unknown album')
+                local year=(o and o.year) or (m and m.year) or ''
+                local track=tonumber(o and o.track) or tonumber(m and m.track) or 0
+                local album_key=artist..'\n'..album
+                local hay=(raw_title..' '..key..' '..series..' '..artist..' '..album):lower()
+                local rec={
+                    path=p,norm=norm,key=key,dir=dir,dir_key=dir_key,
+                    kind=kind,title=raw_title,series=series,ep=ep,season=season,
+                    artist=artist,album=album,album_key=album_key,year=year,track=track,
+                    added=tonumber(added_map[key]) or 0,
+                    hay=hay,sort_title=X.natural(raw_title)
+                }
+                records[#records+1]=rec
+                by_key[key]=rec
+            end
+        end
+    end
+    X.records=records;X.records_by_key=by_key;X.records_rev=rev;X.records_count=#files
+    return records
+end
+
+local function record_to_row(rec,progress,fav,completed_pct,track_label)
+    local pos=tonumber(progress and progress.pos) or 0
+    local dur=tonumber(progress and progress.duration) or 0
+    local ratio=dur>0 and clamp(pos/dur,0,1) or 0
+    local watched=(progress and progress.completed==true) or (dur>0 and ratio*100>=completed_pct)
+    local p=rec.path
+    local kind=rec.kind
+    local value
+    if watched then value='Watched'
+    elseif ratio>0 then value=clock(pos)..' / '..clock(dur)
+    elseif kind=='Music' then value=rec.track>0 and string.format('%s %02d',track_label,rec.track) or 'AUDIO'
+    else value=rec.ep and string.format('S%02d E%02d',rec.season,rec.ep) or 'VIDEO' end
+    return {
+        path=p,
+        title=(fav and '★  ' or '')..rec.title,
+        sub=kind=='Music' and (rec.artist..' / '..rec.album) or rec.dir,
+        ep=rec.ep,season=rec.season,series=rec.series,kind=kind,
+        artist=rec.artist,album=rec.album,track=rec.track,year=rec.year,
+        progress=ratio,watched=watched,updated=tonumber(progress and progress.updated) or 0,added=rec.added,
+        sort_key=rec.sort_title,
+        thumb={path=p,duration=dur,library_preview=true},
+        value=value,
+        fn=function() X.play(p) end
+    }
+end
+
+function X.file_row(p,progress_override,kind_override,key)
+    if not key then X.ensure_library();key=X.key(p) end
+    local recs=X.index_records()
+    local rec=X.records_by_key and X.records_by_key[key]
+    if rec and (not kind_override or kind_override==rec.kind) then
+        return record_to_row(rec,progress_override or X.progress(p),X.library.favorites[key],tonumber(prefs.library_completed) or 95,X.ui_text('Track'))
+    end
+    local tags=X.tags(p,key);local group,ep,season=X.metadata(p,key);local progress=progress_override or X.progress(p)
+    local ratio=clamp((tonumber(progress.pos) or 0)/math.max(1,tonumber(progress.duration) or 0),0,1)
+    local kind=kind_override or X.media_kind(p,key);local watched=progress.completed or ratio*100>=(tonumber(prefs.library_completed) or 95)
+    return {path=p,title=(X.library.favorites[key] and '★  ' or '')..tags.title,sub=kind=='Music' and tags.artist..' / '..tags.album or X.dirname(p),
+        ep=ep,season=season,series=group,kind=kind,artist=tags.artist,album=tags.album,track=tags.track,year=tags.year,
+        progress=ratio,watched=watched,updated=tonumber(progress.updated) or 0,added=tonumber(X.library.added[key]) or 0,
+        thumb={path=p,duration=progress.duration,library_preview=true},value=watched and 'Watched' or (ratio>0 and clock(progress.pos)..' / '..clock(progress.duration) or (kind=='Music' and (tags.track>0 and string.format('%s %02d',X.ui_text('Track'),tags.track) or 'AUDIO') or (ep and string.format('S%02d E%02d',season,ep) or 'VIDEO'))),
+        fn=function() X.play(p) end}
+end
+
+function X.library_rows()
+    X.ensure_library()
+    if X.cache then return X.cache end
+    local b=X.browser;local rows,groups={},{}
+    local function action(title,sub,fn,value) rows[#rows+1]={title=title,sub=sub,fn=fn,value=value or ''} end
+    local records=X.index_records()
+    if b.view=='manage' then
+        action('Add folder','Choose a media root',X.add_folder,'+')
+        action('Rescan all roots',X.scan_busy and 'Indexing in background...' or 'Refresh files and music tags',X.scan,X.scan_busy and 'BUSY' or #records..' files')
+        action('Library options','Filtering, recursion, resume and organization',function() X.open_settings('Library') end,'>')
+        action('Remove unavailable entries','Review the missing-file count before cleaning the index',X.cleanup_review,'>')
+        action('Manage thumbnail cache','Usage, size limit and cleanup',function() set_mode('cache') end,'>')
+        action('Export library index','Save roots, metadata, artwork choices, favorites and progress',function() X.transfer('library','export') end)
+        action('Import library index','Merge a saved index while keeping existing entries',function() X.transfer('library','import') end)
+        for _,root in ipairs(X.library.roots) do
+            local r=root;local rk=X.key(r);local prefix=rk..'/';local count=0
+            for i=1,#records do local k=records[i].key;if k==rk or k:sub(1,#prefix)==prefix then count=count+1 end end
+            action(X.basename(r),r,function() X.route('root',r) end,count..' files  >')
+        end
+    elseif b.view=='root' then
+        local root=b.folder
+        action('Browse folder',root,function() X.route('folders',root) end,'>')
+        action('Rescan this root',root,function() X.scan(root) end,'↻')
+        action('Remove root from index','Media files are kept',function() X.route('remove',root) end,'Remove...')
+    elseif b.view=='remove' then
+        action('Keep folder',b.folder,X.browser_back,'Cancel')
+        action('Remove from library',b.folder..' / '..X.ui_text('Media files will be kept'),function() X.remove_root(b.folder) end,'Confirm')
+    elseif b.view=='folders' and not b.folder then
+        for _,root in ipairs(X.library.roots) do local r=root;action(X.basename(r),r,function() X.route('folders',r) end,'Folder >') end
+    else
+        local function bucket(key,title,sub,fn,rec,dur,artkey,sort_str)
+            local g=groups[key]
+            if not g then
+                g={title=title,sub=sub,count=0,fn=fn,art_key=artkey,source=rec.path,sort_key=sort_str or X.natural(title),members={},added=0,updated=0,progress=0,thumb={path=rec.path,art_key=artkey,duration=dur,library_preview=true}}
+                groups[key]=g;rows[#rows+1]=g
+            end
+            local m=g.members;m[#m+1]=rec.path
+            g.count=g.count+1
+            if rec.added>g.added then g.added=rec.added end
+        end
+        local history_progress={}
+        for i=1,#history do local entry=history[i];if entry.path then local k=X.key(entry.path);if not history_progress[k] then history_progress[k]=entry end end end
+        local progress_map=X.library.progress
+        local fav_map=X.library.favorites
+        local filter=prefs.library_filter or 'All'
+        local query=(X.query or ''):lower():match('^%s*(.-)%s*$')
+        local sort=prefs.library_sort
+        local completed_pct=tonumber(prefs.library_completed) or 95
+        local track_label=X.ui_text('Track')
+        local view=b.view
+        local folder_key=b.folder and X.key(b.folder) or nil
+        local folder_prefix=folder_key and (folder_key..'/') or nil
+        local folder_norm_len=b.folder and (#(b.folder:gsub('\\','/'):gsub('/+$',''))+2) or 0
+        local album_mode=(view=='albums' or view=='artists' or (view=='music' and prefs.music_library_view~='Tracks')) and not b.album
+
+        for i=1,#records do
+            local rec=records[i]
+            local kind=rec.kind
+            local ok=true
+            if view=='movies' and kind~='Movies' then ok=false
+            elseif (view=='music' or view=='artists' or view=='albums') and kind~='Music' then ok=false
+            elseif view=='series' and (kind~='Series' or (b.group and b.group~=rec.series) or (b.season and b.season~=rec.season)) then ok=false
+            elseif view=='artists' and b.group and b.group~=rec.artist then ok=false
+            elseif b.album and rec.album_key~=b.album then ok=false
+            elseif filter=='Video' and kind=='Music' then ok=false
+            elseif filter=='Music' and kind~='Music' then ok=false
+            elseif view=='favorites' and not fav_map[rec.key] then ok=false
+            elseif folder_key and rec.key~=folder_key and rec.key:sub(1,#folder_prefix)~=folder_prefix then ok=false end
+
+            if ok and query~='' then
+                if not rec.hay:find(query,1,true) then ok=false end
+            end
+
+            if ok then
+                local prog=progress_map[rec.key] or history_progress[rec.key]
+                local pos=tonumber(prog and prog.pos) or 0
+                local dur=tonumber(prog and prog.duration) or 0
+                local ratio=dur>0 and clamp(pos/dur,0,1) or 0
+                local watched=(prog and prog.completed==true) or (dur>0 and ratio*100>=completed_pct)
+                if filter=='Watched' and not watched then ok=false
+                elseif filter=='Unwatched' and (watched or ratio>0) then ok=false
+                elseif filter=='In progress' and (watched or ratio<=0) then ok=false
+                elseif view=='progress' and (ratio<=0 or watched) then ok=false end
+
+                if ok then
+                    if view=='series' and not b.group then
+                        local name=rec.series
+                        bucket(name,name,'Series',function() X.route('series',nil,name) end,rec,dur,'series:'..name)
+                    elseif view=='series' and not b.season then
+                        local s_num,name=rec.season,rec.series
+                        bucket(tostring(s_num),string.format('Season %02d',s_num),name,function() X.route('series',nil,name,s_num) end,rec,dur,'season:'..name..':'..s_num,string.format('%012d',s_num))
+                    elseif view=='folders' and rec.dir_key~=folder_key then
+                        local child=rec.norm:sub(folder_norm_len):match('^([^/]+)/')
+                        if child then
+                            local sub_folder=utils.join_path(b.folder,child)
+                            local fk=X.key(sub_folder)
+                            bucket(fk,child,sub_folder,function() X.route('folders',sub_folder) end,rec,dur,'folder:'..fk)
+                        end
+                    elseif view=='artists' and not b.group then
+                        local artist=rec.artist
+                        bucket(artist,artist,'Artist',function() X.route('artists',nil,artist) end,rec,dur,'artist:'..artist)
+                    elseif album_mode then
+                        local akey=rec.album_key;local artist,album=rec.artist,rec.album;local cur_view=view
+                        bucket(akey,album,artist,function() X.route(cur_view,nil,artist,nil,akey) end,rec,dur,'album:'..akey)
+                    else
+                        rows[#rows+1]=record_to_row(rec,prog,fav_map[rec.key],completed_pct,track_label)
+                    end
+                end
+            end
+        end
+
+        for _,g in pairs(groups) do
+            local unit=(g.art_key and g.art_key:match('^album:')) and (g.count==1 and 'track' or 'tracks') or (g.count==1 and 'file' or 'files')
+            g.value=g.count..' '..unit..'  >'
+        end
+
+        for i=1,#rows do if not rows[i].sort_key then rows[i].sort_key=X.natural(rows[i].title) end end
+        table.sort(rows,function(a,c)
+            if view=='added' and (a.added or 0)~=(c.added or 0) then return (a.added or 0)>(c.added or 0) end
+            if sort=='Progress' and (a.progress or 0)~=(c.progress or 0) then return (a.progress or 0)>(c.progress or 0) end
+            if (sort=='Recently watched' or view=='progress') and (a.updated or 0)~=(c.updated or 0) then return (a.updated or 0)>(c.updated or 0) end
+            if b.album and (a.track or 0)~=(c.track or 0) then return (a.track or 0)<(c.track or 0) end
+            if (sort=='Episode' or b.season) and (a.ep or 0)~=(c.ep or 0) then return (a.ep or 0)<(c.ep or 0) end
+            local na,nc=a.sort_key,c.sort_key
+            if na==nc then return (a.path or a.sub or '')<(c.path or c.sub or '') end
+            return sort=='Title Z-A' and na>nc or sort~='Title Z-A' and na<nc
+        end)
+    end
+    X.cache=rows;return rows
+end
+
+function X.library_grid()
+    local size=prefs.library_preview_size or 'Large'
+    if X.portrait_layout then
+        if size=='Small' then return 3,2 elseif size=='Medium' then return 2,2 elseif size=='Extra Large' then return 1,1 end
+        return 2,1
+    end
+    if size=='Small' then return 3,2 elseif size=='Medium' then return 3,1 elseif size=='Extra Large' then return 1,1 end
+    return 2,1
+end
+function X.library_capacity()
+    if X.card_view() then local cols,rows=X.library_grid();return cols*rows end
+    if X.coverflow_view() then return ({Small=6,Medium=4,Large=3,['Extra Large']=2})[prefs.library_preview_size] or 3 end
+    return 6
+end
+function X.library_step()
+    if X.card_view() then local cols=X.library_grid();return cols end
+    return 1
+end
+function X.list_capacity()
+    return mode=='music-details' and 8 or mode=='setting-search' and X.settings_capacity() or mode=='library' and X.library_capacity() or mode=='file-browser' and X.file_browser_capacity() or 6
+end
+function X.list_step()
+    return mode=='library' and X.library_step() or 1
+end

@@ -1,0 +1,329 @@
+local function escape(s) return tostring(s or ''):gsub('\\','／'):gsub('{','｛'):gsub('}','｝'):gsub('[\r\n]',' ') end
+function add(s) layers[#layers+1]=s end
+function rect(x,y,w,h,c,a,static)
+    if w<=0 or h<=0 then return end
+    y=y+(static and 0 or shift)
+    local x1=math.floor(x+0.5)
+    local y1=math.floor(y+0.5)
+    local x2=math.floor(x+w+0.5)
+    local y2=math.floor(y+h+0.5)
+    if x2<=x1 or y2<=y1 then return end
+    add(string.format(
+        '{\\an7\\pos(%d,%d)\\bord0\\shad0\\1c&H%s&\\1a&H%s&\\p1}m 0 0 l %d 0 %d %d 0 %d{\\p0}',
+        x1,y1,rgb(c),a or '00',x2-x1,x2-x1,y2-y1,y2-y1
+    ))
+end
+surface_cache,surface_order,surface_next={}, {},1
+local surface_count,surface_bytes=0,0
+local surface_limit=256*1024
+local surface_slots=128
+local function surface_evict(slot)
+    local key=surface_order[slot];if not key then return end
+    local data=surface_cache[key];if data then surface_bytes=surface_bytes-#data;surface_count=surface_count-1 end
+    surface_cache[key]=nil;surface_order[slot]=nil
+end
+function surface_store(key,first)
+    local last=#layers
+    local payload=last>first and table.concat(layers,'\n',first+1,last) or ''
+    for i=last,first+1,-1 do layers[i]=nil end
+    if payload~='' then add(payload) end
+    if #payload>surface_limit then return end
+    surface_evict(surface_next)
+    surface_order[surface_next]=key;surface_cache[key]=payload
+    surface_count=surface_count+1;surface_bytes=surface_bytes+#payload
+    surface_next=surface_next%surface_slots+1
+    for _=1,surface_slots do if surface_bytes<=surface_limit then break end;surface_evict(surface_next);surface_next=surface_next%surface_slots+1 end
+end
+function X.surface_emit(template,px,py)
+    if not template or template=='' then return end
+    add((template:gsub('\\pos%(0,0%)','\\pos('..px..','..py..')')))
+end
+function X.surface_store_template(key,first,px,py)
+    local last=#layers
+    local template=last>first and table.concat(layers,'\n',first+1,last) or ''
+    for i=last,first+1,-1 do layers[i]=nil end
+    if template~='' then X.surface_emit(template,px,py) end
+    if #template>surface_limit then return end
+    surface_evict(surface_next)
+    surface_order[surface_next]=key;surface_cache[key]=template
+    surface_count=surface_count+1;surface_bytes=surface_bytes+#template
+    surface_next=surface_next%surface_slots+1
+    for _=1,surface_slots do if surface_bytes<=surface_limit then break end;surface_evict(surface_next);surface_next=surface_next%surface_slots+1 end
+end
+function X.clear_surface_cache()
+    surface_cache={};surface_order={};surface_next=1;surface_count=0;surface_bytes=0
+end
+function X.surface_cache_stats()
+    return surface_count,surface_bytes
+end
+
+local function grad_render_local(w,h,a,b,steps,opacity)
+    local iw,ih=math.floor(w+.5),math.floor(h+.5)
+    if iw<=0 or ih<=0 then return end
+    if a==b then
+        add(string.format('{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\1a&H%s&\\p1}m 0 0 l %d 0 %d %d 0 %d{\\p0}',rgb(a),opacity and X.alpha(opacity) or '00',iw,iw,ih,ih))
+        return
+    end
+    local delta=0
+    for i=1,5,2 do
+        delta=math.max(delta,math.abs(tonumber(a:sub(i,i+1),16)-tonumber(b:sub(i,i+1),16)))
+    end
+    local quality=prefs.gradient_quality
+    local cap,step=32,2
+    if quality=='Fast' then cap,step=14,4 elseif quality=='Smooth' then cap,step=72,1 end
+    local alpha=opacity and string.format('%02X',math.floor((100-clamp(tonumber(opacity) or 100,0,100))*2.55+.5)) or nil
+    if alpha and alpha~='00' then
+        local A=(255-tonumber(alpha,16))/255;if A<=0 then return end
+        local n=math.min(steps or 16,math.max(2,math.ceil(delta/3)),math.max(2,ih))
+        for i=0,n-1 do
+            local y1=math.floor(ih*i/n+.5)
+            local y2=math.floor(ih*(i+1)/n+.5)
+            if y2>y1 then
+                add(string.format('{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\1a&H%s&\\p1}m 0 %d l %d %d %d %d 0 %d{\\p0}',
+                    rgb(mix(a,b,i/(n-1))),alpha,y1,iw,y1,iw,y2,y2))
+            end
+        end
+        return
+    end
+    local n=math.min(steps or cap,math.max(2,math.ceil(delta/step)),math.max(2,ih),delta+1)
+    local previous,start=nil,0
+    local function band(last,color)
+        local y1=math.floor(ih*start/n+.5)
+        local y2=math.min(ih,math.floor(ih*last/n+.5)+(last<n and 1 or 0))
+        if y2>y1 then
+            add(string.format('{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\1a&H00&\\p1}m 0 %d l %d %d %d %d 0 %d{\\p0}',color,y1,iw,y1,iw,y2,y2))
+        end
+    end
+    for i=0,n-1 do
+        local color=rgb(mix(a,b,i/(n-1)))
+        if previous and color~=previous then band(i,previous);start=i end
+        previous=color
+    end
+    if previous then band(n,previous) end
+end
+local function grad_translucent_abs(px,py,iw,ih,a,b,steps,qop)
+    local alpha=string.format('%02X',math.floor((100-clamp(qop,0,100))*2.55+.5))
+    if alpha=='FF' then return end
+    local sx=(X.osd_w or W)/W;local sy=(X.osd_h or H)/H
+    local left,right=math.floor(px*sx+.5),math.floor((px+iw)*sx+.5)
+    local top,bottom=math.floor(py*sy+.5),math.floor((py+ih)*sy+.5)
+    local height=bottom-top
+    if height<=0 or right<=left then return end
+    local x1,x2=math.floor(left*64/sx+.5),math.floor(right*64/sx+.5)
+    local delta=0
+    for i=1,5,2 do delta=math.max(delta,math.abs(tonumber(a:sub(i,i+1),16)-tonumber(b:sub(i,i+1),16))) end
+    local n=a==b and 1 or math.min(steps or 16,math.max(2,math.ceil(delta/3)),height)
+    local start,last_color=top,nil
+    local function band(r1,r2,color)
+        if r2<=r1 then return end
+        local y1,y2=math.floor(r1*64/sy+.5),math.floor(r2*64/sy+.5)
+        add(string.format('{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\1a&H%s&\\p7}m %d %d l %d %d %d %d %d %d{\\p0}',color,alpha,x1,y1,x2,y1,x2,y2,x1,y2))
+    end
+    for i=0,n-1 do
+        local edge=top+math.floor(height*i/n+.5)
+        local color=rgb(n==1 and a or mix(a,b,i/(n-1)))
+        if last_color and color~=last_color then band(start,edge,last_color);start=edge end
+        last_color=color
+    end
+    band(start,bottom,last_color)
+end
+function grad(x,y,w,h,a,b,steps,opacity)
+    local iw,ih=math.floor(w+.5),math.floor(h+.5)
+    if iw<=0 or ih<=0 then return end
+    local px,py=math.floor(x+.5),math.floor(y+shift+.5)
+    local qop=opacity and opacity<100 and (math.floor(opacity/12.5+.5)*12) or nil
+    if qop then grad_translucent_abs(px,py,iw,ih,a,b,steps,qop);return end
+    local key='g2:'..iw..':'..ih..':'..a..':'..b..':'..tostring(steps)..':'..tostring(qop)..':'..prefs.gradient_quality..':'..prefs.color_theme
+    local template=surface_cache[key]
+    if template~=nil then X.surface_emit(template,px,py);return end
+    local first=#layers
+    grad_render_local(iw,ih,a,b,steps,qop)
+    X.surface_store_template(key,first,px,py)
+end
+function X.shadow(x,y,w,h,strength)
+    local s=clamp(tonumber(strength) or 1,0,2)
+    if s<=0 or w<=2 or h<=2 then return end
+    local a1=string.format('%02X',math.floor(clamp(255-96*s,0,255)+.5))
+    local a2=string.format('%02X',math.floor(clamp(255-44*s,0,255)+.5))
+    rect(x+1,y+h,w-2,1,C.black,a1)
+    if h>=18 then rect(x+2,y+h+1,w-4,1,C.black,a2) end
+end
+function X.optical_sheen(x,y,w,h,strength)
+    local s=clamp(tonumber(strength) or 1,0,2)
+    if s<=0 or w<=4 or h<=10 or prefs.material=='Matte' then return end
+    local glass=prefs.material=='Glass' and 1.35 or 1
+    local top_h=math.max(2,math.floor(h*.44))
+    local a1=string.format('%02X',math.floor(clamp(255-24*s*glass,0,254)+.5))
+    local a2=string.format('%02X',math.floor(clamp(255-10*s*glass,0,254)+.5))
+    local split=math.max(1,math.floor(top_h*.45))
+    rect(x+1,y+1,w-2,split,C.pearl,a1)
+    if top_h>split then rect(x+1,y+1+split,w-2,top_h-split,C.pearl,a2) end
+end
+function X.hover_coat(x,y,w,h,hi_top,hi_bot,a,accent)
+    if a<=.01 or w<=2 or h<=2 then return end
+    local q=math.floor(clamp(a,0,1)*8+.5)*12
+    if q<=0 then return end
+    if q>=96 then grad(x,y,w,h,hi_top,hi_bot)
+    else grad(x,y,w,h,hi_top,hi_bot,14,q) end
+end
+function txt(x,y,s,size,c,align,face,clip,bold,plain,outline,no_wrap,outline_width,etch)
+    if s==nil or s=='' then return end
+    if not plain then s=X.ui_text(s) end
+    if face~=THIN then size=math.max(7,math.floor(size*clamp(tonumber(prefs.text_scale) or 100,80,120)/100+.5)) end
+    face,bold=X.font_face(face,bold)
+    local cl=no_wrap and '\\q2' or ''; if clip then cl=cl..string.format('\\clip(%d,%d,%d,%d)',math.floor(clip[1]),math.floor(clip[2]+shift),math.floor(clip[3]),math.floor(clip[4]+shift)) end
+    if outline then cl=cl..'\\bord'..tostring(outline_width or .45)..'\\3c&H'..rgb(outline)..'&' end
+    local sh='\\shad0'
+    if etch then sh='\\xshad0\\yshad0.85\\4c&H'..rgb(etch)..'&\\4a&H68&' end
+    add(string.format('{\\an%d\\pos(%d,%d)\\fn%s\\fs%d\\b%d\\bord0%s\\1c&H%s&%s}%s',align or 7,math.floor(x),math.floor(y+shift),face or JP,size,bold and 1 or 0,sh,rgb(c),cl,escape(s)))
+end
+function polygon(x,y,pts,c,a)
+    local p={}; for i=1,#pts,2 do p[#p+1]=string.format('%s%d %d',i==1 and 'm ' or i==3 and 'l ' or '',math.floor(x+pts[i]+.5),math.floor(y+shift+pts[i+1]+.5)) end
+    add(string.format('{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\1a&H%s&\\p1}%s{\\p0}',rgb(c),a or '00',table.concat(p,' ')))
+end
+function X.vector_glyph(kind,cx,cy,size,color)
+    local s=math.max(8,math.floor(size+.5));local h=math.floor(s/2)
+    local x,y=math.floor(cx-h+.5),math.floor(cy-h+.5)
+    if kind=='folder' then
+        rect(x,y+2,math.floor(s*.44),2,color)
+        rect(x,y+4,s,s-5,color,'28')
+        rect(x,y+4,s,1,color)
+        rect(x,y+s-2,s,1,color)
+        rect(x,y+4,1,s-5,color)
+        rect(x+s-1,y+4,1,s-5,color)
+    elseif kind=='drive' then
+        rect(x,y+3,s,s-5,color,'38')
+        rect(x,y+3,s,1,color);rect(x,y+s-3,s,1,color);rect(x,y+3,1,s-5,color);rect(x+s-1,y+3,1,s-5,color)
+        rect(x+s-4,y+math.floor(s*.52),2,2,C.jade)
+    elseif kind=='audio' then
+        rect(x+3,y+2,2,s-4,color);rect(x+3,y+2,s-5,2,color);rect(x+s-3,y+2,2,s-5,color)
+        rect(x+1,y+s-4,4,3,color);rect(x+s-5,y+s-5,4,3,color)
+    elseif kind=='video' or kind=='file' then
+        polygon(cx,cy,{-h+3,-h+2, h-2,0, -h+3,h-2},color)
+    elseif kind=='pin' then
+        rect(cx-3,cy-4,6,2,color);rect(cx-2,cy-2,4,3,color);rect(cx-1,cy+1,2,4,color)
+    elseif kind=='up' then
+        polygon(cx,cy,{0,-h+3, h-2,h-3, -h+2,h-3},color)
+    elseif kind=='dots' then
+        for d=-1,1 do rect(cx+d*4-1,cy-1,2,2,color) end
+    else
+        rect(cx-2,cy-2,4,4,color)
+    end
+end
+
+function X.playback_surface(x,y,w,h,a,b,opacity)
+    if opacity>=100 then grad(x,y,w,h,a,b,nil,100)
+    else rect(x,y,w,h,mix(a,b,.45),X.alpha(opacity)) end
+end
+function X.playback_backing(y,h,ix,iy,iw,ih,opacity)
+    local function pt(x,v) return math.floor(x+.5)..' '..math.floor(v+shift+.5) end
+    local outer='m '..pt(0,y)..' l '..pt(W,y)..' '..pt(W,y+h)..' '..pt(0,y+h)
+    local inner='m '..pt(ix,iy)..' l '..pt(ix,iy+ih)..' '..pt(ix+iw,iy+ih)..' '..pt(ix+iw,iy)
+    add('{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H'..rgb(mix(C.panel,C.deep,.45))..'&\\1a&H'..X.alpha(opacity)..'&\\p1}'..outer..' '..inner..'{\\p0}')
+end
+function X.track_fill(x,y,w,h,value)
+    local usable=math.max(0,w-6);local fill=usable*clamp(value,0,1)
+    if fill>0 then rect(x+3,y+2,fill,h-4,C.jade);if h>=7 then rect(x+3,y+2,fill,1,mix(C.jade,C.pearl,.55)) end end
+end
+function X.track_thumb(x,y,w,h,value)
+    local tw=math.min(6,math.max(4,w-4));local cx=x+2+(w-4-tw)*clamp(value,0,1)
+    rect(cx,y,tw,h,C.edge);rect(cx+1,y+1,tw-2,h-2,C.lcd);rect(cx+1,y+1,tw-2,1,C.pearl);rect(cx+1,y+h-2,tw-2,1,C.ink)
+end
+function X.closed_track(x,y,w,h,value,thumb)
+    rect(x,y,w,h,C.edge);rect(x+1,y+1,w-2,h-2,C.deep);rect(x+2,y+2,w-4,h-4,C.line)
+    X.track_fill(x,y,w,h,value)
+    if thumb then X.track_thumb(x,y,w,h,value) end
+end
+
+local measure_overlay,measure_cache,measure_count=nil,{},0
+local measure_marker={}
+function X.release_measure_overlay()
+    if measure_overlay then measure_overlay:remove();measure_overlay=nil end
+end
+function X.clear_measure_cache()
+    if measure_overlay then measure_overlay:remove();measure_overlay=nil end
+    measure_cache={};measure_marker={};measure_count=0
+end
+function X.text_width(value,size,face,bold)
+    if value=='' then return 0 end
+    size=math.max(7,math.floor(size*clamp(tonumber(prefs.text_scale) or 100,80,120)/100+.5))
+    local family,weight=X.font_face(face,bold)
+    local signature=table.concat({family,size,weight and 1 or 0,W,H,X.osd_w or 0,X.osd_h or 0},'\0')
+    local key=signature..'\0'..value
+    local cached=measure_cache[key];if cached then return cached end
+    local function bounds(text)
+        if not measure_overlay then measure_overlay=mp.create_osd_overlay('ass-events');measure_overlay.hidden=true;measure_overlay.compute_bounds=true end
+        measure_overlay.res_x=W;measure_overlay.res_y=H
+        measure_overlay.data=string.format('{\\an7\\pos(16,16)\\q2\\fn%s\\fs%d\\b%d\\bord0\\shad0}%s',family,size,weight and 1 or 0,escape(text))
+        local ok,b=pcall(function() return measure_overlay:update() end)
+        if ok and type(b)=='table' and type(b.x1)=='number' then return b.x1 end
+    end
+    local startpos=measure_marker[signature]
+    if startpos==nil then startpos=bounds('|') or false;measure_marker[signature]=startpos end
+    local endpos=startpos and bounds(value..'|');local width
+    if endpos and startpos then width=math.max(0,endpos-startpos) end
+    if not width then
+        width=0;for ch in value:gmatch('[%z\1-\127\194-\244][\128-\191]*') do
+            local ratio=#ch>1 and 1 or ch:match('[ilI1%.,:;|!]') and .29 or ch:match('[MW@]') and .82 or ch==' ' and .31 or .52
+            width=width+size*ratio
+        end
+    end
+    if measure_count>=256 then measure_cache={};measure_marker={};measure_count=0 end
+    measure_cache[key]=width;measure_count=measure_count+1;return width
+end
+function X.text_boundaries(q)
+    local points={0};for i=1,#q do local b=q:byte(i+1);if not b or b<128 or b>=192 then points[#points+1]=i end end;return points
+end
+function X.text_field_layout(q,cursor,anchor,x,y,w,h,face)
+    local points=X.text_boundaries(q);local function width(s) return X.text_width(s,12,face,false) end
+    local total=math.max(8,w-7);local left=0
+    if width(q:sub(1,cursor))>total then
+        local lo,hi=1,#points
+        while lo<hi do local mid=math.floor((lo+hi)/2);local at=points[mid]
+            if at>=cursor or width(q:sub(at+1,cursor))<=total then hi=mid else lo=mid+1 end
+        end
+        left=math.min(cursor,points[lo])
+    end
+    local a,b=math.max(left,math.min(anchor or cursor,cursor)),math.max(left,math.max(anchor or cursor,cursor))
+    local from,to=width(q:sub(left+1,a)),math.min(total,width(q:sub(left+1,b)))
+    if to>from then rect(x+from,y+3,to-from,h-6,C.chrome) end
+    local caret=x+math.min(total,width(q:sub(left+1,cursor)))
+    return {q=q,left=left,x=x,y=y,w=w,h=h,face=face,caret=caret,value=q:sub(left+1)}
+end
+function X.text_field_click(g,x)
+    if not g or not x then return false end
+    local points=X.text_boundaries(g.q);local target=clamp(x-g.x,0,g.w);local lo,hi=1,#points
+    while lo<hi do
+        local mid=math.floor((lo+hi)/2);local at=points[mid]
+        if at<=g.left then lo=mid+1 else
+            local prev=math.max(g.left,points[mid-1] or 0)
+            local w1=X.text_width(g.q:sub(g.left+1,prev),12,g.face,false)
+            local w2=X.text_width(g.q:sub(g.left+1,at),12,g.face,false)
+            if target<(w1+w2)/2 then hi=mid else lo=mid+1 end
+        end
+    end
+    local at=points[lo];local prev=math.max(g.left,points[lo-1] or 0)
+    local w1=X.text_width(g.q:sub(g.left+1,prev),12,g.face,false)
+    local w2=X.text_width(g.q:sub(g.left+1,at),12,g.face,false)
+    local best=math.max(g.left,target<(w1+w2)/2 and prev or at)
+    X.settings_search_cursor=best;X.settings_search_anchor=nil;dirty=true;X.wake();return true
+end
+
+function X.wrap_readable(text,width,size,face,bold)
+    local result={}
+    local function fits(v) return X.text_width(v,size,face,bold)<=width end
+    for paragraph in (tostring(text or '')..'\n'):gmatch('([^\n]*)\n') do
+        local rest=paragraph
+        if rest=='' then result[#result+1]='' end
+        while rest~='' do
+            if fits(rest) then result[#result+1]=rest;break end
+            local points=X.text_boundaries(rest);local lo,hi=2,#points;local best=2
+            while lo<=hi do local mid=math.floor((lo+hi)/2);if fits(rest:sub(1,points[mid])) then best=mid;lo=mid+1 else hi=mid-1 end end
+            local n=points[best];local chunk=rest:sub(1,n)
+            local space=chunk:match('^.*() ')
+            if space and space>1 and not chunk:sub(space+1):find('[\128-\255]') then n=space-1 end
+            result[#result+1]=rest:sub(1,n):gsub('%s+$','');rest=rest:sub(n+1):gsub('^%s+','')
+        end
+    end
+    return result
+end

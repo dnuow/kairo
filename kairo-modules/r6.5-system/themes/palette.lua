@@ -1,0 +1,77 @@
+X.color_defaults={}
+for k,v in pairs(C) do X.color_defaults[k]=v end
+X.builtin_palettes=prefs._builtin_palettes;X.builtin_theme_names=prefs._builtin_theme_names;prefs._builtin_palettes=nil;prefs._builtin_theme_names=nil
+local function valid(v) return type(v)=='string' and v:match('^%x%x%x%x%x%x$') end
+function X.palette_colors(name,original)
+    local colors={};local override=not original and prefs.palette_presets[name]
+    local legacy=not original and name=='Custom' and prefs.custom_palette or nil
+    local builtin=X.builtin_palettes[name]
+    local old=prefs.color_theme
+    for k,v in pairs(X.color_defaults) do
+        local c=override and override[k] or type(legacy)=='table' and legacy[k] or builtin and builtin[k]
+        if not valid(c) then
+            if not override and not builtin and name~='Custom' then prefs.color_theme=name;local b=rgb(v);prefs.color_theme=old;c=b:sub(5,6)..b:sub(3,4)..b:sub(1,2) else c=v end
+        end
+        colors[k]=c:upper()
+    end
+    return colors
+end
+function X.palette_apply()
+    local name=prefs.color_theme;local colors=X.palette_colors(name)
+    if not prefs.palette_presets[name] and not X.builtin_palettes[name] and name~='Custom' then colors=X.color_defaults end
+    for k,v in pairs(colors) do C[k]=v end
+    color_cache={};X.clear_surface_cache();dirty=true
+    local b=rgb(C.bg)
+    mp.set_property('background-color','#'..b:sub(5,6)..b:sub(3,4)..b:sub(1,2))
+    if X.visualizer_owned and X.visualizer_apply then X.visualizer_apply() end
+end
+X.palette_apply()
+function X.palette_refresh()
+    for i=#theme_names,1,-1 do if not X.builtin_theme_names[theme_names[i]] then table.remove(theme_names,i) end end
+    local extra={};for name in pairs(prefs.palette_presets) do if not X.builtin_theme_names[name] then extra[#extra+1]=name end end;table.sort(extra);for _,name in ipairs(extra) do theme_names[#theme_names+1]=name end
+    if X.search_index_reset then X.search_index_reset() end
+end
+local function copy(t) if type(t)~='table' then return nil end;local out={};for k,v in pairs(t) do out[k]=v end;return out end
+function X.palette_snapshot(name)
+    return {name=name,colors=copy(prefs.palette_presets[name]),custom=name=='Custom' and copy(prefs.custom_palette) or nil,active=prefs.color_theme}
+end
+function X.palette_record(before)
+    if not X.setting_record then return end
+    local after=X.palette_snapshot(before.name)
+    X.setting_record({{restore=function(forward)
+        local state=forward and after or before;prefs.palette_presets[state.name]=copy(state.colors)
+        if state.name=='Custom' then prefs.custom_palette=copy(state.custom) end
+        prefs.color_theme=state.active;X.palette_refresh();X.palette_apply();save_prefs();return true
+    end}})
+end
+function X.palette_create(name,source)
+    name=tostring(name or ''):match('^%s*(.-)%s*$')
+    if name=='' or #name>80 or name:find('[%c{}\\]') then return false end
+    for _,v in ipairs(theme_names) do if v:lower()==name:lower() then return false end end
+    if #theme_names>=120 then return false end
+    local before=X.palette_snapshot(name);prefs.palette_presets[name]=X.palette_colors(source or prefs.color_theme);X.palette_refresh();prefs.color_theme=name;X.palette_apply();save_prefs();X.palette_record(before);return true
+end
+function X.palette_manage_rows()
+    local rows={{title=X.language_text('新規プリセット','New color preset'),sub=X.language_text('現在の配色を複製','Copy the current palette'),fn=function()
+        X.text_input('Preset name','',function(name) if X.palette_create(name) then X.palette_target=prefs.color_theme;set_mode('palette') else toast('Invalid or duplicate palette name') end end)
+    end}}
+    for _,name in ipairs(theme_names) do local n=name;rows[#rows+1]={title=n,sub=n==prefs.color_theme and 'Active palette' or 'Edit colors / Apply',palette=n,fn=function() X.palette_target=n;set_mode('palette') end} end
+    return rows
+end
+function X.palette_rows()
+    local rows={};local name=X.palette_target or 'Custom';local colors=X.palette_colors(name)
+    local labels={bg='Background',deep='Deep background',panel='Panel surface',edge='Edge',line='Divider',jade='Accent',pearl='Primary text',mute='Secondary text',lcd='Timer background',ink='Timer text',amber='Warning',chrome='Elevated surface',black='Dark contrast'}
+    rows[#rows+1]={title='Apply preset',sub=name,fn=function() X.setting_apply(X.setting_specs.color_theme,name);toast('Palette applied') end}
+    for _,key in ipairs({'bg','deep','panel','edge','line','jade','pearl','mute','lcd','ink','amber','chrome','black'}) do local k=key
+        rows[#rows+1]={title=labels[k],sub='Choose color or enter RGB hex',swatch=true,value=colors[k],fn=function() X.palette_begin(k,labels[k],colors[k]);X.palette_edit.target=name end}
+    end
+    if X.builtin_theme_names[name] then rows[#rows+1]={title='Reset preset',sub='Restore original palette colors',fn=function() local before=X.palette_snapshot(name);prefs.palette_presets[name]=nil;if name=='Custom' then prefs.custom_palette={} end;X.palette_apply();save_prefs();X.palette_record(before) end}
+    else rows[#rows+1]={title='Delete preset',sub=name,fn=function() set_mode('palette-delete') end} end
+    return rows
+end
+function X.palette_delete_rows()
+    local name=X.palette_target;return {{title='Cancel',sub=name,fn=back},{title='Confirm deletion',sub=name,fn=function()
+        if not X.builtin_theme_names[name] then local before=X.palette_snapshot(name);prefs.palette_presets[name]=nil;if prefs.color_theme==name then prefs.color_theme='Emerald' end;X.palette_refresh();X.palette_apply();save_prefs();X.palette_record(before) end
+        back();back()
+    end}}
+end

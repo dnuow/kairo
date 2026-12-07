@@ -1,0 +1,244 @@
+[Setup]
+AppId={{8A048F03-1EB1-404F-82F2-DBD9A94A4395}
+AppName=KAIRO Media Player
+AppVersion=0.6.5
+AppVerName=KAIRO Media Player 0.6.5 (R6.5 Studio)
+AppPublisher=KAIRO
+VersionInfoVersion=0.6.5.0
+VersionInfoDescription=KAIRO Media Player Setup and Updater
+VersionInfoProductName=KAIRO Media Player
+VersionInfoProductVersion=0.6.5
+DefaultDirName={localappdata}\Programs\KAIRO
+DefaultGroupName=KAIRO Media Player
+PrivilegesRequired=lowest
+DisableProgramGroupPage=yes
+UsePreviousAppDir=yes
+UsePreviousTasks=yes
+CloseApplications=force
+CloseApplicationsFilter=mpv.exe,kairo-tray.exe,kairo-sound.exe
+ChangesEnvironment=yes
+WizardStyle=modern
+SetupIconFile={#StageDir}\config\kairo.ico
+UninstallDisplayName=KAIRO Media Player
+UninstallDisplayIcon={userappdata}\mpv\kairo.ico
+Compression=lzma2/fast
+SolidCompression=yes
+OutputDir=c:\Users\sa\Documents\Antigravity
+OutputBaseFilename=KAIRO-Setup
+
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Tasks]
+Name: "addpath"; Description: "Add mpv, yt-dlp, and Deno to your User PATH"
+Name: "installfonts"; Description: "Install bundled KAIRO studio typefaces (for exact typography)"
+Name: "keepconf"; Description: "Keep existing mpv.conf and input.conf (recommended when updating)"; Flags: unchecked
+Name: "desktopicon"; Description: "Create a Desktop shortcut"
+Name: "startmenuicon"; Description: "Create a Start Menu shortcut"
+
+[InstallDelete]
+Type: filesandordirs; Name: "{userappdata}\mpv\kairo-modules\r6.5-system"
+
+[Dirs]
+Name: "{userappdata}\mpv\screenshots"; Flags: uninsneveruninstall
+Name: "{userappdata}\mpv\kairo-cache"; Flags: uninsneveruninstall
+
+[Files]
+Source: "{#StageDir}\bin\*"; DestDir: "{app}\bin"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#StageDir}\config\scripts\*"; DestDir: "{userappdata}\mpv\scripts"; Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall
+Source: "{#StageDir}\config\kairo-modules\*"; DestDir: "{userappdata}\mpv\kairo-modules"; Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall
+Source: "{#StageDir}\config\kairo-shaders\*"; DestDir: "{userappdata}\mpv\kairo-shaders"; Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall
+Source: "{#StageDir}\config\fonts\*"; DestDir: "{userappdata}\mpv\fonts"; Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall
+Source: "{#StageDir}\config\kairo.ico"; DestDir: "{userappdata}\mpv"; Flags: ignoreversion uninsneveruninstall
+Source: "{#StageDir}\config\kairo.png"; DestDir: "{userappdata}\mpv"; Flags: ignoreversion uninsneveruninstall
+Source: "{#StageDir}\config\kairo.svg"; DestDir: "{userappdata}\mpv"; Flags: ignoreversion uninsneveruninstall
+Source: "{#StageDir}\config\mpv.conf"; DestDir: "{userappdata}\mpv"; Flags: ignoreversion uninsneveruninstall; Check: ShouldOverwriteFile('mpv.conf')
+Source: "{#StageDir}\config\input.conf"; DestDir: "{userappdata}\mpv"; Flags: ignoreversion uninsneveruninstall; Check: ShouldOverwriteFile('input.conf')
+Source: "{#StageDir}\config\fonts\MPLUS1p-Light.ttf"; DestDir: "{userfonts}"; FontInstall: "M PLUS 1p Light"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\MPLUS1p-Regular.ttf"; DestDir: "{userfonts}"; FontInstall: "M PLUS 1p Regular"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\MPLUS1p-Thin.ttf"; DestDir: "{userfonts}"; FontInstall: "M PLUS 1p Thin"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\MPLUS1p-Medium.ttf"; DestDir: "{userfonts}"; FontInstall: "M PLUS 1p Medium"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\ZenKakuGothicNew-Black.ttf"; DestDir: "{userfonts}"; FontInstall: "Zen Kaku Gothic New Black"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\ZenKakuGothicNew-Bold.ttf"; DestDir: "{userfonts}"; FontInstall: "Zen Kaku Gothic New Bold"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\ZenKakuGothicNew-Light.ttf"; DestDir: "{userfonts}"; FontInstall: "Zen Kaku Gothic New Light"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\ZenKakuGothicNew-Medium.ttf"; DestDir: "{userfonts}"; FontInstall: "Zen Kaku Gothic New Medium"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\ZenKakuGothicNew-Regular.ttf"; DestDir: "{userfonts}"; FontInstall: "Zen Kaku Gothic New Regular"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\D-DIN.ttf"; DestDir: "{userfonts}"; FontInstall: "D-DIN"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\D-DIN-Bold.ttf"; DestDir: "{userfonts}"; FontInstall: "D-DIN Bold"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\D-DIN-Italic.ttf"; DestDir: "{userfonts}"; FontInstall: "D-DIN Italic"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\D-DINCondensed.ttf"; DestDir: "{userfonts}"; FontInstall: "D-DIN Condensed"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\D-DINCondensed-Bold.ttf"; DestDir: "{userfonts}"; FontInstall: "D-DIN Condensed Bold"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\D-DINExp.ttf"; DestDir: "{userfonts}"; FontInstall: "D-DIN Exp"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\D-DINExp-Bold.ttf"; DestDir: "{userfonts}"; FontInstall: "D-DIN Exp Bold"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\D-DINExp-Italic.ttf"; DestDir: "{userfonts}"; FontInstall: "D-DIN Exp Italic"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\IBMPlexSans-Regular.ttf"; DestDir: "{userfonts}"; FontInstall: "IBM Plex Sans"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\IBMPlexSans-Bold.ttf"; DestDir: "{userfonts}"; FontInstall: "IBM Plex Sans Bold"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\IBMPlexSans-BoldItalic.ttf"; DestDir: "{userfonts}"; FontInstall: "IBM Plex Sans Bold Italic"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\IBMPlexSans-Italic.ttf"; DestDir: "{userfonts}"; FontInstall: "IBM Plex Sans Italic"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\IBMPlexSans-Light.ttf"; DestDir: "{userfonts}"; FontInstall: "IBM Plex Sans Light"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\IBMPlexSans-LightItalic.ttf"; DestDir: "{userfonts}"; FontInstall: "IBM Plex Sans Light Italic"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\IBMPlexSans-ExtraLight.ttf"; DestDir: "{userfonts}"; FontInstall: "IBM Plex Sans ExtLt"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\IBMPlexSans-ExtraLightItalic.ttf"; DestDir: "{userfonts}"; FontInstall: "IBM Plex Sans ExtLt Italic"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\IBMPlexSans-Medium.ttf"; DestDir: "{userfonts}"; FontInstall: "IBM Plex Sans Medm"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\IBMPlexSans-MediumItalic.ttf"; DestDir: "{userfonts}"; FontInstall: "IBM Plex Sans Medm Italic"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\IBMPlexSans-SemiBold.ttf"; DestDir: "{userfonts}"; FontInstall: "IBM Plex Sans SmBld"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\IBMPlexSans-SemiBoldItalic.ttf"; DestDir: "{userfonts}"; FontInstall: "IBM Plex Sans SmBld Italic"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\IBMPlexSans-Text.ttf"; DestDir: "{userfonts}"; FontInstall: "IBM Plex Sans Text"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\IBMPlexSans-TextItalic.ttf"; DestDir: "{userfonts}"; FontInstall: "IBM Plex Sans Text Italic"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\IBMPlexSans-Thin.ttf"; DestDir: "{userfonts}"; FontInstall: "IBM Plex Sans Thin"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+Source: "{#StageDir}\config\fonts\IBMPlexSans-ThinItalic.ttf"; DestDir: "{userfonts}"; FontInstall: "IBM Plex Sans Thin Italic"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
+
+[Icons]
+Name: "{userprograms}\KAIRO Media Player"; Filename: "{app}\bin\mpv.exe"; WorkingDir: "{app}\bin"; IconFilename: "{userappdata}\mpv\kairo.ico"; Tasks: startmenuicon
+Name: "{userdesktop}\KAIRO Media Player"; Filename: "{app}\bin\mpv.exe"; WorkingDir: "{app}\bin"; IconFilename: "{userappdata}\mpv\kairo.ico"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\bin\mpv.exe"; WorkingDir: "{app}\bin"; Description: "Launch KAIRO Media Player"; Flags: nowait postinstall skipifsilent
+
+[Code]
+function IsExistingInstall(): Boolean;
+var
+  MpvDir: String;
+begin
+  MpvDir := ExpandConstant('{userappdata}\mpv');
+  Result := FileExists(MpvDir + '\scripts\kairo.lua') or FileExists(MpvDir + '\kairo-runtime.json');
+end;
+
+procedure InitializeWizard();
+begin
+  if IsExistingInstall() then
+  begin
+    WizardForm.WelcomeLabel1.Caption := 'Update KAIRO Media Player (R6.5 Studio)';
+    WizardForm.WelcomeLabel2.Caption := 'An existing KAIRO installation was detected.' + #13#10 + #13#10 + 'Setup will update KAIRO, mpv, yt-dlp, Deno, and studio fonts in place while preserving your library, history, favorites, bookmarks, and preferences.';
+  end;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+var
+  I: Integer;
+begin
+  if (CurPageID = wpSelectTasks) and IsExistingInstall() then
+  begin
+    for I := 0 to WizardForm.TasksList.Items.Count - 1 do
+    begin
+      if Pos('Keep existing mpv.conf', WizardForm.TasksList.ItemCaption[I]) > 0 then
+        WizardForm.TasksList.Checked[I] := True;
+    end;
+  end;
+end;
+
+function ShouldOverwriteFile(FileName: String): Boolean;
+var
+  TargetPath: String;
+begin
+  TargetPath := ExpandConstant('{userappdata}\mpv\') + FileName;
+  if WizardIsTaskSelected('keepconf') and FileExists(TargetPath) then
+    Result := False
+  else
+    Result := True;
+end;
+
+function EscapeJsonPath(S: String): String;
+begin
+  Result := S;
+  StringChangeEx(Result, '\', '\\', True);
+  StringChangeEx(Result, '"', '\"', True);
+end;
+
+procedure EnsureMpvFontDirs();
+var
+  ConfPath: String;
+  Content: AnsiString;
+  Text: String;
+  Added: String;
+begin
+  ConfPath := ExpandConstant('{userappdata}\mpv\mpv.conf');
+  if not FileExists(ConfPath) then Exit;
+  if not LoadStringFromFile(ConfPath, Content) then Exit;
+  Text := String(Content);
+  Added := '';
+  if Pos('osd-fonts-dir=', Lowercase(Text)) = 0 then
+    Added := Added + 'osd-fonts-dir=~~/fonts' + #13#10;
+  if Pos('sub-fonts-dir=', Lowercase(Text)) = 0 then
+    Added := Added + 'sub-fonts-dir=~~/fonts' + #13#10;
+  if Added <> '' then
+  begin
+    if (Length(Text) > 0) and (Text[Length(Text)] <> #10) then
+      Text := Text + #13#10;
+    SaveStringToFile(ConfPath, Text + Added, False);
+  end;
+end;
+
+procedure UpdateUserPath(AddEntry: Boolean);
+var
+  BinDir, NormTarget, OrigPath, NewPath, Part, NormPart: String;
+  P: Integer;
+  Found: Boolean;
+begin
+  BinDir := RemoveBackslashUnlessRoot(ExpandConstant('{app}\bin'));
+  NormTarget := Lowercase(BinDir);
+  if not RegQueryStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', OrigPath) then
+    OrigPath := '';
+  NewPath := '';
+  Found := False;
+  while OrigPath <> '' do
+  begin
+    P := Pos(';', OrigPath);
+    if P > 0 then
+    begin
+      Part := Trim(Copy(OrigPath, 1, P - 1));
+      Delete(OrigPath, 1, P);
+    end
+    else
+    begin
+      Part := Trim(OrigPath);
+      OrigPath := '';
+    end;
+    if Part <> '' then
+    begin
+      NormPart := Lowercase(RemoveBackslashUnlessRoot(Part));
+      if NormPart = NormTarget then
+      begin
+        Found := True;
+        if AddEntry then
+        begin
+          if NewPath <> '' then NewPath := NewPath + ';';
+          NewPath := NewPath + BinDir;
+        end;
+      end
+      else
+      begin
+        if NewPath <> '' then NewPath := NewPath + ';';
+        NewPath := NewPath + Part;
+      end;
+    end;
+  end;
+  if AddEntry and (not Found) then
+  begin
+    if NewPath <> '' then NewPath := BinDir + ';' + NewPath
+    else NewPath := BinDir;
+  end;
+  RegWriteExpandStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', NewPath);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  RuntimePath, MpvExe, Json: String;
+begin
+  if CurStep = ssPostInstall then
+  begin
+    EnsureMpvFontDirs();
+    MpvExe := ExpandConstant('{app}\bin\mpv.exe');
+    RuntimePath := ExpandConstant('{userappdata}\mpv\kairo-runtime.json');
+    Json := '{"version":"0.6.5","mpv":"' + EscapeJsonPath(MpvExe) + '"}';
+    SaveStringToFile(RuntimePath, Json, False);
+    if WizardIsTaskSelected('addpath') then
+      UpdateUserPath(True);
+  end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usPostUninstall then
+    UpdateUserPath(False);
+end;

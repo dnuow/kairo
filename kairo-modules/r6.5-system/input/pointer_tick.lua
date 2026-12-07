@@ -1,0 +1,59 @@
+local was_opening=false
+function X.playback_pointer_zone(x,y)
+    return x>=0 and x<=W and y>=0 and y<=H and (y<X.playback_header_height() or y>=H-X.playback_dock_height())
+end
+function X.playback_hide_blocked(captured)
+    return panel_pinned or gb('pause',false) or captured or perf_report or X.playback_pointer_zone(mx,my)
+end
+tick=function()
+    if X.quitting then return end
+    if X.tray_hidden then if ui_timer then ui_timer.timeout=1 end;return end
+    X.ui_ticks=X.ui_ticks+1
+    local now=mp.get_time();local elapsed=now-last_frame
+    if elapsed>.07 and not active_animation then elapsed=X.refresh_interval() end
+    motion=clamp(elapsed,.001,.10);last_frame=now
+    local sw,sh=mp.get_osd_size();local p=mp.get_property_native('mouse-pos');if not X.resize_check(sw,sh,now) then if ui_timer then ui_timer.timeout=.5 end;return end
+    if sw~=X.osd_w or sh~=X.osd_h then layout(sw,sh);dirty=true end
+    if X.resize_until and now>=X.resize_until then dirty=true end
+    if p and p.hover~=false and p.x and p.y then mx,my=p.x*W/sw,p.y*H/sh else mx,my=-100,-100 end
+    local moved=math.abs(mx-lastmx)>.35 or math.abs(my-lastmy)>.35
+    local captured=X.palette_drag or X.control_drag or X.eq_drag or X.scroll_drag or X.drag
+    if captured and p and p.x and p.y then
+        local cx,cy=p.x*W/sw,p.y*H/sh
+        if X.palette_drag then X.palette_pointer(X.palette_drag,cx,cy)
+        elseif X.control_drag then X.control_set(X.control_drag,cx)
+        elseif X.eq_drag then X.eq_pointer(X.eq_drag,cy)
+        elseif X.scroll_drag then X.scroll_drag_to(cy)
+        else X.seek_at(cx,false) end
+    end
+    if mode=='panel' and moved and (captured or (X.seek_geometry and math.abs(my-X.seek_geometry.y)<=20)) then dirty=true end
+    if moved then
+        last_input=now;lastmx,lastmy=mx,my
+        if input_mode~='mouse' then dirty=true end
+        input_mode='mouse'
+        if mode=='clean' and not X.exit_scene and not idle() and prefs.auto_panel=='yes' and not (X.audio_only and (prefs.music_mode=='Auto' or X.music_session)) and X.playback_pointer_zone(mx,my) then set_mode('panel') end
+    end
+    if input_mode=='mouse' then
+        local next_hover=nil
+        for _,b in ipairs(hits) do
+            if contains(b,mx,my) then
+                next_hover=b.id
+                break
+            end
+        end
+        if captured then next_hover=X.drag and 'seek' or (X.eq_drag and ('eq'..X.eq_drag)) or X.palette_drag or X.control_drag or nil end
+        if next_hover~=hover_id then hover_id=next_hover;dirty=true end
+    end
+    if mode=='panel' then
+        if X.playback_hide_blocked(captured) then last_input=now
+        elseif prefs.auto_hide=='yes' and now-last_input>=clamp(tonumber(prefs.hide) or 2500,1000,10000)/1000 then set_mode('clean') end
+    end
+    if X.osd_event and now>=X.osd_event.expires then X.osd_event=nil;dirty=true end
+    if notice and now>=notice_until then notice=nil;dirty=true end
+    if X.timeline_frame then X.timeline_frame(now,sw) end
+    local opening_active=now-opened<(X.motion_ms())/1000
+    local opening_now=mode~='clean' and opening_active
+    if dirty or active_animation or opening_now or was_opening then render(now,sw,sh) end
+    was_opening=opening_now
+    if ui_timer then ui_timer.timeout=X.ui_interval(now) end
+end

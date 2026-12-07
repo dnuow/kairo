@@ -1,0 +1,232 @@
+X.cache_index=read(path('~~/kairo-cache-index.json'))
+X.preview_seeks=read(path('~~/kairo-preview-seeks.json'))
+if type(X.preview_seeks)~='table' then X.preview_seeks={} end
+X.thumb_serial=0
+function X.thumb_path(item)
+    local artwork=X.cover_source and X.cover_source(item)
+    local music=item.preview_shape=='music-cover'
+    local media=music and item.path or artwork or item.path
+    local info=X.cached_info(media)
+    local nw,nh=X.thumb_dims(item);local version=item.preview_shape=='music-cover' and 'cover5-320x320' or nw==160 and nh==90 and 'fit2' or 'fit4-'..nw..'x'..nh
+    local position=music and 0 or item.preview_time or prefs.thumbnail_position
+    if item.library_preview and not artwork and not music and item.preview_time==nil then version=version..'-library-seek-v2';position=X.library_frame_percent(item) end
+    local token=table.concat({version,media,tostring(info and info.size or ''),tostring(info and info.mtime or ''),tostring(position)},':')
+    if music and artwork then local ai=X.cached_info(artwork);token=token..':'..artwork..':'..tostring(ai and ai.size or '')..':'..tostring(ai and ai.mtime or '') end
+    if X.thumb_paths[token] then return X.thumb_paths[token] end
+    local p=utils.join_path(X.cache_dir,'thumb-'..X.hash(token)..'.bgra')
+    X.thumb_path_count=(X.thumb_path_count or 0)+1;if X.thumb_path_count>512 then X.thumb_paths={};X.thumb_path_count=1 end
+    X.thumb_paths[token]=p;return p
+end
+function X.cache_touch(p,w,h)
+    local key=X.basename(p);local now=os.time();local size=(w or 160)*(h or 90)*4;local previous=X.cache_index[key]
+    if previous and previous.size==size and now-(tonumber(previous.access) or 0)<120 then return end
+    if not previous and X.cache_size then X.cache_size=X.cache_size+size end
+    X.cache_index[key]={access=now,size=size};X.cache_index_dirty=true
+end
+function X.cache_measure()
+    local files,total={},0
+    for _,name in ipairs(utils.readdir(X.cache_dir,'files') or {}) do if name:match('^thumb%-%x+%.bgra$') then
+        local full=utils.join_path(X.cache_dir,name);local info=utils.file_info(full)
+        if info then
+            local index=X.cache_index[name] or {}
+            total=total+(info.size or 0)
+            files[#files+1]={name=name,path=full,size=info.size or 0,access=tonumber(index.access) or info.mtime or 0}
+        end
+    end end
+    return total,files
+end
+function X.cache_prune(force)
+    if not force and (X.settings_search_edit or X.palette_drag or X.drag or X.control_drag or X.eq_drag or X.resize_until) then return end
+    local now=mp.get_time()
+    if not force and now-(X.last_cache_check or -100)<60 then return end
+    local limit=clamp(tonumber(prefs.cache_limit_mb) or 500,16,4096)*1024*1024
+    if not force and X.cache_size and X.cache_size<limit*.92 and now-(X.last_cache_check or -100)<1800 then
+        if X.cache_index_dirty and now-(X.last_index_flush or 0)>=180 then
+            X.last_index_flush=now;write(path('~~/kairo-cache-index.json'),X.cache_index);X.cache_index_dirty=false
+        end
+        return
+    end
+    X.last_cache_check=now
+    local size,files=X.cache_measure()
+    local days=clamp(tonumber(prefs.cache_max_days) or 90,0,365)
+    local protected={}
+    for _,t in ipairs(X.thumbs) do protected[t.path]=true end
+    if X.thumb_job then protected[X.thumb_job.path]=true end
+    if size>limit then table.sort(files,function(a,b) return a.access<b.access end) end
+    local kept={}
+    for _,f in ipairs(files) do
+        local expired=days>0 and os.time()-f.access>days*86400
+        if not protected[f.path] and (expired or size>limit) then
+            if os.remove(f.path) then size=size-f.size;X.cache_index[f.name]=nil;X.thumb_state[f.path]=nil;X.info_cache[f.path]=nil else kept[f.name]=true end
+        else kept[f.name]=true end
+    end
+    for name in pairs(X.cache_index) do if not kept[name] then X.cache_index[name]=nil end end
+    X.cache_size=size;X.last_index_flush=now
+    write(path('~~/kairo-cache-index.json'),X.cache_index);X.cache_index_dirty=false
+    dirty=true
+end
+function X.abort_thumbnail()
+    local job=X.thumb_job;if not job then return end
+    X.thumb_job=nil;X.busy=false;job.canceled=true
+    if job.id then pcall(mp.abort_async_command,job.id) end
+    os.remove(job.temp..'.tmp')
+end
+function X.make_thumb(item,p)
+    if X.busy or X.failed[p] then return end
+    X.thumb_serial=X.thumb_serial+1
+    local nw,nh=X.thumb_dims(item)
+    local job={path=p,item=item,temp=p..'.work'..X.thumb_serial}
+    X.thumb_job=job;X.busy=true
+    local function mark_failed(fp)
+        X.failed_count=(X.failed_count or 0)+1;if X.failed_count>512 then X.failed={};X.failed_count=1 end
+        X.failed[fp]=true
+    end
+    local function done(ok,res)
+        if job.canceled or X.thumb_job~=job then os.remove(job.temp..'.tmp');return end
+        X.thumb_job=nil;X.busy=false
+        if ok and res and res.status==0 and X.thumb_ok(job.temp..'.tmp',nw,nh) then
+            os.remove(p);X.thumb_state[p]=os.rename(job.temp..'.tmp',p) and true or false
+            if X.thumb_state[p] then X.info_cache[p]=nil;X.cache_touch(p,nw,nh);X.cache_prune() else mark_failed(p) end
+        else mark_failed(p);os.remove(job.temp..'.tmp');if item.preview_shape=='music-cover' then X.cover_retry=X.cover_retry or {};if not X.cover_retry[p] then X.cover_retry[p]=mp.get_time()+30 end end end
+        dirty=true;if X.wake then X.wake('background') end
+    end
+    local cover=X.cover_source(item)
+    local function bad_frame(file)
+        local f=io.open(file,'rb');if not f then return false end
+        local count,dark,bright=0,0,0
+        local min_l,max_l=255,0
+        for yy=2,8 do for xx=2,8 do
+            local x=math.floor(nw*xx/10);local y=math.floor(nh*yy/10)
+            if f:seek('set',(y*nw+x)*4) then
+                local b,g,r=string.byte(f:read(3) or '',1,3)
+                if r then
+                    count=count+1
+                    local peak=math.max(r,g,b)
+                    local lum=math.floor(.299*r+.587*g+.114*b)
+                    if peak<=22 then dark=dark+1 end
+                    if lum>=246 then bright=bright+1 end
+                    if lum<min_l then min_l=lum end
+                    if lum>max_l then max_l=lum end
+                end
+            end
+        end end
+        f:close()
+        if count==0 then return false end
+        if dark/count>.86 then return true end
+        if bright/count>.92 then return true end
+        if (max_l-min_l)<=8 then return true end
+        return false
+    end
+    local offsets={23,43,13}
+    local function try_video_candidate(attempt,best_temp,best_ok,best_res)
+        if job.canceled or X.thumb_job~=job then
+            if best_temp then os.remove(best_temp..'.tmp') end
+            return done(false,nil)
+        end
+        if attempt>#offsets then
+            if best_temp then job.temp=best_temp;return done(best_ok,best_res) end
+            return done(false,nil)
+        end
+        local base_pct=X.library_frame_percent(item)
+        local retry={};for k,v in pairs(item) do retry[k]=v end
+        retry.library_percent=18+(base_pct-18+offsets[attempt])%65
+        local cand=p..'.work'..X.thumb_serial..'.c'..attempt
+        job.temp=cand
+        job.id=X.thumbnail_process(retry,cand,function(ok2,res2)
+            if job.canceled or X.thumb_job~=job then
+                os.remove(cand..'.tmp');if best_temp then os.remove(best_temp..'.tmp') end
+                return done(ok2,res2)
+            end
+            if ok2 and res2 and res2.status==0 and X.thumb_ok(cand..'.tmp',nw,nh) then
+                if not bad_frame(cand..'.tmp') then
+                    if best_temp then os.remove(best_temp..'.tmp') end
+                    job.temp=cand;return done(ok2,res2)
+                elseif not best_temp then
+                    return try_video_candidate(attempt+1,cand,ok2,res2)
+                end
+            end
+            os.remove(cand..'.tmp')
+            return try_video_candidate(attempt+1,best_temp,best_ok,best_res)
+        end,job)
+    end
+    local function finish_video(ok,res)
+        if job.canceled or X.thumb_job~=job then return done(ok,res) end
+        if item.library_preview and item.preview_time==nil and ok and res and res.status==0 and X.thumb_ok(job.temp..'.tmp',nw,nh) and bad_frame(job.temp..'.tmp') then
+            return try_video_candidate(1,job.temp,ok,res)
+        end
+        done(ok,res)
+    end
+    local function folder_fallback()
+        if job.canceled or X.thumb_job~=job then return done(false,nil) end
+        if not cover then return done(false,nil) end
+        os.remove(job.temp..'.tmp')
+        job.id=X.thumbnail_process({path=cover,preview_time=0,preview_shape=item.preview_shape},job.temp,done,job)
+    end
+    if item.preview_shape=='music-cover' then
+        job.id=X.thumbnail_process(item,job.temp,function(ok,res) if job.canceled or X.thumb_job~=job then return done(ok,res) end;if ok and res and res.status==0 and X.thumb_ok(job.temp..'.tmp',nw,nh) then return done(ok,res) end;folder_fallback() end,job)
+    elseif cover then folder_fallback()
+    else job.id=X.thumbnail_process(item,job.temp,finish_video,job) end
+end
+function X.sync_thumbs(blocked)
+    local sw,sh=X.osd_w,X.osd_h;if not sw or sw<=0 or not sh or sh<=0 then return end
+    local wanted,requests={},{}
+    if not blocked and prefs.thumbnails=='yes' then
+        for i,t in ipairs(X.thumbs) do
+            local x,y,dw,dh=X.fit_preview(t,sw,sh);local id=20+i;local key=table.concat({t.path,x,y,dw,dh},':')
+            wanted[t.path]=true
+            local nw,nh=X.thumb_dims(t.item)
+            if X.thumb_cached(t.path,nw,nh) then
+                wanted[id]=key;X.cache_touch(t.path,nw,nh)
+                if X.shown[id]~=key then
+                    local ok,ret=pcall(mp.commandv,'overlay-add',tostring(id),tostring(x),tostring(y),t.path,'0','bgra',tostring(nw),tostring(nh),tostring(nw*4),tostring(dw),tostring(dh))
+                    if ok and ret then X.shown[id]=key else wanted[id]=nil end
+                end
+            elseif not X.failed[t.path] or t.item.preview_shape=='music-cover' and X.cover_retry and type(X.cover_retry[t.path])=='number' and mp.get_time()>=X.cover_retry[t.path] then
+                if X.failed[t.path] then X.failed[t.path]=nil;X.cover_retry[t.path]=true end
+                requests[#requests+1]={item=t.item,path=t.path,priority=t.item.preview_time~=nil and 300 or t.item.path==X.priority_path and 200 or 100-i}
+            end
+        end
+    end
+    if X.thumb_job and not wanted[X.thumb_job.path] then
+        local obsolete=X.thumb_job.item.preview_time~=nil
+        local urgent=requests[1] and requests[1].item.preview_time~=nil
+        if obsolete or urgent or mode=='clean' or mode=='library' or prefs.thumbnails~='yes' then X.abort_thumbnail() end
+    end
+    for id in pairs(X.shown) do if not wanted[id] then mp.commandv('overlay-remove',tostring(id));X.shown[id]=nil end end
+    if not X.opening and not X.pause_thumbs and not X.busy and #requests>0 then
+        table.sort(requests,function(a,b) return a.priority>b.priority end)
+        X.make_thumb(requests[1].item,requests[1].path)
+    end
+end
+function X.clear_cache()
+    X.abort_thumbnail()
+    for _,file in ipairs(utils.readdir(X.cache_dir,'files') or {}) do if file:match('^thumb%-%x+%.bgra$') or file:match('^thumb%-%x+%.bgra%.work') then os.remove(utils.join_path(X.cache_dir,file)) end end
+    X.cache_index={};X.cache_size=0;X.info_cache={};X.info_keys={};X.info_next=1;X.cover_cache={};X.cover_results={};X.cover_retry={};X.failed={};X.thumb_paths={};X.thumb_state={};X.ffmpeg_missing=false;X.use_bundled_thumbs=false
+    write(path('~~/kairo-cache-index.json'),X.cache_index)
+    for id in pairs(X.shown) do mp.commandv('overlay-remove',tostring(id));X.shown[id]=nil end
+    dirty=true;toast('Thumbnail cache cleared; media files kept')
+end
+function X.cache_rows()
+    if X.cache_size==nil then X.cache_size=select(1,X.cache_measure()) end
+    return {
+        {title='Cache usage',sub=string.format('%.1f MB / %d MB',X.cache_size/1048576,tonumber(prefs.cache_limit_mb) or 500),value='Refresh',fn=function() X.cache_size=select(1,X.cache_measure());dirty=true end},
+        {title='Apply cache limit now',sub='Evict least recently used previews; keep visible images',value='Clean',fn=function() X.cache_prune(true);toast('Cache limit applied') end},
+        {title='Clear all previews',sub='Keep the media, history, favorites and artwork choices',value='Clear',fn=X.clear_cache},
+        {title='Cache settings',sub='Maximum size and maximum age',value='>',fn=function() X.open_settings('Library') end}
+    }
+end
+
+function X.regenerate_library_preview(r)
+    local item=r.thumb;if not item or not item.path then return end
+    if X.cover_source(item) then toast('Reset the custom cover before generating a video frame');return end
+    local key=X.key(item.path);local previous=X.library_frame_percent(item)
+    local next_value=18+math.random(0,64)
+    if math.abs(next_value-previous)<10 then next_value=18+(previous-18+29)%65 end
+    local old_value=X.preview_seeks[key]
+    local count=0;for _ in pairs(X.preview_seeks) do count=count+1 end
+    if count>=4096 and not X.preview_seeks[key] then toast('Preview override limit reached');return end
+    X.preview_seeks[key]=next_value
+    if not write(path('~~/kairo-preview-seeks.json'),X.preview_seeks) then X.preview_seeks[key]=old_value;toast('Could not save preview selection');return end
+    X.abort_thumbnail();X.clear_images();X.thumb_paths={};X.failed={};X.invalidate();dirty=true;X.wake()
+    toast('Preview refreshed')
+end

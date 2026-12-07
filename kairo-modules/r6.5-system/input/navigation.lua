@@ -1,0 +1,130 @@
+function X.cancel_drag()
+    X.drag=nil;X.seek_preview=nil;X.scroll_drag=nil;X.control_drag=nil;X.palette_drag=nil;X.eq_drag=nil
+    dirty=true
+end
+function X.clear_images()
+    for _,images in ipairs({X.shown,X.icon_shown}) do
+        for id in pairs(images) do mp.commandv('overlay-remove',tostring(id));images[id]=nil end
+    end
+    X.icons={};X.thumbs={}
+end
+set_mode=function(m,restoring)
+    if X.quitting then return end
+    if (m~='setting-search' or X.inline_setting) and X.settings_search_finish then X.settings_search_finish() end
+    if m=='panel' and not idle() and X.audio_only and (prefs.music_mode=='Auto' or X.music_session) then m='music' end
+    if m==mode and X.mode_initialized and not restoring then dirty=true;return end
+    X.mode_initialized=true
+    if m~=mode then
+        X.exit_scene=nil
+        local scene=X.last_scene;local ms=X.motion_ms()
+        if m=='clean' and ms>0 and scene and scene.mode==mode and not X.resize_until and not perf_report then
+            X.exit_scene={scene=scene,start=mp.get_time(),duration=ms/1000}
+        else X.clear_images() end
+        if X.thumb_job and (m=='clean' or mode=='library' or (mode=='panel' and X.thumb_job.item and X.thumb_job.item.preview_time~=nil)) then X.abort_thumbnail() end
+    end
+    X.library_popup=nil
+    X.cancel_drag()
+    if m~='clean' and X.window_drag_original==nil then
+        X.window_drag_original=gb('window-dragging',true)
+        mp.set_property_bool('window-dragging',false)
+    elseif m=='clean' and X.window_drag_original~=nil then
+        mp.set_property_bool('window-dragging',X.window_drag_original);X.window_drag_original=nil
+    end
+    X.ui_transition(m,restoring)
+    if mode=='settings' then X.remember_settings_tab();X.settings_store();X.last_settings_focus=settings_focus end
+    X.scroll_drag=nil;X.control_drag=nil
+    if m~='panel' and m~='music' then X.control_geometry=nil;X.seek_geometry=nil end
+    if mode=='library' and m~='library' then X.browser.saved=X.snapshot() end
+    if mode~=m then previous=mode;if not (mode=='library' and m=='series') and not (mode=='series' and m=='library') then X.query='' end end
+    local keep_home_sel=(m=='home' and X.home_last_sel) or nil
+    mode=m;if X.update_library_right_binding then X.update_library_right_binding() end;X.invalidate();sel=keep_home_sel or 1;offset=0;opened=mp.get_time();last_input=opened;anim={};hits={};hover_id=nil;dirty=true
+    if previous=='home' then X.home_last_sel=sel end
+    if m=='clean' then collectgarbage('step',160) end
+    if m=='settings' and not X.settings_tab_initialized then
+        X.settings_tab_initialized=true
+        for i,c in ipairs(cats) do
+            if c.e==prefs.last_settings_tab then category=i;X.category_offset=math.max(0,i-X.settings_capacity());break end
+        end
+    end
+    if m=='settings' and cats[category].e=='Typography' then X.scan_fonts(false) end
+    if m=='settings' then local s=X.settings_positions[category] or {row=1,offset=0};settings_row=s.row;offset=s.offset;settings_focus=X.last_settings_focus or 'rows' end
+    if m~='panel' then panel_pinned=false;X.drag=nil end
+    if X.settings_history_keys then X.settings_history_keys() end
+    X.apply_video_margins(m)
+    if m=='music' then X.music_session=true;X.visualizer_apply() end
+    mp.set_property('cursor-autohide',(m=='clean') and '1500' or 'no')
+    if X.exit_scene and X.wake then X.wake() end
+end
+activate=function()
+    if X.library_popup then
+        local rows=X.library_popup.rows or {}
+        local idx=clamp(X.library_popup.sel or 1,1,math.max(1,#rows))
+        local r=rows[idx];X.library_popup=nil;dirty=true
+        if r and r.fn then r.fn() end
+        return
+    end
+    X.sound()
+    if mode=='music' and X.music_queue_focus then X.music_queue_activate()
+    elseif mode=='equalizer' then prefs.eq_enabled=prefs.eq_enabled=='yes' and 'no' or 'yes';X.apply_eq();save_prefs()
+    elseif mode=='home' then
+        X.home_last_sel=sel
+        if menu[sel] then menu[sel][5]() end
+    elseif mode=='settings' then if settings_focus=='categories' then select_cat(category) else local r=cats[category].rows[settings_row];if r then X.setting_select(r) end end
+    elseif mode=='setting-info' or mode=='font-preview' then back()
+    elseif mode=='palette-color' then X.palette_commit()
+    elseif mode=='library' and X.browser.focus=='nav' then X.nav_to(X.browser.nav)
+    elseif mode=='online-input' then X.url_focus()
+    elseif mode=='guide-detail' then X.guide_turn(1)
+    elseif list_names[mode] then local r=get_list()[sel];if r then r.fn() end
+    elseif mode=='confirm' then if sel==2 then clear_history() else back() end
+    else mp.commandv('cycle','pause') end
+end
+function move(dir)
+    if X.library_popup then
+        local rows=X.library_popup.rows or {}
+        if #rows>0 and (dir=='up' or dir=='down') then
+            X.library_popup.sel=clamp((X.library_popup.sel or 1)+(dir=='up' and -1 or 1),1,#rows)
+            dirty=true
+        else
+            X.library_popup=nil;dirty=true
+        end
+        return
+    end
+    if mode~='clean' and mode~='panel' then X.sound() end
+    input_mode='keyboard';hover_id=nil
+    last_input=mp.get_time();dirty=true
+    if mode=='equalizer' then
+        if dir=='left' or dir=='right' then X.eq_band=clamp(X.eq_band+(dir=='left' and -1 or 1),1,10)
+        else X.eq_adjust(X.eq_band,dir=='up' and 1 or -1) end
+    elseif mode=='guide-detail' then X.guide_turn((dir=='up' or dir=='left') and -1 or 1)
+    elseif mode=='palette-color' then X.palette_adjust(dir)
+    elseif mode=='home' then
+        local d=({left=-1,right=1,up=-3,down=3})[dir];sel=(sel-1+d)%#menu+1
+        X.home_last_sel=sel
+    elseif mode=='setting-search' then local rows=X.setting_search_rows();local count=X.settings_capacity();local d=({left=-count,right=count,up=-1,down=1})[dir];sel=clamp(sel+d,1,math.max(1,#rows));X.scroll_selection(#rows,count)
+    elseif mode=='setting-info' then X.info_turn((dir=='left' or dir=='up') and -1 or 1)
+    elseif mode=='settings' then local rows=cats[category].rows
+        if settings_focus=='categories' then
+            if dir=='up' or dir=='down' then X.settings_category(clamp(category+(dir=='up' and -1 or 1),1,#cats),'categories')
+            elseif dir=='right' then settings_focus='rows';rowpage(rows) else back() end
+        elseif dir=='up' or dir=='down' then settings_row=clamp(settings_row+(dir=='up' and -1 or 1),1,#rows);rowpage(rows)
+        else local r=rows[settings_row];if r and r.k then change(r,dir=='left' and -1 or 1) elseif dir=='left' then settings_focus='categories' end end
+    elseif mode=='library' then
+        local b=X.browser
+        if b.focus=='nav' then
+            if b.nav<=X.nav_offset then X.nav_offset=b.nav-1 elseif b.nav>X.nav_offset+7 then X.nav_offset=b.nav-7 end
+            if dir=='up' then b.nav=math.max(1,b.nav-1) elseif dir=='down' then b.nav=math.min(#X.nav,b.nav+1) elseif dir=='right' then X.nav_to(b.nav) else X.browser_back() end
+            if b.nav<=X.nav_offset then X.nav_offset=b.nav-1 elseif b.nav>X.nav_offset+7 then X.nav_offset=b.nav-7 end
+        elseif X.coverflow_view() then
+            if dir=='up' then b.focus='nav' elseif dir=='down' then activate() else sel=clamp(sel+(dir=='left' and -1 or 1),1,math.max(1,#get_list()));X.scroll_selection(#get_list(),X.library_capacity(),1) end
+        elseif X.card_view() then
+            local count=#X.library_rows();local cols=X.library_step();local delta=({left=-1,right=1,up=-cols,down=cols})[dir]
+            if dir=='left' and (sel-1)%cols==0 then b.focus='nav' else sel=clamp(sel+delta,1,math.max(1,count));X.scroll_selection(math.max(1,#get_list()),X.list_capacity(),X.list_step()) end
+        elseif dir=='left' then b.focus='nav'
+        elseif dir=='right' then activate()
+        else local data=X.library_rows();sel=clamp(sel+(dir=='up' and -1 or 1),1,math.max(1,#data));X.scroll_selection(math.max(1,#get_list()),X.list_capacity(),X.list_step()) end
+    elseif mode=='confirm' then sel=3-sel
+    elseif list_names[mode] then local a=get_list();local count=X.list_capacity();local d=({left=-count,right=count,up=-1,down=1})[dir];sel=clamp(sel+d,1,math.max(1,#a));X.scroll_selection(math.max(1,#get_list()),X.list_capacity(),X.list_step())
+    elseif mode=='music' and X.music_queue_focus and (dir=='up' or dir=='down') then X.music_queue_key(dir=='up' and -1 or 1)
+    elseif mode=='clean' or mode=='panel' or mode=='music' then if dir=='left' or dir=='right' then mp.commandv('seek',tostring((dir=='left' and -1 or 1)*(tonumber(prefs.seek) or 5))) else mp.commandv('add','volume',tostring((dir=='down' and -1 or 1)*(tonumber(prefs.volume_step) or 2))) end end
+end

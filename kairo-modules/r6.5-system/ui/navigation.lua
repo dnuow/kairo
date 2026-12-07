@@ -1,0 +1,45 @@
+settings_focus='categories'; settings_row=1
+X.ui_stack={}
+function X.ui_capture()
+    return {mode=mode,pinned=mode=='panel' and panel_pinned,sel=sel,offset=offset,category=category,row=settings_row,focus=settings_focus,cat_offset=X.category_offset,query=X.query,settings_query=X.settings_query,detail=X.setting_detail,input=input_mode,nav_offset=X.nav_offset,browser=mode=='library' and X.snapshot() or nil}
+end
+function X.ui_transition(target,restoring)
+    if restoring or mode==target then return end
+    if target=='clean' or target=='home' or target=='panel' then X.ui_stack={};return end
+    local top=X.ui_stack[#X.ui_stack]
+    if top and top.mode==target then table.remove(X.ui_stack);return end
+    if mode=='clean' and idle() then return end
+    if X.close_target and target==X.close_target then X.ui_stack={};return end
+    X.ui_stack[#X.ui_stack+1]=X.ui_capture()
+    if #X.ui_stack>32 then table.remove(X.ui_stack,1) end
+end
+function X.ui_back()
+    local state=table.remove(X.ui_stack)
+    if not state then return false end
+    set_mode(state.mode,true)
+    if state.mode=='panel' then panel_pinned=state.pinned==true end
+    sel=state.sel;offset=state.offset;category=state.category
+    settings_row=state.row;settings_focus=state.focus;X.category_offset=state.cat_offset
+    X.query=state.query or '';X.settings_query=state.settings_query;X.setting_detail=state.detail;X.nav_offset=state.nav_offset or X.nav_offset;input_mode=state.input or 'keyboard'
+    if state.browser then X.restore(state.browser) end
+    X.invalidate();dirty=true;return true
+end
+function X.mouse_back()
+    if X.wake then X.wake() end
+    if mode=='text-entry' then X.text_entry_cancel();return end
+    if mode=='online-input' then X.url_cancel();return end
+    if X.inline_setting then X.settings_search_finish();return end
+    if X.settings_search_edit then X.settings_search_finish() end
+    if perf_report then perf_report=nil;dirty=true;return end
+    if mode=='music' then X.music_back();return end
+    if mode=='clean' and X.music_visualizer_full then X.music_visualizer_full=nil;set_mode('music');return end
+    if mode=='clean' then set_mode('home')
+    else back() end
+end
+
+
+function X.return_to_playback_panel()
+    local state=X.ui_stack[#X.ui_stack]
+    if state and state.mode=='panel' then return X.ui_back() end
+    return false
+end

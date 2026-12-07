@@ -1,0 +1,147 @@
+X.icons={}
+X.icon_shown={}
+X.icon_files={}
+X.icon_failed={}
+local paths={}
+local function icon_path(relative)
+    local file=paths[relative]
+    if not file then
+        file=path(relative)
+        paths[relative]=file
+    end
+    return file
+end
+local function valid_icon_file(file)
+    if X.icon_files[file]==nil then local f=utils.file_info(file);X.icon_files[file]=f and f.size==65536 or false end
+    return X.icon_files[file] and not X.icon_failed[file]
+end
+function X.matrix_icon_file(theme,name,color,opacity)
+    if theme=='Classic' or theme=='Universal' then return nil end
+    local mapped=({browser='file',online='file',music='audio',guide='help',favorites='bookmark',['bookmark-add']='bookmark'})[name] or name
+    local filename=mapped..'-'..color..'-'..opacity..'.bgra'
+    local bundled=icon_path('~~/kairo-modules/r5.8.6-resize/assets/icons/collections/'..theme..'/'..filename)
+    if valid_icon_file(bundled) then return bundled end
+end
+function X.icon_collection_available(theme,color,opacity)
+    if theme=='Classic' or theme=='Universal' then return true end
+    for _,name in ipairs({'file','history','playlist','chapter','sub','audio','settings','help','exit','library','bookmark'}) do
+        if not X.matrix_icon_file(theme,name,color,opacity) then return false end
+    end
+    return true
+end
+local tiles={library=0,bookmark=1,file=2,history=3,playlist=4,chapter=5,sub=6,audio=7,settings=8,help=9,exit=10,play=11,pause=12,close=13,prev=14,next=15,ff=16,rew=17,fullscreen=18,windowed=19,info=20,browser=21,online=22,music=23,guide=24,favorites=25,['bookmark-add']=26}
+local control_tiles={['repeat']=0,['repeat-one']=1,shuffle=2,['favorite-off']=3,['favorite-on']=4}
+local last_color,last_mode,tone
+local function metal_icon(name,x,y,size,foreground)
+    local extension=control_tiles[name]~=nil
+    local tile=extension and control_tiles[name] or tiles[name]
+    if not tile then return false end
+    local color=rgb(C.jade)
+    if color~=last_color or prefs.icon_color~=last_mode then
+        local red,green,blue=tonumber(color:sub(5,6),16),tonumber(color:sub(3,4),16),tonumber(color:sub(1,2),16)
+        local peak=math.max(red,green,blue)
+        local span=peak-math.min(red,green,blue)
+        tone=12
+        if prefs.icon_color~='Monochrome' and span>14 then
+            local hue
+            if peak==red then hue=(green-blue)/span
+            elseif peak==green then hue=2+(blue-red)/span
+            else hue=4+(red-green)/span end
+            tone=math.floor(hue*2+.5)%12
+        end
+        last_color,last_mode=color,prefs.icon_color
+    end
+    local dark=X.legible(foreground)=='000000' and 0 or 1
+    local opacity=clamp(math.floor((tonumber(prefs.icon_opacity) or 100)/10+.5)*10,50,100)
+    local function atlas(t)
+        local bank=extension and 'r6.2.3-universal-metal' or 'r5.9-navigation'
+        local f=icon_path('~~/kairo-modules/'..bank..'/assets/icons/Universal/'..t..'-'..dark..'-'..opacity..'.bgra')
+        if X.icon_files[f]==nil then local info=utils.file_info(f);X.icon_files[f]=info and info.size==(extension and 5 or 27)*65536 or false end
+        if X.icon_files[f] and not X.icon_failed[f] then return f end
+    end
+    local file=atlas(tone) or atlas(12)
+    if not file then return false end
+    X.icons[#X.icons+1]={file=file,x=x-size/2,y=y+shift-size/2,size=size,offset=tile*65536,pixels=128}
+    return true
+end
+function icon(x,y,k,c,bg)
+    if prefs.icon_style=='Universal' then return metal_icon(k,x,y,clamp(tonumber(prefs.icon_size) or 40,24,44),c) end
+    if prefs.icon_style~='Classic' then
+        local color=prefs.icon_color=='Monochrome' and 'Monochrome' or 'Original'
+        local opacity=clamp(math.floor((tonumber(prefs.icon_opacity) or 100)/10+.5)*10,50,100)
+        local size=clamp(tonumber(prefs.icon_size) or 40,24,44)
+        local file=X.matrix_icon_file(prefs.icon_style,k,color,opacity)
+        if file then X.icons[#X.icons+1]={file=file,x=x-size/2,y=y+shift-size/2,size=size};return end
+    end
+    local function r(dx,dy,w,h,col) rect(x+dx,y+dy,w,h,col or c) end
+    if k=='browser' or k=='online' then k='file' elseif k=='music' then k='audio' elseif k=='guide' then k='help' elseif k=='favorites' then k='bookmark' end
+    if k=='library' then r(-15,-11,9,23);r(-4,-11,9,23);r(7,-11,7,23)
+    elseif k=='bookmark' then polygon(x,y,{-9,-14,9,-14,9,13,0,6,-9,13},c)
+    elseif k=='file' then r(-15,-10,12,5); r(-15,-5,30,3); r(-15,-2,3,14); r(12,-2,3,14); r(-15,12,30,3)
+    elseif k=='history' then r(-13,-13,26,3); r(-13,10,26,3); r(-13,-10,3,20); r(10,-10,3,20); r(-1,-8,2,10); r(-1,0,8,2)
+    elseif k=='playlist' then for i=0,2 do r(-14,-10+i*9,4,4); r(-7,-9+i*9,20,2) end
+    elseif k=='chapter' then for i=0,2 do local l=-15+i*11; r(l,-11,9,3); r(l,7,9,5); r(l,-8,2,15); r(l+7,-8,2,15) end
+    elseif k=='sub' then r(-16,-11,32,3); r(-16,8,32,3); r(-16,-8,3,16); r(13,-8,3,16); r(-10,0,9,2); r(2,0,8,2); r(-10,4,20,2)
+    elseif k=='audio' then polygon(x,y,{-15,-4,-8,-4,1,-12,1,12,-8,4,-15,4},c); for i=0,2 do r(5+i*4,-3-i*3,2,6+i*6) end
+    elseif k=='settings' then for i=0,2 do r(-13,-10+i*10,26,2); r(-8+(i%2)*12,-13+i*10,5,8) end
+    elseif k=='help' then r(-13,-13,26,3); r(-13,10,26,3); r(-13,-10,3,20); r(10,-10,3,20); txt(x,y,'?',24,c,5,EN)
+    elseif k=='exit' then r(-12,-13,22,3); r(-12,10,22,3); r(-12,-10,3,20); r(7,-10,3,20); polygon(x,y,{-1,-4,8,-4,8,-8,16,0,8,8,8,4,-1,4},c)
+    else r(-14,-10,28,20); r(-11,-7,22,14,bg) end
+end
+local aliases={subtitle='sub',chapters='chapter'}
+function X.ui_icon(name,x,y,size,active,foreground)
+    local key=name:gsub('^transport%-','')
+    key=aliases[key] or key
+    if key=='repeat_one' then key='repeat-one' end
+    if prefs.icon_style=='Universal' then
+        return metal_icon(key,x,y,size,foreground or (active and C.ink or C.pearl))
+    end
+    local control=({repeat_one='repeat-one',['repeat-one']='repeat-one',['repeat']='repeat',shuffle='shuffle'})[key]
+    if control then
+        local fg=foreground or C.pearl;local tone=X.legible(fg)=='000000' and 'light' or 'dark'
+        local opacity=clamp(math.floor((tonumber(prefs.icon_opacity) or 100)/10+.5)*10,50,100)
+        local file=icon_path('~~/kairo-modules/r6.2.1-music-refinement/assets/controls/'..control..'-'..tone..'-'..opacity..'.bgra')
+        if valid_icon_file(file) then X.icons[#X.icons+1]={file=file,x=x-size/2,y=y+shift-size/2,size=size,pixels=128};return true end
+    end
+    if key=='favorite-on' or key=='favorite-off' then
+        return metal_icon(key,x,y,size,foreground or (active and C.ink or C.pearl))
+    end
+    if prefs.icon_style~='Classic' then
+        local file=X.matrix_icon_file(prefs.icon_style,key,prefs.icon_color,clamp(math.floor((tonumber(prefs.icon_opacity) or 100)/10+.5)*10,50,100))
+        if not file then return false end
+        X.icons[#X.icons+1]={file=file,x=x-size/2,y=y+shift-size/2,size=size}
+        return true
+    end
+    local file=icon_path('~~/kairo-modules/r5.8.6-resize/assets/icons/'..name..(active and '-focus' or '')..'.bgra')
+    if X.icon_files[file]==nil then local f=utils.file_info(file);X.icon_files[file]=f and f.size==65536 or false end
+    if X.icon_files[file] and not X.icon_failed[file] then
+        X.icons[#X.icons+1]={file=file,x=x-size/2,y=y+shift-size/2,size=size};return true
+    end
+    return false
+end
+function X.sync_icons(blocked)
+    if #X.icons==0 and not next(X.icon_shown) then return end
+    local sw,sh=X.osd_w,X.osd_h;if not sw or not sh then sw,sh=mp.get_osd_size() end
+    if not sw or sw<=0 or not sh or sh<=0 then return end
+    local wanted={}
+    if not blocked then
+        for i,t in ipairs(X.icons) do
+            local id=i-1
+            local x,y=math.floor(t.x*sw/W+.5),math.floor(t.y*sh/H+.5)
+            local w,h=math.max(1,math.floor(t.size*sw/W+.5)),math.max(1,math.floor(t.size*sh/H+.5))
+            local pixels=t.pixels or 128
+            local key=table.concat({t.file,t.offset or 0,x,y,w,h},':')
+            if X.icon_shown[id]~=key then
+                local ok,ret=pcall(mp.commandv,'overlay-add',tostring(id),tostring(x),tostring(y),t.file,tostring(t.offset or 0),'bgra',tostring(pixels),tostring(pixels),tostring(pixels*4),tostring(w),tostring(h))
+                if ok and ret then X.icon_shown[id]=key else
+                    X.icon_failed[t.file]=true;X.icon_retry=true
+                end
+            end
+            if X.icon_shown[id]==key then wanted[id]=true end
+        end
+    end
+    for id in pairs(X.icon_shown) do
+        if not wanted[id] then mp.commandv('overlay-remove',tostring(id)); X.icon_shown[id]=nil end
+    end
+end
+

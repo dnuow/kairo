@@ -1,0 +1,59 @@
+local bookmark_file=path('~~/kairo-bookmarks.json')
+X.bookmarks=read(bookmark_file)
+local function media()
+    local p=gp('path');if idle() or not p or p=='' then return nil end
+    return p:match('^%a[%w+.-]*://') and p or absolute(p)
+end
+local function entries(p)
+    local out={};if type(X.bookmarks[p])=='table' then for _,b in ipairs(X.bookmarks[p]) do if type(b)=='table' and type(b.name)=='string' and type(b.time)=='number' and b.time>=0 and b.time<math.huge then out[#out+1]=b end end end;return out
+end
+local function save(p,rows)
+    local old=X.bookmarks[p];X.bookmarks[p]=rows
+    if not write(bookmark_file,X.bookmarks) then X.bookmarks[p]=old;toast('Bookmark could not be saved');return false end
+    X.invalidate();dirty=true;return true
+end
+function X.bookmark_add(name,p,t)
+    p=p or media();t=tonumber(t or gn('time-pos',0));if not p or not t or t<0 or t~=t or t==math.huge then return false end
+    local a={};for _,b in ipairs(entries(p)) do a[#a+1]=b end
+    name=tostring(name or ''):gsub('[\r\n]',' ');if #name>240 then return false end
+    a[#a+1]={name=name~='' and name or clock(t),time=t};table.sort(a,function(l,r)return l.time<r.time end);return save(p,a)
+end
+function X.bookmark_prompt()
+    local p=media();if not p then toast('No media loaded');return end
+    local t=gn('time-pos',0);X.text_input('Bookmark name',clock(t),function(n) if X.bookmark_add(n,p,t) then toast('Bookmark saved') end end)
+end
+function X.bookmark_quick()
+    local p=media();if not p then toast('No media loaded');return false end
+    local t=gn('time-pos',0);if X.bookmark_add(clock(t),p,t) then toast('Bookmark saved / '..clock(t));return true end;return false
+end
+function X.bookmark_open() set_mode('bookmarks') end
+function X.bookmark_rows()
+    local p=media();if not p then
+        local rows={};local paths={};for path in pairs(X.bookmarks) do paths[#paths+1]=path end;table.sort(paths)
+        for _,path in ipairs(paths) do for _,item in ipairs(entries(path)) do local file,b=path,item;rows[#rows+1]={title=b.name,sub=file,value=clock(b.time),raw_title=true,fn=function() pending={path=file,pos=b.time};mp.commandv('loadfile',file,'replace');close_ui() end} end end
+        return rows
+    end
+    local a={{title=X.language_text('追加','Add bookmark'),sub=clock(gn('time-pos',0)),fn=X.bookmark_prompt}}
+    for i,b in ipairs(entries(p)) do local idx=i;local item=b
+        a[#a+1]={title=b.name,sub=X.language_text('保存した位置','Saved position'),value=clock(b.time),raw_title=true,thumb=not p:match('^%a[%w+.-]*://') and {path=p,preview_time=b.time} or nil,fn=function() X.bookmark_selected={path=p,index=idx,item=item};set_mode('bookmark-actions') end}
+    end
+    return a
+end
+function X.bookmark_modify(p,i,name,t,remove)
+    local a={};for j,b in ipairs(entries(p)) do if j~=i then a[#a+1]=b elseif not remove then a[#a+1]={name=name or b.name,time=t or b.time} end end
+    table.sort(a,function(l,r)return l.time<r.time end);return save(p,a)
+end
+function X.bookmark_actions()
+    local s=X.bookmark_selected;if not s then return {} end;local b=s.item
+    return {{title=X.language_text('再生','Jump to bookmark'),sub=clock(b.time),fn=function() if media()==s.path then mp.commandv('seek',tostring(b.time),'absolute','exact');close_ui() else X.return_library=false;update_current();save_history();pending={path=s.path,pos=b.time};mp.commandv('loadfile',s.path,'replace') end end},
+    {title=X.language_text('名前変更','Rename'),sub=b.name,fn=function() X.text_input('Bookmark name',b.name,function(n) if n~='' and #n<=240 and X.bookmark_modify(s.path,s.index,n:gsub('[\r\n]',' ')) then back() end end) end},
+    {title=X.language_text('位置変更','Edit timestamp (seconds)'),sub=tostring(b.time),fn=function() X.text_input('Seconds',tostring(b.time),function(n) local t=tonumber(n);if t and t>=0 and t<=(media()==s.path and gn('duration',math.huge) or math.huge) and X.bookmark_modify(s.path,s.index,nil,t) then back() else toast('Invalid timestamp') end end) end},
+    {title=X.language_text('削除','Delete bookmark'),sub=b.name,fn=function() set_mode('bookmark-delete') end}}
+end
+function X.bookmark_delete_rows()
+    local s=X.bookmark_selected;if not s then return {} end
+    return {{title=X.language_text('取消','Cancel'),sub=s.item.name,fn=back},{title=X.language_text('削除する','Confirm deletion'),sub=s.item.name,fn=function() if X.bookmark_modify(s.path,s.index,nil,nil,true) then back();back() end end}}
+end
+function X.bookmark_markers()
+    local p=media();return p and entries(p) or {}
+end

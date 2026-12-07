@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<defs><linearGradient id="glass" x2="0" y2="1"><stop stop-color="#597d65"/><stop offset=".46" stop-color="#284636"/><stop offset="1" stop-color="#101d16"/></linearGradient><linearGradient id="jade" x2="0" y2="1"><stop stop-color="#e6ede2"/><stop offset="1" stop-color="#80b58b"/></linearGradient></defs>
+<rect x="8" y="8" width="240" height="240" rx="48" fill="#060b08"/>
+<rect x="13" y="13" width="230" height="230" rx="43" fill="url(#glass)" stroke="#80b58b" stroke-width="3"/>
+<path d="M65 58H93V117L153 58H193L123 126L197 198H154L93 138V198H65Z" fill="url(#jade)"/>
+<path d="M27 61Q27 27 61 27H195Q229 27 229 61V78Q128 116 27 78Z" fill="#fff" opacity=".11"/>
+</svg>

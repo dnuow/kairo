@@ -1,0 +1,107 @@
+X.settings_positions={}
+X.category_offset=0
+X.scrollbars={}
+function X.settings_capacity()
+    local height=X.adaptive_height(478,850)-148
+    local scale=clamp(tonumber(prefs.text_scale) or 100,80,120)/100
+    local pitch=(prefs.density=='Compact' and 35 or 46)*math.max(1,scale)
+    return math.max(3,math.floor(height/pitch))
+end
+function X.scroll_selection(total,count,step)
+    step=step or 1
+    if sel<=offset then offset=math.floor((sel-1)/step)*step end
+    if sel>offset+count then offset=math.ceil((sel-count)/step)*step end
+    offset=clamp(offset,0,math.max(0,math.ceil((total-count)/step)*step))
+end
+function X.scrollbar(id,x,y,h,total,count,position,setter)
+    if total<=count then return end
+    local thumb=math.max(22,h*count/total)
+    local range=total-count
+    local top=y+(h-thumb)*clamp(position/range,0,1)
+    rect(x,y,5,h,C.deep)
+    rect(x,top,5,thumb,hover_id==id and C.lcd or C.chrome)
+    X.scrollbars[id]={y=y+shift,h=h,thumb=thumb,total=total,count=count,position=position,setter=setter}
+    hit(id,x-5,y,15,h,function(_,py)
+        local g=X.scrollbars[id]
+        setter(math.floor(clamp((py-g.y-g.thumb/2)/(g.h-g.thumb),0,1)*(g.total-g.count)+.5));dirty=true
+    end)
+end
+function X.scroll_drag_to(y)
+    local g=X.scroll_drag
+    if not g then return end
+    local position=clamp((y-g.y-g.anchor)/(g.h-g.thumb),0,1)
+    g.setter(math.floor(position*(g.total-g.count)+.5));dirty=true
+end
+function X.settings_store()
+    X.settings_positions[category]={row=settings_row,offset=offset}
+end
+function X.settings_category(i,focus)
+    X.settings_store()
+    category=clamp(i,1,#cats)
+    local saved=X.settings_positions[category] or {row=1,offset=0}
+    settings_row=clamp(saved.row,1,#cats[category].rows)
+    offset=clamp(saved.offset,0,math.max(0,#cats[category].rows-X.settings_capacity()))
+    settings_focus=focus or 'rows'
+    if cats[category].e=='Typography' then X.scan_fonts(false) end
+    if category<=X.category_offset then X.category_offset=category-1 end
+    if category>X.category_offset+X.settings_capacity() then X.category_offset=category-X.settings_capacity() end
+    dirty=true
+end
+function X.wheel(direction)
+    if perf_report then return end
+    if X.library_popup then X.library_popup=nil;dirty=true;return end
+    local sw,sh=mp.get_osd_size();local mouse=mp.get_property_native('mouse-pos')
+    if not mouse or not mouse.x or not sw or sw<=0 or not sh or sh<=0 then return end
+    local px,py=mouse.x*W/sw,mouse.y*H/sh
+    last_input=mp.get_time();input_mode='mouse'
+    if mode=='settings' or mode=='setting-search' then
+        local g=X.settings_geometry;if not g then return end
+        if px<g.catx-10 or px>g.rowx+g.roww+12 then return end
+        if px>=g.catx-4 and px<g.rowx-8 then
+            X.category_offset=clamp(X.category_offset+direction,0,math.max(0,#cats-X.settings_capacity()))
+        elseif px>=g.rowx-8 then
+            local total=mode=='setting-search' and #X.setting_search_rows() or #cats[category].rows
+            offset=clamp(offset+direction,0,math.max(0,total-X.settings_capacity()))
+            if mode=='setting-search' then sel=clamp(sel,offset+1,math.max(offset+1,math.min(total,offset+X.settings_capacity()))) else settings_row=clamp(settings_row,offset+1,math.min(total,offset+X.settings_capacity()));X.settings_store() end
+        else return end
+        dirty=true
+    elseif mode=='library' then
+        local nav=X.library_nav_geometry
+        if nav and px>=nav.x-4 and px<=nav.x+nav.w+8 then X.nav_offset=clamp(X.nav_offset+direction,0,math.max(0,#X.nav-7));dirty=true;return end
+        local g=X.library_geometry;if not g then return end
+        local total=#X.library_rows()
+        local step,count=X.library_step(),X.library_capacity()
+        offset=clamp(offset+direction*step,0,math.max(0,math.ceil((total-count)/step)*step))
+        sel=clamp(sel,offset+1,math.max(offset+1,math.min(total,offset+count)))
+        dirty=true
+    elseif mode=='home' then
+        local panel=X.recent_panel
+        if panel and px>=panel.x and px<panel.x+panel.w and py>=panel.y and py<panel.y+panel.h then
+            if panel.count>0 then
+                X.recent_offset=clamp((X.recent_offset or 0)+direction,0,math.max(0,#history-panel.count))
+                dirty=true
+            end
+            return
+        end
+        input_mode='keyboard';hover_id=nil;sel=clamp(sel+direction,1,#menu)
+        X.home_last_sel=sel;dirty=true
+    elseif mode=='guide-detail' then X.guide_turn(direction)
+    elseif list_names[mode] then
+        if mode=='file-browser' then local b=X.file_browser;if b.nav_x and px>=b.nav_x and px<=b.nav_x+b.nav_w+5 then b.nav_offset=clamp((b.nav_offset or 0)+direction,0,math.max(0,(b.nav_total or 0)-(b.nav_count or 0)));dirty=true;return end end
+        local g=X.list_geometry;if not g then return end
+        local total=#get_list()
+        local count=X.list_capacity();offset=clamp(offset+direction,0,math.max(0,total-count))
+        sel=clamp(sel,offset+1,math.max(offset+1,math.min(total,offset+count)))
+        dirty=true
+    elseif mode=='equalizer' then
+        local g=X.eq_geometry;if not g or px<g.x or px>g.x+g.w or py<g.y or py>g.y+g.h then return end
+        local w=math.min(900,W-24);local x=(W-w)/2
+        local index=clamp(math.floor((px-x-25)/((w-50)/10))+1,1,10)
+        X.eq_band=index;X.eq_adjust(index,-direction)
+    elseif mode=='music' and X.music_queue_geometry and px>=X.music_queue_geometry.x and px<=X.music_queue_geometry.x+X.music_queue_geometry.w and py>=X.music_queue_geometry.y and py<=X.music_queue_geometry.h+X.music_queue_geometry.y then X.music_queue_scroll(direction)
+    elseif mode=='music' and X.music_lyric_geometry and px>=X.music_lyric_geometry.x and px<=X.music_lyric_geometry.x+X.music_lyric_geometry.w and py>=X.music_lyric_geometry.y and py<=X.music_lyric_geometry.y+X.music_lyric_geometry.h then X.music_lyric_scroll(direction)
+    elseif mode=='clean' or mode=='panel' or mode=='music' then
+        local g=X.control_geometry and X.control_geometry['speed-control']
+        if mode~='clean' and g and px>=g.x and px<=g.x+g.w and py>=g.y and py<=g.y+g.h then mp.commandv('add','speed',tostring(-direction*.05)) else mp.commandv('add','volume',tostring(-direction*(tonumber(prefs.volume_step) or 2))) end
+    end
+end

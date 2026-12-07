@@ -1,0 +1,319 @@
+function X.open_settings(name)
+    set_mode('settings');for i,c in ipairs(cats) do if c.e==name then X.settings_category(i,'rows');break end end;dirty=true
+end
+function rowpage(rows)
+    local count=X.settings_capacity()
+    if settings_row<=offset then offset=settings_row-1 elseif settings_row>offset+count then offset=settings_row-count end
+    offset=clamp(offset,0,math.max(0,#rows-count));X.settings_store()
+end
+
+local search_keys={}
+function X.settings_search_finish()
+    if not X.settings_search_edit then return end
+    if mode=='online-input' and X.url_entry and X.inline_setting then X.url_entry.text=X.inline_setting.text end
+    X.settings_search_edit=false;X.inline_setting=nil;X.settings_clear_text=nil;X.search_geometry=nil
+    for _,id in ipairs(search_keys) do mp.remove_key_binding(id) end
+    search_keys={};dirty=true
+end
+function X.settings_search_update(text,cursor)
+    text=tostring(text or ''):gsub('[%c]','');if #text>240 then return end;X.settings_query=text
+    X.settings_last_query=X.settings_query
+    X.settings_search_cursor=cursor or #text;X.settings_search_anchor=nil;X.search_geometry=nil
+    if text:match('^%s*$') and X.settings_search_origin then
+        sel=X.settings_search_origin.row;offset=X.settings_search_origin.offset
+    else sel=1;offset=0 end
+    dirty=true;X.wake()
+end
+function X.settings_search_focus(inline)
+    if X.settings_search_edit or X.editing or X.dialog then return end
+    X.settings_search_session=(X.settings_search_session or 0)+1;X.settings_search_edit=true;X.settings_search_cursor=#(X.settings_query or "");X.settings_search_anchor=nil;X.inline_setting=inline;dirty=true;X.wake()
+    local function bind(key,id,fn,flags)
+        id='settings-search-'..id;search_keys[#search_keys+1]=id
+        mp.add_forced_key_binding(key,id,function(...) X.wake();return fn(...) end,flags or {repeatable=true})
+    end
+    local function prev(q,i)
+        if i<=0 then return 0 end
+        repeat i=i-1 until i==0 or (q:byte(i+1) or 0)<128 or (q:byte(i+1) or 0)>=192
+        return i
+    end
+    local function nextchar(q,i)
+        if i>=#q then return #q end
+        repeat i=i+1 until i==#q or (q:byte(i+1) or 0)<128 or (q:byte(i+1) or 0)>=192
+        return i
+    end
+    local function range()
+        local q=inline and inline.text or (X.settings_query or '');local c=X.settings_search_cursor or #q;local a=X.settings_search_anchor or c
+        return q,math.min(a,c),math.max(a,c),c
+    end
+    local undo,redo={},{}
+    local function snapshot() local q=inline and inline.text or X.settings_query or '';return {q=q,c=X.settings_search_cursor or #q,a=X.settings_search_anchor} end
+    local function restore(v)
+        if inline then inline.text=v.q;X.settings_search_cursor=v.c;dirty=true else X.settings_search_update(v.q,v.c) end
+        X.settings_search_anchor=v.a;dirty=true;X.wake()
+    end
+    local function history_step(is_redo)
+        local from,to=is_redo and redo or undo,is_redo and undo or redo
+        if #from==0 then return end;to[#to+1]=snapshot();restore(table.remove(from))
+    end
+    bind('Ctrl+z','undo',function() history_step(false) end)
+    bind('Ctrl+y','redo',function() history_step(true) end)
+    bind('Ctrl+Shift+z','redo-alt',function() history_step(true) end)
+    local function replace(text,del)
+        local limit=inline and inline.limit or 240
+        local q,a,b,c=range()
+        if a==b then if del=='back' then a=prev(q,c) elseif del=='forward' then b=nextchar(q,c) end end
+        text=tostring(text or ''):gsub('[%c]','')
+        local updated=q:sub(1,a)..text..q:sub(b+1)
+        if #updated>limit or updated==q then return end
+        undo[#undo+1]=snapshot();if #undo>100 then table.remove(undo,1) end;redo={}
+        if inline then if #updated<=limit then inline.text=updated;X.settings_search_cursor=a+#text;X.settings_search_anchor=nil;dirty=true end else X.settings_search_update(updated,a+#text) end
+    end
+    local function cursor(dir,extend)
+        local q,a,b,c=range()
+        if extend and X.settings_search_anchor==nil then X.settings_search_anchor=c end
+        if not extend then X.settings_search_anchor=nil end
+        if dir=='home' then c=0 elseif dir=='end' then c=#q
+        elseif dir=='left' then c=not extend and a~=b and a or prev(q,c)
+        else c=not extend and a~=b and b or nextchar(q,c) end
+        X.settings_search_cursor=c;dirty=true
+    end
+    bind('ANY_UNICODE','text',function(e)
+        if not e or e.canceled or e.event=='up' then return end
+        if type(e.key_text)=='string' and e.key_text~='' then replace(e.key_text) end
+    end,{complex=true,repeatable=true})
+    X.settings_clear_text=function() X.settings_search_anchor=0;X.settings_search_cursor=#(inline and inline.text or X.settings_query or '');replace('') end
+    bind('BS','erase',function() replace('','back') end)
+    bind('DEL','delete',function() replace('','forward') end)
+    bind('Ctrl+a','select-all',function() X.settings_search_anchor=0;X.settings_search_cursor=#(inline and inline.text or X.settings_query or '');dirty=true end)
+    local function clipboard_write(text)
+        if text=='' then return end
+        local ok,result=pcall(mp.set_property_native,'clipboard/text',text)
+        if not ok or result==false or result==nil then
+            X.ps('Set-Clipboard -Value '..X.psquote(text),function(success) if not success then toast('Clipboard unavailable') end end)
+        end
+    end
+    bind('Ctrl+c','copy',function() local q,a,b=range();clipboard_write(q:sub(a+1,b)) end)
+    bind('Ctrl+x','cut',function() local q,a,b=range();if a~=b then clipboard_write(q:sub(a+1,b));replace('') end end)
+    bind('Ctrl+v','paste',function()
+        local text=gp('clipboard/text',nil)
+        if text~=nil then replace(text);return end
+        local token=X.settings_search_session;local q,a,b=range()
+        X.ps('Get-Clipboard -Raw',function(ok,value)
+            if ok and X.settings_search_edit and X.settings_search_session==token then
+                local current,lo,hi=range();if current==q and lo==a and hi==b then replace(value) end
+            end
+        end)
+    end)
+    for _,k in ipairs({'LEFT','RIGHT','HOME','END'}) do
+        local d=k:lower();bind(k,k,function() cursor(d,false) end);bind('Shift+'..k,'shift-'..k,function() cursor(d,true) end)
+    end
+    bind('ESC','escape',function() if mode=='text-entry' then X.text_entry_cancel();return end;if mode=='online-input' then X.url_cancel();return end;if mode=='language-priority-input' then back();return end;X.settings_search_finish();if not inline then back() end end)
+    bind('ENTER','enter',function() X.settings_search_finish();if inline then inline.commit(inline.text);return end;local rows=X.setting_search_rows();if rows[sel] then rows[sel].fn() end end)
+    bind('TAB','tab',function() X.settings_search_finish();if inline and mode~='online-input' then inline.commit(inline.text) end end)
+    for c in ('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'):gmatch('.') do
+        local char=c;bind(char,'literal-'..char,function() replace(char) end)
+    end
+    bind('SPACE','space',function() replace(' ') end)
+    for _,char in ipairs({',','.','[',']',';','/','-','=','+','_','%','#',':','?','&','@','~','!','$','(',')','*'}) do
+        local literal=char;bind(literal,'punct-'..string.byte(literal),function() replace(literal) end)
+    end
+    local blocked={'Ctrl+i','Ctrl+k','Ctrl+f','Ctrl+,','Ctrl+l','Ctrl+m','Ctrl+e','Ctrl+o','Ctrl+w','Ctrl+h','Ctrl+p','Ctrl+j','Ctrl+u','Ctrl+b','Ctrl+d','Ctrl+Shift+r','Ctrl+Shift+p','Ctrl+Shift+l','Ctrl+Shift+f','Ctrl+Shift+b','Ctrl+Alt+b','F1','F2','F3','F4','F9','F11','F12','Shift+F12','Alt+LEFT','Ctrl+LEFT','Ctrl+RIGHT'}
+    for i,k in ipairs(blocked) do bind(k,'block-'..i,function() end) end
+    bind('DOWN','down',function() if not inline then X.settings_search_finish();sel=1;dirty=true end end)
+    bind('UP','up',function() if not inline then X.settings_search_finish();sel=1;dirty=true end end)
+    for _,k in ipairs({'PGUP','PGDWN'}) do bind(k,k,function() if not inline then X.settings_search_finish();move(k=='PGUP' and 'left' or 'right') end end) end
+end
+function X.inline_begin(r,value,commit,limit)
+    X.settings_search_finish()
+    local e={row=r,text=tostring(value or ''),commit=commit,limit=limit}
+    X.settings_search_focus(e)
+    if X.inline_setting==e then X.settings_search_cursor=#e.text;X.settings_search_anchor=0;dirty=true end
+end
+function X.inline_field(r,x,y,w,h)
+    local e=X.inline_setting;if not e or e.row~=r then return false end
+    rect(x,y,w,h,C.deep);rect(x,y+h-1,w,1,C.jade)
+    local q=e.text;local cursor=X.settings_search_cursor or #q;local anchor=X.settings_search_anchor or cursor
+    local g=X.text_field_layout(q,cursor,anchor,x+4,y,w-8,h,EN)
+    e.geometry=g
+    txt(x+4,y+h/2,q=='' and mode=='online-input' and X.language_text('URL を貼り付け','Paste a URL') or g.value,12,q=='' and C.mute or C.pearl,4,EN,{x+3,y,x+w-3,y+h},false,true)
+    rect(g.caret,y+4,1,h-8,C.pearl)
+    return true
+end
+function X.setting_value_click(r,x)
+    if X.inline_setting and X.inline_setting.row==r then X.text_field_click(X.inline_setting.geometry,x);return end
+    local now=mp.get_time();local previous=X.last_value_click;X.last_value_click={row=r,time=now}
+    if previous and previous.row==r and now-previous.time<=.42 then X.last_value_click=nil;X.setting_select(r) end
+end
+function X.begin_settings_search()
+    if X.inline_setting then X.settings_search_finish() end
+    if X.editing or X.dialog then return end
+    if mode~='settings' and mode~='setting-search' then return end
+    if mode~='setting-search' then X.settings_search_origin={row=settings_row,offset=offset};set_mode('setting-search');X.settings_search_update('') end
+    X.settings_search_focus()
+end
+function X.settings_search_field(x,y,w,h,active)
+    rect(x,y,w,h,C.deep);rect(x,y,w,1,C.line);rect(x,y+h-1,w,1,active and C.jade or C.line)
+    txt(x+12,y+h/2,X.language_text('設定検索','Search settings'),11,C.jade,4,EN)
+    local q=active and (X.settings_query or '') or ''
+    local value=q~='' and q or X.language_text('設定名・カテゴリ・説明','Name, category or description')
+    if active and X.settings_search_edit and not X.inline_setting then
+        local cursor=X.settings_search_cursor or #q;local anchor=X.settings_search_anchor
+        local g=X.text_field_layout(q,cursor,anchor,x+126,y,math.max(8,w-270),h,EN)
+        X.search_geometry=g;value=g.value
+        rect(g.caret,y+5,1,h-10,C.pearl)
+    end
+    txt(x+126,y+h/2,value,12,q~='' and C.pearl or C.mute,4,EN,{x+122,y,x+w-142,y+h},false,true)
+    txt(x+w-12,y+h/2,active and 'ESC / TAB' or 'Ctrl+F',10,C.jade,6,NUM)
+    if active and q~='' then
+        rect(x+w-138,y+3,48,h-6,C.chrome);txt(x+w-114,y+h/2,X.language_text('消去','Clear'),10,C.pearl,5,EN)
+        hit('settings-search-clear',x+w-138,y+2,48,h-4,function() if X.settings_clear_text and not X.inline_setting then X.settings_clear_text() else X.settings_search_finish();X.settings_search_update('');X.settings_search_focus() end end)
+    end
+    hit('settings-search-field',x,y,w,h,function(px)
+        if active and X.settings_search_edit and not X.inline_setting and px and px>=x+126 then X.text_field_click(X.search_geometry,px) else X.begin_settings_search() end
+    end)
+end
+
+function X.search()
+    if mode=='settings' or mode=='setting-search' then X.begin_settings_search();return end
+    if X.editing or X.dialog then return end
+    local origin=mode
+    local filter=origin=='library' or origin=='history' or origin=='series' or origin=='file-browser' or origin=='favorites'
+    if not filter and origin~='home' and not list_names[origin] then
+        toast(X.ui_text('Search')..' / '..X.ui_text('No items available'));return
+    end
+    X.text_input(X.ui_text('Search'),filter and X.query or '',function(text)
+        if mode~=origin then return end
+        local q=text:match('^%s*(.-)%s*$'):lower()
+        local function matches(value) return tostring(value or ''):lower():find(q,1,true)~=nil end
+        if filter then X.query=text;offset=0;sel=1
+        elseif q=='' then return
+        else
+            local rows=mode=='home' and menu or get_list()
+            for i,r in ipairs(rows) do
+                local label=mode=='home' and (r[2]..' '..r[3]) or (X.ui_text(r.title or '')..' '..X.ui_text(r.sub or ''))
+                if matches(label) then sel=i;X.scroll_selection(#rows,6);input_mode='keyboard';hover_id=nil;dirty=true;return end
+            end
+            toast(X.ui_text('No items available'))
+        end
+        X.invalidate()
+    end)
+end
+function select_cat(i) X.settings_category(i,'rows') end
+
+draw_settings=function()
+    local w,h=math.min(912,W-24),X.adaptive_height(488,850); local x,y=frame(w,h,'設定','SETTINGS')
+    local cw=X.portrait_layout and math.min(148,math.floor(w*.26)) or 184; local ry=y+86; local count=X.settings_capacity();local rh=(h-150)/count
+    local filtering=mode=='setting-search'
+    X.settings_search_field(x+12,y+52,w-24,26,filtering)
+    rect(x+10,ry-2,cw+4,h-150,C.deep);rect(x+10,ry-2,cw+4,1,C.edge)
+    X.category_offset=clamp(X.category_offset,0,math.max(0,#cats-count))
+    if input_mode=='keyboard' then if category<X.category_offset+1 then X.category_offset=category-1 elseif category>X.category_offset+count then X.category_offset=category-count end end
+    local first=X.category_offset+1
+    for i=first,math.min(#cats,first+count-1) do
+        local c=cats[i];local by=ry+(i-first)*rh
+        local active_cat=category==i
+        local hot=hover_id=='cat'..i
+        local a=tween('cat'..i,(active_cat or hot) and 1 or 0)
+        if active_cat then
+            grad(x+12,by,cw,rh-3,C.chrome,mix(C.deep,C.panel,.5))
+            rect(x+12,by,3,rh-3,C.jade)
+        elseif a>.01 then
+            X.hover_coat(x+12,by,cw,rh-3,C.chrome,C.panel,a*.65,C.jade)
+        end
+        rect(x+16,by+rh-3,cw-8,1,C.line)
+        pair(x+22,by+(prefs.density=='Compact' and 3 or 7),c.j,c.e,prefs.density=='Compact' and 12 or 14,C.pearl,C.mute,7,{x+18,by,x+12+cw,by+rh-3})
+        hit('cat'..i,x+12,by,cw,rh-3,function() if filtering then X.settings_search_finish();back() end;select_cat(i) end)
+    end
+    local results=filtering and X.setting_search_rows() or nil
+    local rows=filtering and {} or cats[category].rows
+    if filtering then for i,result in ipairs(results) do rows[i]=result.spec end end
+    local rx=x+cw+26; local rw=w-cw-46; local sh=(h-150)/count
+    offset=clamp(offset,0,math.max(0,#rows-count))
+    if filtering and input_mode=='keyboard' then X.scroll_selection(#rows,count) elseif not filtering and input_mode=='keyboard' then rowpage(rows) end
+    local font_preview=not filtering and cats[category].e=='Typography' and w>=850 and (tonumber(prefs.text_scale) or 100)<=105
+    if font_preview then rw=rw-210;X.font_preview(rx+rw+14,ry,196,h-154) end
+    local preview=not filtering and cats[category].e=='Appearance' and prefs.appearance_preview=='yes' and w>=850;if preview then rw=rw-180;X.draw_theme_preview(rx+rw+14,ry,166,h-154) end
+    X.settings_geometry={catx=x+12,catw=cw,y=ry,rowx=rx,roww=rw+8,h=h-150}
+    if filtering and #rows==0 then txt(rx+12,ry+sh/2,X.language_text('一致する設定がありません','No matching settings'),14,C.mute,4,EN) end
+
+    local hovered_setting=nil
+    for j=1,count do local i=offset+j;local r=rows[i];if r then
+        local by=ry+(j-1)*sh
+        local focus=input_mode=='keyboard' and (filtering and sel==i or not filtering and settings_focus=='rows' and settings_row==i)
+        local hot=hover_id=='setting'..i or hover_id=='value'..i or hover_id=='off'..i or hover_id=='on'..i or hover_id=='minus'..i or hover_id=='plus'..i or hover_id=='action'..i or hover_id=='info'..i
+        if hot and input_mode=='mouse' then hovered_setting=i end
+        local a=tween('setting'..i,(focus or hot) and 1 or 0)
+        local control=math.min(192,math.max(112,rw*.43));local pad=prefs.density=='Compact' and 2 or 4
+        local cy=by+(sh-pad)/2;local cx=rx+rw-control;local ch=math.min(28,sh-pad-6)
+        if a>.01 then X.hover_coat(rx,by,rw,sh-pad,C.chrome,mix(C.panel,C.deep,.4),a*.52,C.jade) end
+        rect(rx+4,by+sh-pad,rw-8,1,C.line)
+        if focus or hot then rect(rx,by,2,sh-pad,C.jade) end
+        pair(rx+10,by+(prefs.density=='Compact' and 3 or 7),r.j,r.e,prefs.density=='Compact' and 12 or 14,C.pearl,C.mute,7,{rx+7,by,cx-36,by+sh-3})
+        if filtering and prefs.language=='English only' then txt(rx+10,by+(prefs.density=='Compact' and 19 or 24),results[i].sub,9,C.mute,7,EN,{rx+7,by+17,cx-36,by+sh-3}) end
+        local function select() if X.inline_setting and X.inline_setting.row~=r then X.settings_search_finish() end;if filtering then if not X.inline_setting then X.settings_search_finish() end;sel=i else settings_focus='rows';settings_row=i;X.settings_store() end end
+        if not r.system_only then X.info_circle('info'..i,cx-19,cy,function() select();X.setting_info(r) end) end
+        local kind=X.setting_kind(r)
+        local function adjust(d) select();change(r,d) end
+        local function choose(v) select();X.setting_choose(r,v) end
+        local function control_face(id,bx,bw,active,label,fn,fg)
+            local chot=hover_id==id
+            local yy=math.floor(cy-ch/2+.5)
+            local ink=X.key_face(bx,yy,bw,ch,active and 1 or (chot and .4 or 0))
+            ink=fg or ink
+            txt(bx+bw/2,yy+math.floor(ch/2+.5),label,11,ink,5,EN,{bx+4,yy,bx+bw-4,yy+ch},active,false,nil,true,nil,ink~='000000' and C.black or nil)
+            hit(id,bx,yy,bw,ch,fn)
+        end
+        if kind=='boolean' then
+            local on=X.setting_value(r)=='yes';local half=(control-12)/2
+            control_face('off'..i,cx,half-2,not on,prefs.language=='Japanese only' and '無効' or 'OFF',function() choose('no') end)
+            control_face('on'..i,cx+half+2,half-2,on,prefs.language=='Japanese only' and '有効' or 'ON',function() choose('yes') end)
+        elseif kind=='number' then
+            local b=math.min(26,math.floor(control*.22));local vw=control-2*b-12
+            local yy=math.floor(cy-ch/2+.5)
+            control_face('minus'..i,cx,b,false,'−',function() adjust(-1) end)
+            rect(cx+b+3,yy,vw-6,ch,C.deep);rect(cx+b+3,yy,vw-6,1,C.black,'60');rect(cx+b+3,yy+ch-1,vw-6,1,C.line)
+            if not X.inline_field(r,cx+b+3,yy,vw-6,ch) then txt(cx+b+vw/2,cy,displayval(r),12,C.lcd,5,NUM) end
+            hit('value'..i,cx+b+3,yy,vw-6,ch,function(px) select();X.setting_value_click(r,px) end)
+            control_face('plus'..i,cx+b+vw,b,false,'+',function() adjust(1) end)
+        elseif kind=='choice' then
+            local bw=control-12;local chot=hover_id=='value'..i;local yy=math.floor(cy-ch/2+.5)
+            rect(cx-1,yy-1,bw+2,ch+2,C.black,'54')
+            grad(cx,yy,bw,ch,chot and C.chrome or mix(C.deep,C.panel,.5),C.deep)
+            rect(cx,yy,bw,1,chot and C.jade or C.line)
+            rect(cx,yy+ch-1,bw,1,C.line)
+            local vx=cx+9
+            if r.k=='color_theme' and bw>=94 then X.palette_swatches(vx,cy-4,7);vx=vx+39 end
+            txt(vx,cy,displayval(r),11,C.pearl,4,EN,{vx,yy,cx+bw-20,yy+ch},false,false,nil,true)
+            txt(cx+bw-10,cy,'▾',12,C.jade,5,EN)
+            hit('value'..i,cx,yy,bw,ch,function() select();X.setting_select(r) end)
+        elseif kind=='action' then
+            local value=displayval(r);if value=='> ' or value=='>' then value=X.language_text('開く','Open') end
+            control_face('action'..i,cx,control-12,false,value,function() select();if filtering then results[i].fn() end;X.setting_select(r) end)
+        elseif r.keybind then
+            local bw=control-12;local yy=math.floor(cy-ch/2+.5)
+            rect(cx,yy,bw,ch,C.deep);rect(cx,yy+ch-1,bw,1,C.line)
+            if not X.inline_field(r,cx,yy,bw,ch) then txt(cx+8,cy,displayval(r),11,C.pearl,4,NUM,{cx+4,by,cx+bw-4,by+sh-pad}) end
+            hit('value'..i,cx,yy,bw,ch,function(px) select();X.setting_value_click(r,px) end)
+        elseif X.inline_setting and X.inline_setting.row==r then
+            local bw=control-12;local yy=math.floor(cy-ch/2+.5)
+            X.inline_field(r,cx,yy,bw,ch);hit('value'..i,cx,yy,bw,ch,function(px) X.text_field_click(X.inline_setting.geometry,px) end)
+        else
+            txt(rx+rw-12,cy,displayval(r),11,r.system_only and C.jade or C.mute,6,r.system_only and EN or NUM,{cx,by,rx+rw-8,by+sh-pad},false,true)
+        end
+        hit('setting'..i,rx,by,rw,sh-4,function() select();if r.read_only then return end;if r.step or r.keybind or X.inline_setting and X.inline_setting.row==r then return end;if filtering and r.action then results[i].fn() end;X.setting_select(r) end,i)
+    end end
+    X.scrollbar('scroll-settings',rx+rw+4,ry,h-154,#rows,count,offset,function(value) offset=value;if filtering then sel=clamp(sel,offset+1,math.max(offset+1,math.min(#rows,offset+count))) else settings_row=clamp(settings_row,offset+1,math.min(#rows,offset+count));X.settings_store() end end)
+    X.scrollbar('scroll-categories',x+cw+15,ry,h-154,#cats,count,X.category_offset,function(value) X.category_offset=value end)
+    local active_idx=#rows==0 and 0 or (hovered_setting or (filtering and sel or settings_row))
+    local vis_str=#rows>count and string.format('  ·  %d–%d',offset+1,math.min(#rows,offset+count)) or ''
+    txt(rx,y+h-60,string.format('%02d / %02d%s   •   %s',active_idx,#rows,vis_str,filtering and X.language_text('検索結果','SEARCH RESULTS') or X.language_text('F4: 詳細情報  •  左右: 変更','F4: INFO  •  LEFT / RIGHT: ADJUST')),10,C.mute,7,EN)
+    local function settings_footer(fx,fy,fw,items)
+        for _,v in ipairs(items) do v[5]=v[2]:match('Reset') and 'danger' or (v[2]=='Back' or v[2]=='Close') and 'nav' or 'mode' end
+        X.role_soft(fx,fy,fw,items,36)
+    end
+    if filtering then
+        settings_footer(x+10,y+h-44,w-20,{{'戻る','Back',back},{'検索解除','Clear search',function() X.settings_search_update('');X.settings_search_focus() end},{'項目初期化','Reset item',function() local r=rows[sel];if r and (r.k or r.keybind) then change(r,0,true) end end},{'閉じる','Close',close_ui}})
+    elseif X.resettable(cats[category]) then
+        local items={{'戻る','Back',back}};local selected=rows[settings_row];if selected and (selected.k or selected.keybind) then items[#items+1]={'項目初期化','Reset item',function() change(rows[settings_row],0,true) end} end;items[#items+1]={'カテゴリ初期化','Reset category',X.request_category_reset};items[#items+1]={'閉じる','Close',close_ui};settings_footer(x+10,y+h-44,w-20,items)
+    else settings_footer(x+10,y+h-44,w-20,{{'戻る','Back',back},{'閉じる','Close',close_ui}}) end
+end

@@ -1,0 +1,96 @@
+local function bind(k,f) mp.add_key_binding(nil,k,function(...) X.wake();return f(...) end) end
+mp.add_key_binding("F9","ui-performance",perf_toggle)
+mp.add_key_binding('Ctrl+l','library',X.open_library)
+bind('search',X.search)
+function X.settings_history_keys()
+    local active=mode=='settings' or mode=='setting-search' or mode=='palette' or mode=='palette-presets' or mode=='setting-values'
+    if active==X.settings_history_active then return end;X.settings_history_active=active
+    if active then
+        mp.add_key_binding('Ctrl+z','settings-undo',function() if not X.editing and not X.dialog and not X.settings_search_edit then X.setting_undo(false) end end)
+        mp.add_key_binding('Ctrl+y','settings-redo',function() if not X.editing and not X.dialog and not X.settings_search_edit then X.setting_undo(true) end end)
+        mp.add_key_binding('Ctrl+Shift+z','settings-redo-alt',function() if not X.editing and not X.dialog and not X.settings_search_edit then X.setting_undo(true) end end)
+    else for _,id in ipairs({'settings-undo','settings-redo','settings-redo-alt'}) do mp.remove_key_binding(id) end end
+end
+mp.add_key_binding('Ctrl+f','settings-search',function() if mode=='settings' or mode=='setting-search' then X.begin_settings_search() end end)
+mp.add_key_binding('Ctrl+k','global-search',function() if not X.editing and not X.dialog and not X.settings_search_edit then X.global_search_open() end end)
+mp.add_key_binding('Ctrl+Shift+r','reset-category',function() if mode=='settings' and not X.editing and not X.dialog then X.request_category_reset() end end)
+mp.add_key_binding('F4','setting-information',function() if mode=='settings' then local r=cats[category].rows[settings_row];if r then X.setting_info(r) end elseif mode=='setting-search' then local r=X.setting_search_rows()[sel];if r then X.setting_info(r.spec) end end end)
+mp.add_key_binding('Ctrl+Shift+f','clear-search',function() X.query='';sel=1;offset=0;X.invalidate() end)
+bind('menu',function() if mode=='library' then X.context_open() elseif mode=='home' and not idle() then close_ui() else home() end end)
+bind('history',function() set_mode('history') end);mp.add_key_binding('Ctrl+,','settings',function() X.wake();set_mode('settings') end);bind('help',function() X.guide_open() end);bind('open',function() open_media() end);bind('url',function() X.online_prompt(false) end)
+for _,v in ipairs({'playlist','subtitles','audio'}) do local m=v;bind(m,function() set_mode(m) end) end
+bind('panel',function() if mode=='setting-search' then X.settings_search_focus() elseif mode=='settings' then settings_focus=settings_focus=='rows' and 'categories' or 'rows';dirty=true elseif mode=='library' then X.browser.focus=X.browser.focus=='nav' and 'content' or 'nav';dirty=true elseif mode=='music' then X.music_focus_queue() elseif idle() then home() elseif mode=='panel' then set_mode('clean') else set_mode('panel');panel_pinned=true end end)
+bind('back',function() if X.editing or X.dialog then return end;if perf_report then perf_report=nil;dirty=true else back() end end);bind('enter',function() if X.editing then return end;if perf_report then perf_report=nil;dirty=true else input_mode='keyboard';hover_id=nil;activate() end end)
+for _,v in ipairs({'left','right','up','down'}) do local d=v;bind(d,function() if not perf_report then move(d) end end) end
+bind('wheel-up',function() X.wheel(-1) end);bind('wheel-down',function() X.wheel(1) end)
+bind('fullscreen',function() mp.commandv('cycle','fullscreen');dirty=true end)
+bind('capture',X.capture_media)
+mp.add_key_binding('Ctrl+i','media-info',function() if not X.editing and not X.dialog and not X.settings_search_edit then X.wake();set_mode('media-info') end end)
+mp.add_key_binding('Ctrl+b','compare-processing',X.compare_toggle)
+mp.add_key_binding('Ctrl+e','equalizer',function() set_mode('equalizer') end)
+mp.add_key_binding('Ctrl+Shift+p','profiles',function() set_mode('profiles') end)
+mp.add_key_binding('Ctrl+m','music',X.music_open)
+function X.open_matrix()
+    X.text_entry=nil
+    X.music_visualizer_full=nil
+    perf_report=nil
+    X.idle_menu_dismissed=false
+    set_mode('home',true)
+    input_mode='keyboard';hover_id=nil
+    sel=1;offset=0;X.home_last_sel=1
+    dirty=true
+end
+bind('home-key',X.open_matrix)
+bind('end-key',function() input_mode='keyboard';hover_id=nil;if mode=='settings' then if settings_focus=='categories' then X.settings_category(#cats,'categories') else settings_row=#cats[category].rows;rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then sel=math.max(1,#get_list());X.scroll_selection(math.max(1,#get_list()),X.list_capacity(),X.list_step());dirty=true elseif mode=='home' then sel=#menu;dirty=true else mp.commandv('seek','100','absolute-percent') end end)
+mp.add_key_binding(nil,'click',function(e)
+    X.wake()
+    e=e or {event='press'};last_input=mp.get_time()
+    local p=mp.get_property_native('mouse-pos');local sw,sh=mp.get_osd_size()
+    if X.palette_drag and (e.event=='up' or e.canceled) then if not e.canceled and p and p.x and p.y and sw and sh and sw>0 and sh>0 then X.palette_pointer(X.palette_drag,p.x*W/sw,p.y*H/sh) end;X.palette_drag=nil;dirty=true;return end
+    if X.control_drag and (e.event=='up' or e.canceled) then if not e.canceled and p and p.x and sw and sw>0 then X.control_set(X.control_drag,p.x*W/sw) end;X.control_drag=nil;save_prefs();dirty=true;return end
+    if X.eq_drag and (e.event=='up' or e.canceled) then if not e.canceled and p and p.y and sh and sh>0 then X.eq_pointer(X.eq_drag,p.y*H/sh) end;X.eq_drag=nil;X.eq_flush();dirty=true;return end
+    if X.scroll_drag and (e.event=='up' or e.canceled) then if not e.canceled and p and p.y and sh and sh>0 then X.scroll_drag_to(p.y*H/sh) end;X.scroll_drag=nil;dirty=true;return end
+    if X.drag and (e.event=='up' or e.canceled) then
+        if p and p.x and sw and sw>0 and not e.canceled then X.seek_at(p.x*W/sw,true) end
+        X.drag=nil;X.seek_preview=nil;dirty=true;return
+    end
+    if e.event~='down' and e.event~='press' then return end
+    if not p or not p.x or not sw or sw<=0 or not sh or sh<=0 then return end
+    if e.canceled or X.editing then return end
+    if sw~=X.osd_w or sh~=X.osd_h then X.resize_check(sw,sh,mp.get_time());render(mp.get_time(),sw,sh);return end
+    local x,y=p.x*W/sw,p.y*H/sh;input_mode='mouse';hover_id=nil
+    for _,b in ipairs(hits) do if contains(b,x,y) then
+        hover_id=b.id;X.pressed_control={id=b.id,mode=mode,time=mp.get_time()};if b.index and (list_names[mode] or mode=='home') then sel=b.index end
+        if mode=='palette-color' and (b.id=='palette-sv' or b.id=='palette-hue') and e.event=='down' then X.palette_drag=b.id;X.palette_pointer(b.id,x,y)
+        elseif (b.id=='volume-control' or b.id=='speed-control') and e.event=='down' then X.control_drag=b.id;X.control_set(b.id,x)
+        elseif mode=='equalizer' and b.id:match('^eq(%d+)$') and e.event=='down' then
+            local band=tonumber(b.id:match('^eq(%d+)$'))
+            X.eq_drag=band;X.eq_pointer(band,y)
+        elseif X.scrollbars[b.id] and e.event=='down' then
+            local g=X.scrollbars[b.id];local top=g.y+(g.h-g.thumb)*g.position/(g.total-g.count)
+            X.scroll_drag=g;g.anchor=y>=top and y<=top+g.thumb and y-top or g.thumb/2;X.scroll_drag_to(y)
+        elseif b.id=='seek' and e.event=='down' and X.seek_geometry and X.seek_geometry.duration>0 then X.drag=true;X.seek_at(x,false)
+        else if not X.settings_search_edit then X.sound() end;b.fn(x,y) end
+        dirty=true;return
+    end end
+    if not perf_report and mode=='clean' and not idle() then set_mode('panel');panel_pinned=true end
+    dirty=true
+end,{complex=true})
+mp.add_key_binding('Alt+LEFT','library-back',function() if mode=='library' then X.browser_back() else back() end end)
+mp.add_key_binding('Ctrl+d','favorite',function() if X.settings_search_edit or X.editing or X.dialog then return end;if mode=='library' then local v=X.library_rows()[sel];X.favorite(v and v.path) else X.favorite_current() end end)
+mp.add_key_binding('Ctrl+Shift+l','manage-library',function() X.open_library();X.nav_to(X.nav_index('manage')) end)
+mp.add_key_binding('Ctrl+w','close-media',X.close_media)
+mp.add_key_binding('MBTN_BACK','mouse-back',X.mouse_back)
+function X.update_library_right_binding()
+    if X.library_right_bound then
+        X.library_right_bound=false
+        mp.remove_key_binding('library-ignore-right')
+    end
+end
+mp.add_key_binding('MBTN_RIGHT','right-back',X.mouse_back)
+mp.add_key_binding(nil,'double-click',function() if mode=='clean' or mode=='panel' then mp.commandv('cycle','fullscreen') end end)
+mp.add_key_binding('PGUP','page-up',function() if mode=='settings' then if settings_focus=='categories' then X.settings_category(category-X.settings_capacity(),'categories') else settings_row=math.max(1,settings_row-X.settings_capacity());rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then local count=X.list_capacity();sel=math.max(1,sel-count);X.scroll_selection(math.max(1,#get_list()),count,X.list_step());dirty=true else mp.commandv('add','chapter','-1') end end)
+mp.add_key_binding('PGDWN','page-down',function() if mode=='settings' then if settings_focus=='categories' then X.settings_category(category+X.settings_capacity(),'categories') else settings_row=math.min(#cats[category].rows,settings_row+X.settings_capacity());rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then local count=X.list_capacity();sel=math.min(math.max(1,#get_list()),sel+count);X.scroll_selection(math.max(1,#get_list()),count,X.list_step());dirty=true else mp.commandv('add','chapter','1') end end)
+
+mp.add_key_binding("Ctrl+Shift+b","bookmarks",function() if not X.editing and not X.settings_search_edit then X.bookmark_open() end end)
+mp.add_key_binding("Ctrl+Alt+b","add-bookmark",function() if not X.editing and not X.settings_search_edit then X.bookmark_prompt() end end)

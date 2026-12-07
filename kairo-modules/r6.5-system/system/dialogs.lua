@@ -1,0 +1,60 @@
+function X.text_input(prompt,value,callback)
+    if X.editing or X.dialog or X.settings_search_edit then return end
+    local e={row={},prompt=prompt,value=tostring(value or ''),callback=callback};X.text_entry=e
+    set_mode('text-entry');X.inline_begin(e.row,e.value,function(v) X.text_entry=nil;back();callback(v) end,4096)
+end
+function X.text_entry_cancel()
+    X.settings_search_finish();X.text_entry=nil;back()
+end
+function X.draw_text_entry()
+    local e=X.text_entry;if not e then return end
+    local w,h=math.min(720,W-24),math.min(230,H-24);local x,y=frame(w,h,'入力','TEXT ENTRY')
+    txt(x+20,y+60,X.ui_text(e.prompt),15,C.pearl,7,EN,{x+18,y+55,x+w-18,y+90})
+    local bx,by,bw,bh=x+20,y+93,w-40,38
+    if not X.inline_field(e.row,bx,by,bw,bh) then rect(bx,by,bw,bh,C.deep);txt(bx+5,by+bh/2,e.value,12,C.pearl,4,EN,{bx,by,bx+bw,by+bh},false,true) end
+    hit('text-entry-field',bx,by,bw,bh,function(px) if X.inline_setting then X.text_field_click(X.inline_setting.geometry,px) end end)
+    txt(x+20,y+141,X.language_text('Enter：確定 / Esc：取消','Enter: confirm / Esc: cancel'),10,C.mute,7,EN)
+    soft(x+8,y+h-43,w-16,{{'取消','Cancel',X.text_entry_cancel},{'消去','Clear',function() if X.settings_clear_text then X.settings_clear_text() end end},{'確定','Confirm',function() local i=X.inline_setting;if i then X.settings_search_finish();i.commit(i.text) end end}})
+end
+function X.dialog_script(title,filter,save)
+    return table.concat({
+        "$ErrorActionPreference='Stop'",
+        "Add-Type -AssemblyName System.Windows.Forms",
+        "[Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false)",
+        "$owner=New-Object System.Windows.Forms.Form",
+        "$owner.TopMost=$true",
+        "$owner.ShowInTaskbar=$false",
+        "$owner.Opacity=0",
+        "$owner.Width=1",
+        "$owner.Height=1",
+        "$owner.StartPosition='CenterScreen'",
+        "$d=New-Object System.Windows.Forms."..(save and 'SaveFileDialog' or 'OpenFileDialog'),
+        "$d.Title="..X.psquote(X.ui_text(title)),
+        "$d.Filter="..X.psquote((filter:gsub('([^|]+)|([^|]+)',function(label,pattern) return X.ui_text(label)..'|'..pattern end))),
+        "$d.RestoreDirectory=$true",
+        "$d.AutoUpgradeEnabled=$true",
+        "$d.CheckFileExists="..(save and '$false' or '$true'),
+        "try {",
+        "    $owner.Show()",
+        "    $owner.Activate()",
+        "    if($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK){[Console]::WriteLine($d.FileName)}",
+        "} finally {",
+        "    $d.Dispose()",
+        "    $owner.Dispose()",
+        "}"
+    },'\n')
+end
+function X.file_dialog(title,filter,save,callback)
+    if X.dialog then toast('Another dialog is already open');return end
+    X.dialog=true
+    return X.ps(X.dialog_script(title,filter,save),function(ok,out,err)
+        X.dialog=false
+        local file=out:gsub('[\r\n]+$','')
+        if not ok then
+            mp.msg.error('File dialog failed: '..tostring(err or 'unknown subprocess error'))
+            toast('File dialog could not be opened');callback(nil)
+        else callback(file~='' and file or nil) end
+        dirty=true
+    end)
+end
+

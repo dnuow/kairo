@@ -1,0 +1,52 @@
+function X.remember_settings_tab()
+    local tab=cats[category] and cats[category].e
+    if tab and prefs.last_settings_tab~=tab then prefs.last_settings_tab=tab;save_prefs() end
+end
+function X.begin_shutdown()
+    if X.quitting then return end
+    X.quitting=true;X.osd_event=nil;X.osd_seek_pending=nil
+    if ui_timer then ui_timer:kill() end
+    X.clear_images()
+    overlay:remove()
+end
+function X.quit()
+    X.begin_shutdown();mp.commandv('quit-watch-later')
+end
+mp.register_event('start-file',function() X.timeline_anchor=nil;X.timeline_visual=nil;X.music_visualizer_full=nil;X.music_tag_cache=nil; if X.integration_track_end then X.integration_track_end() end; X.osd_event=nil;X.osd_seek_pending=nil;X.osd_ready_at=math.huge; update_current();save_history();current=nil end)
+mp.register_event('file-loaded',function()
+    X.music_tag_cache=nil;
+    if X.online_loaded then X.online_loaded() end;X.osd_ready_at=mp.get_time()+.5;X.media_loaded=true;X.osd_policy();X.music_session=false;X.idle_menu_dismissed=false;X.audio_only=X.audio_file();X.apply_eq();X.playing=gp('path');X.play_pos=0;X.play_duration=gn('duration',0);X.remember_tags();X.normalize_apply();remember();if X.integration_track_start then X.integration_track_start() end;if pending then local t=pending;pending=nil;local p=gp('path');if p and absolute(p):gsub('^ytdl://','')==t.path and t.pos>0 and gb('seekable',true) then mp.commandv('seek',tostring(t.pos),'absolute','exact') end end;X.ui_stack={};set_mode(X.audio_only and prefs.music_mode=='Auto' and 'music' or 'clean',true)
+end)
+mp.register_event('end-file',function(e) X.music_visualizer_full=nil;if X.integration_track_end then X.integration_track_end() end; if e.reason=='quit' then X.begin_shutdown() end;X.osd_event=nil;X.osd_seek_pending=nil;X.media_loaded=false;X.music_session=false;if not X.quitting then X.visualizer_restore() end;X.audio_only=false;X.capture_progress(e.reason=='eof');if X.progress_dirty then X.save_progress() end;X.playing=nil;if current and e.reason=='eof' then current.pos=0 end;save_history();current=nil;if e.reason=='error' then if X.online_failed then X.online_failed(e) end;pending=nil;toast('Could not open media') end end)
+mp.register_event('shutdown',function()
+    if mode=='settings' then X.remember_settings_tab() end
+    if X.integration_shutdown then X.integration_shutdown() end;X.begin_shutdown();X.sound_stop();if X.scan_manifest then os.remove(X.scan_manifest) end
+    X.abort_thumbnail();write(path('~~/kairo-cache-index.json'),X.cache_index);update_current();if X.progress_dirty then X.save_progress() end;save_history();save_prefs()
+end)
+mp.observe_property('time-pos','number',function(_,v) if v then X.play_pos=v;if current then current.pos=v end;X.timeline_changed() end end)
+mp.observe_property('duration','number',function(_,v) if v then X.play_duration=v;if current then current.duration=v end;dirty=true;X.wake('background') end end)
+mp.observe_property('idle-active','bool',function(_,v) if X.quitting then return end;X.osd_policy();if v and not dialog and not X.idle_menu_dismissed then if X.close_target=='library' then X.open_library() else set_mode('home') end;X.close_target=nil end; mp.set_property('title',v and 'KAIRO / Media Player' or 'KAIRO / ${media-title}') end)
+mp.observe_property('focused','bool',function(_,focused) if focused==false then X.cancel_drag();if X.settings_search_finish then X.settings_search_finish() end end end)
+mp.observe_property('track-list','native',function()
+    if X.media_loaded and not idle() and not X.visualizer_owned then
+        local audio=X.audio_file();if audio and not X.audio_only then X.audio_only=true;if prefs.music_mode=='Auto' and (mode=='clean' or mode=='panel') then set_mode('music') end elseif not audio then X.audio_only=false end
+    end
+    dirty=true;X.wake('background')
+end)
+mp.observe_property('sid','native',function(k,v) X.osd_observe(k,v);dirty=true end)
+for _,key in ipairs({'aid','chapter'}) do mp.observe_property(key,'native',function(k,v) X.osd_observe(k,v);dirty=true end) end
+mp.observe_property('secondary-sid','native',function() dirty=true end)
+mp.observe_property('osd-dimensions','native',function()
+    if X.quitting then return end
+    local now=mp.get_time()
+    local w,h=mp.get_osd_size()
+    if not X.resize_check(w,h,now) then return end
+    if w==X.osd_w and h==X.osd_h then return end
+    X.resize_rendered=now
+    render(now,w,h)
+    if X.wake then X.wake('resize') end
+end)
+for _,key in ipairs({'pause','volume','speed','mute','fullscreen','sub-delay','audio-delay'}) do mp.observe_property(key,'native',function(k,v) if k=='pause' or k=='speed' then X.timeline_anchor=nil;X.timeline_visual=nil end;X.osd_observe(k,v);dirty=true;if X.wake then X.wake('background') end end) end
+
+mp.register_event('seek',function() X.timeline_anchor=nil;X.timeline_visual=nil;if X.media_loaded and mp.get_time()>=(X.osd_ready_at or 0) then X.osd_seek_pending=true end end)
+mp.register_event('playback-restart',function() if X.osd_seek_pending then X.osd_seek_pending=nil;if not X.drag and not (X.osd_event and X.osd_event.kind=='Chapter' and X.osd_event.expires>mp.get_time()) then local pos=gn('time-pos',0);local duration=gn('duration',0);X.osd_emit('再生位置','Seek',clock(pos),duration>0 and clamp(pos/duration,0,1) or nil) end end end)

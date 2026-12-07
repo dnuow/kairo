@@ -1,0 +1,40 @@
+function X.bump_index()
+    X.index_rev=(X.index_rev or 0)+1
+    X.records=nil;X.records_rev=nil
+end
+function X.invalidate()
+    X.cache=nil;X.cover_results={};dirty=true
+    if X.wake then X.wake() end
+end
+function X.save_library()
+    X.bump_index()
+    if not write(path('~~/kairo-library.json'),X.library) then toast('Library could not be saved');return false end
+    if X.save_progress then X.progress_dirty=true;return X.save_progress() end
+    return true
+end
+function X.basename(p) return (p:gsub('\\','/'):match('([^/]+)$') or p) end
+function X.dirname(p) return (p:gsub('\\','/'):match('^(.*)/[^/]+$') or '') end
+function X.title(p) return X.basename(p):gsub('%.[^%.]+$','') end
+local camera_prefixes={IMG=true,VID=true,DSC=true,DSCF=true,DSCN=true,PXL=true,MVI=true,DJI=true,GOPR=true}
+function X.series(p,title)
+    local t=(title or X.title(p)):gsub('^%s*%b[]%s*',''):gsub('_',' ')
+    local g,e=t:match('^(.-)%s+[Ss]%d+[Ee](%d+)')
+    if not g then g,e=t:match('^(.-)%s+[Ee][Pp]?%s*(%d+)') end
+    if not g then g,e=t:match('^(.-)%s+%-%s+(%d+)') end
+    if not g then g,e=t:match('^(.-)%s+[Ee]pisode%s+(%d+)') end
+    if not g then g,e=t:match('^(.-)%s+(%d+)%s*%[') end
+    if not g then
+        local series,number=t:match('^(.-)%s+(%d%d?%d?)%s+%-%s+%S')
+        if series and not camera_prefixes[series:upper()] then
+            g,e=series,number
+        end
+    end
+    if not g then
+        local prefix,num=t:match('^(.-)%s+(%d+)$')
+        local camera=prefix and camera_prefixes[prefix:upper()]
+        if not camera and num and #num<=3 then g,e=prefix,num end
+    end
+    if g and #g>1 then return g:gsub('%s+$',''),tonumber(e) end
+    local dir=X.dirname(p)
+    return dir~='' and X.basename(dir) or 'Other',nil
+end

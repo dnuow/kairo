@@ -1,0 +1,148 @@
+local clean_recycled=false
+local mode_switches=0
+local last_overlay_mode=nil
+local pending_old_overlays={}
+local last_hw_bg=nil
+local function flush_old_overlays()
+    for i=#pending_old_overlays,1,-1 do
+        local ov=pending_old_overlays[i]
+        pending_old_overlays[i]=nil
+        pcall(function() ov:remove() end)
+    end
+end
+function X.reset_osd_overlay()
+    flush_old_overlays()
+    mode_switches=0
+    overlay:remove()
+    overlay=mp.create_osd_overlay('ass-events')
+    last_width,last_height,last_payload=nil,nil,nil
+end
+local function swap_osd_overlay_seamless(payload)
+    local next_ov=mp.create_osd_overlay('ass-events')
+    next_ov.res_x=W;next_ov.res_y=H;next_ov.data=payload;next_ov:update()
+    local prev_ov=overlay
+    overlay=next_ov
+    last_payload,last_width,last_height=payload,W,H
+    mode_switches=0
+    pending_old_overlays[#pending_old_overlays+1]=prev_ov
+    mp.add_timeout(.05,flush_old_overlays)
+end
+local function sync_theme_bg()
+    local b=rgb(C.bg)
+    local target=b:sub(5,6)..b:sub(3,4)..b:sub(1,2)
+    if last_hw_bg~=target then
+        last_hw_bg=target
+        mp.set_property('background-color','#'..target)
+        last_payload=nil
+    end
+end
+local function scene_shift(line,d)
+    return line:gsub('\\pos%((%-?%d+),(%-?%d+)%)',function(x,y) return '\\pos('..x..','..(tonumber(y)+d)..')' end):gsub('\\clip%((%-?%d+),(%-?%d+),(%-?%d+),(%-?%d+)%)',function(x,y,r,b) return '\\clip('..x..','..(tonumber(y)+d)..','..r..','..(tonumber(b)+d)..')' end)
+end
+local function scene_y(line)
+    local _,y=line:match('\\pos%((%-?%d+),(%-?%d+)%)');y=tonumber(y) or 0
+    local p=line:match('\\p(%d+)}m ');local _,dy=line:match('}m (%-?%d+) (%-?%d+)')
+    return y+(dy and tonumber(dy)/(2^math.max(0,(tonumber(p) or 1)-1)) or 0)
+end
+function X.exit_draw(now)
+    local e=X.exit_scene;if not e then return false end
+    local s=e.scene;local t=clamp((now-e.start)/e.duration,0,1)
+    if t>=1 or s.w~=W or s.h~=H or s.sw~=X.osd_w or s.sh~=X.osd_h or X.resize_until then X.exit_scene=nil;return false end
+    local a=prefs.motion_style=='Classic' and t or t*t*(3-2*t)
+    local function distance(y)
+        if s.mode=='panel' then return y<H/2 and -math.ceil(s.header*a) or math.ceil(s.dock*a) end
+        return -math.floor((H+8)*a)
+    end
+    if not s.lines then s.lines={};for line in s.payload:gmatch('[^\n]+') do s.lines[#s.lines+1]=line end;s.payload=nil end
+    for i,line in ipairs(s.lines) do
+        if i==1 and s.mode~='panel' and (line:find('\\1a&H48&',1,true) or line:find('\\1a&H44&',1,true)) then
+            add((line:gsub('\\1a&H4[48]&','\\1a&H'..string.format('%02X',math.floor(68+(255-68)*a+.5))..'&',1)))
+        else add(scene_shift(line,distance(scene_y(line)))) end
+    end
+    for _,kind in ipairs({'icons','thumbs'}) do
+        for _,v in ipairs(s[kind]) do
+            local h=v.h or v.size or 0;local yy=v.y+distance(v.y+h/2)
+            if yy>=0 and yy+h<=H then local z={};for k,x in pairs(v) do z[k]=x end;z.y=yy;X[kind][#X[kind]+1]=z end
+        end
+    end
+    active_animation=true;return true
+end
+render=function(now,sw,sh)
+    if X.quitting or X.tray_hidden then return end
+    local p=perf
+    local start=p and mp.get_time()
+    if not sw then sw,sh=mp.get_osd_size() end
+    if not X.resize_check(sw,sh,now) or not layout(sw,sh) then return end
+    local resizing=X.resize_until~=nil and now<X.resize_until
+    if X.resize_until and not resizing then X.resize_until=nil;X.resize_w,X.resize_h=nil,nil end
+    local is_idle=idle()
+    sync_theme_bg()
+    layers={};hits={};X.scrollbars={};X.thumbs={};X.icons={};active_animation=false;X.anim_seen={}
+    local ms=X.motion_ms();local t=ms<=0 and 1 or clamp((now-opened)/(ms/1000),0,1);local ease=prefs.motion_style=='Classic' and t or 1-(1-t)^4
+    shift=(mode=='clean' or mode=='panel' or mode=='music') and 0 or math.floor((1-ease)*math.min(6,math.max(0,(H-420)/10))+.5)
+    if mode=='equalizer' then X.draw_equalizer() elseif mode=='music' then X.draw_music() elseif mode=='home' then draw_home() elseif mode=='settings' or mode=='setting-search' then draw_settings() elseif mode=='palette-color' then X.draw_palette_color() elseif mode=='font-preview' then X.draw_font_preview() elseif mode=='text-entry' then X.draw_text_entry() elseif mode=='setting-info' then X.draw_setting_info() elseif list_names[mode] then draw_list() elseif mode=='confirm' then draw_confirm() elseif mode=='panel' then draw_panel() end
+    for id in pairs(anim) do if not X.anim_seen[id] then anim[id]=nil end end
+    X.anim_seen=nil
+    local leaving=mode=='clean' and X.exit_draw(now)
+    local scene_count=(mode~='clean' and not resizing and not perf_report) and #layers or nil
+    X.opening=t<1;shift=0
+    if notice and now<notice_until then local width=math.min(440,W-12);local x=(W-width)/2;X.notice_outline(x,15,width,30);rect(x+1,16,width-2,28,C.deep,'10',true);txt(W/2,30,notice,13,C.pearl,5,EN) end
+    if not notice then X.osd_draw(now) end
+    if perf_report then draw_perf_report() end
+    X.pause_thumbs=perf~=nil or resizing or leaving
+    local scene_payload=scene_count and table.concat(layers,'\n',1,scene_count) or nil
+    local tail_payload=(scene_count and #layers>scene_count) and table.concat(layers,'\n',scene_count+1,#layers) or nil
+    local body_payload=scene_payload or table.concat(layers,'\n')
+    if scene_payload and tail_payload and tail_payload~='' then body_payload=scene_payload..'\n'..tail_payload end
+    local payload=body_payload
+    local cover_audio=not is_idle and (X.audio_only and mode~='music' and not (mode=='clean' and X.music_visualizer_full))
+    if cover_audio then
+        layers={}
+        rect(0,0,W,H,C.bg,nil,true)
+        payload=body_payload~='' and (layers[1]..'\n'..body_payload) or layers[1]
+    end
+    local actual_w,actual_h=mp.get_osd_size()
+    if actual_w~=sw or actual_h~=sh then
+        X.resize_check(actual_w,actual_h,mp.get_time());X.clear_images();hits={};dirty=true;return
+    end
+    if last_overlay_mode~=mode then
+        last_overlay_mode=mode
+        if mode~='clean' then mode_switches=mode_switches+1;clean_recycled=false end
+    end
+    local changed=payload~=last_payload or W~=last_width or H~=last_height
+    if payload=='' and mode=='clean' and not leaving and not clean_recycled then
+        clean_recycled=true
+        X.reset_osd_overlay()
+        last_payload,last_width,last_height='',W,H
+    elseif changed then
+        if not leaving and not active_animation and t>=1 and mode_switches>=8 then
+            swap_osd_overlay_seamless(payload)
+        else
+            overlay.res_x=W; overlay.res_y=H; overlay.data=payload; overlay:update()
+            last_payload,last_width,last_height=payload,W,H
+        end
+    end
+    if scene_payload then
+        X.last_scene={mode=mode,w=W,h=H,sw=sw,sh=sh,payload=scene_payload,icons=X.icons,thumbs=X.thumbs,header=X.playback_header_height()+4,dock=X.playback_dock_height()+4}
+    elseif not leaving then
+        X.last_scene=nil
+    end
+    X.sync_thumbs(perf_report~=nil or perf~=nil or resizing)
+    X.sync_icons(perf_report~=nil or resizing)
+    if X.release_measure_overlay then X.release_measure_overlay() end
+    if p then
+        local finished=mp.get_time()
+        p.cost[#p.cost+1]=(finished-start)*1000
+        if changed then
+            p.updates=p.updates+1
+            local animating=mode~='clean' and (active_animation or t<1)
+            if animating and p.last_update then
+                p.intervals[#p.intervals+1]=(finished-p.last_update)*1000
+            end
+            p.last_update=animating and finished or nil
+        elseif not active_animation and t>=1 then
+            p.last_update=nil
+        end
+    end
+    dirty=leaving or X.icon_retry or false; X.icon_retry=false
+end

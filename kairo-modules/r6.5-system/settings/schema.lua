@@ -1,0 +1,410 @@
+function setopt(k,v)
+    local ok,err=mp.set_property(k,tostring(v)); if not ok then toast('Unavailable: '..k); return false end; return true
+end
+local function opt(j,e,k,values,default,persist) return {j=j,e=e,k=k,values=values,default=default,persist=persist~=false} end
+function num(j,e,k,a,b,step,default,persist) local t=opt(j,e,k,nil,default,persist); t.min=a;t.max=b;t.step=step;return t end
+function ui(j,e,k,values,default) local t=opt(j,e,k,values,default,true); t.ui=true;return t end
+local function uin(j,e,k,a,b,step,default) local t=num(j,e,k,a,b,step,default,true);t.ui=true;return t end
+local function act(j,e,fn,value) return {j=j,e=e,action=fn,value=value,read_only=fn==nil} end
+local yn={'no','yes'}
+cats={
+ {j='映像',e='Video',rows={
+    act('映像プリセット','Video profiles',function() set_mode('profiles') end),
+    act('シェーダー','Shader manager',function() set_mode('shaders') end),
+    opt('ハードウェア復号','Hardware decoding','hwdec',{'auto-safe','auto','d3d11va','d3d11va-copy','nvdec','nvdec-copy','vulkan','vulkan-copy','qsv','no'},'auto-safe'),
+    opt('拡大処理','Upscaling','scale',{'ewa_lanczossharp','ewa_lanczos','spline36','bilinear'},'ewa_lanczossharp'),
+    opt('縮小処理','Downscaling','dscale',{'mitchell','hermite','spline36','bilinear'},'mitchell'),
+    opt('色差補間','Chroma scaling','cscale',{'ewa_lanczos','spline36','bilinear'},'ewa_lanczos'),
+    opt('階調補正','Debanding','deband',yn,'no'),
+    opt('映像同期','Video sync','video-sync',{'audio','display-resample'},'audio'),
+    opt('フレーム補間','Interpolation','interpolation',yn,'no'),
+    opt('インターレース解除','Deinterlace','deinterlace',yn,'no',false),
+    num('明るさ','Brightness','brightness',-100,100,5,0,false),
+    num('コントラスト','Contrast','contrast',-100,100,5,0,false),
+    num('彩度','Saturation','saturation',-100,100,5,0,false),
+    num('ガンマ','Gamma','gamma',-100,100,5,0,false),
+    opt('画面比率','Aspect ratio','video-aspect-override',{'-1','4:3','16:9','2.35:1'},'-1',false),
+    num('拡大率','Zoom','video-zoom',-1,2,.1,0,false)}},
+ {j='音声',e='Audio',rows={
+    ui('音量正規化','Volume normalization','normalization',{'Off','Track tags','Album tags','Dynamic'},'Off'),
+    act('イコライザー','Ten-band equalizer',function() set_mode('equalizer') end),
+    num('音量','Volume','volume',0,100,5,70),
+    opt('消音','Mute','mute',yn,'no',false),
+    opt('音程補正','Pitch correction','audio-pitch-correction',yn,'yes'),
+    opt('出力チャンネル','Channels','audio-channels',{'auto-safe','stereo','5.1','7.1'},'auto-safe'),
+    num('音声同期','Audio delay (s)','audio-delay',-5,5,.05,0,false),
+    act('音声トラック','Audio tracks',function() set_mode('audio') end),
+    act('出力機器','Audio device',function() set_mode('devices') end)}},
+ {j='字幕',e='Subtitles',rows={
+    opt('字幕表示','Visible','sub-visibility',yn,'yes',false),
+    opt('書体','Font','sub-font',{'Yu Gothic','M PLUS 1p','Segoe UI','Arial','MS Gothic'},'Yu Gothic'),
+    num('文字サイズ','Font size','sub-font-size',16,80,2,40),
+    num('字幕倍率','Subtitle scale','sub-scale',.5,2,.1,1,false),
+    num('縁取り','Outline','sub-border-size',0,6,.5,2),
+    num('影','Shadow','sub-shadow-offset',0,5,.5,0),
+    num('表示位置','Position (%)','sub-pos',0,100,5,100,false),
+    num('下余白','Bottom margin','sub-margin-y',0,120,5,35),
+    num('字幕同期','Subtitle delay (s)','sub-delay',-5,5,.1,0,false),
+    opt('ASSスタイル','ASS style override','sub-ass-override',{'no','yes','force','scale'},'no'),
+    opt('言語優先','Language preference','slang',nil,'jpn,eng'),
+    opt('自動読込','External subtitle autoload','sub-auto',{'no','exact','fuzzy','all'},'exact'),
+    act('字幕トラック','Subtitle tracks',function() set_mode('subtitles') end),
+    act('外部字幕','Load subtitle file',function() open_media('sub') end)}},
+ {j='再生',e='Playback',rows={
+    num('再生速度','Speed','speed',.25,3,.05,1,false),
+    opt('単曲リピート','Loop file','loop-file',{'no','inf'},'no'),
+    opt('全曲リピート','Loop playlist','loop-playlist',{'no','inf'},'no'),
+    opt('再生終了時','Keep open','keep-open',{'no','yes','always'},'yes'),
+    opt('終了時に保存','Save position','save-position-on-quit',yn,'yes'),
+    ui('履歴から再開','Resume from history','resume',yn,'yes'),
+    uin('早送り間隔','Seek step (s)','seek',1,30,1,5),
+    uin('音量調整幅','Volume step','volume_step',1,10,1,2),
+    ui('終了後の画面','Close media destination','close_return',{'Context','Home','Library'},'Context'),
+    ui('再生一覧の保持','Queue on close media','close_playlist',{'Keep','Clear'},'Keep'),
+    ui('移動中シーク','Seek while dragging','seek_live',yn,'yes'),
+    ui('プレビュー','Timeline previews','timeline_preview',yn,'yes'),
+    uin('プレビュー間隔','Preview interval (s)','timeline_interval',5,60,5,10),
+    ui('チャプター表示','Chapter markers','timeline_chapters',yn,'yes'),
+    ui('ブックマーク表示','Bookmark markers','timeline_bookmarks',yn,'yes'),
+    act('再生終了','Close media',function() X.close_media() end),
+    act('プレイリスト','Playlist',function() set_mode('playlist') end)}},
+ {j='表示',e='Interface',rows={
+    ui('表示言語','Interface language','language',{'JP / EN','EN / JP','English only','Japanese only'},'JP / EN'),
+    ui('画面更新頻度','Interface refresh rate','ui_refresh',{'Adaptive','30 FPS','60 FPS','120 FPS','144 FPS','165 FPS','240 FPS','360 FPS'},'Adaptive'),
+    uin('動作時間','Animation (ms)','motion',0,500,20,180),
+    ui('省電力','Reduce idle UI work','idle_saving',yn,'yes'),
+    ui('時計表示','Header clock','ui_clock',yn,'yes'),
+    ui('24時間表示','24-hour clock','clock_24h',yn,'yes'),
+    ui('秒表示','Show clock seconds','clock_seconds',yn,'no'),
+    ui('自動操作表示','Hover controls','auto_panel',yn,'yes'),
+    ui('自動非表示','Auto-hide controls','auto_hide',yn,'yes'),
+    uin('非表示までの時間','Hide delay (ms)','hide',1000,10000,500,2500),
+    ui('パネル表示','Panel placement','panel_mode',{'Reserved','Overlay'},'Reserved'),
+    uin('パネル不透明度','Panel opacity (%)','panel_opacity',30,100,5,100),
+    uin('パネル高さ','Panel height (%)','panel_height',16,30,2,18),
+    ui('操作音','Navigation sounds','sounds',yn,'no'),
+    ui('音色','Sound style','sound_style',{'Crystal','Soft'},'Crystal'),
+    uin('操作音量','UI sound volume (%)','sound_volume',0,100,5,100),
+    opt('最前面表示','Always on top','ontop',yn,'no'),
+    opt('ウィンドウ枠','Window border','border',yn,'yes'),
+    act('全画面','Fullscreen',function() mp.commandv('cycle','fullscreen') end)}},
+ {j='外観',e='Appearance',rows={
+    uin('UI倍率','Interface scale (%)','ui_scale',80,120,5,100),
+    act('カスタム配色','Color presets',function() set_mode('palette-presets') end),
+    ui('配色','Color theme','color_theme',theme_names,'Emerald'),
+    ui('アイコンテーマ','Icon theme','icon_style',icon_themes,'Universal'),
+    uin('アイコンサイズ','Icon size','icon_size',24,44,2,40),
+    ui('アイコン配色','Icon coloration','icon_color',{'Original','Monochrome'},'Original'),
+    uin('アイコン不透明度','Icon opacity (%)','icon_opacity',50,100,10,100),
+    uin('立体感','Bevel intensity (%)','bevel_strength',0,100,5,50),
+    ui('グラデーション','Gradient quality','gradient_quality',{'Fast','Balanced','Smooth'},'Smooth'),
+    ui('素材','Surface material','material',{'Metallic','Glass','Matte'},'Metallic'),
+    ui('動作','Motion style','motion_style',{'Fluid','Classic','Instant'},'Fluid'),
+    ui('表示密度','Density','density',{'Comfortable','Compact'},'Comfortable'),
+    ui('時間表示','Timer visibility','timer_visible',yn,'yes'),
+    ui('時間表示の形式','Timer style','timer_style',{'Classic','Glass','Recessed'},'Classic'),
+    ui('プレビュー','Live theme preview','appearance_preview',yn,'yes')}},
+ {j='書体',e='Typography',rows={
+    ui('操作書体','Interface font','font_ui',X.font_options(),'Zen Kaku Gothic New'),
+    ui('時間表示書体','Timer font','font_timer',X.font_options(),'D-DIN'),
+    ui('技術情報書体','Technical font','font_technical',X.font_options(),'IBM Plex Sans'),
+    ui('作品名書体','Media title font','font_media',X.font_options(),'Zen Kaku Gothic New'),
+    ui('文字の太さ','Font weight','font_weight',{'Original','Thin','Light','Regular','Bold'},'Original'),
+    uin('文字倍率','Text size (%)','text_scale',80,120,5,100),
+    act('書体一覧更新','Refresh installed fonts',function() X.scan_fonts(true) end,function() return tostring(#X.font_inventory) end),
+    act('書体見本','Typeface preview',function() set_mode('font-preview') end),
+    act('書体組合せ','Typography presets',function() set_mode('font-presets') end)}},
+ {j='保存',e='Capture',rows={
+    opt('画像形式','Image format','screenshot-format',{'png','jpg','webp'},'png'),
+    ui('撮影範囲','Capture mode','capture',{'subtitles','video','window'},'subtitles'),
+    act('画面保存','Take screenshot',function() X.capture_media() end),
+    act('保存フォルダ','Open screenshot folder',function() mp.command_native_async({name='subprocess',args={'explorer.exe',path('~~/screenshots')},playback_only=false},function() end) end)}},
+ {j='履歴',e='History',rows={
+    ui('履歴を記録','Record local history','history',yn,'yes'),
+    uin('保存件数','History limit','history_limit',10,100,10,40),
+    ui('サムネイル','Thumbnails','thumbnails',yn,'yes'),
+    uin('画像抽出位置','Thumbnail position (%)','thumbnail_position',5,80,5,20),
+    act('画像キャッシュ消去','Clear thumbnail cache',X.clear_cache),
+    act('最近の再生','Recent media',function() set_mode('history') end),
+    act('履歴を消去','Clear history',function() X.history_clear_origin='settings';set_mode('confirm') end)}},
+ {j='ライブラリ',e='Library',rows={
+    ui('初期表示','Default view','library_view',{'All media','Series','Movies','Music','Artists','Albums','Recently added','Folders','Favorites','Continue watching'},'Series'),
+    ui('音楽ライブラリ','Music browsing','music_library_view',{'Albums','Tracks'},'Albums'),
+    ui('表示形式','Library layout','library_layout',{'Cards','List','Details','Cover flow'},'Cards'),
+    ui('プレビューサイズ','Preview size','library_preview_size',{'Small','Medium','Large','Extra Large'},'Large'),
+    ui('並び順','Sort order','library_sort',{'Title','Title Z-A','Episode','Progress','Recently watched'},'Title'),
+    ui('絞り込み','Media filter','library_filter',{'All','Video','Music','Unwatched','In progress','Watched'},'All'),
+    act('ライブラリ','Media library',X.open_library),
+    act('フォルダ追加','Add library folder',X.add_folder),
+    act('管理','Manage library',function() X.open_library();X.nav_to(X.nav_index('manage')) end),
+    act('索引更新','Rescan library',X.scan),
+    ui('進捗記録','Track library progress','library_progress',yn,'yes'),
+    ui('続きから再生','Resume library media','library_resume',yn,'yes'),
+    uin('視聴済み','Completed at (%)','library_completed',80,100,1,95),
+    ui('サブフォルダ','Include subfolders','library_recursive',yn,'yes'),
+    uin('索引上限','Library file limit','library_limit',1000,50000,1000,10000),
+    ui('音楽タグ読込','Read music tags','library_read_tags',yn,'yes'),
+    ui('ローカルカバー','Local cover art','library_covers',yn,'yes'),
+    ui('画像生成','Thumbnail engine','thumbnail_engine',{'Auto','FFmpeg','Bundled mpv'},'Auto'),
+    uin('キャッシュ上限','Preview cache limit (MB)','cache_limit_mb',16,4096,16,500),
+    uin('保存日数','Preview maximum age (days)','cache_max_days',0,365,5,90),
+    act('キャッシュ管理','Manage preview cache',function() set_mode('cache') end),
+    act('索引の書出','Export library',function() X.transfer('library','export') end),
+    act('索引の読込','Import library',function() X.transfer('library','import') end)}},
+ {j='音楽',e='Music',rows={
+    act('無作為','Shuffle queue',X.music_shuffle),
+    act('繰り返し','Cycle repeat',X.music_repeat),
+    act('アーティスト','Browse artists',function() X.open_library();X.nav_to(X.nav_index('artists')) end),
+    act('アルバム','Browse albums',function() X.open_library();X.nav_to(X.nav_index('albums')) end),
+    act('楽曲情報','Track metadata',function() set_mode('music-details') end),
+    act('音楽プレイヤー','Open music player',X.music_open),
+    ui('音楽モード','Music mode','music_mode',{'Auto','Manual','no'},'Auto'),
+    ui('可視化','Visualizer','visualizer',{'Off','Spectrum','Waveform','Spectrogram'},'Off'),
+    ui('描画品質','Visualizer quality','visualizer_quality',{'Balanced','High'},'Balanced'),
+    act('イコライザー','Equalizer',function() set_mode('equalizer') end),
+    ui('自動余裕','EQ automatic headroom','eq_headroom',yn,'yes'),
+    uin('プリアンプ','EQ preamp (dB)','eq_preamp',-18,0,1,0)}},
+ {j='情報',e='System',rows={
+    {j='KAIRO バージョン',e='KAIRO version',value=function() return KAIRO_VERSION end,read_only=true,system_only=true},
+    ui('最小化時に格納','Minimize to tray','minimize_to_tray',yn,'no'),
+    ui('閉じる時に格納','Close to tray','close_to_tray',yn,'no'),
+    act('トレイに格納','Hide to tray',function() X.tray_start() end),
+    act('復号設定','Configured decoder',nil,function() return X.hwdec_label(gp('hwdec','auto-safe')) end),
+    act('ハードウェア復号','Active decoder',nil,function()
+        if idle() then return 'No media' end
+        if X.audio_only then return 'Audio only' end
+        local v=gp('hwdec-current','no')
+        if v=='no' or v=='' then return 'Software (CPU)' end
+        local api=gp('hwdec-interop','')
+        return api~='' and (v..' ('..api..')') or v
+    end),
+    act('再生エンジン','Playback engine',nil,function() return gp('mpv-version','unknown') end),
+    act('解像度','Resolution',nil,function() return gp('width','--')..' x '..gp('height','--') end),
+    act('映像コーデック','Video codec',nil,function() return gp('video-codec','--') end),
+    act('フレームレート','Source FPS',nil,function() return string.format('%.3f',gn('container-fps',0)) end),
+    act('描画落ち','Dropped frames',nil,function() return gp('frame-drop-count','0') end),
+    act('全設定初期化','Reset all settings',function() X.request_all_reset() end),
+    act('設定の書出','Export preferences',function() X.transfer('preferences','export') end),
+    act('設定の読込','Import preferences',function() X.transfer('preferences','import') end),
+    act('統計情報','Playback statistics',function() set_mode(idle() and 'home' or 'clean'); mp.commandv('script-binding','stats/display-stats-toggle') end),
+    act('設定フォルダ','Open config folder',function() mp.command_native_async({name='subprocess',args={'explorer.exe',path('~~/')},playback_only=false},function() end) end)}}
+}
+
+X.keybind_specs={
+ {'Settings','設定','Ctrl+,','settings','Open Settings from any screen.'},
+ {'Settings search','設定検索','Ctrl+F','settings-search','Search the settings catalogue while Settings is open.'},
+ {'Global search','検索','Ctrl+K','global-search','Search indexed media, bookmarks, favorites, history, playlist and settings.'},
+ {'Main menu','メニュー','F2','menu','Open the main menu; press again to return to playback.'},
+ {'Media information','メディア情報','Ctrl+I','media-info','Inspect the current media and rendering properties.'},
+ {'Return / Back','戻る','Esc','back','Return one level; close the main menu to reveal playback.'},
+ {'Select','選択','Enter','enter','Activate the focused item.'},
+ {'Play / Pause','再生／停止','Space','@cycle pause','Pause or resume media.'},
+ {'Mute','消音','M','@cycle mute','Toggle audio mute.'},
+ {'Toggle subtitles','字幕表示','V','@cycle sub-visibility','Toggle subtitle visibility.'},
+ {'Navigate left / seek back','左／早戻し','Left','left','Navigate left or seek backward in playback.'},
+ {'Navigate right / seek forward','右／早送り','Right','right','Navigate right or seek forward in playback.'},
+ {'Navigate up / volume up','上／音量増加','Up','up','Navigate upward or raise volume in playback.'},
+ {'Navigate down / volume down','下／音量減少','Down','down','Navigate downward or lower volume in playback.'},
+ {'Save and quit','保存して終了','Q','@quit-watch-later','Save the position and exit the player.'},
+ {'Playback panel / focus','操作パネル','Tab','panel','Show playback controls or switch focus between panels.'},
+ {'Recent media','最近の再生','F3 / Ctrl+H','history','Open recently played media.'},
+ {'Open media','ファイル','Ctrl+O','open','Open a local media file.'},
+ {'Open URL','URL','Ctrl+U','url','Open media from a URL.'},
+ {'Media library','ライブラリ','Ctrl+L','library','Open the indexed library.'},
+ {'Playlist','再生一覧','Ctrl+P','playlist','Open the current playback queue.'},
+ {'Music player','音楽','Ctrl+M','music','Open the dedicated music interface.'},
+ {'Audio tracks','音声トラック','Ctrl+A','audio','Choose an audio track.'},
+ {'Subtitle tracks','字幕トラック','Ctrl+J','subtitles','Choose a subtitle track.'},
+ {'Equalizer','イコライザー','Ctrl+E','equalizer','Open the equalizer.'},
+ {'Video profiles','映像プリセット','Ctrl+Shift+P','profiles','Open audiovisual profiles.'},
+ {'Compare processing','処理比較','Ctrl+B','compare-processing','Toggle comparison with original video processing.'},
+ {'Fullscreen','全画面','F11 / F','fullscreen','Toggle fullscreen.'},
+ {'Screenshot','画面保存','F12 / S','capture','Capture the current media.'},
+ {'Setting information','設定情報','F4','setting-information','Read details about the selected setting.'},
+ {'Reset category','カテゴリ初期化','Ctrl+Shift+R','reset-category','Restore the active category after confirmation.'},
+ {'Clear media filter','検索解除','Ctrl+Shift+F','clear-search','Clear the media search filter.'},
+ {'Close media','再生終了','Ctrl+W','close-media','Close the active media without exiting KAIRO.'},
+ {'Favorite','お気に入り','Ctrl+D','favorite','Toggle the current media as a favorite.'},
+ {'Manage library','ライブラリ管理','Ctrl+Shift+L','manage-library','Open library management.'},
+ {'Guide','操作ガイド','F1','help','Open the integrated Guide.'},
+ {'UI performance','描画性能','F9','ui-performance','Toggle the UI performance report.'},
+ {'Bookmarks','ブックマーク','Ctrl+Shift+B','bookmarks','Open bookmarks for the current media.'},
+ {'Add bookmark','ブックマーク追加','Ctrl+Alt+B','add-bookmark','Save a named timestamp in the current media.'},
+}
+function X.binding_label(id,fallback)
+    local list=mp.get_property_native('input-bindings')
+    if type(list)~='table' or #list==0 then return fallback end
+    local active={}
+    for _,b in ipairs(list) do
+        local key=b.key;local priority=tonumber(b.priority) or 0
+        if type(key)=='string' and (not active[key] or priority>active[key].priority) then active[key]={priority=priority,cmd=tostring(b.cmd or '')} end
+    end
+    local keys={}
+    for key,b in pairs(active) do
+        local name=b.cmd:match('^script%-binding%s+[^%s/]+/([^%s]+)')
+        if (id:sub(1,1)=='@' and b.cmd==id:sub(2)) or (id:sub(1,1)~='@' and name==id) then keys[#keys+1]=key end
+    end
+    table.sort(keys)
+    return #keys>0 and table.concat(keys,' / ') or '—'
+end
+local shortcuts={j='キー操作',e='Keybinds',rows={}}
+for _,b in ipairs(X.keybind_specs) do
+    local name,j,default,id,help=b[1],b[2],b[3],b[4],b[5]
+    shortcuts.rows[#shortcuts.rows+1]={j=j,e=name,keybind=id,action=function() X.open_keybind(id,default) end,value=function() return X.keybind_value and X.keybind_value(id,default) or X.binding_label(id,default) end,key_help=help,default_key=default}
+end
+table.insert(cats,6,shortcuts)
+
+table.insert(cats,{j='画面表示',e='OSD',rows={ui('画面表示','Playback OSD','osd_enabled',yn,'yes'),uin('表示時間','OSD duration (ms)','osd_duration',500,5000,250,1500),ui('表示位置','OSD position','osd_position',{'Top center','Top right','Center','Bottom center'},'Top center'),uin('不透明度','OSD opacity (%)','osd_opacity',40,100,5,90)}})
+local function text_setting(j,e,k,default)
+    local r={j=j,e=e,k=k,default=default,ui=true,persist=true,text_entry=true}
+    r.action=function() X.inline_begin(r,tostring(prefs[k] or default),function(v) if #v<=256 and not v:find('[%c]') then X.setting_apply(r,v) else toast('Invalid integration text') end end,256) end
+    return r
+end
+local integration_rows={
+    ui('Discord 連携','Discord Rich Presence','discord_enabled',yn,'no'),
+    {j='Discord 接続状態',e='Discord status',read_only=true,value=function() return X.integration_status('discord') end},
+    ui('音楽の表示','Discord music activity','discord_music',yn,'yes'),
+    text_setting('音楽の詳細','Music presence details','discord_music_details','{title}'),
+    text_setting('音楽の状態','Music presence state','discord_music_state','{artist} / {album}'),
+    text_setting('音楽の代替画像','Music fallback artwork','discord_music_image',''),
+    ui('動画の表示','Discord video activity','discord_video',yn,'yes'),
+    text_setting('動画の詳細','Video presence details','discord_video_details','{title}'),
+    text_setting('動画の状態','Video presence state','discord_video_state','Watching video'),
+    text_setting('動画の代替画像','Video fallback artwork','discord_video_image',''),
+    ui('公開画像の使用','Discord public artwork','discord_artwork',yn,'yes'),
+    ui('LRCLIB 歌詞','LRCLIB lyrics','lrclib_enabled',yn,'no'),
+    act('配信画質','Streaming quality',function() set_mode('online-format') end,function() return X.online_format_label and X.online_format_label() or '' end),
+    act('yt-dlp 状態','yt-dlp status',function() X.online_check() end,function() return X.online and X.online.status or X.language_text('未確認','Not checked') end)
+}
+table.insert(cats,{j='外部サービス',e='Integrations',rows=integration_rows})
+local byname={};for _,cat in ipairs(cats) do byname[cat.e]=cat end
+local music=byname.Music.rows
+local function take(rows,name) for i,r in ipairs(rows) do if r.e==name then return table.remove(rows,i) end end end
+local function move_row(src,dst,name) local r=take(src,name);if r then dst[#dst+1]=r end end
+local audio=byname.Audio.rows
+move_row(music,audio,'EQ automatic headroom');move_row(music,audio,'EQ preamp (dB)');take(music,'Equalizer')
+local music_order={'Music mode','Visualizer','Visualizer quality','Open music player','Track metadata','Browse artists','Browse albums','Cycle repeat','Shuffle queue'}
+local organized={};for _,name in ipairs(music_order) do local r=take(music,name);if r then organized[#organized+1]=r end end
+for _,r in ipairs(music) do organized[#organized+1]=r end;byname.Music.rows=organized
+local function arrange(name,names)
+    local rows=byname[name].rows;local out={};for _,n in ipairs(names) do local r=take(rows,n);if r then out[#out+1]=r end end;for _,r in ipairs(rows) do out[#out+1]=r end;byname[name].rows=out
+end
+arrange('Video',{'Video profiles','Shader manager','Hardware decoding','Upscaling','Downscaling','Chroma scaling','Debanding','Deinterlace','Video sync','Interpolation','Aspect ratio','Zoom','Brightness','Contrast','Saturation','Gamma'})
+arrange('Audio',{'Volume','Mute','Audio device','Channels','Audio tracks','Audio delay (s)','Pitch correction','Volume normalization','Ten-band equalizer','EQ preamp (dB)','EQ automatic headroom'})
+arrange('Subtitles',{'Visible','Language preference','Subtitle tracks','External subtitle autoload','Load subtitle file','Font','Font size','Subtitle scale','Outline','Shadow','ASS style override','Position (%)','Bottom margin','Subtitle delay (s)'})
+arrange('Playback',{'Speed','Seek step (s)','Volume step','Seek while dragging','Timeline previews','Preview interval (s)','Chapter markers','Bookmark markers','Loop file','Loop playlist','Keep open','Save position','Resume from history','Close media destination','Queue on close media','Playlist','Close media'})
+arrange('Interface',{'Interface language','Interface refresh rate','Animation (ms)','Reduce idle UI work','Header clock','24-hour clock','Show clock seconds','Hover controls','Auto-hide controls','Hide delay (ms)','Panel placement','Panel opacity (%)','Panel height (%)','Navigation sounds','Sound style','UI sound volume (%)','Always on top','Window border','Fullscreen'})
+arrange('Appearance',{'Color theme','Color presets','Surface material','Bevel intensity (%)','Gradient quality','Icon theme','Icon size','Icon coloration','Icon opacity (%)','Interface scale (%)','Density','Motion style','Timer visibility','Timer style','Live theme preview'})
+arrange('Library',{'Default view','Music browsing','Library layout','Preview size','Sort order','Media filter','Media library','Add library folder','Manage library','Rescan library','Track library progress','Resume library media','Completed at (%)','Include subfolders','Library file limit','Read music tags','Local cover art','Thumbnail engine','Preview cache limit (MB)','Preview maximum age (days)','Manage preview cache','Export library','Import library'})
+arrange('History',{'Record local history','History limit','Recent media','Clear history','Thumbnails','Thumbnail position (%)','Clear thumbnail cache'})
+local order={'Playback','Video','Audio','Subtitles','Music','Library','History','Interface','Appearance','Typography','OSD','Keybinds','Capture','Integrations','System'}
+local sorted={};for _,name in ipairs(order) do if byname[name] then sorted[#sorted+1]=byname[name];byname[name]=nil end end
+for _,cat in ipairs(cats) do if byname[cat.e] then sorted[#sorted+1]=cat end end;cats=sorted
+X.setting_specs={};for _,cat in ipairs(cats) do for _,r in ipairs(cat.rows) do if r.k then X.setting_specs[r.k]=r end end end
+for k,r in pairs(X.setting_specs) do local v=(r.ui and release_ui_defaults or release_option_defaults)[k];if v~=nil then r.default=v end end
+X.setting_specs.slang.language_priority=true
+function X.language_priority_parse(value)
+    if type(value)~='string' or #value>512 then return nil end
+    local list,seen={},{}
+    for token in (value..','):gmatch('(.-),') do
+        local code=token:match('^%s*(.-)%s*$'):lower()
+        if not code:match('^%a%a%a?$') and not code:match('^%a%a%a?%-[%w%-]+$') then return nil end
+        if #code>35 or code:find('--',1,true) or code:sub(-1)=='-' then return nil end
+        code=({en='eng',ja='jpn',jp='jpn'})[code] or code
+        if not seen[code] then list[#list+1]=code;seen[code]=true end
+        if #list>32 then return nil end
+    end
+    return #list>0 and list or nil
+end
+for _,key in ipairs(X.font_roles) do X.setting_specs[key].font=true end
+X.setting_specs['audio-device']={ui=false,default='auto'}
+X.setting_specs.eq_enabled={ui=true,values={'no','yes'},default='no'}
+X.setting_specs.av_profile={ui=true,values={},default='Original'};for _,p in ipairs(X.profile_defs) do X.setting_specs.av_profile.values[#X.setting_specs.av_profile.values+1]=p.name end
+allowed={}; for _,cat in ipairs(cats) do for _,r in ipairs(cat.rows) do if r.k and r.persist and not r.ui then allowed[r.k]=true end end end
+if fresh_preferences then for k,v in pairs(release_option_defaults) do if allowed[k] and stored[k]==nil then setopt(k,v) end end end
+for k,v in pairs(stored) do if allowed[k] and (type(v)=='number' or type(v)=='string') then setopt(k,v) end end
+if gp('slang','')=='' and stored.slang==nil then setopt('slang','jpn,eng') end
+local function getval(r)
+    if r.value then return tostring(r.value()) end
+    if not r.k then return '>' end
+    if r.ui then return prefs[r.k] end
+    if r.step then return gn(r.k,r.default) end
+    return gp(r.k,tostring(r.default))
+end
+local value_labels={yes='ON',no='OFF',inf='INFINITE',['-1']='Original',jpg='JPEG',subtitles='With subtitles',video='Video only',window='Window + UI'}
+function displayval(r)
+    if r.k=='language' then return prefs.language=='Japanese only' and '日本語のみ' or prefs.language end
+    local v=getval(r);if r.k=='hwdec' then return X.hwdec_label(v) end; if type(v)=='number' then return string.format('%.2f',v):gsub('0+$',''):gsub('%.$','') end
+    return value_labels[v] or tostring(v)
+end
+function X.setting_value(r) return getval(r) end
+function X.setting_choose(r,v)
+    if r.language_priority then local a=X.language_priority_parse(v);if not a then return false end;return X.setting_apply(r,table.concat(a,',')) end
+    if r.step then
+        local n=tonumber(v);if not n then toast('Enter a valid number');return end
+        local cur=tonumber(getval(r)) or r.default
+        change(r,(clamp(n,r.min,r.max)-cur)/r.step)
+    elseif r.values then
+        for _,a in ipairs(r.values) do if tostring(a)==tostring(v) then
+            X.setting_apply(r,a);return
+        end end
+    end
+end
+function change(r,delta,reset)
+    if r and r.keybind and reset then local ok,err=X.keybind_reset(r.keybind);toast(ok and "Shortcut restored" or err);return end
+    if not r or not r.k then return end
+    local v=getval(r); local new=r.default
+    if not reset then
+        if r.language_priority or r.text_entry then X.setting_select(r);return end
+        if r.step then new=clamp((tonumber(v) or r.default)+delta*r.step,r.min,r.max); new=math.floor(new*100+.5)/100
+        else local i=0; for n,a in ipairs(r.values) do if tostring(a)==tostring(v) then i=n; break end end; new=r.values[(i-1+delta)%#r.values+1] end
+    end
+    X.setting_apply(r,new)
+end
+X.setting_undo_stack={};X.setting_redo_stack={}
+function X.setting_record(entries)
+    if X.setting_replaying or #entries==0 then return end
+    X.setting_undo_stack[#X.setting_undo_stack+1]=entries
+    if #X.setting_undo_stack>100 then table.remove(X.setting_undo_stack,1) end
+    X.setting_redo_stack={}
+end
+function X.setting_undo(redo)
+    local from=redo and X.setting_redo_stack or X.setting_undo_stack
+    local to=redo and X.setting_undo_stack or X.setting_redo_stack
+    local entries=from[#from];if not entries then toast(redo and 'Nothing to redo' or 'Nothing to undo');return false end
+    X.setting_replaying=true;local done={}
+    local function restore(e,forward)
+        if e.restore then return e.restore(forward) end
+        return X.setting_apply(e.row,forward and e.after or e.before)
+    end
+    for _,e in ipairs(entries) do
+        if restore(e,redo) then done[#done+1]=e
+        else
+            for i=#done,1,-1 do restore(done[i],not redo) end
+            X.setting_replaying=false;toast('Could not restore setting');return false
+        end
+    end
+    X.setting_replaying=false;table.remove(from);to[#to+1]=entries;toast(redo and 'Setting redone' or 'Setting undone');return true
+end
+function X.setting_apply(r,new)
+    local old=getval(r);if tostring(old)==tostring(new) then return true end
+    if r.ui then prefs[r.k]=new;X.feature_changed(r.k); if r.k=='history_limit' then trim_history(); save_history() elseif r.k=='history' and new=='no' then current=nil end; save_prefs()
+    else if not setopt(r.k,new) then return false end;if r.persist then stored[r.k]=new;save_prefs() end end
+    X.setting_record({{row=r,before=old,after=new}})
+    if X.search_index_reset then X.search_index_reset() end;X.invalidate();dirty=true;return true
+end
+
+function X.hwdec_label(v)
+    return ({
+        ['auto-safe']='Automatic (safe)',
+        auto='Automatic (all)',
+        d3d11va='Direct3D 11',
+        ['d3d11va-copy']='D3D11 (copy-back)',
+        nvdec='NVIDIA NVDEC',
+        ['nvdec-copy']='NVDEC (copy-back)',
+        vulkan='Vulkan Video',
+        ['vulkan-copy']='Vulkan (copy-back)',
+        qsv='Intel QuickSync',
+        no='Software (CPU)'
+    })[v] or tostring(v)
+end

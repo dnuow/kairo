@@ -1,0 +1,145 @@
+menu={
+ {'library','ライブラリ','Library','Browse indexed media.',function() X.open_library() end},
+ {'bookmark','ブックマーク','Bookmarks','Saved playback positions.',function() X.bookmark_open() end},
+ {'playlist','再生一覧','Playlist','Browse your current queue.',function() set_mode('playlist') end},
+ {'browser','ファイルブラウザー','File browser','Browse drives and folders without indexing.',function() X.file_browser_open() end},
+ {'online','オンラインメディア','Online media','Open streams and supported video sites.',function() X.online_open() end},
+ {'music','音楽プレーヤー','Music player','Open the dedicated music interface.',function() X.music_open() end},
+ {'settings','設定','Settings','Customize video, audio and interface.',function() set_mode('settings') end},
+ {'guide','操作ガイド','Guide','Read the integrated user guide.',function() X.guide_open() end},
+ {'favorites','お気に入り','Favorites','Manage favorite media.',function() X.favorites_open() end}
+}
+function back()
+    if X.editing or X.dialog then return end
+    if mode=='library' and X.library_popup then X.library_popup=nil;dirty=true;return end
+    if mode=='category-reset' then X.reset_all_pending=nil end
+    if mode=='language-priority-input' then X.settings_search_finish();X.language_priority_entry=nil end
+    if mode=='online-input' and X.url_entry then X.url_cancel();return end
+    if mode=='clean' and X.music_visualizer_full then X.music_visualizer_full=nil;set_mode('music');return end
+    if mode=='music' then X.music_back();return end
+    if mode=='home' then close_ui();return end
+    if mode=='file-browser' and X.file_browser_back() then return end
+    if mode=='palette-color' then X.palette_edit=nil end
+    if mode=='library' and #X.browser.stack>0 then X.browser_back();return end
+    if X.ui_back and X.ui_back() then return end
+    if mode=='clean' then if gb('fullscreen',false) then mp.set_property_bool('fullscreen',false) elseif idle() then set_mode('home') end
+    elseif mode=='home' then if not idle() then set_mode('clean') end
+    elseif mode=='panel' then set_mode('clean')
+    elseif mode=='library' then set_mode(idle() and 'home' or 'clean')
+    elseif mode=='library-actions' or mode=='cleanup' then X.open_library()
+    elseif mode=='metadata-edit' then set_mode('library-actions')
+    elseif mode=='music-details' then set_mode('music')
+    elseif mode=='palette' or mode=='import-confirm' or mode=='cache' then set_mode('settings')
+    elseif mode=='equalizer' then if previous=='settings' then set_mode('settings') elseif X.audio_only then set_mode('music') else set_mode(idle() and 'home' or 'panel') end
+    elseif mode=='shaders' then set_mode('profiles')
+    elseif mode=='secondary' then set_mode('subtitles')
+    elseif mode=='confirm' then local origin=X.history_clear_origin or 'settings';X.history_clear_origin=nil;set_mode(origin)
+    else set_mode(idle() and 'home' or 'clean') end
+end
+function home() X.idle_menu_dismissed=false;set_mode('home') end
+function close_ui()
+    X.ui_stack={};notice=nil
+    if mode=='home' and idle() then X.idle_menu_dismissed=true;set_mode('clean');return end
+    if not idle() and X.audio_only and (prefs.music_mode=='Auto' or X.music_session) and mode~='music' then set_mode('music');return end
+    set_mode(idle() and 'home' or 'clean')
+end
+
+local function home_footer(x,y,w)
+    X.role_soft(x,y,w,{
+        {'ファイル','Open media',function() open_media() end,false,'primary'},
+        {'検索','Search',X.global_search_open,false,'mode'},
+        {'閉じる','Close',close_ui,false,'nav'},
+        {'終了','Exit to desktop',function() X.quit() end,false,'utility'}
+    },36)
+end
+
+function X.recent_progress(x,y,width,progress)
+    if width<=2 then return end
+    rect(x-1,y-1,width+2,7,mix('B8B8B8',C.chrome,.35))
+    rect(x,y,width,5,mix('111111',C.deep,.22))
+    if progress>0 then
+        local fill=math.min(width,math.max(2,math.floor(width*progress+.5)))
+        grad(x,y,fill,5,mix('FFFFFF',C.jade,.42),mix('CCCCCC',C.jade,.50))
+    end
+end
+local function draw_home_matrix()
+    local portrait=X.portrait_layout
+    local w,h=math.min(896,W-24),X.adaptive_height(478,850)
+    local x,y=frame(w,h,'メインメニュー','MAIN MENU')
+    local left=portrait and w or math.floor(w*.615)
+    local bx0=x+14;local by0=y+56
+    local gap=8
+    local bw=(left-28-gap*2)/3
+    local bh=portrait and math.max(70,math.min(145,(h-344)/3)) or (h-152-gap*2)/3
+    for i,k in ipairs(menu) do
+        local bx=bx0+((i-1)%3)*(bw+gap)
+        local by=by0+math.floor((i-1)/3)*(bh+gap)
+        local a=tween('tile'..i,focused('tile'..i,sel==i) and 1 or 0)
+        local press=X.press_feedback('tile'..i)
+        local sink=press>.35 and 1 or 0
+        local fg,subfg=X.key_face(bx,by+sink,bw,bh,a)
+        local idx_col=fg=='000000' and mix(C.ink,'000000',.25) or mix(C.mute,C.jade,.45)
+        local etch=fg~='000000' and C.black or nil
+        txt(bx+10,by+sink+7,string.format('%02d',i),11,idx_col,7,EN,nil,false,true,nil,true)
+        local j,e,f,g=names(k[2],k[3])
+        local clip={bx+8,by+sink+4,bx+bw-8,by+sink+bh-4}
+        local center=bx+bw/2
+        local icon_y=portrait and (e and .30 or .38) or (e and .31 or .40)
+        local label_y=portrait and (e and .66 or .74) or (e and .67 or .76)
+        local primary=portrait and math.min(18,math.floor(bw/6),math.floor(bh*.22)) or 16
+        local secondary=portrait and math.min(11,math.floor(bw/8),math.floor(bh*.15)) or 10
+        icon(center,by+sink+bh*icon_y,k[1],fg,mix(C.chrome,C.lcd,a))
+        txt(center,by+sink+bh*label_y,j,primary,fg,5,f,clip,false,false,nil,true,nil,etch)
+        if e then txt(center,by+sink+bh*(portrait and .84 or .86),e,secondary,subfg,5,g,clip,false,false,nil,true,nil,etch) end
+        hit('tile'..i,bx,by,bw,bh,function() sel=i;k[5]() end,i)
+    end
+    local rx=portrait and x+14 or x+left+6
+    local rw=portrait and w-28 or w-left-20
+    local ry=portrait and by0+3*(bh+gap)+4 or y+56
+    local rh=portrait and y+h-82-ry or h-148
+    rect(rx-1,ry-1,rw+2,1,C.black,'58');rect(rx-1,ry+rh,rw+2,1,C.black,'58');rect(rx-1,ry,1,rh,C.black,'58');rect(rx+rw,ry,1,rh,C.black,'58')
+    rect(rx,ry,rw,rh,C.deep)
+    grad(rx,ry,rw,36,mix(C.chrome,C.panel,.45),C.deep)
+    rect(rx,ry,rw,1,mix(C.edge,C.pearl,.22))
+    rect(rx,ry+36,rw,1,C.line)
+    pair(rx+12,ry+5,'再生履歴','RECENT MEDIA',13,C.pearl,C.mute)
+    if #history>0 then txt(rx+rw-12,ry+12,tostring(#history),11,C.mute,9,EN,nil,false,true) end
+    local body_top=ry+44
+    local avail=rh-88
+    local max_cards=math.min(3,#history,math.max(0,math.floor((avail+6)/68)))
+    if #history==0 then
+        pair(rx+14,body_top+math.max(12,math.floor((avail-36)/2)),'履歴がありません','No recent media',14,C.mute,C.mute)
+    end
+    X.recent_panel={x=rx,y=ry,w=rw,h=rh,count=max_cards}
+    X.recent_offset=clamp(X.recent_offset or 0,0,math.max(0,#history-max_cards))
+    for slot=1,max_cards do
+        local i=X.recent_offset+slot
+        local item=history[i]
+        local by=body_top+(slot-1)*68
+        local ch=62
+        local hot=hover_id=='recent'..i
+        local a=tween('recent'..i,hot and 1 or 0)
+        local fg,subfg=X.key_face(rx+8,by,rw-16,ch,a*.78)
+        local tx=rx+18
+        if prefs.thumbnails=='yes' and not (item.web or item.path:match('^https?://')) then
+            rect(rx+13,by+7,80,45,C.line)
+            rect(rx+14,by+8,78,43,C.black)
+            X.thumb(item,rx+14,by+8,78,43)
+            tx=rx+100
+        end
+        txt(tx,by+8,item.title or item.path,portrait and 14 or 12,fg,7,'KAIRO_MEDIA_EN',{tx,by+2,rx+rw-14,by+27},false,true)
+        txt(tx,by+28,((item.web or item.path:match('^https?://')) and X.language_text('ウェブ','Web')..'  ·  ' or '')..clock(item.pos)..' / '..clock(item.duration),10,subfg,7,NUM)
+        local progress=clamp((tonumber(item.pos) or 0)/math.max(1,tonumber(item.duration) or 0),0,1)
+        X.recent_progress(tx,by+47,rx+rw-18-tx,progress)
+        hit('recent'..i,rx+8,by,rw-16,ch,function() recent(item) end)
+    end
+    button('library',rx+8,ry+rh-38,rw-16,31,'履歴一覧','View history',function() set_mode('history') end,false,nil,1)
+    local info=sel
+    if input_mode=='mouse' then info=tonumber((hover_id or ''):match('^tile(%d+)$')) or sel end
+    txt(x+16,y+h-72,menu[info] and menu[info][4] or '',12,C.mute,7,EN,{x+14,y+h-78,x+left,y+h-50})
+    home_footer(x+10,y+h-44,w-20)
+end
+
+function draw_home()
+    return draw_home_matrix()
+end

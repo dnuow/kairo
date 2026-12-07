@@ -1,0 +1,158 @@
+local ok_ffi,ffi=pcall(require,'ffi')
+local use_ffi=ok_ffi and jit and jit.os=='Windows' and not rawget(_G,'__KAIRO_MOCK')
+local winmm
+if use_ffi then
+    pcall(ffi.cdef,[[
+        int PlaySoundA(const void *pszSound, void *hmod, uint32_t fdwSound);
+    ]])
+    local ok,lib=pcall(ffi.load,'winmm')
+    if ok then winmm=lib else use_ffi=false end
+end
+
+local ffi_samples,ffi_gain=nil,-1
+local function build_wav(name,level)
+    local p=path('~~/kairo-modules/r5.8.6-resize/assets/sounds/'..name)
+    local f=io.open(p,'rb');if not f then return nil end
+    local raw=f:read('*a');f:close()
+    if not raw or #raw<44 then return nil end
+    local pos=raw:find('data',13,true)
+    if not pos or pos+7>#raw then return nil end
+    local fmt=raw:byte(21)+(raw:byte(22) or 0)*256
+    local bits=raw:byte(35)+(raw:byte(36) or 0)*256
+    if fmt~=1 or bits~=16 then return nil end
+    local start=pos+8
+    local n=#raw
+    local buf=ffi.new('uint8_t[?]',n)
+    ffi.copy(buf,raw,n)
+    local scale=clamp(level,0,100)/100
+    for i=start-1,n-2,2 do
+        local v=buf[i]+buf[i+1]*256
+        if v>=32768 then v=v-65536 end
+        local s=math.floor(v*scale+.5)
+        if s>32767 then s=32767 elseif s<-32768 then s=-32768 end
+        if s<0 then s=s+65536 end
+        buf[i]=s%256
+        buf[i+1]=math.floor(s/256)
+    end
+    return buf
+end
+
+local function helper_stop()
+    local worker=X.sound_worker;X.sound_worker=nil
+    if worker and worker.id then pcall(mp.abort_async_command,worker.id) end
+end
+local function helper_sound()
+    if prefs.sounds~='yes' or X.sound_worker then return end
+    local gain=math.floor(clamp(tonumber(prefs.sound_volume) or 100,0,100)+.5)
+    if gain<=0 then return end
+    local now=mp.get_time();if now-X.last_sound<.045 or now<(X.sound_retry_after or 0) then return end
+    local worker={};X.sound_worker=worker;X.last_sound=now
+    local sample=path('~~/kairo-modules/r5.8.6-resize/assets/sounds/'..(prefs.sound_style=='Soft' and 'soft.wav' or 'crystal.wav'))
+    local binary=path('~~/kairo-modules/r6.5-system/assets/kairo-sound.exe')
+    worker.id=mp.command_native_async({name='subprocess',args={binary,sample,tostring(gain)},playback_only=false,capture_stdout=false,capture_stderr=false},function(ok,result)
+        if X.sound_worker==worker then X.sound_worker=nil;if not ok or not result or result.status~=0 then X.sound_retry_after=mp.get_time()+5 end end
+    end)
+end
+function X.sound_stop()
+    if winmm then pcall(function() winmm.PlaySoundA(nil,nil,0) end) end
+    ffi_samples=nil;ffi_gain=-1
+    helper_stop()
+end
+function X.sound_start() end
+function X.sound()
+    local gain=math.floor(clamp(tonumber(prefs.sound_volume) or 100,0,100)+.5)
+    if prefs.sounds~='yes' or gain<=0 then return end
+    local now=mp.get_time();if now-X.last_sound<.045 then return end
+    if use_ffi and winmm then
+        if not ffi_samples or gain~=ffi_gain then
+            local c=build_wav('crystal.wav',gain);local s=build_wav('soft.wav',gain)
+            if c and s then
+                pcall(function() winmm.PlaySoundA(nil,nil,0) end)
+                ffi_samples={crystal=c,soft=s};ffi_gain=gain
+            else use_ffi=false end
+        end
+        if use_ffi and ffi_samples then
+            local buf=prefs.sound_style=='Soft' and ffi_samples.soft or ffi_samples.crystal
+            local ok,result=pcall(function() return winmm.PlaySoundA(buf,nil,7) end)
+            if ok and result~=0 then X.last_sound=now;return end
+            pcall(function() winmm.PlaySoundA(nil,nil,0) end)
+            use_ffi=false;ffi_samples=nil;ffi_gain=-1
+        end
+    end
+    helper_sound()
+end
+
+function X.hash(s)
+    local h,k=5381,2166136261;for i=1,#s do local b=s:byte(i);h=(h*33+b)%4294967296;k=(k*131+b)%4294967296 end
+    return string.format('%08x%08x',h,k)
+end
+
+function X.thumb_dims(item)
+    local shape=item and item.preview_shape
+    if shape=='library-frame' then return 512,288 end
+    if shape=='library-poster' then return 256,384 elseif shape=='library-square' then return 384,384 end
+    if shape=='music-cover' then return 320,320 elseif shape=='poster' then return 112,168 elseif shape=='square' then return 144,144 end
+    return 160,90
+end
+
+function X.thumb_ok(p,w,h) local info=utils.file_info(p);return info and info.size==(w or 160)*(h or 90)*4 end
+function X.thumb_cached(p,w,h) local info=X.cached_info(p);return info and info.size==(w or 160)*(h or 90)*4 or false end
+
+function X.library_frame_percent(item)
+    if item.library_percent then return item.library_percent end
+    local saved=X.preview_seeks and X.preview_seeks[X.key(item.path)];if type(saved)=='number' and saved>=15 and saved<=85 then return saved end
+    local seed=tonumber(X.hash(item.path):sub(1,8),16) or 0
+    return 18+seed%65
+end
+function X.thumbnail_process(item,p,done,job)
+    local library_frame=item.library_preview and item.preview_time==nil and item.preview_shape~='music-cover'
+    local percent=library_frame and X.library_frame_percent(item)
+    local unknown=library_frame and (tonumber(item.duration) or 0)<=0
+    local pos=item.preview_shape=='music-cover' and 0 or item.preview_time or math.max(0,(tonumber(item.duration) or 0)*(tonumber(prefs.thumbnail_position) or 20)/100)
+    if percent then pos=(tonumber(item.duration) or 0)*percent/100 end
+    local w,h=X.thumb_dims(item)
+    local base_vf=string.format("scale=w='max(1,round(min(%d,%d*dar)))':h='max(1,round(min(%d,%d/dar)))',setsar=1,pad=%d:%d:(ow-iw)/2:(oh-ih)/2",w,h,h,w,w,h)
+    local ff_vf=library_frame and ('thumbnail=n=16,'..base_vf) or base_vf
+    local mpv_vf=library_frame and ('thumbnail=n=12,'..base_vf) or base_vf
+    local function ffmpeg(callback)
+        local runtime=read(path('~~/kairo-runtime.json'));local binary=runtime.ffmpeg or 'ffmpeg';local args={binary,'-nostdin','-hide_banner','-loglevel','error','-y'}
+        if item.preview_shape~='music-cover' then args[#args+1]='-ss';args[#args+1]=tostring(pos) end
+        for _,v in ipairs({'-threads','2','-filter_threads','1','-i',item.path,'-map','0:v:0','-frames:v','1','-an','-sn','-vf',ff_vf,'-pix_fmt','bgra','-threads','1','-f','rawvideo',p..'.tmp'}) do args[#args+1]=v end
+        local id=mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=true,capture_stderr=true},callback)
+        if job then job.id=id end;return id
+    end
+    local function bundled(callback)
+        if job and job.canceled then return end
+        local runtime=read(path('~~/kairo-runtime.json'))
+        local binary=runtime.mpv or 'mpv.exe'
+        local args={binary,'--no-config','--load-scripts=no','--scripts=','--osc=no','--force-window=no','--vo=lavc','--vd-lavc-threads=2','--ao=null','--audio=no','--sub=no','--idle=no','--keep-open=no','--frames=1','--start='..(unknown and (tostring(percent)..'%') or tostring(pos)),'--of=rawvideo','--ovc=rawvideo','--vf=lavfi=['..mpv_vf..'],format=bgra','--o='..p..'.tmp','--',item.path}
+        local id=mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=true,capture_stderr=true},callback)
+        if job then job.id=id end;return id
+    end
+    if unknown then return bundled(done) end
+    if item.preview_shape=='music-cover' and prefs.thumbnail_engine=='Auto' then return ffmpeg(function(ok,res) if ok and res and res.status==0 then done(ok,res) else bundled(done) end end) end
+    if prefs.thumbnail_engine=='Bundled mpv' or X.use_bundled_thumbs then return bundled(done)
+    else return ffmpeg(function(ok,result)
+        if prefs.thumbnail_engine=='Auto' and (not ok or result and (result.status==-1 or result.error_string=='init')) then
+            X.use_bundled_thumbs=true;bundled(done)
+        else done(ok,result) end
+    end) end
+end
+
+function X.fit_preview(t,sw,sh)
+    local bw,bh=t.w*sw/W,t.h*sh/H
+    local nw,nh=X.thumb_dims(t.item)
+    local factor=math.min(bw/nw,bh/nh)
+    local dw,dh=math.max(1,math.floor(nw*factor+.5)),math.max(1,math.floor(nh*factor+.5))
+    return math.floor(t.x*sw/W+(bw-dw)/2+.5),math.floor(t.y*sh/H+(bh-dh)/2+.5),dw,dh
+end
+
+function X.thumb(item,x,y,w,h,shape)
+    if prefs.thumbnails~='yes' or not item or not item.path or item.path:match('^%a[%w+.-]*://') then return end
+    if item.preview_time==nil and X.media_kind(item.path)=='Music' then shape='music-cover' end
+    if shape then local copy={};for k,v in pairs(item) do copy[k]=v end;copy.preview_shape=shape;item=copy end
+    local nw,nh=X.thumb_dims(item)
+    local p=X.thumb_path(item)
+    X.thumbs[#X.thumbs+1]={item=item,path=p,x=x,y=y+shift,w=w,h=h}
+    if not item.silent_preview and not X.thumb_cached(p,nw,nh) then txt(x+w/2,y+h/2,X.failed[p] and 'NO PREVIEW' or 'PREVIEW',8,C.mute,5,EN) end
+end

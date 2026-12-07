@@ -1,0 +1,113 @@
+-- Playback utilities use the same state, theme and input stack as the Matrix.
+local function label(j,e) return X.language_text(j,e) end
+local function val(v) if v==nil or v=='' then return '—' end; if type(v)=='boolean' then return v and 'Yes' or 'No' end;return tostring(v) end
+local function metric(v,fmt) v=tonumber(v);return v and string.format(fmt,v) or '—' end
+function X.track_summary(t)
+    if not t then return label('なし','None') end
+    local a={};for _,v in ipairs({t.lang or 'und',t.codec or '—',t['demux-channels'] or t['demux-channel-count'] or '',t['demux-samplerate'] and tostring(t['demux-samplerate'])..' Hz' or ''}) do if v~='' then a[#a+1]=tostring(v) end end
+    if t.external then a[#a+1]=label('外部','External') end
+    if t.forced then a[#a+1]=label('強制','Forced') end
+    return table.concat(a,' / ')
+end
+function X.active_track(kind)
+    local key=kind=='audio' and 'aid' or kind=='sub' and 'sid' or 'vid'
+    local id=gp(key);for _,t in ipairs(mp.get_property_native('track-list') or {}) do if t.type==kind and (tostring(t.id)==id or (id=='auto' and t.selected)) then return t end end
+end
+function X.audio_track_rows()
+    local rows={{title='Disabled',sub=label('音声なし','No audio'),value=gp('aid')=='no' and 'SELECTED' or '',fn=function() if setopt('aid','no') then X.return_to_playback_panel() end;dirty=true end}}
+    for _,t in ipairs(mp.get_property_native('track-list') or {}) do if t.type=='audio' then local id=t.id;rows[#rows+1]={title=t.title or label('音声 '..id,'Audio '..id),raw_title=true,sub=X.track_summary(t),value=(gp('aid')==tostring(id) or (gp('aid')=='auto' and t.selected)) and 'SELECTED' or tostring(id),fn=function() if setopt('aid',id) then X.return_to_playback_panel() end;dirty=true end} end end
+    if #rows==1 then rows[#rows+1]={title=label('音声トラックなし','No audio tracks detected'),raw_title=true,sub='',fn=function() end} end
+    return rows
+end
+function X.media_info_rows()
+    local r={};local section=label('ファイル','File');local function row(j,e,v) r[#r+1]={title=e,j=j,sub=val(v),section=section,raw_title=false,fn=function() end} end
+    if idle() then row('メディアがありません','No media loaded',label('ファイルを開いてください','Open a file to inspect its properties.'));return r end
+    local v=mp.get_property_native('video-params') or {};local a=mp.get_property_native('audio-params') or {};local out=mp.get_property_native('audio-out-params') or {}
+    row('ファイル名','File name',gp('filename',gp('media-title')));row('場所','Location',gp('path'));row('形式','Container',gp('file-format'));row('容量','File size',metric(gn('file-size') and gn('file-size')/1048576,'%.2f MiB'));row('長さ','Duration',gn('duration') and clock(gn('duration')))
+    section=label('映像','Video');row('映像解像度','Video resolution',v.w and v.h and (v.w..' x '..v.h));row('映像コーデック','Video codec',gp('video-codec'));row('フレームレート','Source FPS',metric(gn('container-fps'),'%.3f FPS'));row('画素形式','Pixel format',v.pixelformat);row('ビット深度','Bit depth',v['plane-depth'] and tostring(v['plane-depth'])..' bit');row('色域','Color primaries',v.primaries);row('色行列','Color matrix',v.colormatrix);row('伝達特性','Transfer function',v.gamma);local gamma=v.gamma;row('ダイナミックレンジ','Dynamic range',gamma=='pq' and 'HDR (PQ)' or gamma=='hlg' and 'HDR (HLG)' or ({['bt.1886']='SDR (BT.1886)',srgb='SDR (sRGB)',['bt.709']='SDR (BT.709)',gamma22='SDR (gamma 2.2)',gamma28='SDR (gamma 2.8)'})[gamma or '']);row('色範囲','Color range',v.levels);row('映像ビットレート','Video bitrate',metric(gn('video-bitrate') and gn('video-bitrate')/1000000,'%.2f Mbps'))
+    section=label('音声','Audio');row('音声コーデック','Audio codec',gp('audio-codec-name'));row('音声形式','Audio format',a.format);row('チャンネル','Channels',a.channels or a['channel-count']);row('サンプルレート','Sample rate',metric(a.samplerate,'%.0f Hz'));row('出力形式','Audio output',out.format and (out.format..' / '..val(out.channels)..' / '..val(out.samplerate)..' Hz') or gp('current-ao'));row('音声ビットレート','Audio bitrate',metric(gn('audio-bitrate') and gn('audio-bitrate')/1000,'%.0f kbps'))
+    section=label('描画','Rendering');row('復号','Hardware decoding',gp('hwdec-current'));row('描画','Renderer',gp('current-vo'));row('拡大処理','Upscaling',gp('scale'));row('縮小処理','Downscaling',gp('dscale'));row('色差補間','Chroma scaling',gp('cscale'));row('映像同期','Video sync',gp('video-sync'));row('表示周波数','Display FPS',metric(gn('display-fps'),'%.3f Hz'));row('フレーム落ち','Dropped frames',gn('frame-drop-count'));row('復号フレーム落ち','Decoder dropped frames',gn('decoder-frame-drop-count'));row('音声映像同期','A/V sync',metric(gn('avsync'),'%+.3f s'))
+    section=label('処理','Processing');for _,spec in ipairs({{'glsl-shaders','Shader','シェーダー'},{'vf','Video filter','映像フィルター'},{'af','Audio filter','音声フィルター'}}) do local items=mp.get_property_native(spec[1]) or {};row(spec[3],spec[2]..' count',#items);for i,t in ipairs(items) do local name=type(t)=='table' and ((t.label and t.label..' / ' or '')..val(t.name)) or tostring(t);row(spec[3]..' '..i,spec[2]..' '..i,name) end end
+    section=label('トラック','Tracks');for _,t in ipairs(mp.get_property_native('track-list') or {}) do row('トラック '..t.id,'Track '..t.type..' '..t.id,((t.selected or (X.active_track(t.type) or {}).id==t.id) and '[Selected] ' or '')..(t.title and t.title..' / ' or '')..X.track_summary(t)) end
+    return r
+end
+function X.draw_media_info()
+    local data=X.media_info_rows();local w,h=math.min(780,W-24),math.min(454,H-24);local x,y=frame(w,h,'メディア情報','MEDIA INFORMATION');local top=68;local rh=(h-top-61)/6
+    sel=clamp(sel,1,math.max(1,#data));offset=clamp(offset,0,math.max(0,#data-6));X.list_geometry={x=x+9,y=y+top,w=w-18,h=h-top-61}
+    txt(x+16,y+50,(data[offset+1] and data[offset+1].section or '')..'   /   '..label('ライブ情報','Live properties'),11,C.jade,7,EN,nil,false,true)
+    for j=1,6 do local i=offset+j;local v=data[i];if v then local by=y+top+(j-1)*rh;local a=tween('info-row'..i,focused('info-row'..i,sel==i) and 1 or 0);rect(x+10,by,w-20,rh-2,mix(C.panel,C.chrome,a*.4));rect(x+10,by+rh-2,w-20,1,C.line);if a>.05 then rect(x+10,by,2,rh-2,C.jade) end
+        txt(x+18,by+4,label(v.j,v.title),12,C.pearl,7,EN,{x+15,by,x+w-120,by+21},false,true);txt(x+w-18,by+5,v.section,9,C.mute,9,EN,{x+w-110,by,x+w-12,by+21},false,true)
+        txt(x+18,by+24,v.sub,13,C.pearl,7,'KAIRO_MEDIA_EN',{x+15,by+22,x+w-14,by+rh-2},false,true);hit('info-row'..i,x+10,by,w-20,rh-2,function() sel=i;dirty=true end,i)
+    end end
+    X.scrollbar('scroll-list',x+w-7,y+top,h-top-65,#data,6,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.min(#data,offset+6)) end)
+    txt(x+16,y+h-56,string.format('%02d / %02d',sel,#data)..'   /   '..label('読み取り専用','Read-only'),10,C.mute,7,NUM,nil,false,true)
+    soft(x+8,y+h-43,w-16,{{'戻る','Back',back},{'閉じる','Close',close_ui}})
+end
+-- Event-based OSD, independent of the playback dock. Do not announce initial observer values.
+X.osd_seen={};X.osd_event=nil
+function X.osd_policy()
+    if prefs.osd_enabled=='yes' and not idle() then if X.osd_original==nil then local old=gp('osd-level');if old~=nil and mp.set_property('osd-level','0') then X.osd_original=old end end
+    else if X.osd_original~=nil then if gp('osd-level')=='0' then mp.set_property('osd-level',X.osd_original) end;X.osd_original=nil end;X.osd_event=nil;dirty=true end
+end
+function X.osd_emit(j,e,value,progress)
+    if prefs.osd_enabled~='yes' or idle() then return end
+    X.osd_event={kind=e,title=label(j,e),value=tostring(value or ''),progress=progress,expires=mp.get_time()+clamp(tonumber(prefs.osd_duration) or 1500,500,5000)/1000};dirty=true;if X.wake then X.wake('background') end
+end
+function X.osd_observe(k,v)
+    local prev=X.osd_seen[k];X.osd_seen[k]=v;if prev==nil or prev==v or v==nil or not X.media_loaded or mp.get_time()<(X.osd_ready_at or 0) then return end
+    if k=='volume' then X.osd_emit('音量','Volume',metric(v,'%.0f'),clamp((tonumber(v) or 0)/math.max(1,gn('volume-max',100)),0,1))
+    elseif k=='mute' then X.osd_emit('消音','Mute',v and label('オン','On') or label('オフ','Off'))
+    elseif k=='speed' then X.osd_emit('再生速度','Speed',metric(v,'%.2fx'))
+    elseif k=='pause' then X.osd_emit('再生状態','Playback',v and label('一時停止','Paused') or label('再生','Playing'))
+    elseif k=='aid' or k=='sid' then X.osd_emit(k=='aid' and '音声' or '字幕',k=='aid' and 'Audio' or 'Subtitles',X.track_summary(X.active_track(k=='aid' and 'audio' or 'sub')))
+    elseif k=='chapter' then local n=tonumber(v);local ch=n and (mp.get_property_native('chapter-list') or {})[n+1];if ch then X.osd_emit('チャプター','Chapter',ch.title or tostring(n+1)) end
+    elseif k=='audio-delay' or k=='sub-delay' then X.osd_emit(k=='audio-delay' and '音声同期' or '字幕同期',k=='audio-delay' and 'Audio delay' or 'Subtitle delay',metric(v,'%+.3f s')) end
+end
+function X.capture_media()
+    local capture=prefs.capture or 'subtitles'
+    if idle() then toast(X.language_text('キャプチャする動画を開いてください','Open a video to take a screenshot'));return end
+    mp.command_native_async({'screenshot',capture},function(ok,_,err)
+        if not ok then
+            toast(X.language_text('画面の保存に失敗しました','Screenshot failed')..' · '..tostring(err or ''))
+            return
+        end
+        local message=X.language_text('画面を保存しました','Screenshot saved')
+        if prefs.osd_enabled=='yes' and (mode=='clean' or mode=='panel' or mode=='music') then
+            X.osd_emit('画面保存','Screenshot',message)
+        else
+            toast(message)
+        end
+    end)
+end
+function X.notice_outline(x,y,w,h)
+    local function ring(left,top,width,height,stroke,color)
+        rect(left,top,width,stroke,color)
+        rect(left,top+height-stroke,width,stroke,color)
+        rect(left,top+stroke,stroke,height-2*stroke,color)
+        rect(left+width-stroke,top+stroke,stroke,height-2*stroke,color)
+    end
+    ring(x-1,y-1,w+2,h+2,1,mix(C.deep,'101214',.42))
+    ring(x,y,w,h,1,mix(C.edge,C.pearl,.26))
+end
+function X.osd_draw(now)
+    local n=X.osd_event;if not n or now>=n.expires or prefs.osd_enabled~='yes' or (mode~='clean' and mode~='panel' and mode~='music') or perf_report then return end
+    local w=math.min(258,W-24);local h=n.progress and 64 or 50;local x=(W-w)/2;local y=mode=='panel' and X.playback_header_height()+12 or (mode=='music' and 66 or 14)
+    if prefs.osd_position=='Top right' then x=W-w-12 elseif prefs.osd_position=='Bottom center' then y=H-h-14-(mode=='panel' and X.playback_dock_height() or 0) elseif prefs.osd_position=='Center' then y=(H-h)/2 end
+    if mode=='music' and X.music_geometry then
+        local g=X.music_geometry();local ax,ay,as=g.pad,g.top,g.art
+        if prefs.osd_position=='Bottom center' then y=math.max(12,H-h-14-g.dock) end
+        local function overlap(a,b) return a<ax+as and a+w>ax and b<ay+as and b+h>ay end
+        if overlap(x,y) then
+            local right=ax+as+8
+            if right+w<=W-12 then x=right else y=math.min(H-h-12,ay+as+8) end
+        end
+        for i=#X.thumbs,1,-1 do local t=X.thumbs[i];if t.x<x+w and t.x+t.w>x and t.y<y+h and t.y+t.h>y then table.remove(X.thumbs,i) end end
+        for i=#X.icons,1,-1 do local t=X.icons[i];if t.x<x+w and t.x+t.size>x and t.y<y+h and t.y+t.size>y then table.remove(X.icons,i) end end
+    end
+    local opacity=clamp(tonumber(prefs.osd_opacity) or 90,30,100)
+    local surface=mix(C.deep,C.chrome,.18)
+    X.notice_outline(x,y,w,h)
+    rect(x+1,y+1,w-2,h-2,surface,mode=='music' and '00' or X.alpha(opacity))
+    local ink=X.legible(surface)
+    local icons={Volume='audio',Mute='audio',Audio='audio',Subtitles='subtitle',Chapter='chapters',Seek='ff'};local k=icons[n.kind];if n.kind=='Playback' then k=gb('pause',false) and 'pause' or 'play' end;local left=x+10;if k and X.ui_icon('transport-'..k,x+18,y+12,16,false) then left=x+31 end;txt(left,y+5,n.title,11,ink,7,EN,{x+8,y,x+w-8,y+20},false,true,opacity<65 and C.black or nil);txt(x+w/2,y+30,n.value,15,ink,5,EN,{x+8,y+20,x+w-8,y+45},false,true,opacity<65 and C.black or nil);if n.progress then X.closed_track(x+10,y+h-13,w-20,7,n.progress,false) end
+end

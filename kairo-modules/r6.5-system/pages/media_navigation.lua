@@ -1,0 +1,433 @@
+local ok_ffi,ffi=pcall(require,'ffi')
+local use_ffi=ok_ffi and jit and jit.os=='Windows' and not rawget(_G,'__KAIRO_MOCK')
+local kernel32
+if use_ffi then
+    pcall(ffi.cdef,[[
+        uint32_t GetLogicalDrives(void);
+    ]])
+    local ok,lib=pcall(ffi.load,'kernel32')
+    if ok then kernel32=lib else use_ffi=false end
+end
+
+local function label(j,e) return X.language_text(j,e) end
+local function row(title,sub,fn,value,raw)
+    return {title=title,sub=sub or '',fn=fn or function() end,value=value or '',raw_title=raw}
+end
+local function normalized(s) return tostring(s or ''):gsub('\\','/') end
+local function is_url(p) return type(p)=='string' and p:match('^https?://[^%s]+$')~=nil end
+local function media_path(p)
+    if is_url(p) then return p end
+    return absolute(p)
+end
+local function favorite_key(p) return is_url(p) and p or X.key(p) end
+local function current_path()
+    local p=gp('path');return not idle() and p and p~='' and media_path(p) or nil
+end
+local function open_path(p,append)
+    if not p or p=='' then return false end
+    if is_url(p) and X.online_load then return X.online_load(p,append) end
+    if not append then X.return_library=false;update_current();save_history();pending=nil end
+    local ok=mp.commandv('loadfile',p,append and 'append' or 'replace')
+    if not ok then toast(label('再生できません','Could not open media'));return false end
+    if append then toast(label('再生一覧に追加しました','Added to queue')) end
+    return true
+end
+function X.is_favorite(p)
+    return type(p)=='string' and p~='' and X.library.favorites[favorite_key(media_path(p))]==true or false
+end
+function X.favorite_current_active() return X.is_favorite(current_path()) end
+function X.favorite(p)
+    if not p or p=='' then toast(label('メディアを選択してください','Select a media file first'));return false end
+    p=media_path(p);local k=favorite_key(p)
+    X.library.favorite_paths=type(X.library.favorite_paths)=='table' and X.library.favorite_paths or {}
+    X.library.favorite_metadata=type(X.library.favorite_metadata)=='table' and X.library.favorite_metadata or {}
+    local old,oldp,oldmeta=X.library.favorites[k],X.library.favorite_paths[k],X.library.favorite_metadata[k]
+    X.library.favorites[k]=not old or nil;X.library.favorite_paths[k]=not old and p or nil
+    if old then X.library.favorite_metadata[k]=nil else
+        local tags=not is_url(p) and X.tags(p) or {};local meta={title=tags.title or p,artist=tags.artist,album=tags.album,kind=not is_url(p) and (X.media_kind(p)=='Music' and 'music' or 'video') or 'online'};if current_path()==p then local t=X.music_tags();meta.title=X.audio_only and (t.title or gp('media-title',meta.title)) or gp('media-title',meta.title);meta.artist=X.audio_only and t.artist or nil;meta.album=X.audio_only and t.album or nil;meta.kind=X.audio_only and 'music' or 'video' end
+        X.library.favorite_metadata[k]=meta
+    end
+    if not X.save_library() then X.library.favorites[k]=old;X.library.favorite_paths[k]=oldp;X.library.favorite_metadata[k]=oldmeta;return false end
+    X.invalidate();toast(old and label('お気に入りから削除','Removed from favorites') or label('お気に入りに追加','Added to favorites'));return true
+end
+function X.favorite_paths()
+    local paths,seen={},{}
+    local function add(p)
+        if type(p)~='string' or p=='' then return end
+        local k=favorite_key(p);if X.library.favorites[k] and not seen[k] then paths[#paths+1]=p;seen[k]=true end
+    end
+    for _,p in ipairs(X.library.files) do add(p) end
+    for _,p in ipairs(history) do add(p.path) end
+    for _,p in pairs(X.library.favorite_paths or {}) do add(p) end
+    for k,v in pairs(X.library.favorites) do if v and not seen[k] and type(k)=='string' then paths[#paths+1]=k;seen[k]=true end end
+    table.sort(paths,function(a,b)return a:lower()<b:lower() end);return paths
+end
+function X.favorites_open() set_mode('favorites') end
+function X.favorite_current()
+    local p=current_path();if not p then toast(label('再生中のメディアがありません','No media loaded'));return end;X.favorite(p)
+end
+function X.favorites_rows()
+    local a={row(X.favorite_current_active() and 'Remove current favorite' or 'Add current favorite',label('現在のメディアを登録・解除','Add or remove the currently loaded media'),X.favorite_current,X.favorite_current_active() and 'ON' or 'OFF')}
+    for _,v in ipairs(X.favorite_paths()) do local p=v
+        local meta=(X.library.favorite_metadata or {})[favorite_key(p)] or {};local tags=not is_url(p) and X.tags(p) or {};local kind=meta.kind or (not is_url(p) and (X.media_kind(p)=='Music' and 'music' or 'video') or 'online');local title=meta.title or tags.title or p
+        if X.match(title..' '..p..' '..(meta.artist or tags.artist or '')..' '..(meta.album or tags.album or '')) then
+            local sub=kind=='music' and table.concat({meta.artist or tags.artist or '',meta.album or tags.album or ''},' / ') or p;local r=row(title,sub,function() X.favorite_selected=p;set_mode('favorite-actions') end,'★',true)
+            r.value=kind=='music' and label('音楽','Music') or kind=='video' and label('動画','Video') or label('オンライン','Online');if not is_url(p) then r.thumb={path=p,duration=(X.progress(p) or {}).duration,preview_shape=kind=='music' and 'music-cover' or nil} end;a[#a+1]=r
+        end
+    end
+    return a
+end
+function X.favorite_actions()
+    local p=X.favorite_selected;if not p then return {} end
+    return {row('Play',p,function() open_path(p,false) end),row('Add to queue',p,function() open_path(p,true) end),row('Remove favorite',label('ファイルは削除されません','Media files are not deleted'),function() set_mode('favorite-remove') end)}
+end
+function X.favorite_remove_rows()
+    return {row('Cancel','',back),row('Confirm removal',X.favorite_selected or '',function() local p=X.favorite_selected;if p and X.library.favorites[favorite_key(p)] and X.favorite(p) then back();back() end end)}
+end
+
+local ext={mkv=true,mp4=true,webm=true,avi=true,mov=true,m4v=true,ts=true,m2ts=true,mpg=true,mpeg=true,wmv=true,flv=true,ogv=true,mp3=true,flac=true,wav=true,m4a=true,ogg=true,opus=true,aac=true,wma=true,aiff=true,alac=true,mka=true,mp2=true,ac3=true,ape=true,m3u=true,m3u8=true,pls=true}
+local audio_ext={mp3=true,flac=true,wav=true,m4a=true,ogg=true,opus=true,aac=true,wma=true,aiff=true,alac=true,mka=true,mp2=true,ac3=true,ape=true}
+local playlist_ext={m3u=true,m3u8=true,pls=true}
+
+local function join(d,n) return normalized(d):gsub('/+$','')..'/'..n end
+local function parent(d)
+    d=normalized(d):gsub('/+$','');if d:match('^%a:$') or d=='' or d:match('^//[^/]+/[^/]+$') then return nil end
+    local p=d:match('^(.*)/[^/]+$');if p=='' then return '/' end;if p and p:match('^%a:$') then return p..'/' end;return p
+end
+
+function X.system_drives()
+    if X.cached_drives and mp.get_time()-(X.cached_drives_at or 0)<15 then return X.cached_drives end
+    local drives={}
+    if use_ffi and kernel32 then
+        local ok,mask=pcall(function() return tonumber(kernel32.GetLogicalDrives()) end)
+        if ok and mask and mask>0 then
+            for i=0,25 do
+                if math.floor(mask/(2^i))%2==1 then
+                    drives[#drives+1]=string.char(65+i)..':/'
+                end
+            end
+            X.cached_drives=drives;X.cached_drives_at=mp.get_time()
+            return drives
+        end
+    end
+    for i=67,90 do
+        local d=string.char(i)..':/'
+        local info=utils.file_info(d)
+        if info and info.is_dir then drives[#drives+1]=d end
+    end
+    X.cached_drives=drives;X.cached_drives_at=mp.get_time()
+    return drives
+end
+
+X.file_browser={dir=nil,entries={},roots={},token=0,sort_by='name',descending=false}
+function X.file_browser_scan(dir)
+    local b=X.file_browser;b.dir=dir;b.entries={};b.error=nil;b.loading=false;b.token=b.token+1;b.rows_key=nil
+    X.query='';sel=1;offset=0
+    if dir then
+        local ds=utils.readdir(dir,'dirs');local fs=utils.readdir(dir,'files')
+        if not ds and not fs then b.error=label('フォルダを開けません','Folder unavailable or access denied') end
+        for _,n in ipairs(ds or {}) do
+            if n~='.' and n~='..' then b.entries[#b.entries+1]={name=n,path=join(dir,n),folder=true,ext=''} end
+        end
+        for _,n in ipairs(fs or {}) do
+            local e=n:lower():match('%.([^%.]+)$') or ''
+            if ext[e] then b.entries[#b.entries+1]={name=n,path=join(dir,n),folder=false,ext=e,audio=audio_ext[e]==true,playlist=playlist_ext[e]==true} end
+        end
+    else
+        b.roots={};local found={}
+        local function add(p) if type(p)=='string' and p~='' and not found[X.key(p)] then found[X.key(p)]=true;b.roots[#b.roots+1]=p end end
+        for _,d in ipairs(X.system_drives()) do add(d) end
+        local user_home=os.getenv('USERPROFILE');add(user_home)
+        if user_home then
+            for _,name in ipairs({'Videos','Music','Downloads','Documents'}) do
+                local f=join(user_home,name);local info=utils.file_info(f)
+                if info and info.is_dir then add(f) end
+            end
+        end
+        for _,p in ipairs(prefs.pinned_folders or {}) do add(p) end
+        for _,p in ipairs(X.library.roots or {}) do add(p) end
+    end
+    X.invalidate()
+end
+function X.file_browser_back()
+    if not X.file_browser.dir then return false end
+    X.file_browser_scan(parent(X.file_browser.dir));return true
+end
+function X.file_browser_open()
+    set_mode('file-browser');X.file_browser_scan(X.file_browser.dir)
+end
+function X.file_browser_go()
+    X.text_input(label('フォルダのパス','Folder path'),X.file_browser.dir or gp('working-directory',''),function(v)
+        v=v:match('^%s*(.-)%s*$');if v=='' then return end
+        if v:find('[\r\n%z]') or is_url(v) then toast(label('無効なパス','Invalid folder path'));return end
+        X.file_browser_scan(absolute(v))
+    end)
+end
+function X.file_browser_rows()
+    local b=X.file_browser
+    local sort_by=b.sort_by or 'name'
+    local cachekey=table.concat({tostring(b.token),X.query,prefs.language,sort_by,tostring(b.descending)},':')
+    if b.rows_key==cachekey and b.rows then return b.rows end
+    local a={}
+    if b.dir then
+        local par=parent(b.dir)
+        local up_row=row('..  ('..label('上の階層','Parent folder')..')',par or label('ドライブ一覧','Drives'),function() X.file_browser_scan(par) end,'..',true)
+        up_row.browser_kind='up';up_row.type_label=label('親フォルダ','Parent')
+        a[#a+1]=up_row
+        if b.error then a[#a+1]=row('Folder unavailable',b.error) end
+        local filtered={}
+        for _,e in ipairs(b.entries) do
+            if X.match(e.name) then
+                if sort_by=='size' and not e.folder and e.size==nil then
+                    local info=utils.file_info(e.path);e.size=info and info.size or 0
+                end
+                filtered[#filtered+1]=e
+            end
+        end
+        table.sort(filtered,function(x,y)
+            if x.folder~=y.folder then return x.folder==true end
+            if sort_by=='size' and not x.folder then
+                local sx,sy=x.size or 0,y.size or 0
+                if sx~=sy then return b.descending and sx>sy or (not b.descending and sx<sy) end
+            elseif sort_by=='type' and not x.folder then
+                if x.ext~=y.ext then return b.descending and x.ext>y.ext or (not b.descending and x.ext<y.ext) end
+            end
+            local nx,ny=x.name:lower(),y.name:lower()
+            return b.descending and nx>ny or (not b.descending and nx<ny)
+        end)
+        for _,v in ipairs(filtered) do
+            local e=v
+            local kind=e.folder and 'folder' or (e.audio and 'audio' or 'file')
+            local tlabel=e.folder and label('フォルダ','Folder') or (e.playlist and 'Playlist' or e.ext:upper())
+            local r=row(e.name,tlabel,function()
+                if e.folder then X.file_browser_scan(e.path) else X.browser_file=e.path;set_mode('browser-file-actions') end
+            end,e.folder and '>' or '',true)
+            r.browser_kind=kind;r.browser_path=e.path;r.type_label=tlabel;r.size_bytes=e.size
+            a[#a+1]=r
+        end
+    else
+        for _,v in ipairs(b.roots) do
+            local p=v
+            if X.match(p) then
+                local is_drv=p:gsub('\\','/'):match('^%a:/?$')~=nil
+                local r=row(is_drv and p:gsub('[\\/]+$','') or (X.basename(p)..'  —  '..p),is_drv and label('ローカルドライブ','Drive') or label('フォルダ','Folder'),function() X.file_browser_scan(p) end,'>',true)
+                r.browser_kind=is_drv and 'drive' or 'folder';r.browser_path=p;r.type_label=is_drv and label('ドライブ','Drive') or label('フォルダ','Folder')
+                a[#a+1]=r
+            end
+        end
+    end
+    b.rows_key=cachekey;b.rows=a;return a
+end
+function X.browser_file_actions()
+    local p=X.browser_file;if not p then return {} end
+    return {
+        row('Play',p,function() open_path(p,false) end),
+        row('Add to queue',p,function() open_path(p,true) end),
+        row('Toggle favorite',label('ライブラリへの登録は不要','No library indexing required'),function() X.favorite(p) end,X.library.favorites[favorite_key(p)] and 'ON' or 'OFF')
+    }
+end
+
+local online_file=path('~~/kairo-online.json')
+X.online=read(online_file);if type(X.online.history)~='table' then X.online.history={} end
+local formats={{'Automatic',nil},{'Best quality','bestvideo+bestaudio/best'},{'Up to 1080p','bestvideo[height<=1080]+bestaudio/best[height<=1080]'},{'Up to 720p','bestvideo[height<=720]+bestaudio/best[height<=720]'},{'Audio only','bestaudio/best'}}
+local function format_choice() for _,v in ipairs(formats) do if v[1]==X.online.format then return v end end;return formats[1] end
+function X.online_format_label() return format_choice()[1] end
+local function online_save() if not write(online_file,{history=X.online.history,format=X.online.format}) then toast(label('履歴を保存できません','Online preferences could not be saved'));return false end;return true end
+function X.online_check()
+    if X.online.checking then return end;X.online.checking=true;X.online.status=label('確認中','Checking yt-dlp…');dirty=true
+    local args={};local opts=mp.get_property_native('script-opts')
+    local configured=type(opts)=='table' and opts['ytdl_hook-ytdl_path'] or nil
+    if type(configured)=='string' then for p in configured:gmatch('[^;]+') do if p~='' then args[#args+1]=p end end end
+    local runtime=read(path('~~/kairo-runtime.json'))
+    local mpv_dir=type(runtime)=='table' and type(runtime.mpv)=='string' and X.dirname(runtime.mpv) or nil
+    if mpv_dir and mpv_dir~='' then local bundled=utils.join_path(mpv_dir,'yt-dlp.exe');if utils.file_info(bundled) then args[#args+1]=bundled end end
+    local local_yt=path('~~/yt-dlp.exe');if utils.file_info(local_yt) then args[#args+1]=local_yt end
+    for _,p in ipairs({'yt-dlp.exe','yt-dlp_x86.exe'}) do args[#args+1]=p end
+    local function probe(i)
+        if not args[i] then X.online.checking=false;X.online.status=label('yt-dlp が見つかりません','yt-dlp not found');X.invalidate();return end
+        mp.command_native_async({name='subprocess',args={args[i],'--version'},capture_stdout=true,capture_stderr=true,playback_only=false},function(ok,res)
+            if ok and res and res.status==0 and type(res.stdout)=='string' and res.stdout:match('%d%d%d%d[%.%-]%d%d') then
+                X.online.checking=false;X.online.status='yt-dlp '..res.stdout:match('^%s*(.-)%s*$');X.invalidate()
+            else probe(i+1) end
+        end)
+    end
+    probe(1)
+end
+function X.online_open() set_mode('online-media');if not X.online.status then X.online_check() end end
+function X.online_load(p,append)
+    if not is_url(p) or #p>4096 or p:find('[%c]') then toast(label('HTTP または HTTPS の URL を入力','Enter a valid HTTP or HTTPS URL'));return false end
+    if X.online_original_format==nil then X.online_original_format=gp('ytdl-format','') end
+    local f=format_choice();if f[2] then mp.set_property('ytdl-format',f[2]) elseif X.online_original_format~=nil then mp.set_property('ytdl-format',X.online_original_format) end
+    if not append then X.return_library=false;update_current();save_history();pending=nil;X.online_pending=p end
+    local ok=mp.commandv('loadfile',p,append and 'append' or 'replace')
+    if not ok then X.online_pending=nil;toast(label('URL を開けません','Could not open URL'));return false end
+    if append then toast(label('再生一覧に追加しました','Added to queue')) end;return true
+end
+function X.online_prompt(append)
+    if X.online_original_format==nil then X.online_original_format=gp('ytdl-format','') end
+    X.url_entry={append=append,text='',row={}}
+    set_mode('online-input')
+    X.url_focus()
+end
+function X.url_focus()
+    local e=X.url_entry;if not e then return end
+    X.inline_begin(e.row,e.text,function(v) X.url_submit(v) end,4096)
+    if X.inline_setting then X.settings_search_anchor=nil end
+end
+function X.url_submit(v)
+    local e=X.url_entry;if not e then return end
+    e.text=tostring(v or (X.inline_setting and X.inline_setting.text) or e.text):match('^%s*(.-)%s*$')
+    X.settings_search_finish()
+    if not is_url(e.text) or #e.text>4096 or e.text:find('[%c]') then toast(label('HTTP または HTTPS の URL を入力','Enter a valid HTTP or HTTPS URL'));X.url_focus();return end
+    if X.online_load(e.text,e.append) then X.url_entry=nil;back() else X.url_focus() end
+end
+function X.url_cancel()
+    X.settings_search_finish();X.url_entry=nil;back()
+end
+function X.draw_url_entry()
+    local e=X.url_entry;if not e then return end
+    local w,h=math.min(780,W-24),math.min(252,H-24);local x,y=frame(w,h,e.append and 'URL を再生一覧に追加' or 'URL を開く',e.append and 'QUEUE URL' or 'OPEN URL')
+    local bx,by,bw,bh=x+20,y+83,w-40,36
+    txt(bx,y+58,label('動画サイトまたはメディアの URL','Video site or direct media URL'),12,C.mute,7,EN)
+    if not X.inline_field(e.row,bx,by,bw,bh) then rect(bx,by,bw,bh,C.deep);txt(bx+6,by+bh/2,e.text~='' and e.text or label('URL を貼り付け','Paste a URL'),12,C.pearl,4,EN,{bx+4,by,bx+bw-4,by+bh},false,true) end
+    hit('url-entry',bx,by,bw,bh,function(px) if X.inline_setting then X.text_field_click(X.inline_setting.geometry,px) else X.url_focus() end end)
+    txt(bx,by+bh+10,label('Ctrl+V: 貼付け  /  Enter: 決定  /  Esc: 戻る','Ctrl+V: paste  /  Enter: confirm  /  Esc: back'),10,C.mute,7,EN,{bx,by+bh,bx+bw,y+h-48},false,true)
+    soft(x+8,y+h-43,w-16,{{'取消','Cancel',X.url_cancel},{'消去','Clear',function() if not X.inline_setting then X.url_focus() end;if X.settings_clear_text then X.settings_clear_text() end end},{e.append and '追加' or '再生',e.append and 'Add to queue' or 'Play',function() X.url_submit() end}})
+end
+function X.online_loaded() X.online_pending=nil end
+function X.online_failed(e)
+    if not X.online_pending then return end;X.online_pending=nil
+    X.online.last_error=tostring(e.error or 'Could not open URL');X.online.last_error=X.online.last_error:gsub('[\r\n]',' '):sub(1,240);X.invalidate()
+end
+function X.online_rows()
+    local a={row('Open URL',label('動画サイト・直接配信 URL','Streaming site or direct media URL'),function() X.online_prompt(false) end,'>'),row('Queue URL',label('再生一覧に追加','Append without interrupting playback'),function() X.online_prompt(true) end,'+'),row('Streaming quality',label('次の URL に適用','Applies to the next URL'),function() set_mode('online-format') end,format_choice()[1]),row('yt-dlp status',X.online.status or label('未確認','Not checked'),X.online_check,'↻'),row('Installation guide',label('yt-dlp の導入とトラブル対策','Install and troubleshoot yt-dlp'),function() X.guide_open('online') end,'>')}
+    if X.online.last_error then a[#a+1]=row('Last online error',X.online.last_error) end
+    return a
+end
+function X.online_formats()
+    local a={};for _,f in ipairs(formats) do local n=f[1];a[#a+1]=row(n,label('次回の URL 再生に適用','Used for subsequent URL playback'),function() X.online.format=n;online_save();back() end,format_choice()[1]==n and 'SELECTED' or '') end;return a
+end
+function X.online_clear_rows() return {row('Cancel','',back),row('Clear URL history',label('メディアファイルは変更しません','Media files are not changed'),function() X.online.history={};online_save();back() end)} end
+
+function X.global_search_build(q)
+    q=tostring(q or ''):lower():match('^%s*(.-)%s*$');local a,seen={},{};local terms={};for t in q:gmatch('%S+') do terms[#terms+1]=t end
+    if #terms==0 then return a end
+    local function match_hay(s) for _,t in ipairs(terms) do if not s:find(t,1,true) then return false end end;return true end
+    local function put(title,sub,fn,kind,key,hay)
+        if #a>=1000 or seen[key] then return end
+        local full=hay or (tostring(title)..' '..tostring(sub)):lower()
+        if not match_hay(full) then return end
+        seen[key]=true;a[#a+1]=row(title,sub,fn,kind,true)
+    end
+    for _,rec in ipairs(X.index_records and X.index_records() or {}) do
+        local p=rec.path
+        put(rec.title,rec.kind=='Music' and (rec.artist..' / '..rec.album) or p,function() X.play(p) end,'Library','file:'..rec.key,rec.hay)
+        if #a>=1000 then break end
+    end
+    for _,v in ipairs(X.favorite_paths()) do local p=v;local meta=(X.library.favorite_metadata or {})[favorite_key(p)] or {};put(meta.title or X.title(p),p,function() X.favorite_selected=p;set_mode('favorite-actions') end,'Favorite','fav:'..favorite_key(p)) end
+    for _,v in ipairs(history) do local item=v;put(item.title or item.path,item.path,function() recent(item) end,'History','history:'..favorite_key(item.path)) end
+    for i,v in ipairs(mp.get_property_native('playlist') or {}) do local n=i-1;local p=v.filename or '';put(v.title or p,p,function() mp.set_property_number('playlist-pos',n);close_ui() end,'Playlist','queue:'..i) end
+    for p,items in pairs(X.bookmarks or {}) do if type(items)=='table' then for i,v in ipairs(items) do if type(v)=='table' and type(v.name)=='string' and type(v.time)=='number' then local file,item,idx=p,v,i;put(item.name,file..' · '..clock(item.time),function() X.bookmark_selected={path=file,index=idx,item=item};set_mode('bookmark-actions') end,'Bookmark','mark:'..p..':'..i) end end end end
+    for ci,cat in ipairs(cats) do for ri,s in ipairs(cat.rows) do if not s.system_only then local c,n=ci,ri;put(s.e,cat.e,function() set_mode('settings');X.settings_category(c,'rows');settings_row=n;rowpage(cats[c].rows);dirty=true end,'Setting','setting:'..ci..':'..ri,(s.e..' '..cat.e..' '..cat.j..' '..s.j..' '..(X.descriptions[s.e] or '')):lower()) end end end
+    table.sort(a,function(l,r) local function rank(v) local s=v.title:lower();return s==q and 0 or s:sub(1,#q)==q and 1 or s:find(q,1,true) and 2 or 3 end;local x,y=rank(l),rank(r);if x~=y then return x<y end;return l.title:lower()<r.title:lower() end);return a
+end
+function X.global_search_prompt()
+    X.text_input(label('全体検索','Global search'),X.global_query or '',function(v)
+        X.global_query=v;X.global_results=X.global_search_build(v);sel=1;offset=0;X.invalidate()
+    end)
+end
+function X.global_search_open() set_mode('global-search');X.global_search_prompt() end
+function X.global_search_rows()
+    local a={row('Search',X.global_query or label('メディア・設定を検索','Search media and settings'),X.global_search_prompt,'>')}
+    if X.global_query and X.global_query~='' then a[#a+1]=row('Clear search',label('検索結果を消去','Clear global results'),function() X.global_query='';X.global_results={};sel=1;offset=0;X.invalidate() end) end
+    for _,r in ipairs(X.global_results or {}) do a[#a+1]=r end;return a
+end
+
+local guide={
+ {'start','Introduction & Main Menu','KAIRO の概要とメニュー',{{'What is KAIRO','KAIRO とは','KAIRO is a lightweight, keyboard- and mouse-driven studio interface for mpv inspired by early-2000s Japanese AV and mobile hardware. It runs natively inside mpv with minimal memory usage, combining an indexed media library, dedicated music system, two-pane file browser, online stream launcher, and customizable color/icon themes without modifying your media files.','KAIRO は 2000 年代の日本の AV 機器や携帯端末の操作思想を取り入れた、軽量で高速な mpv 用インターフェースです。元のメディアファイルを一切変更せず、ライブラリ管理・専用音楽プレーヤー・2ペインのファイルブラウザー・ストリーム再生・細かな外観設定を少ないメモリ消費で提供します。'},{'Matrix Main Menu','Matrix メインメニュー','Press F2 (or Home) to open Matrix at any time: a 3×3 ketai tile launcher for Library, Bookmarks, Playlist, File browser, Online media, Music player, Settings, Guide, and Favorites, paired with your Recent Media deck.','F2（または Home）でいつでも Matrix メインメニューを開けます。ライブラリ・ブックマーク・再生一覧・ファイルブラウザー・オンラインメディア・音楽プレーヤー・設定・ガイド・お気に入りの 3×3 タイルと再生履歴を備えたランチャーです。'},{'Navigation & System Tray','基本操作とシステムトレイ','Use arrow keys + Enter or point and click. Esc or right-click steps back one screen; Close dismisses menus without stopping playback; Ctrl+W stops media; Q saves position and exits. In Settings > System, you can enable Minimize to tray or Close to tray so KAIRO runs quietly in the Windows notification area with zero UI rendering overhead while hidden.','矢印キーと Enter、またはマウスで操作します。Esc や右クリックで1つ戻り、Close は再生を止めずに画面を閉じ、Ctrl+W は再生終了、Q は位置を保存して終了します。「設定 > 情報」でトレイ格納を有効にすると、非表示中は描画負荷ゼロでバックグラウンド再生やトレイ操作が可能です。'}}},
+ {'playback','Playback & Hardware Decoding','再生操作と映像復号',{{'Timeline & Previews','シークバーとプレビュー','Click or drag the timeline to seek, or hover to inspect timestamps, chapters, bookmarks, and cached frame thumbnails. Playback bars appear automatically when hovering the top/bottom edges and auto-hide during video playback.','シークバーをクリック・ドラッグして移動し、マウスを重ねると時刻・チャプター・しおり・サムネイルを表示します。再生バーは画面上下にカーソルを近づけると現れ、一定時間後に自動で隠れます。'},{'Tracks, Profiles & Hardware Decoding','トラック・映像処理・GPU復号','Switch audio and subtitle tracks from the playback dock, or open Settings > Video to configure Video profiles, GLSL shaders, and Hardware decoding (Auto-safe, D3D11VA, NVDEC, Vulkan, QuickSync, or copy-back modes for shader compatibility). Check Settings > System > Active decoder to verify which GPU decoder is active.','下部ドックから音声・字幕を切り替えられます。映像設定ではプロファイル、GLSL シェーダー、ハードウェア復号（D3D11VA / NVDEC / Vulkan やシェーダー互換の copy 方式）を選択でき、システム画面で実際の動作デコーダーを確認できます。'},{'Bookmarks','ブックマーク','Click Bookmark+ on the dock (or press Ctrl+Alt+B) to save a named timestamp for the current video or track. Open Bookmarks to jump directly to saved scenes.','ドックのブックマーク追加（または Ctrl+Alt+B）で現在の再生位置に名前を付けて保存し、一覧からいつでもその場面へ移動できます。'}}},
+ {'library','Library, Albums & File Browser','ライブラリ・アルバム・ファイル参照',{{'Large Libraries & Album-First Music','大規模ライブラリとアルバム表示','Add media folders in Library > Manage; KAIRO pre-indexes metadata in memory so browsing thousands of albums or episodes stays responsive. Music defaults to Album-first view (toggleable between Albums and Tracks right in the Music header).','「管理 → フォルダ追加」で登録するとメモリ上で高速索引化され、数千枚のアルバムや大量の動画も軽快に閲覧できます。音楽は初期状態でアルバム単位に整理され、ヘッダーの「Albums / Tracks」で曲一覧と即座に切り替えられます。'},{'Item actions','項目の ⋯ メニュー','Inside the Library, clicking the ⋯ button on a card or row opens a contextual dropdown menu right in place: Play album, Queue album, Favorite, Edit grouping, Choose cover, or Regenerate preview (which selects a fresh non-black scene frame from the video).','ライブラリ内ではカードや行の「⋯」をクリックすると、その場でドロップダウンメニューが開きます。アルバム全体の再生・キュー追加、お気に入り、グループ編集、カバー指定、黒画面を避けたプレビュー再生成が可能です。'},{'Two-Pane File Browser','2ペイン・ファイルブラウザー','File Browser explores drives, Windows user folders, and your Pinned folders without adding them to the Library index. Click breadcrumbs to jump up directories, sort by Name/Type/Size, use Path… to paste any directory, or click Pin folder to keep favorite folders in the sidebar.','ファイルブラウザーは索引登録なしでドライブやフォルダを直接参照します。左ペインの場所・ピン留めフォルダ、クリック可能なパンくずバー、パス直接入力、名前・種類・サイズ順の並び替えに対応しています。'},{'Global Search','全体検索','Press Ctrl+K from anywhere to search across your entire Library, Recent Media, Playlist, Bookmarks, Favorites, and Settings simultaneously.','どの画面からでも Ctrl+K で全体検索を開き、ライブラリ・履歴・再生一覧・ブックマーク・お気に入り・設定を横断検索できます。'}}},
+ {'online','Online Media, yt-dlp & Deno','オンライン再生と外部ツール',{{'Streaming URLs','URL ストリーム再生','Open Online Media (or press Ctrl+U) and paste any HTTP/HTTPS video or stream URL. Select Streaming quality beforehand to cap resolution at 1080p/720p or play audio only.','オンラインメディア（または Ctrl+U）から URL を貼り付けて再生・キュー追加できます。事前に画質上限（最高・1080p・720p・音声のみ）も指定できます。'},{'yt-dlp & Deno Runtime','yt-dlp と Deno の連携','mpv relies on yt-dlp for supported video sites, and modern extractors use Deno as a fast JavaScript runtime for signature challenges. When installed via the KAIRO Installer (or placed on your Windows PATH), both work automatically. Use yt-dlp status to verify detection.','対応サイトの抽出には yt-dlp が使われ、最新のサイト仕様では高速な JavaScript 実行環境として Deno が活用されます。KAIRO インストーラーで導入するか PATH に配置すれば自動で認識されます。'}}},
+ {'settings','Settings, Appearance & Reset','設定・外観・初期化',{{'Searching & Editing Settings','設定検索と数値編集','Press Ctrl+F inside Settings to filter by name or description, and press F4 (or click ⓘ) on any row to read its full reference page, allowed values, and scope. Double-click numeric fields to type exact values; Ctrl+Z / Ctrl+Y undo and redo changes.','設定画面で Ctrl+F を押すと絞り込み検索ができ、F4 または ⓘ アイコンで各項目の詳細な解説と適用範囲を確認できます。数値欄はダブルクリックで直接入力でき、Ctrl+Z / Y で元に戻せます。'},{'Themes, Materials & Shortcuts','配色・素材・キー割当','Customize 18+ built-in palettes or create custom hex presets, switch Metallic / Glass / Matte surface lighting, adjust bevel depth, and rebind shortcuts safely in Keybinds.','18種類以上の配色テーマやカスタム配色、金属・ガラス・マットの質感、ベベルの深さ、キーボードショートカットを自在に調整できます。'},{'Safe Reset Options','安全な初期化','Reset item restores a single row; Reset category restores the current tab; Settings > System > Reset all settings restores all defaults and shortcuts while keeping your media files, library index, history, and favorites untouched.','項目初期化・カテゴリ初期化に加え、「設定 > 情報 > 全設定初期化」から全設定を初期状態に戻せます。メディア本体やライブラリ索引、再生履歴、お気に入りは削除されません。'}}},
+ {'music','Music System & Audio/Video Processing','音楽システムと映像・音声処理',{{'Dedicated Music System','専用音楽プレーヤー','Audio files open in KAIRO’s dedicated Music System featuring high-resolution album cover art, synchronized LRC / LRCLIB lyrics, interactive playback queue, and optional Spectrum / Waveform / Spectrogram visualizers.','音楽ファイルは専用の音楽システム画面で開き、高解像度カバー、同期歌詞（LRC / LRCLIB）、キュー操作、スペクトラム等のビジュアライザーを利用できます。'},{'Equalizer & Video Comparison','イコライザーと映像比較','Audio settings include ReplayGain / dynamic normalization and a 10-band studio Equalizer with automatic anti-clipping headroom (Ctrl+E). While tuning video profiles or shaders, press Ctrl+B to A/B compare processed vs. original output live.','音声設定には音量正規化と自動ヘッドルーム付き10バンド・イコライザー（Ctrl+E）を搭載しています。映像処理やシェーダー調整中は Ctrl+B で処理前後の映像を即座に比較できます。'}}}
+}
+
+function X.guide_open(id)
+    if id then X.guide_topic=id;sel=1;offset=0;set_mode('guide-detail') else set_mode('guide') end
+end
+function X.guide_rows()
+    local a={};for i,g in ipairs(guide) do local id=g[1];a[#a+1]=row(label(g[3],g[2]),label('詳細ガイドを読む','Open chapter '..string.format('%02d',i)),function() X.guide_open(id) end,string.format('CH %02d',i),true) end;return a
+end
+function X.guide_detail_rows()
+    local a={};for _,g in ipairs(guide) do if g[1]==X.guide_topic then for _,v in ipairs(g[4]) do a[#a+1]=row(label(v[2],v[1]),label(v[4],v[3]),function() end,'',true) end end end;return a
+end
+local function guide_wrap(text,width,size,bold)
+    return X.wrap_readable(text,width,size,EN,bold)
+end
+local function guide_geometry()
+    local w,h=math.min(920,W-24),X.adaptive_height(490,760)
+    local scale=clamp(tonumber(prefs.text_scale) or 100,80,120)/100
+    local title_size,body_size=17,13
+    return w,h,title_size,body_size,math.ceil(title_size*scale*1.35)+4,math.ceil(body_size*scale*1.48)+4
+end
+function X.guide_pages()
+    local rows=X.guide_detail_rows();local w,h,ts,bs,tp,bp=guide_geometry()
+    local r=rows[clamp(sel,1,math.max(1,#rows))];if not r then return {} end
+    local key=table.concat({r.title,r.sub,w,h,prefs.font_ui,prefs.font_weight,prefs.text_scale,X.osd_w or 0,X.osd_h or 0},'|')
+    if X.guide_cache and X.guide_cache.key==key then return X.guide_cache.pages end
+    local content_w=w-248
+    local heading=guide_wrap(r.title,content_w-32,ts,true)
+    local lines=guide_wrap(r.sub,content_w-32,bs,false)
+    local top=66+#heading*tp+16
+    local capacity=math.max(1,math.floor((h-68-top)/bp))
+    local pages={}
+    for i=1,math.max(1,#lines),capacity do
+        local page={heading=heading,lines={},top=top,title_pitch=tp,body_pitch=bp}
+        for j=i,math.min(#lines,i+capacity-1) do page.lines[#page.lines+1]=lines[j] end
+        pages[#pages+1]=page
+    end
+    X.guide_cache={key=key,pages=pages};return pages
+end
+function X.guide_turn(delta)
+    local count=#X.guide_detail_rows();if count==0 then return end
+    local pages=X.guide_pages();offset=clamp(offset,0,math.max(0,#pages-1))
+    if delta>0 then
+        if offset+1<#pages then offset=offset+1 elseif sel<count then sel=sel+1;offset=0 end
+    elseif offset>0 then offset=offset-1
+    elseif sel>1 then sel=sel-1;offset=math.max(0,#X.guide_pages()-1) end
+    dirty=true
+end
+function X.draw_guide_detail()
+    local a=X.guide_detail_rows();sel=clamp(sel,1,math.max(1,#a))
+    local w,h,ts,bs=guide_geometry();local x,y=frame(w,h,'操作ガイド','USER GUIDE')
+    local side=212;local rx=x+side+22;local rw=w-side-34
+    rect(x+10,y+52,side,h-106,C.deep);rect(x+10,y+52,side,1,C.edge)
+    txt(x+20,y+60,label('セクション','SECTIONS'),10,C.jade,7,EN)
+    rect(x+16,y+76,side-12,1,C.line)
+    for i,sec in ipairs(a) do
+        local sy=y+84+(i-1)*38
+        if sy+34<=y+h-58 then
+            local active=sel==i
+            local hot=hover_id=='guidesec'..i
+            if active or hot then rect(x+14,sy,side-8,34,active and mix(C.deep,C.chrome,.65) or C.chrome) end
+            if active then rect(x+14,sy,3,34,C.jade) end
+            txt(x+24,sy+17,string.format('%02d  ',i)..sec.title,11,active and C.pearl or C.mute,4,EN,{x+22,sy,x+side+2,sy+34},active,true)
+            hit('guidesec'..i,x+14,sy,side-8,34,function() sel=i;offset=0;dirty=true end)
+        end
+    end
+    rect(rx-2,y+52,rw+4,h-106,C.deep);rect(rx-2,y+52,rw+4,1,C.line)
+    local pages=X.guide_pages();offset=clamp(offset,0,math.max(0,#pages-1));local page=pages[offset+1]
+    if page then
+        for i,v in ipairs(page.heading) do txt(rx+14,y+64+(i-1)*page.title_pitch,v,ts,C.pearl,7,EN,{rx+10,y+58,rx+rw-10,y+page.top-6},true,true,nil,true) end
+        rect(rx+14,y+page.top-8,rw-28,1,C.jade)
+        for i,v in ipairs(page.lines) do txt(rx+14,y+page.top+(i-1)*page.body_pitch,v,bs,C.pearl,7,EN,{rx+10,y+page.top-2,rx+rw-10,y+h-62},false,true,nil,true) end
+    end
+    local indicator=string.format('Topic %02d / %02d',sel,#a)
+    if #pages>1 then indicator=indicator..string.format('   ·   Page %02d / %02d',offset+1,#pages) end
+    txt(rx+rw-8,y+h-68,indicator,10,C.jade,9,NUM)
+    X.role_soft(x+10,y+h-44,w-20,{
+        {'目次へ','Chapters',back,false,'nav'},
+        {'前へ','Previous',function() X.guide_turn(-1) end,false,'mode'},
+        {'次へ','Next',function() X.guide_turn(1) end,false,'primary'}
+    },36)
+end

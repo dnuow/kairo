@@ -1,0 +1,173 @@
+collectgarbage('setpause',108)
+collectgarbage('setstepmul',300)
+
+local ok_ffi,ffi=pcall(require,'ffi')
+local use_ffi=ok_ffi and jit and jit.os=='Windows' and not rawget(_G,'__KAIRO_MOCK')
+local kernel32
+if use_ffi then
+    pcall(ffi.cdef,[[
+        void* GetCurrentProcess(void);
+        int SetProcessWorkingSetSize(void *hProcess, size_t dwMinimumWorkingSetSize, size_t dwMaximumWorkingSetSize);
+    ]])
+    local ok,lib=pcall(ffi.load,'kernel32')
+    if ok then kernel32=lib else use_ffi=false end
+end
+
+function X.release_working_set()
+    if use_ffi and kernel32 then
+        pcall(function() kernel32.SetProcessWorkingSetSize(kernel32.GetCurrentProcess(),ffi.cast('size_t',-1),ffi.cast('size_t',-1)) end)
+    end
+end
+
+function X.header_clock(x,y,w)
+    if prefs.ui_clock~='yes' then return end
+    X.timer_text(x+w/2,y+21,X.clock_text or '',17,C.pearl,5)
+end
+function X.refresh_clock()
+    if prefs.ui_clock~='yes' then return end
+    local visible=mode~='clean' and mode~='panel'
+    if not visible then return end
+    local format=prefs.clock_24h=='yes' and '%H:%M' or '%I:%M'
+    if prefs.clock_seconds=='yes' then format=format..':%S' end
+    if prefs.clock_24h~='yes' then format=format..' %p' end
+    local value=os.date(format)
+    if X.clock_text~=value then X.clock_text=value;dirty=true;if X.wake then X.wake('background') end end
+end
+
+X.frame_interval=1/60
+X.display_refresh=60
+function X.refresh_target()
+    local selected=tonumber(tostring(prefs.ui_refresh or "Adaptive"):match("^(%d+) FPS$"))
+    return clamp(selected or X.display_refresh or 60,30,360)
+end
+function X.refresh_interval() return 1/X.refresh_target() end
+X.active_until=0
+X.ui_ticks=0
+function X.ui_interval(now)
+    if X.tray_hidden then return 1 end
+    local active=X.exit_scene or X.resize_until or prefs.idle_saving=='no' or X.settings_search_edit or X.drag or X.control_drag or X.eq_drag or X.palette_drag or X.scroll_drag or active_animation or now<X.active_until or mode~='clean' and now-opened<X.motion_ms()/1000
+    if active or perf then return X.refresh_interval() end
+    local interval=1
+    if (mode=='panel' or mode=='music') and not gb('pause',false) and not idle() then interval=X.refresh_interval() end
+    if X.osd_event and X.osd_event.expires>now then interval=math.min(interval,math.max(.01,X.osd_event.expires-now)) end
+    if notice and notice_until>now then interval=math.min(interval,math.max(.01,notice_until-now)) end
+    return interval
+end
+function X.wake(kind)
+    if X.quitting or X.tray_hidden then return end
+    local now=mp.get_time()
+    if kind~='timeline' and kind~='background' then X.active_until=math.max(X.active_until,now+X.motion_ms()/1000+.06) end
+    if not ui_timer then return end
+    local interval=kind=='timeline' and math.min(X.ui_interval(now),X.refresh_interval()) or X.refresh_interval()
+    if ui_timer.timeout>interval+.001 then ui_timer.timeout=interval;ui_timer:kill();ui_timer:resume() end
+end
+function X.timeline_position(now)
+    local pos=gn('time-pos',0)
+    local a=X.timeline_anchor
+    if not a or gb('pause',false) or gb('paused-for-cache',false) or gb('seeking',false) or idle() then return pos end
+    now=now or mp.get_time();local elapsed=now-a.at
+    if elapsed<0 or elapsed>.15 then return pos end
+    local dur=gn('duration',0);if dur<=0 then return pos end
+    return clamp(math.max(pos,a.pos+elapsed*math.max(0,gn('speed',1))),0,dur)
+end
+function X.timeline_frame(now,sw)
+    if (mode~='panel' and mode~='music') or idle() or gb('pause',false) or X.drag then X.timeline_visual=nil;return end
+    local g=X.seek_geometry;if not g or not g.duration or g.duration<=0 then return end
+    local pos=X.timeline_position(now);local mark=math.floor(pos/g.duration*g.w*sw/math.max(1,W)*2+.5);local sec=math.floor(pos)
+    local v=X.timeline_visual
+    if not v or v.mark~=mark or v.sec~=sec then X.timeline_visual={mark=mark,sec=sec};dirty=true end
+end
+function X.timeline_changed()
+    X.timeline_anchor={pos=X.play_pos or gn('time-pos',0),at=mp.get_time()}
+    if X.tray_hidden or (mode~='panel' and mode~='music') then return end
+    local now=mp.get_time()
+    if gb('pause',false) or now-(X.last_timeline_update or 0)>=X.refresh_interval() then
+        X.last_timeline_update=now;dirty=true;X.wake('timeline')
+    end
+end
+
+ui_timer=mp.add_periodic_timer(X.refresh_interval(),tick)
+mp.add_key_binding('MOUSE_MOVE','pointer-move',function() X.wake('pointer') end)
+mp.observe_property('display-fps','number',function(_,fps)
+    if fps and fps>=30 and fps<=360 then
+        X.display_refresh=fps
+        X.frame_interval=X.refresh_interval()
+        ui_timer.timeout=X.ui_interval(mp.get_time());ui_timer:kill();ui_timer:resume()
+    end
+end)
+mp.add_periodic_timer(.5,function() X.refresh_clock();if mode=='media-info' or (mode=='settings' and cats[category].e=='System') then dirty=true;X.wake('background') end end)
+X.refresh_clock()
+mp.add_periodic_timer(15,function() update_current();if current then save_history() end;if X.progress_dirty then X.save_progress() end end)
+set_mode(idle() and 'home' or 'clean')
+
+mp.add_timeout(.15,function()
+    for _,k in ipairs(X.profile_keys) do X.profile_original[k]=gp(k) end
+    if prefs.av_profile~='Original' then X.profile(prefs.av_profile) end
+    X.palette_apply();if prefs.sounds=='yes' then X.sound_start() end;X.normalize_apply();if prefs.eq_enabled=='yes' then X.apply_eq() end
+    for p in pairs(type(prefs.kairo_shaders)=='table' and prefs.kairo_shaders or {}) do
+        if utils.file_info(p) then
+            local present=false;for _,v in ipairs(mp.get_property_native('glsl-shaders') or {}) do if X.key(path(v))==X.key(p) then present=true end end
+            if not present then mp.commandv('change-list','glsl-shaders','append',p) end
+        end
+    end
+    collectgarbage('collect')
+end)
+
+mp.add_periodic_timer(30,function() X.cache_prune();collectgarbage('step',160) end)
+
+local trim_done=false
+local clean_since=nil
+local soft_trim_at=0
+function X.trim_memory(deep)
+    local in_lib=mode=='library' or mode=='series' or mode=='library-actions' or mode=='metadata-edit' or mode=='global-search'
+    local in_set=mode=='settings' or mode=='setting-search' or mode=='setting-info' or mode=='setting-values' or mode=='font-presets' or mode=='font-preview'
+    local in_guide=mode=='guide' or mode=='guide-detail'
+    if not in_lib then
+        X.cache=nil;X.records=nil;X.records_by_key=nil;X.records_rev=nil
+        X.cover_results={};X.cover_cache={}
+    end
+    if not in_set then
+        if X.unload_descriptions then X.unload_descriptions() end
+        if X.search_index_reset then X.search_index_reset() end
+        if X.font_scan_state=='Ready' then X.font_inventory={};X.font_scan_state='Not scanned' end
+    end
+    if not in_guide then X.guide_cache=nil end
+    if deep then
+        X.thumb_paths={};X.thumb_path_count=0
+        X.info_cache={};X.info_keys={};X.info_next=1;X.thumb_state={};X.failed={}
+        X.clear_surface_cache();X.clear_measure_cache()
+        if X.reset_osd_overlay and mode=='clean' then X.reset_osd_overlay() end
+        if X.clear_color_cache then X.clear_color_cache() end
+        X.last_scene=nil;layers={}
+    end
+    collectgarbage('collect')
+    if deep then X.release_working_set() end
+end
+
+local function trim_tick()
+    local now=mp.get_time()
+    if X.quitting or X.exit_scene or X.resize_until or active_animation or X.thumb_job or X.scan_busy or perf then
+        clean_since=nil;trim_done=false;return
+    end
+    if mode=='clean' or X.tray_hidden then
+        if not clean_since then clean_since=now;return end
+        if trim_done or now-clean_since<4 then return end
+        X.trim_memory(true)
+        trim_done=true
+    else
+        clean_since=nil;trim_done=false
+        if now-last_input>=6 and now-soft_trim_at>=6 then
+            soft_trim_at=now
+            X.trim_memory(false)
+        end
+    end
+end
+mp.add_periodic_timer(2,trim_tick)
+
+local function lower_default_buffer(name,old_value,new_value)
+    local option='options/'..name
+    local ok,value=pcall(mp.get_property_native,option)
+    if ok and value==old_value then pcall(mp.set_property_native,option,new_value) end
+end
+lower_default_buffer('demuxer-max-bytes',32*1024*1024,16*1024*1024)
+lower_default_buffer('demuxer-max-back-bytes',8*1024*1024,4*1024*1024)

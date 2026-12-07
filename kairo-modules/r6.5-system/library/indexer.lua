@@ -1,0 +1,197 @@
+local media_exts={
+    mkv=true,mp4=true,avi=true,webm=true,mov=true,m4v=true,ts=true,m2ts=true,
+    mpg=true,mpeg=true,wmv=true,flv=true,ogv=true,
+    mp3=true,flac=true,wav=true,m4a=true,ogg=true,opus=true,aac=true,wma=true,aiff=true,alac=true
+}
+local audio_exts={mp3=true,flac=true,wav=true,m4a=true,ogg=true,opus=true,aac=true,wma=true,aiff=true,alac=true}
+
+function X.scan_finish(message,problem)
+    X.scan_busy=false;X.scan_stage=nil;X.scan_problem=problem
+    X.bump_index();X.invalidate();toast(message)
+end
+
+function X.scan_tags(files,cap,summary)
+    local paths={}
+    local media_table=X.library.media or {}
+    for _,p in ipairs(files) do
+        if type(p)=='string' and audio_exts[p:lower():match('%.([^%.\\/]+)$') or ''] then
+            local key=X.key(p)
+            local cached=media_table[key]
+            local info=utils.file_info(p)
+            if info then
+                local sig=tostring(info.size or 0)..':'..tostring(info.mtime or 0)
+                if not (cached and (cached.fast_sig==sig or cached.fingerprint)) then
+                    paths[#paths+1]=p
+                    if #paths>=cap then break end
+                end
+            end
+        end
+    end
+    if prefs.library_read_tags=='no' or #paths==0 then return false end
+    local manifest=path('~~/kairo-scan-'..os.time()..'-'..math.floor(mp.get_time()*1000)..'-'..math.random(100000,999999)..'.json')
+    local encoded=utils.format_json({files=paths})
+    local f=encoded and io.open(manifest,'wb')
+    if not f then X.scan_finish('Files indexed; music tags could not be read','Music tag scan could not be started');return true end
+    local ok=f:write(encoded);local closed=f:close()
+    if not ok or not closed then os.remove(manifest);X.scan_finish('Files indexed; music tags could not be read','Music tag scan could not be started');return true end
+    X.scan_manifest=manifest;X.scan_stage='tags';X.invalidate()
+    local code=[[ [Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false)
+$ErrorActionPreference='Stop'
+$job=Get-Content -LiteralPath ]]..X.psquote(manifest)..[[ -Raw -Encoding UTF8 | ConvertFrom-Json
+$items=@($job.files)
+$tags=@{}
+try {
+    $shell=New-Object -ComObject Shell.Application
+    $folders=@{}
+    $probe=Get-Command ffprobe.exe -ErrorAction SilentlyContinue
+    $reader=if($probe){'ffprobe-v2'}else{'windows-v2'}
+    foreach($file in $items){
+        try {
+            $info=Get-Item -LiteralPath $file -ErrorAction Stop
+            $signature=([string]$info.Length)+':'+([string]$info.LastWriteTimeUtc.Ticks)+':'+$reader
+            $dir=[IO.Path]::GetDirectoryName($file)
+            if(-not $folders.ContainsKey($dir)){$folders[$dir]=$shell.NameSpace($dir)}
+            $folder=$folders[$dir];if(-not $folder){continue}
+            $item=$folder.ParseName([IO.Path]::GetFileName($file));if(-not $item){continue}
+            $artist=$item.ExtendedProperty('System.Music.Artist')
+            if($artist -is [Array]){$artist=$artist -join ', '}
+            $tags[$file]=@{title=[string]$item.ExtendedProperty('System.Title');artist=[string]$artist;album=[string]$item.ExtendedProperty('System.Music.AlbumTitle');year=[string]$item.ExtendedProperty('System.Media.Year');track=[int]$item.ExtendedProperty('System.Music.TrackNumber')}
+            if($probe){
+                try {
+                    $json=& $probe.Source -v quiet -show_entries 'format_tags:stream=codec_type:stream_disposition=attached_pic' -of json -- $file
+                    $details=$json | ConvertFrom-Json
+                    $native=$details.format.tags
+                    $tags[$file]['has_art']=(@($details.streams | Where-Object {$_.codec_type -eq 'video' -and $_.disposition.attached_pic -eq 1}).Count -gt 0)
+                    foreach($entry in @(@('title','title'),@('artist','artist'),@('album','album'),@('date','year'),@('track','track'))){
+                        $value=$native.($entry[0]);if($value){if($entry[1] -eq 'track'){$value=[int](([string]$value -split '/')[0])};$k=$entry[1];$tags[$file][$k]=$value}
+                    }
+                } catch {}
+            }
+            $tags[$file]['fingerprint']=$signature
+        } catch {}
+    }
+} catch {throw}
+ConvertTo-Json -InputObject @{media=$tags} -Depth 6 -Compress
+]]
+    X.ps(code,function(ok2,out,err)
+        os.remove(manifest);X.scan_manifest=nil
+        local data=ok2 and utils.parse_json(out)
+        if type(data)~='table' or type(data.media)~='table' then
+            mp.msg.warn('KAIRO music tag scan failed: '..tostring(err or 'invalid response'))
+            X.scan_finish('Files indexed; music tags could not be read','Music tag scan failed');return
+        end
+        for p,tags in pairs(data.media) do
+            if type(tags)=='table' then
+                local key=X.key(p);local previous=X.library.media[key] or {}
+                local info=utils.file_info(p)
+                if info then previous.fast_sig=tostring(info.size or 0)..':'..tostring(info.mtime or 0) end
+                for k,v in pairs(tags) do if type(v)=='string' and v~='' or type(v)=='number' and v>0 or type(v)=='boolean' then previous[k]=v end end
+                X.library.media[key]=previous
+            end
+        end
+        X.cover_cache={};X.thumb_paths={}
+        local saved_ok=X.save_library()
+        X.scan_finish(saved_ok and summary or 'Files indexed; index could not be saved',not saved_ok and 'Library index could not be saved' or nil)
+    end)
+    return true
+end
+
+function X.scan(only_root)
+    X.ensure_library()
+    if X.scan_busy then toast('Indexing already in progress');return end
+    if #X.library.roots==0 then toast('Add a library folder first');return end
+    local target_roots={}
+    for _,r in ipairs(X.library.roots) do
+        if not only_root or X.key(r)==X.key(only_root) then target_roots[#target_roots+1]=r end
+    end
+    if #target_roots==0 then toast('Root is not configured');return end
+    X.scan_busy=true;X.scan_stage='files';X.scan_problem=nil;X.invalidate()
+    toast(only_root and 'Rescanning selected root' or 'Discovering media files')
+    local cap=clamp(tonumber(prefs.library_limit) or 10000,100,50000)
+    local recursive=prefs.library_recursive=='yes'
+    local sep=package.config:sub(1,1)
+    local queue,qhead={},1
+    local missing={}
+    for _,r in ipairs(target_roots) do
+        local info=utils.file_info(r)
+        if info and info.is_dir then queue[#queue+1]=r else missing[#missing+1]=r end
+    end
+    local discovered,seen_disc={},{}
+    local limited=false
+    local function finish_discovery()
+        local files,seen={},{}
+        local function append(p)
+            if type(p)=='string' then
+                local k=X.key(p)
+                if not seen[k] then files[#files+1]=p;seen[k]=true end
+            end
+        end
+        local missing_keys={}
+        for _,m in ipairs(missing) do missing_keys[X.key(m)]=true end
+        for _,p in ipairs(X.library.files) do
+            local keep_unscanned=only_root and not X.inside(p,only_root)
+            local keep_offline=false
+            for _,m in ipairs(missing) do if X.inside(p,m) then keep_offline=true;break end end
+            if keep_unscanned or keep_offline then append(p) end
+        end
+        for _,p in ipairs(discovered) do
+            if #files>=cap then limited=true;break end
+            append(p)
+        end
+        local now=os.time()
+        for _,p in ipairs(files) do
+            local k=X.key(p)
+            if not X.library.added[k] then X.library.added[k]=now end
+        end
+        X.library.files=files
+        X.library.scan={updated=now,count=#files,missing=#missing,limited=limited}
+        local saved_ok=X.save_library()
+        local summary='Indexed '..#files..' media files'
+        if limited then summary=summary..' ('..X.ui_text('file limit reached')..')' end
+        if #missing>0 then summary=summary..' ('..#missing..' '..X.ui_text('unavailable paths retained')..')' end
+        if not saved_ok then
+            X.scan_finish('Index could not be saved','Library index could not be saved');return
+        end
+        if not X.scan_tags(files,cap,summary) then
+            X.scan_finish(summary,nil)
+        end
+    end
+    local function step()
+        local start=mp.get_time()
+        while qhead<=#queue and not limited do
+            local dir=queue[qhead];qhead=qhead+1
+            local prefix=dir:gsub('[\\/]+$','')
+            local fs=utils.readdir(dir,'files')
+            if fs then
+                for i=1,#fs do
+                    local name=fs[i]
+                    local ext=name:lower():match('%.([^%.]+)$')
+                    if ext and media_exts[ext] then
+                        local full=prefix..sep..name
+                        local k=X.key(full)
+                        if not seen_disc[k] then
+                            seen_disc[k]=true
+                            discovered[#discovered+1]=full
+                            if #discovered>=cap then limited=true;break end
+                        end
+                    end
+                end
+            end
+            if recursive and not limited then
+                local ds=utils.readdir(dir,'dirs')
+                if ds then
+                    for i=1,#ds do
+                        local d=ds[i]
+                        if d~='.' and d~='..' then queue[#queue+1]=prefix..sep..d end
+                    end
+                end
+            end
+            if mp.get_time()-start>=.008 then
+                mp.add_timeout(.001,step)
+                return
+            end
+        end
+        finish_discovery()
+    end
+    mp.add_timeout(.001,step)
+end

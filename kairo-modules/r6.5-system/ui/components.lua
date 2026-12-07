@@ -1,0 +1,100 @@
+function names(j,e)
+    if prefs.language=='English only' then return '\1'..e,nil,EN,JP end
+    if prefs.language=='Japanese only' then return '\1'..j,nil,JP,EN end
+    if prefs.language=='EN / JP' then return '\1'..e,'\1'..j,EN,JP end
+    return '\1'..j,'\1'..e,JP,EN
+end
+function pair(x,y,j,e,size,c,sub,align,clip)
+    local a,b,f,g=names(j,e)
+    txt(x,y,a,size,c,align,f,clip)
+    if b then
+        txt(x,y+size*clamp(tonumber(prefs.text_scale) or 100,80,120)/100+2,b,math.max(9,math.floor(size*.66)),sub or c,align,g,clip)
+    end
+end
+function X.row_text(x,y,v,fg,muted,right,bottom,plain)
+    local j=not plain and X.translations[v.title]
+    if j then
+        pair(x,y+4,j,v.title,13,fg,muted,7,{x,y,right,y+30})
+        local sub=X.translations[v.sub]
+        if sub then pair(x,y+31,sub,v.sub,8,muted,muted,7,{x,y+29,right,bottom})
+        else txt(x,y+31,v.sub,9,muted,7,EN,{x,y+29,right,bottom},false,plain) end
+    else
+        txt(x,y+5,v.title,14,fg,7,plain and 'KAIRO_MEDIA_EN' or EN,{x,y,right,y+26},false,plain)
+        txt(x,y+28,v.sub,9,muted,7,EN,{x,y+26,right,bottom},false,plain)
+    end
+end
+function X.legible(background)
+    local color=rgb(background)
+    local function linear(i)
+        local v=tonumber(color:sub(i,i+1),16)/255
+        return v<=.04045 and v/12.92 or ((v+.055)/1.055)^2.4
+    end
+    local luminance=.2126*linear(5)+.7152*linear(3)+.0722*linear(1)
+    return luminance>.179 and '000000' or 'FFFFFF'
+end
+local function button_labels(x,y,w,h,j,e,fg,subfg,press_sink,opacity)
+    local pad_x=math.min(12,math.max(6,math.floor(w*.08)))
+    local clip={x+pad_x,y+2,x+w-pad_x,y+h-2}
+    local p,q,f,g=names(j,e)
+    local dark_etch=(not opacity or opacity>=75) and fg~='000000' and C.black or nil
+    local outline=opacity and opacity<60 and fg~='000000' and C.black or nil
+    local psize=q and math.min(13,math.max(10,math.floor(h*.35))) or math.min(14,math.max(11,math.floor(h*.39)))
+    local py=y+press_sink+(q and math.floor(h*.34+.5) or math.floor(h*.50+.5))
+    txt(x+w/2,py,p,psize,fg,5,f,clip,false,false,outline,true,nil,dark_etch)
+    if q then
+        local qsize=math.min(10,math.max(8,math.floor(h*.25)))
+        local qy=y+press_sink+math.floor(h*.71+.5)
+        local sub_outline=opacity and opacity<60 and subfg~='000000' and C.black or nil
+        txt(x+w/2,qy,q,qsize,subfg,5,g,clip,false,false,sub_outline,true,nil,subfg~='000000' and dark_etch or nil)
+    end
+end
+function X.key_face(x,y,w,h,amount,opacity)
+    local q=amount<=.01 and 0 or amount>=.99 and 1 or math.floor(amount*10+.5)/10
+    local top=mix(mix(C.panel,C.chrome,.22),C.lcd,q)
+    local bottom=mix(C.deep,mix(C.chrome,C.lcd,.66),q)
+    bevel(x,y,w,h,top,bottom,1,opacity)
+    local fg=X.legible(mix(top,bottom,.5))
+    local sub=X.legible(mix(top,bottom,.75))
+    if opacity and opacity<80 and q<.65 then return C.pearl,C.pearl end
+    return fg,sub
+end
+function button(id,x,y,w,h,j,e,fn,focus,index,depth,opacity)
+    local a=tween(id,focused(id,focus) and 1 or 0)
+    local press=X.settings_search_edit and 0 or X.press_feedback(id)
+    local sink=press>.35 and 1 or 0
+    local fg,sub=X.key_face(x,y+sink,w,h,a,opacity)
+    button_labels(x,y,w,h,j,e,fg,sub,sink,opacity)
+    hit(id,x,y,w,h,fn,index)
+end
+function frame(w,h,j,e)
+    local x,y=math.floor((W-w)/2+.5),math.floor((H-h)/2+.5)
+    if not idle() then rect(0,0,W,H,C.black,'44',true) end
+    rect(x-4,y-3,w+8,2,C.black,'68');rect(x-4,y+h+2,w+8,3,C.black,'68');rect(x-4,y-1,2,h+3,C.black,'68');rect(x+w+2,y-1,2,h+3,C.black,'68')
+    rect(x-2,y-2,w+4,1,C.black,'24');rect(x-2,y+h+1,w+4,2,C.black,'24');rect(x-2,y-1,1,h+2,C.black,'24');rect(x+w+1,y-1,1,h+2,C.black,'24')
+    rect(x-1,y-1,w+2,1,C.edge);rect(x-1,y+h,w+2,1,C.edge);rect(x-1,y,1,h,C.edge);rect(x+w,y,1,h,C.edge)
+    rect(x,y,w,h,C.panel)
+    grad(x,y,w,44,C.chrome,C.deep)
+    X.optical_sheen(x,y,w,44,.95)
+    rect(x,y,w,1,mix(C.edge,C.pearl,.36))
+    rect(x,y+43,w,1,C.black,'50')
+    rect(x,y+44,w,1,C.line)
+    rect(x+1,y+h-1,w-2,1,mix(C.line,C.black,.45))
+    txt(x+15,y+4,'K A I R O',22,C.pearl,7,THIN,nil,false,false,C.pearl,true,.32,C.black)
+    txt(x+17,y+29,prefs.language=='Japanese only' and 'メディアプレーヤー' or 'M E D I A   P L A Y E R',8,C.mute,7,EN,nil,false,false,nil,true,nil,C.black)
+    local a,b,f,g=names(j,e)
+    txt(x+w-15,y+(b and 6 or 12),a,16,C.pearl,9,f,nil,false,false,nil,true,nil,C.black)
+    if b then txt(x+w-15,y+28,b,9,C.mute,9,g,nil,false,false,nil,true,nil,C.black) end
+    if X.header_clock then X.header_clock(x,y,w) end
+    return x,y
+end
+function soft(x,y,w,items,opacity)
+    X.role_soft(x,y,w,items,36,opacity)
+end
+function X.role_soft(x,y,w,items,height,opacity)
+    local gap=6
+    for i,v in ipairs(items) do
+        local left=math.floor(x+(i-1)*(w+gap)/#items+.5)
+        local right=math.floor(x+i*(w+gap)/#items+.5)-gap
+        button('soft'..i,left,y,right-left,height or 36,v[1],v[2],v[3],v[4],nil,1,opacity)
+    end
+end

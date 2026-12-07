@@ -1,0 +1,247 @@
+{
+  "ArtCNN": {
+    "version": "v1.6.2",
+    "source": "https://github.com/Artoriuz/ArtCNN/releases/tag/v1.6.2"
+  },
+  "Anime4K": {
+    "version": "v4.0.1",
+    "source": "https://github.com/bloc97/Anime4K/releases/tag/v4.0.1"
+  },
+  "files": [
+    {
+      "file": "Anime4K_AutoDownscalePre_x2.glsl",
+      "bytes": 1596,
+      "sha256": "9141668ced0b26512253e6396e805820716f35b57c92950d9da489f8b96a7ba4"
+    },
+    {
+      "file": "Anime4K_AutoDownscalePre_x4.glsl",
+      "bytes": 1604,
+      "sha256": "dadb7b713cfa1d810c55b5deff616072f3390e546fed1e6a54f80ea555f7b95d"
+    },
+    {
+      "file": "Anime4K_Clamp_Highlights.glsl",
+      "bytes": 2884,
+      "sha256": "8c5fb67c76bed3021f8a27b050c3b97a6ac1b284f9ce91c04189015c354c0217"
+    },
+    {
+      "file": "Anime4K_Darken_Fast.glsl",
+      "bytes": 6594,
+      "sha256": "e48e560a2dd7fc3267e0494bbedb540600378eabaf8da74da605b0bdf5899a93"
+    },
+    {
+      "file": "Anime4K_Darken_HQ.glsl",
+      "bytes": 6179,
+      "sha256": "e50a89ce7c4c8e8c2487faa3a0a5950af0384c51a440482e5f2540c0fa39c7bd"
+    },
+    {
+      "file": "Anime4K_Darken_VeryFast.glsl",
+      "bytes": 6660,
+      "sha256": "1d8ea6bdc53b733f5be293b3177069e7be16f4bdc8b182854d2b344cc8f19339"
+    },
+    {
+      "file": "Anime4K_Deblur_DoG.glsl",
+      "bytes": 4705,
+      "sha256": "d24499348ed515a9abd3efd6afd4849d3c952aac69e3bf4c03b6dc0559d5471f"
+    },
+    {
+      "file": "Anime4K_Deblur_Original.glsl",
+      "bytes": 6695,
+      "sha256": "8fd49d93f2079617fcf121b30877bd49094a4e1b0609c1c3038873b80752fb03"
+    },
+    {
+      "file": "Anime4K_Denoise_Bilateral_Mean.glsl",
+      "bytes": 2848,
+      "sha256": "48ec0cb087afaf0d2b92b848f45841aa152476f31cd3cf116f1381a087fcc70f"
+    },
+    {
+      "file": "Anime4K_Denoise_Bilateral_Median.glsl",
+      "bytes": 4340,
+      "sha256": "836d8ea1635088435f56db7837f000481afe185ca5955adc6ea5641679a2d69e"
+    },
+    {
+      "file": "Anime4K_Denoise_Bilateral_Mode.glsl",
+      "bytes": 3923,
+      "sha256": "9067c543a5bd2220c28a05022085ef511402ccc114a76112eabe4e3f7d350285"
+    },
+    {
+      "file": "Anime4K_Restore_CNN_L.glsl",
+      "bytes": 69921,
+      "sha256": "d6efe215e6ee8af1ec560478a91afc1df83fac4ba43b2c806ee61ca2267ed674"
+    },
+    {
+      "file": "Anime4K_Restore_CNN_M.glsl",
+      "bytes": 35916,
+      "sha256": "67ea3ed26539e8de3b7d307688535d2ff17e8d147e11dda0247da7770dbecf41"
+    },
+    {
+      "file": "Anime4K_Restore_CNN_S.glsl",
+      "bytes": 17136,
+      "sha256": "97c24dc370ab300c108bfaa09db7f175aeff343674842c299cf3940a3d330427"
+    },
+    {
+      "file": "Anime4K_Restore_CNN_Soft_L.glsl",
+      "bytes": 70020,
+      "sha256": "8f2a5c73b526c6e4c67bce0366f7dcd7410bfa4a31e718240d86f53660788e63"
+    },
+    {
+      "file": "Anime4K_Restore_CNN_Soft_M.glsl",
+      "bytes": 36016,
+      "sha256": "a78a2c76898e08e09e442a9628c64208c26e8e15789649b8755223f009794c02"
+    },
+    {
+      "file": "Anime4K_Restore_CNN_Soft_S.glsl",
+      "bytes": 17198,
+      "sha256": "9f6867f2ef42786729522d86fe24147cb4ea145418e3974df70496acf52dc392"
+    },
+    {
+      "file": "Anime4K_Restore_CNN_Soft_UL.glsl",
+      "bytes": 308873,
+      "sha256": "41d71cad7b2f3af9086852fca70046f763272d2cb49dd83de9647d942866cac8"
+    },
+    {
+      "file": "Anime4K_Restore_CNN_Soft_VL.glsl",
+      "bytes": 144204,
+      "sha256": "094334b0e20c1a201fe4941c7c68de72451e5aee9efb5524d7fb82b12dca64b9"
+    },
+    {
+      "file": "Anime4K_Restore_CNN_UL.glsl",
+      "bytes": 308660,
+      "sha256": "81ec48ff700108c8e1571ed82d4527006ee200c05e94f8b7f836c02179169b40"
+    },
+    {
+      "file": "Anime4K_Restore_CNN_VL.glsl",
+      "bytes": 144075,
+      "sha256": "35036722733305cd4d4e57660b883bbe2569ba2914033c254327107d7b77e35e"
+    },
+    {
+      "file": "Anime4K_Thin_Fast.glsl",
+      "bytes": 6482,
+      "sha256": "d725d210e3fbcc9c85202ef8df7e3ae405969ccde53454035dd927cde19ccf9b"
+    },
+    {
+      "file": "Anime4K_Thin_HQ.glsl",
+      "bytes": 6184,
+      "sha256": "4decfd6626cf5830630fa7b08dfc96df0f199b600937df7de8c6cbda059e7ab6"
+    },
+    {
+      "file": "Anime4K_Thin_VeryFast.glsl",
+      "bytes": 6571,
+      "sha256": "5dbdefeb7254daee261391dde8a5e5bea0c94bc9fa017444be89dbe79da2bdb4"
+    },
+    {
+      "file": "Anime4K_Upscale_CNN_x2_L.glsl",
+      "bytes": 73443,
+      "sha256": "db1fedf7be82f6fd9034e6bf39b64daf2b7576988bb584ec38f24f5236b1cd97"
+    },
+    {
+      "file": "Anime4K_Upscale_CNN_x2_M.glsl",
+      "bytes": 37685,
+      "sha256": "716e02098a68f0d648761f2b96b4dd139e1cb09b174bb369fca3aa34328fff7e"
+    },
+    {
+      "file": "Anime4K_Upscale_CNN_x2_S.glsl",
+      "bytes": 18638,
+      "sha256": "4c53ec2e287908f7ee7bcb266b0170421626d663576468b7d7dafc62962649a4"
+    },
+    {
+      "file": "Anime4K_Upscale_CNN_x2_UL.glsl",
+      "bytes": 290257,
+      "sha256": "fa7cf0ecc1cca84d8291bbff5a42b60f5816d57b4e97d42bc377235ac8db02e8"
+    },
+    {
+      "file": "Anime4K_Upscale_CNN_x2_VL.glsl",
+      "bytes": 146743,
+      "sha256": "5638fe31c37c151a3443fea3451a3ef91af073f4dbb9615f6c0d1e29db11493d"
+    },
+    {
+      "file": "Anime4K_Upscale_Deblur_DoG_x2.glsl",
+      "bytes": 4988,
+      "sha256": "5646f119f497f4c2c91267794f8b807823dc5833c233694e3c0a13916264066f"
+    },
+    {
+      "file": "Anime4K_Upscale_Deblur_Original_x2.glsl",
+      "bytes": 6590,
+      "sha256": "8eeea23f935d525ab3dced29c9a44e47c702d0c56c9258d3cda701285213b15b"
+    },
+    {
+      "file": "Anime4K_Upscale_Denoise_CNN_x2_L.glsl",
+      "bytes": 73584,
+      "sha256": "6cc4604c9544fd4fd9e3a75fd797511bf5fe1e626e9e1dbcee03302823a63207"
+    },
+    {
+      "file": "Anime4K_Upscale_Denoise_CNN_x2_M.glsl",
+      "bytes": 37714,
+      "sha256": "8c72b042e2301fe66a45c3089720459148e2504cd72af16f9c0d5017ff14181e"
+    },
+    {
+      "file": "Anime4K_Upscale_Denoise_CNN_x2_S.glsl",
+      "bytes": 18667,
+      "sha256": "1a45ad3aa20d8368399f2fd46791deed957c2fd0a4afd131cc92516827abab93"
+    },
+    {
+      "file": "Anime4K_Upscale_Denoise_CNN_x2_UL.glsl",
+      "bytes": 290040,
+      "sha256": "38bd11e7e92ff1a615a274be912d6f2cfe67f5b43771f0383a91c6ab3d0f8cb6"
+    },
+    {
+      "file": "Anime4K_Upscale_Denoise_CNN_x2_VL.glsl",
+      "bytes": 146811,
+      "sha256": "359c48fe5a317fbc6b706ce368401eef496e84ed98abac7a43efebca2b65d79b"
+    },
+    {
+      "file": "Anime4K_Upscale_DoG_x2.glsl",
+      "bytes": 4159,
+      "sha256": "13e204278f400c850e7a9f4df8bc9956e979ae01bf7a3d55d86c3f9debecb39d"
+    },
+    {
+      "file": "Anime4K_Upscale_DTD_x2.glsl",
+      "bytes": 16063,
+      "sha256": "3affea16ff7700d42c25f27fba4e85015ed4d985c7f773f968837e6ad4748d4c"
+    },
+    {
+      "file": "Anime4K_Upscale_Original_x2.glsl",
+      "bytes": 6548,
+      "sha256": "5f126010bc7c67924dcc2f590b794f9afb7cf4d1fd3ecfb38eeb17542bb236e4"
+    },
+    {
+      "file": "ArtCNN_C4F16.glsl",
+      "bytes": 212905,
+      "sha256": "03d0b3d31cb82c898a94a46663021a3e8f02c5a21d69c5cfdf0208de4bfd453e"
+    },
+    {
+      "file": "ArtCNN_C4F16_DN.glsl",
+      "bytes": 213279,
+      "sha256": "047f33cd43ca3751b00c7c81206e076ac921c1fbc06d49f23010a0b428271acf"
+    },
+    {
+      "file": "ArtCNN_C4F16_DS.glsl",
+      "bytes": 213065,
+      "sha256": "57df650fddec3969e17799f5522c9b03dd2d33b1aeace237fef216bf3858125a"
+    },
+    {
+      "file": "ArtCNN_C4F32.glsl",
+      "bytes": 761029,
+      "sha256": "f773bce6cf5fe7e5e5d599a695edd40df5cd7a20c3d08c4d164d07591d5bead3"
+    },
+    {
+      "file": "ArtCNN_C4F32_DN.glsl",
+      "bytes": 763012,
+      "sha256": "6b51a6f7d75826c9492c3f78b5e60acffa24a71928e2d47c4a329423922a143c"
+    },
+    {
+      "file": "ArtCNN_C4F32_DS.glsl",
+      "bytes": 761546,
+      "sha256": "a04c9cba6fbb8e6db9239d61848390208aedf8e348ef116e12174c803d22077e"
+    },
+    {
+      "file": "kairo-gentle-sharpen.glsl",
+      "bytes": 502,
+      "sha256": "0ed289db1abed2ba81086b561e1d9b0c85bd9952b05b5ff48f3cd165e1b6bbde"
+    },
+    {
+      "file": "kairo-soft-image.glsl",
+      "bytes": 403,
+      "sha256": "6a1c2b9cad27402eb5d35b8575251e20fa2645011db5413d8375b939b449d453"
+    }
+  ]
+}
