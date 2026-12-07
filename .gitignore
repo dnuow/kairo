@@ -12,6 +12,6 @@ kairo-runtime.json
 *.tmp
 *.log
 kairo-cache/
-screenshots/
+/screenshots/
 kairo-update-backups/
 KAIRO-Setup.exe
