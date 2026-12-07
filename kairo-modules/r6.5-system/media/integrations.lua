@@ -14,8 +14,6 @@ if use_ffi then
     if ok then kernel32=lib else use_ffi=false end
 end
 
-local helper=path('~~/kairo-modules/r6.1.4-artwork/assets/integrations.ps1')
-local config=path('~~/'):gsub('[\\/]+$','')
 local function discord_id() return '1578656247350038590' end
 local function status(k,s) X.integration_states=X.integration_states or {};if X.integration_states[k]~=s then X.integration_states[k]=s;dirty=true end end
 
@@ -29,15 +27,23 @@ function X.integration_status(k)
 end
 
 local function invoke(action,data,cb)
+    local cbin=package.config:sub(1,1)=='\\' and 'curl.exe' or 'curl'
     if action=='Lyrics' and type(data)=='table' then
-        local cbin=package.config:sub(1,1)=='\\' and 'curl.exe' or 'curl'
         return mp.command_native_async({name='subprocess',args={cbin,'-fsSLG','-m','10','https://lrclib.net/api/get','--data-urlencode','artist_name='..tostring(data.artist or ''),'--data-urlencode','track_name='..tostring(data.track or ''),'--data-urlencode','album_name='..tostring(data.album or ''),'--data-urlencode','duration='..tostring(data.duration or 0)},playback_only=false,capture_stdout=true,capture_stderr=true},function(ok,res) cb(ok and res and res.status==0,res and res.stdout or '',res and res.stderr or '') end)
     end
-    if package.config:sub(1,1)~='\\' then
-        cb(false,'','Unsupported on Linux');return nil
+    if action=='Artwork' and type(data)=='table' and type(data.file)=='string' and tonumber(data.width) and tonumber(data.height) then
+        local jpg=path('~~/kairo-cache/discord-art-'..tostring(os.time())..'.jpg')
+        local ff=(X.ffmpeg_bin and X.ffmpeg_bin()) or (package.config:sub(1,1)=='\\' and 'ffmpeg.exe' or 'ffmpeg')
+        return mp.command_native_async({name='subprocess',args={ff,'-v','error','-y','-f','rawvideo','-pix_fmt','bgra','-s',tostring(data.width)..'x'..tostring(data.height),'-i',data.file,'-frames:v','1','-q:v','4',jpg},playback_only=false},function(ok1,res1)
+            if not (ok1 and res1 and res1.status==0 and utils.file_info(jpg)) then os.remove(jpg);cb(false,'','encode failed');return end
+            mp.command_native_async({name='subprocess',args={cbin,'-fsSL','-m','15','-F','reqtype=fileupload','-F','time=24h','-F','fileToUpload=@'..jpg,'https://litterbox.catbox.moe/resources/internals/api.php'},playback_only=false,capture_stdout=true,capture_stderr=true},function(ok2,res2)
+                os.remove(jpg)
+                local url=ok2 and res2 and res2.status==0 and tostring(res2.stdout or ''):gsub('%s+','') or ''
+                if url~='' then cb(true,utils.format_json({url=url,expires=os.time()+24*3600}) or '{}','') else cb(false,'',res2 and res2.stderr or 'upload failed') end
+            end)
+        end)
     end
-    local cmd="& "..X.psquote(helper).." -Action "..X.psquote(action).." -Root "..X.psquote(config).." -Data "..X.psquote(utils.format_json(data or {}) or '{}')
-    return mp.command_native_async({name='subprocess',args={'powershell.exe','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-Command',cmd},playback_only=false,capture_stdout=true,capture_stderr=true},function(ok,res) cb(ok and res and res.status==0,res and res.stdout or '',res and res.stderr or '') end)
+    cb(false,'','Unsupported action');return nil
 end
 
 function X.integration_media_kind()
@@ -406,19 +412,8 @@ function X.discord_start(now)
         mp.add_timeout(.25,function() if X.discord_worker==w then X.discord_tick(mp.get_time()) end end)
         return
     end
-    if package.config:sub(1,1)~='\\' then
-        X.discord_retry=now+30
-        status('discord','Windows IPC only')
-        return
-    end
-    local file=path('~~/kairo-discord-'..os.time()..'-'..math.floor(now*1000000)..'.json');local worker={file=file,status=file..'.status'}
-    if not write_mailbox(file,utils.format_json({active=false}) or '{"active":false}') then return end
-    X.discord_worker=worker;status('discord','Connecting')
-    local player_pid=type(utils.getpid)=='function' and tonumber(utils.getpid()) or gn('pid',0)
-    local args={'powershell.exe','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',helper,'-Action','DiscordWorker','-Root',config,'-Mailbox',file,'-ClientId',id,'-PlayerProcessId',tostring(player_pid or 0)}
-    worker.id=mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=false,capture_stderr=true},function(ok,res)
-        os.remove(file);os.remove(worker.status);if X.discord_worker==worker then X.discord_worker=nil;X.discord_signature=nil;X.discord_retry=mp.get_time()+8;local err=res and (res.stderr or res.error_string) or '';err=tostring(err):gsub('[\r\n]+',' '):sub(1,220);status('discord',err~='' and ('Worker failed: '..err) or 'Worker stopped') end
-    end)
+    X.discord_retry=now+30
+    status('discord','Native Windows IPC required')
 end
 
 function X.discord_tick(now)
