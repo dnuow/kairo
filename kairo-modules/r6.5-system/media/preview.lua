@@ -168,7 +168,8 @@ function X.timeline_sheet_stop()
     if not s then return end
     s.canceled=true
     if s.id then pcall(mp.abort_async_command,s.id);s.id=nil end
-    if s.tmp and not s.done then os.remove(s.tmp) end
+    if s.tmp then os.remove(s.tmp) end
+    if s.path then os.remove(s.path) end
     X.timeline_sheet=nil
 end
 
