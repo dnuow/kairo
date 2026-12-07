@@ -135,11 +135,28 @@ end
 function X.draw_library_popup()
     local popup=X.library_popup;if not popup then return end
     local rows=popup.rows or {};if #rows==0 then X.library_popup=nil;return end
-    local w=math.min(316,W-24)
-    local pitch=math.min(31,math.max(22,math.floor((H-72)/math.max(1,#rows))))
+    local w=math.min(280,W-24)
+    local pitch=math.min(30,math.max(22,math.floor((H-72)/math.max(1,#rows))))
     local h=40+#rows*pitch+6
-    local x=clamp(popup.x,14,math.max(14,W-w-14))
-    local y=clamp(popup.y-shift,14,math.max(14,H-h-14))
+    local function overlap_count(cx,cy)
+        local n=0
+        for _,t in ipairs(X.thumbs) do
+            if not (t.x+t.w<=cx or t.x>=cx+w or t.y+t.h<=cy+shift or t.y>=cy+shift+h) then n=n+1 end
+        end
+        return n
+    end
+    local base_y=clamp(popup.y-shift,14,math.max(14,H-h-14))
+    local candidates={
+        {clamp(popup.x+16,14,math.max(14,W-w-14)),base_y},
+        {clamp(popup.x-w-16,14,math.max(14,W-w-14)),base_y},
+        {clamp(popup.x,14,math.max(14,W-w-14)),clamp(popup.y+18-shift,14,math.max(14,H-h-14))},
+        {14,clamp(popup.y-shift,54,math.max(54,H-h-54))},
+    }
+    local x,y,best=candidates[1][1],candidates[1][2],math.huge
+    for _,c in ipairs(candidates) do
+        local ov=overlap_count(c[1],c[2])
+        if ov<best then best=ov;x,y=c[1],c[2];if ov==0 then break end end
+    end
     rect(x+3,y+4,w,h,C.black,'38')
     rect(x-1,y-1,w+2,h+2,C.black,'24')
     rect(x,y,w,h,C.edge)

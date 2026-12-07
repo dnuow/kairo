@@ -120,10 +120,15 @@ function X.thumbnail_process(item,p,done,job)
     local base_vf=string.format("scale=w='max(1,round(min(%d,%d*dar)))':h='max(1,round(min(%d,%d/dar)))',setsar=1,pad=%d:%d:(ow-iw)/2:(oh-ih)/2",w,h,h,w,w,h)
     local ff_vf=library_frame and ('thumbnail=n=16,'..base_vf) or base_vf
     local mpv_vf=library_frame and ('thumbnail=n=12,'..base_vf) or base_vf
+    local seek_preview=item.preview_time~=nil and item.preview_shape~='music-cover'
     local function ffmpeg(callback)
         local runtime=read(path('~~/kairo-runtime.json'));local binary=runtime.ffmpeg or 'ffmpeg';local args={binary,'-nostdin','-hide_banner','-loglevel','error','-y'}
+        if seek_preview then args[#args+1]='-noaccurate_seek' end
         if item.preview_shape~='music-cover' then args[#args+1]='-ss';args[#args+1]=tostring(pos) end
-        for _,v in ipairs({'-threads','2','-filter_threads','1','-i',item.path,'-map','0:v:0','-frames:v','1','-an','-sn','-vf',ff_vf,'-pix_fmt','bgra','-threads','1','-f','rawvideo',p..'.tmp'}) do args[#args+1]=v end
+        if seek_preview then for _,v in ipairs({'-skip_frame','nokey','-flags2','fast'}) do args[#args+1]=v end end
+        for _,v in ipairs({'-threads','2','-filter_threads','1','-i',item.path,'-map','0:v:0','-frames:v','1','-an','-sn','-vf',ff_vf}) do args[#args+1]=v end
+        if seek_preview then args[#args+1]='-sws_flags';args[#args+1]='fast_bilinear' end
+        for _,v in ipairs({'-pix_fmt','bgra','-threads','1','-f','rawvideo',p..'.tmp'}) do args[#args+1]=v end
         local id=mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=true,capture_stderr=true},callback)
         if job then job.id=id end;return id
     end
@@ -131,7 +136,9 @@ function X.thumbnail_process(item,p,done,job)
         if job and job.canceled then return end
         local runtime=read(path('~~/kairo-runtime.json'))
         local binary=runtime.mpv or (package.config:sub(1,1)=='\\' and 'mpv.exe' or 'mpv')
-        local args={binary,'--no-config','--load-scripts=no','--scripts=','--osc=no','--force-window=no','--vo=lavc','--vd-lavc-threads=2','--ao=null','--audio=no','--sub=no','--idle=no','--keep-open=no','--frames=1','--start='..(unknown and (tostring(percent)..'%') or tostring(pos)),'--of=rawvideo','--ovc=rawvideo','--vf=lavfi=['..mpv_vf..'],format=bgra','--o='..p..'.tmp','--',item.path}
+        local args={binary,'--no-config','--load-scripts=no','--scripts=','--osc=no','--force-window=no','--vo=lavc','--vd-lavc-threads=2','--ao=null','--audio=no','--sub=no','--idle=no','--keep-open=no','--frames=1'}
+        if seek_preview then for _,v in ipairs({'--hr-seek=no','--vd-lavc-skiploopfilter=all','--vd-lavc-fast=yes'}) do args[#args+1]=v end end
+        for _,v in ipairs({'--start='..(unknown and (tostring(percent)..'%') or tostring(pos)),'--of=rawvideo','--ovc=rawvideo','--vf=lavfi=['..mpv_vf..'],format=bgra','--o='..p..'.tmp','--',item.path}) do args[#args+1]=v end
         local id=mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=true,capture_stderr=true},callback)
         if job then job.id=id end;return id
     end

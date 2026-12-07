@@ -15,11 +15,21 @@ function X.timeline_thumb(time,x,y)
     local p=gp('path');if not p or p:match('^%a[%w+.-]*://') or not mp.get_property_native('video-params') then return end
     local interval=clamp(tonumber(prefs.timeline_interval) or 10,5,60)
     local bucket=math.floor(time/interval)*interval
-    local item={path=absolute(p),preview_time=bucket}
+    local abs_p=absolute(p)
+    local item={path=abs_p,preview_time=bucket}
     local file=X.thumb_path(item)
-    X.thumbs[#X.thumbs+1]={item=item,path=file,x=x,y=y+shift,w=144,h=81}
+    local ready=X.thumb_cached(file)
+    if ready then
+        X.last_timeline_thumb={media=abs_p,path=file,item=item}
+        X.thumbs[#X.thumbs+1]={item=item,path=file,x=x,y=y+shift,w=144,h=81}
+    else
+        if X.last_timeline_thumb and X.last_timeline_thumb.media==abs_p and X.thumb_cached(X.last_timeline_thumb.path) then
+            X.thumbs[#X.thumbs+1]={item=X.last_timeline_thumb.item,path=X.last_timeline_thumb.path,x=x,y=y+shift,w=144,h=81}
+        end
+        X.thumbs[#X.thumbs+1]={item=item,path=file,x=x,y=y+shift,w=144,h=81}
+    end
     rect(x-2,y-2,148,85,C.edge)
-    if not X.thumb_cached(file) then txt(x+72,y+40,'PREVIEW',9,C.mute,5,EN) end
+    if not ready and not (X.last_timeline_thumb and X.last_timeline_thumb.media==abs_p and X.thumb_cached(X.last_timeline_thumb.path)) then txt(x+72,y+40,'PREVIEW',9,C.mute,5,EN) end
 end
 
 local function transport_glyph(kind,cx,cy,col)
