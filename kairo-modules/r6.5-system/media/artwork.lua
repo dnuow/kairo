@@ -12,13 +12,36 @@ local function cover_source_uncached(item)
     local stem=file:gsub('%.[^%.\\/]+$','')
     local candidates={stem..'.jpg',stem..'.jpeg',stem..'.png',stem..'.webp'}
     for _,folder in ipairs(dirs) do if folder~='' then
-        for _,name in ipairs({'cover.jpg','cover.png','cover.jpeg','cover.webp','folder.jpg','folder.png','front.jpg','front.png','poster.jpg','poster.png'}) do candidates[#candidates+1]=utils.join_path(folder,name) end
+        for _,name in ipairs({'cover.jpg','cover.png','cover.jpeg','cover.webp','folder.jpg','folder.png','front.jpg','front.png','artwork.jpg','artwork.png','album.jpg','album.png','poster.jpg','poster.png'}) do candidates[#candidates+1]=utils.join_path(folder,name) end
     end end
     for _,p in ipairs(candidates) do
         if utils.file_info(p) then
             if cover_cache_n>=256 then X.cover_cache={};cover_cache_n=0 end
             if not X.cover_cache[file] then cover_cache_n=cover_cache_n+1 end
             X.cover_cache[file]=p;return p
+        end
+    end
+    if dir~='' then
+        local entries=utils.readdir(dir,'files')
+        if type(entries)=='table' then
+            local preferred,any_img=nil,nil
+            for i=1,#entries do
+                local n=entries[i]
+                local low=n:lower()
+                if low:match('%.png$') or low:match('%.jpe?g$') or low:match('%.webp$') then
+                    if not any_img then any_img=n end
+                    if not preferred and (low:find('cover',1,true) or low:find('front',1,true) or low:find('folder',1,true) or low:find('album',1,true) or low:find('art',1,true) or low:find('poster',1,true) or low:find('scan',1,true)) then
+                        preferred=n
+                    end
+                end
+            end
+            local chosen=preferred or any_img
+            if chosen then
+                local full=utils.join_path(dir,chosen)
+                if cover_cache_n>=256 then X.cover_cache={};cover_cache_n=0 end
+                if not X.cover_cache[file] then cover_cache_n=cover_cache_n+1 end
+                X.cover_cache[file]=full;return full
+            end
         end
     end
     X.cover_cache[file]=nil;return nil
