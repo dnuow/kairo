@@ -253,7 +253,7 @@ local function draw_settings_dropdown(fx,fy,fw,fh)
     rect(px-1,py-1,pw+2,ph+2,C.jade)
     rect(px,py,pw,ph,C.deep)
     local needs_scroll=#items>vis
-    local iw=needs_scroll and (pw-10) or (pw-4)
+    local iw=needs_scroll and (pw-14) or (pw-4)
     local dd_hits={}
     for j=1,vis do
         local idx=d.offset+j;local it=items[idx]
@@ -272,17 +272,24 @@ local function draw_settings_dropdown(fx,fy,fw,fh)
             local fg=it.custom and C.jade or (hot and C.pearl or (it.selected and C.lcd or C.pearl))
             txt(tx,iy+ih/2,it.label,11,fg,4,EN,{tx,iy,px+iw-14,iy+ih},it.selected,true)
             if it.selected then txt(px+iw-8,iy+ih/2,'•',12,C.jade,5,EN) end
-            dd_hits[#dd_hits+1]={id=id,x=px+2,y=iy,w=iw,h=ih,fn=it.fn}
+            dd_hits[#dd_hits+1]={id=id,x=px+2,y=iy+shift,w=iw,h=ih,fn=it.fn}
         end
     end
     if needs_scroll then
-        local track_x=px+pw-6;local track_y=py+4;local track_h=ph-8
-        rect(track_x,track_y,3,track_h,C.line)
-        local thumb_h=math.max(16,math.floor(track_h*vis/#items))
-        local thumb_y=track_y+math.floor((track_h-thumb_h)*d.offset/math.max(1,#items-vis))
-        rect(track_x,thumb_y,3,thumb_h,C.jade)
+        local track_x=px+pw-8;local track_y=py+4;local track_h=ph-8
+        local range=math.max(1,#items-vis)
+        local thumb_h=math.max(18,math.floor(track_h*vis/#items))
+        local thumb_y=track_y+math.floor((track_h-thumb_h)*clamp(d.offset/range,0,1))
+        rect(track_x,track_y,5,track_h,C.line)
+        rect(track_x,thumb_y,5,thumb_h,(hover_id=='scroll-dropdown' or X.scroll_drag==X.scrollbars['scroll-dropdown']) and C.lcd or C.jade)
+        local setter=function(v) d.offset=clamp(v,0,#items-vis);dirty=true end
+        X.scrollbars['scroll-dropdown']={y=track_y+shift,h=track_h,thumb=thumb_h,total=#items,count=vis,position=d.offset,setter=setter}
+        dd_hits[#dd_hits+1]={id='scroll-dropdown',x=track_x-4,y=track_y+shift,w=14,h=track_h,fn=function(_,my)
+            local g=X.scrollbars['scroll-dropdown']
+            setter(math.floor(clamp((my-g.y-g.thumb/2)/math.max(1,g.h-g.thumb),0,1)*(g.total-g.count)+.5))
+        end}
     end
-    dd_hits[#dd_hits+1]={id='dd-backdrop',x=0,y=0,w=W,h=H,fn=function() X.dropdown=nil;dirty=true end}
+    dd_hits[#dd_hits+1]={id='dd-backdrop',x=0,y=-shift,w=W,h=H,fn=function() X.dropdown=nil;dirty=true end}
     for i=#dd_hits,1,-1 do table.insert(hits,1,dd_hits[i]) end
 end
 draw_settings=function()

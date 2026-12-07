@@ -109,7 +109,8 @@ function X.draw_browser()
     end
     X.scrollbar('scroll-library-nav',x+side+4,y+58,304,#X.nav,7,X.nav_offset,function(value) X.nav_offset=value end)
     rect(x+16,y+h-76,side-12,1,C.line)
-    txt(x+20,y+h-66,X.scan_busy and 'INDEXING...' or (tostring(#X.library.files)..' '..X.language_text('件のメディア','media')),11,C.jade,7,NUM)
+    local status_str=X.scan_busy and (X.scan_stage=='tags' and X.scan_tag_total and ('TAGS '..tostring(X.scan_tag_done or 0)..' / '..tostring(X.scan_tag_total)) or X.scan_discovered and ('INDEXING '..tostring(X.scan_discovered)..'...') or 'INDEXING...') or (tostring(#X.library.files)..' '..X.language_text('件のメディア','media'))
+    txt(x+20,y+h-66,status_str,11,C.jade,7,NUM)
 
     local view_name=b.view=='remove' and 'Manage library' or b.view
     for _,entry in ipairs(X.nav) do if entry[2]==b.view then view_name=entry[1] end end

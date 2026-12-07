@@ -50,9 +50,10 @@ end
 function X.wheel(direction)
     if perf_report then return end
     if X.dropdown then
-        local d=X.dropdown;local vis=d.vis or math.min(#(d.items or {}),8)
-        d.offset=clamp((d.offset or 0)+direction,0,math.max(0,#(d.items or {})-vis))
-        dirty=true;return
+        local d=X.dropdown;local items=d.items or {};local vis=d.vis or math.min(#items,8)
+        local step=#items>24 and 3 or 1
+        d.offset=clamp((d.offset or 0)+direction*step,0,math.max(0,#items-vis))
+        last_input=mp.get_time();input_mode='mouse';dirty=true;X.wake();return
     end
     if X.library_popup then X.library_popup=nil;dirty=true;return end
     local sw,sh=mp.get_osd_size();local mouse=mp.get_property_native('mouse-pos')

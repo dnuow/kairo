@@ -5,8 +5,25 @@ local function label(j,e)
     return X.language_text and X.language_text(j,e) or e
 end
 
+local function norm_dir(dir)
+    if not dir or dir=='' then return nil end
+    return is_win and dir:gsub('/','\\'):gsub('\\+$','') or dir:gsub('/+$','')
+end
+
+function X.screenshot_dir()
+    local custom=norm_dir(prefs.screenshot_dir)
+    if custom and custom~='' then return custom end
+    return norm_dir(path('~~/screenshots'))
+end
+
+function X.recordings_dir()
+    local custom=norm_dir(prefs.record_dir)
+    if custom and custom~='' then return custom end
+    return norm_dir(path('~~/recordings'))
+end
+
 local function rec_dir()
-    return path('~~/recordings')
+    return X.recordings_dir()
 end
 
 local function ensure_dir(dir)
@@ -23,24 +40,132 @@ local function clean_stem(s)
     return s~='' and s or 'recording'
 end
 
-function X.open_recordings_folder()
-    local dir=rec_dir()
+local function open_dir(dir)
     ensure_dir(dir)
-    local target=is_win and dir:gsub('/','\\') or dir
+    local target=is_win and dir:gsub('/','\\'):gsub('\\+$','') or dir
     local args=is_win and {'explorer.exe',target} or {'xdg-open',target}
     mp.command_native_async({name='subprocess',args=args,playback_only=false},function() end)
 end
 
+function X.open_screenshot_folder()
+    open_dir(X.screenshot_dir())
+end
+
+function X.open_recordings_folder()
+    open_dir(X.recordings_dir())
+end
+
+function X.pick_screenshot_dir()
+    X.folder_dialog(label('スクリーンショット保存先を選択','Choose screenshot folder'),function(p)
+        local d=norm_dir(p);if not d or d=='' then return end
+        prefs.screenshot_dir=d
+        mp.set_property('screenshot-directory',d)
+        save_prefs()
+        toast(label('保存先を設定しました: ','Screenshot folder: ')..X.basename(d))
+        dirty=true
+    end)
+end
+
+function X.pick_recordings_dir()
+    X.folder_dialog(label('録画保存先を選択','Choose recordings folder'),function(p)
+        local d=norm_dir(p);if not d or d=='' then return end
+        prefs.record_dir=d
+        save_prefs()
+        toast(label('録画先を設定しました: ','Recordings folder: ')..X.basename(d))
+        dirty=true
+    end)
+end
+
+if prefs.screenshot_dir and prefs.screenshot_dir~='' then
+    mp.set_property('screenshot-directory',norm_dir(prefs.screenshot_dir))
+end
+
+local function find_ffmpeg()
+    local runtime=read(path('~~/kairo-runtime.json'))
+    if type(runtime)=='table' and runtime.ffmpeg and runtime.ffmpeg~='' and utils.file_info(runtime.ffmpeg) then
+        return runtime.ffmpeg
+    end
+    return 'ffmpeg'
+end
+
+local function current_local_file()
+    local p=mp.get_property('path','') or ''
+    if p=='' or p:match('^%a[%w+.-]*://') then return nil end
+    if utils.file_info(p) then return p end
+    local wd=mp.get_property('working-directory','') or ''
+    if wd~='' then
+        local joined=utils.join_path(wd,p)
+        if utils.file_info(joined) then return joined end
+    end
+    return nil
+end
+
+local function file_nonempty(p)
+    local info=p and utils.file_info(p)
+    return info and (info.size or 0)>0
+end
+
+local function finish_recording_toast(r,silent)
+    if silent then return end
+    if file_nonempty(r.path) then
+        toast(label('録画を保存しました: '..r.name,'Recording saved: '..r.name))
+    else
+        os.remove(r.path)
+        toast(label('録画が空でした（MKV形式または長めの録画をお試しください）','Recording was empty — try a longer clip or MKV format'))
+    end
+end
+
+local function save_local_clip(r,end_pos,silent)
+    local start_pos=math.max(0,tonumber(r.start_pos) or 0)
+    local dur=math.max(0.5,(tonumber(end_pos) or start_pos)-start_pos)
+    local bin=find_ffmpeg()
+    local args={bin,'-nostdin','-hide_banner','-loglevel','error','-y','-ss',string.format('%.3f',start_pos),'-i',r.src,'-t',string.format('%.3f',dur),'-map','0:v?','-map','0:a?'}
+    if r.ext=='mkv' then args[#args+1]='-map';args[#args+1]='0:s?' end
+    args[#args+1]='-c';args[#args+1]='copy'
+    if r.ext=='mp4' then args[#args+1]='-movflags';args[#args+1]='+faststart' end
+    args[#args+1]=r.path
+    if not silent then toast(label('クリップを書き出し中...','Saving clip...')) end
+    mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stderr=true},function(ok,res)
+        if ok and res and res.status==0 and file_nonempty(r.path) then
+            finish_recording_toast(r,silent);return
+        end
+        if r.ext=='mp4' and ok and res and res.status~=0 then
+            local retry={bin,'-nostdin','-hide_banner','-loglevel','error','-y','-ss',string.format('%.3f',start_pos),'-i',r.src,'-t',string.format('%.3f',dur),'-map','0:v?','-map','0:a?','-c:v','copy','-c:a','aac','-movflags','+faststart',r.path}
+            mp.command_native_async({name='subprocess',args=retry,playback_only=false},function(ok2,res2)
+                if ok2 and res2 and res2.status==0 and file_nonempty(r.path) then
+                    finish_recording_toast(r,silent)
+                else
+                    mp.commandv('dump-cache',start_pos,start_pos+dur,r.path)
+                    mp.add_timeout(0.25,function() finish_recording_toast(r,silent) end)
+                end
+            end)
+            return
+        end
+        mp.commandv('dump-cache',start_pos,start_pos+dur,r.path)
+        mp.add_timeout(0.25,function() finish_recording_toast(r,silent) end)
+    end)
+end
+
 function X.record_stop(silent)
     if not X.recording then return end
-    local name=X.recording.name
-    mp.set_property('stream-record','')
+    local r=X.recording
+    local end_pos=mp.get_property_number('time-pos',r.start_pos) or r.start_pos
     if rec_timer then rec_timer:kill();rec_timer=nil end
     X.recording=nil
-    if not silent then
-        toast(label('録画を保存しました: '..name,'Recording saved: '..name))
-    end
     dirty=true
+    if r.mode=='ffmpeg' then
+        save_local_clip(r,end_pos,silent)
+    else
+        mp.set_property('stream-record','')
+        mp.add_timeout(0.25,function()
+            if not file_nonempty(r.path) then
+                mp.commandv('dump-cache',math.max(0,tonumber(r.start_pos) or 0),math.max((tonumber(r.start_pos) or 0)+0.5,tonumber(end_pos) or 0),r.path)
+                mp.add_timeout(0.25,function() finish_recording_toast(r,silent) end)
+            else
+                finish_recording_toast(r,silent)
+            end
+        end)
+    end
 end
 
 function X.record_start()
@@ -61,12 +186,18 @@ function X.record_start()
     local stamp=os.date('%Y%m%d-%H%M%S')
     local name=clean_stem(title)..'-'..stamp..'.'..ext
     local out=utils.join_path(dir,name)
-    local ok=mp.set_property('stream-record',out)
-    if not ok then
-        toast(label('録画を開始できません','Could not start recording'))
-        return
+    local start_pos=mp.get_property_number('time-pos',0) or 0
+    local local_src=current_local_file()
+    if local_src then
+        X.recording={mode='ffmpeg',src=local_src,start_pos=start_pos,ext=ext,path=out,name=name,started=mp.get_time()}
+    else
+        local ok=mp.set_property('stream-record',out)
+        if not ok then
+            toast(label('録画を開始できません','Could not start recording'))
+            return
+        end
+        X.recording={mode='stream',start_pos=start_pos,ext=ext,path=out,name=name,started=mp.get_time()}
     end
-    X.recording={path=out,name=name,started=mp.get_time()}
     if rec_timer then rec_timer:kill() end
     rec_timer=mp.add_periodic_timer(1,function() if X.recording then dirty=true end end)
     toast(label('録画開始: '..name,'Recording started: '..name))

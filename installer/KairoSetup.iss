@@ -18,13 +18,13 @@
 [Setup]
 AppId={{8A048F03-1EB1-404F-82F2-DBD9A94A4395}
 AppName=KAIRO Media Player
-AppVersion=0.6.6
-AppVerName=KAIRO Media Player 0.6.6
+AppVersion=0.6.7
+AppVerName=KAIRO Media Player 0.6.7
 AppPublisher=KAIRO
-VersionInfoVersion=0.6.6.0
+VersionInfoVersion=0.6.7.0
 VersionInfoDescription=KAIRO Media Player Setup and Updater
 VersionInfoProductName=KAIRO Media Player
-VersionInfoProductVersion=0.6.6
+VersionInfoProductVersion=0.6.7
 DefaultDirName={localappdata}\Programs\KAIRO
 DefaultGroupName=KAIRO Media Player
 PrivilegesRequired=lowest
@@ -413,18 +413,18 @@ begin
     EnsureMpvFontDirs();
     RuntimePath := ExpandConstant('{userappdata}\mpv\kairo-runtime.json');
 #if Variant == "ui"
-    Json := '{"version":"0.6.6","variant":"ui"}';
+    Json := '{"version":"0.6.7","variant":"ui"}';
     SaveStringToFile(RuntimePath, Json, False);
 #elif Variant == "lite"
     MpvExe := ExpandConstant('{app}\bin\mpv.exe');
-    Json := '{"version":"0.6.6","variant":"lite","mpv":"' + EscapeJsonPath(MpvExe) + '"}';
+    Json := '{"version":"0.6.7","variant":"lite","mpv":"' + EscapeJsonPath(MpvExe) + '"}';
     SaveStringToFile(RuntimePath, Json, False);
     if WizardIsTaskSelected('addpath') then
       UpdateUserPath(True);
 #else
     MpvExe := ExpandConstant('{app}\bin\mpv.exe');
     FfmpegExe := ExpandConstant('{app}\bin\ffmpeg.exe');
-    Json := '{"version":"0.6.6","variant":"full","mpv":"' + EscapeJsonPath(MpvExe) + '","ffmpeg":"' + EscapeJsonPath(FfmpegExe) + '"}';
+    Json := '{"version":"0.6.7","variant":"full","mpv":"' + EscapeJsonPath(MpvExe) + '","ffmpeg":"' + EscapeJsonPath(FfmpegExe) + '"}';
     SaveStringToFile(RuntimePath, Json, False);
     if WizardIsTaskSelected('addpath') then
       UpdateUserPath(True);

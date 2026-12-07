@@ -281,23 +281,33 @@ function X.library_rows()
                 if ok then
                     if view=='series' and not b.group then
                         local name=rec.series
-                        bucket(name,name,'Series',function() X.route('series',nil,name) end,rec,dur,'series:'..name)
+                        local g=groups[name]
+                        if g then g.members[#g.members+1]=rec.path;g.count=g.count+1;if rec.added>g.added then g.added=rec.added end
+                        else bucket(name,name,'Series',function() X.route('series',nil,name) end,rec,dur,'series:'..name) end
                     elseif view=='series' and not b.season then
-                        local s_num,name=rec.season,rec.series
-                        bucket(tostring(s_num),string.format('Season %02d',s_num),name,function() X.route('series',nil,name,s_num) end,rec,dur,'season:'..name..':'..s_num,string.format('%012d',s_num))
+                        local s_num,name=rec.season,rec.series;local sk=tostring(s_num)
+                        local g=groups[sk]
+                        if g then g.members[#g.members+1]=rec.path;g.count=g.count+1;if rec.added>g.added then g.added=rec.added end
+                        else bucket(sk,string.format('Season %02d',s_num),name,function() X.route('series',nil,name,s_num) end,rec,dur,'season:'..name..':'..s_num,string.format('%012d',s_num)) end
                     elseif view=='folders' and rec.dir_key~=folder_key then
                         local child=rec.norm:sub(folder_norm_len):match('^([^/]+)/')
                         if child then
                             local sub_folder=utils.join_path(b.folder,child)
                             local fk=X.key(sub_folder)
-                            bucket(fk,child,sub_folder,function() X.route('folders',sub_folder) end,rec,dur,'folder:'..fk)
+                            local g=groups[fk]
+                            if g then g.members[#g.members+1]=rec.path;g.count=g.count+1;if rec.added>g.added then g.added=rec.added end
+                            else bucket(fk,child,sub_folder,function() X.route('folders',sub_folder) end,rec,dur,'folder:'..fk) end
                         end
                     elseif view=='artists' and not b.group then
                         local artist=rec.artist
-                        bucket(artist,artist,'Artist',function() X.route('artists',nil,artist) end,rec,dur,'artist:'..artist)
+                        local g=groups[artist]
+                        if g then g.members[#g.members+1]=rec.path;g.count=g.count+1;if rec.added>g.added then g.added=rec.added end
+                        else bucket(artist,artist,'Artist',function() X.route('artists',nil,artist) end,rec,dur,'artist:'..artist) end
                     elseif album_mode then
-                        local akey=rec.album_key;local artist,album=rec.artist,rec.album;local cur_view=view
-                        bucket(akey,album,artist,function() X.route(cur_view,nil,artist,nil,akey) end,rec,dur,'album:'..akey)
+                        local akey=rec.album_key
+                        local g=groups[akey]
+                        if g then g.members[#g.members+1]=rec.path;g.count=g.count+1;if rec.added>g.added then g.added=rec.added end
+                        else local artist,album=rec.artist,rec.album;local cur_view=view;bucket(akey,album,artist,function() X.route(cur_view,nil,artist,nil,akey) end,rec,dur,'album:'..akey) end
                     else
                         rows[#rows+1]=record_to_row(rec,prog,fav_map[rec.key],completed_pct,track_label)
                     end
@@ -311,16 +321,24 @@ function X.library_rows()
         end
 
         for i=1,#rows do if not rows[i].sort_key then rows[i].sort_key=X.natural(rows[i].title) end end
-        table.sort(rows,function(a,c)
-            if view=='added' and (a.added or 0)~=(c.added or 0) then return (a.added or 0)>(c.added or 0) end
-            if sort=='Progress' and (a.progress or 0)~=(c.progress or 0) then return (a.progress or 0)>(c.progress or 0) end
-            if (sort=='Recently watched' or view=='progress') and (a.updated or 0)~=(c.updated or 0) then return (a.updated or 0)>(c.updated or 0) end
-            if b.album and (a.track or 0)~=(c.track or 0) then return (a.track or 0)<(c.track or 0) end
-            if (sort=='Episode' or b.season) and (a.ep or 0)~=(c.ep or 0) then return (a.ep or 0)<(c.ep or 0) end
-            local na,nc=a.sort_key,c.sort_key
-            if na==nc then return (a.path or a.sub or '')<(c.path or c.sub or '') end
-            return sort=='Title Z-A' and na>nc or sort~='Title Z-A' and na<nc
-        end)
+        local desc=sort=='Title Z-A'
+        local cmp
+        if view=='added' then
+            cmp=function(a,c) local aa,ca=a.added or 0,c.added or 0;if aa~=ca then return aa>ca end;local na,nc=a.sort_key,c.sort_key;if na==nc then return (a.path or a.sub or '')<(c.path or c.sub or '') end;return desc and na>nc or not desc and na<nc end
+        elseif sort=='Progress' then
+            cmp=function(a,c) local ap,cp=a.progress or 0,c.progress or 0;if ap~=cp then return ap>cp end;local na,nc=a.sort_key,c.sort_key;if na==nc then return (a.path or a.sub or '')<(c.path or c.sub or '') end;return desc and na>nc or not desc and na<nc end
+        elseif sort=='Recently watched' or view=='progress' then
+            cmp=function(a,c) local au,cu=a.updated or 0,c.updated or 0;if au~=cu then return au>cu end;local na,nc=a.sort_key,c.sort_key;if na==nc then return (a.path or a.sub or '')<(c.path or c.sub or '') end;return desc and na>nc or not desc and na<nc end
+        elseif b.album then
+            cmp=function(a,c) local at,ct=a.track or 0,c.track or 0;if at~=ct then return at<ct end;local na,nc=a.sort_key,c.sort_key;if na==nc then return (a.path or a.sub or '')<(c.path or c.sub or '') end;return desc and na>nc or not desc and na<nc end
+        elseif sort=='Episode' or b.season then
+            cmp=function(a,c) local ae,ce=a.ep or 0,c.ep or 0;if ae~=ce then return ae<ce end;local na,nc=a.sort_key,c.sort_key;if na==nc then return (a.path or a.sub or '')<(c.path or c.sub or '') end;return desc and na>nc or not desc and na<nc end
+        elseif desc then
+            cmp=function(a,c) local na,nc=a.sort_key,c.sort_key;if na==nc then return (a.path or a.sub or '')<(c.path or c.sub or '') end;return na>nc end
+        else
+            cmp=function(a,c) local na,nc=a.sort_key,c.sort_key;if na==nc then return (a.path or a.sub or '')<(c.path or c.sub or '') end;return na<nc end
+        end
+        table.sort(rows,cmp)
     end
     X.cache=rows;return rows
 end

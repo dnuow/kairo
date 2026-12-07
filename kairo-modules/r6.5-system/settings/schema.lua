@@ -119,8 +119,10 @@ cats={
     opt('画像形式','Image format','screenshot-format',{'png','jpg','webp'},'png'),
     ui('撮影範囲','Capture mode','capture',{'subtitles','video','window'},'subtitles'),
     ui('録画形式','Recording format','record_format',{'mkv','mp4','ts'},'mkv'),
-    act('保存フォルダ','Open screenshot folder',function() local a=package.config:sub(1,1)=='\\' and {'explorer.exe',path('~~/screenshots')} or {'xdg-open',path('~~/screenshots')};mp.command_native_async({name='subprocess',args=a,playback_only=false},function() end) end),
-    act('録画フォルダ','Open recordings folder',function() X.open_recordings_folder() end)}},
+    act('保存先フォルダ','Screenshot folder',function() X.pick_screenshot_dir() end,function() return (prefs.screenshot_dir and prefs.screenshot_dir~='') and X.basename(prefs.screenshot_dir) or 'Default' end),
+    act('録画先フォルダ','Recordings folder',function() X.pick_recordings_dir() end,function() return (prefs.record_dir and prefs.record_dir~='') and X.basename(prefs.record_dir) or 'Default' end),
+    act('保存フォルダを開く','Open screenshot folder',function() X.open_screenshot_folder() end),
+    act('録画フォルダを開く','Open recordings folder',function() X.open_recordings_folder() end)}},
  {j='履歴',e='History',rows={
     ui('履歴を記録','Record local history','history',yn,'yes'),
     uin('保存件数','History limit','history_limit',10,100,10,40),
@@ -144,7 +146,7 @@ cats={
     ui('続きから再生','Resume library media','library_resume',yn,'yes'),
     uin('視聴済み','Completed at (%)','library_completed',80,100,1,95),
     ui('サブフォルダ','Include subfolders','library_recursive',yn,'yes'),
-    uin('索引上限','Library file limit','library_limit',1000,50000,1000,10000),
+    uin('索引上限','Library file limit','library_limit',1000,50000,5000,50000),
     ui('音楽タグ読込','Read music tags','library_read_tags',yn,'yes'),
     ui('ローカルカバー','Local cover art','library_covers',yn,'yes'),
     ui('画像生成','Thumbnail engine','thumbnail_engine',{'Auto','FFmpeg','Bundled mpv'},'Auto'),
@@ -185,7 +187,7 @@ cats={
     act('設定の書出','Export preferences',function() X.transfer('preferences','export') end),
     act('設定の読込','Import preferences',function() X.transfer('preferences','import') end),
     act('統計情報','Playback statistics',function() set_mode(idle() and 'home' or 'clean'); mp.commandv('script-binding','stats/display-stats-toggle') end),
-    act('設定フォルダ','Open config folder',function() local a=package.config:sub(1,1)=='\\' and {'explorer.exe',path('~~/')} or {'xdg-open',path('~~/')};mp.command_native_async({name='subprocess',args=a,playback_only=false},function() end) end)}}
+    act('設定フォルダ','Open config folder',function() local d=path('~~/');local win=package.config:sub(1,1)=='\\';local t=win and d:gsub('/','\\'):gsub('\\+$','') or d;mp.command_native_async({name='subprocess',args=win and {'explorer.exe',t} or {'xdg-open',t},playback_only=false},function() end) end)}}
 }
 
 X.keybind_specs={
