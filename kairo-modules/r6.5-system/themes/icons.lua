@@ -91,7 +91,7 @@ function X.sync_icons(blocked)
             local x,y=math.floor(t.x*sw/W+.5),math.floor(t.y*sh/H+.5)
             local w,h=math.max(1,math.floor(t.size*sw/W+.5)),math.max(1,math.floor(t.size*sh/H+.5))
             local pixels=t.pixels or 128
-            local key=table.concat({t.file,t.offset or 0,x,y,w,h},':')
+            local key=table.concat({t.file,t.offset or 0,x,y,w,h,sw,sh},':')
             if X.icon_shown[id]~=key then
                 local ok,ret=pcall(mp.commandv,'overlay-add',tostring(id),tostring(x),tostring(y),t.file,tostring(t.offset or 0),'bgra',tostring(pixels),tostring(pixels),tostring(pixels*4),tostring(w),tostring(h))
                 if ok and ret then X.icon_shown[id]=key else

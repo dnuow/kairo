@@ -9,8 +9,8 @@ function X.resize_check(sw,sh,now)
         if sw~=X.resize_w or sh~=X.resize_h then
             X.clear_images();X.cancel_drag();hits={};hover_id=nil
             X.resize_w,X.resize_h=sw,sh
-            X.resize_until=now+.06
-            X.active_until=math.max(X.active_until or 0,X.resize_until+.03)
+            X.resize_until=now+.14
+            X.active_until=math.max(X.active_until or 0,X.resize_until+.05)
         end
         dirty=true
     end
