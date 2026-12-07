@@ -29,7 +29,7 @@ if prefs.typography_revision~=4 then if prefs.font_timer=='Arial' then prefs.fon
 prefs.music_layout=nil
 prefs.lastfm_enabled=nil
 if prefs.gradient_revision~=2 then if prefs.gradient_quality=='Balanced' then prefs.gradient_quality='Smooth' end;prefs.gradient_revision=2 end
-icon_themes={'Universal','Classic','Crystal','Nuvola','Noia','Tango','Oxygen'}
+icon_themes={'Universal'}
 theme_names={'Emerald','Silver','Amber','Sakura','Marine','Graphite','Cobalt','Indigo','Amethyst','Burgundy','Copper','Sepia','Olive','Glacier','Teal','Obsidian','Pearl','Rosewood','Custom'}
 prefs._builtin_palettes={
     Cobalt={bg='090F1C',deep='111C2D',panel='1A2A41',edge='466387',line='2E4562',jade='83ACEE',pearl='E7EFFB',mute='A4B6CF',lcd='C4D9FA',ink='13243D',amber='E8C88E',chrome='3F5E87',black='050913'},

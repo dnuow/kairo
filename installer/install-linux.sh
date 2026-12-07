@@ -44,7 +44,7 @@ if [ "$IS_UPDATE" -eq 1 ]; then
     echo "Backed up previous config to $BACKUP_DIR"
 fi
 
-rm -rf "$MPV_DIR/kairo-modules/r6.5-system"
+rm -rf "$MPV_DIR/kairo-modules/r6.5-system" "$MPV_DIR/kairo-modules/r5.8.6-resize/assets/icons" "$MPV_DIR/kairo-modules/r6.2.1-music-refinement/assets/controls"
 
 if [ -f "$SRC_DIR/scripts/kairo.lua" ]; then
     cp -f "$SRC_DIR/scripts/kairo.lua" "$MPV_DIR/scripts/kairo.lua"

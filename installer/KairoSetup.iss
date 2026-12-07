@@ -61,6 +61,8 @@ Name: "defaultvideo"; Description: "Open Windows Default Apps after install to s
 
 [InstallDelete]
 Type: filesandordirs; Name: "{userappdata}\mpv\kairo-modules\r6.5-system"
+Type: filesandordirs; Name: "{userappdata}\mpv\kairo-modules\r5.8.6-resize\assets\icons"
+Type: filesandordirs; Name: "{userappdata}\mpv\kairo-modules\r6.2.1-music-refinement\assets\controls"
 
 [Dirs]
 Name: "{userappdata}\mpv\screenshots"; Flags: uninsneveruninstall

@@ -15,19 +15,11 @@ local function valid_icon_file(file)
     if X.icon_files[file]==nil then local f=utils.file_info(file);X.icon_files[file]=f and f.size==65536 or false end
     return X.icon_files[file] and not X.icon_failed[file]
 end
-function X.matrix_icon_file(theme,name,color,opacity)
-    if theme=='Classic' or theme=='Universal' then return nil end
-    local mapped=({browser='file',online='file',music='audio',guide='help',favorites='bookmark',['bookmark-add']='bookmark'})[name] or name
-    local filename=mapped..'-'..color..'-'..opacity..'.bgra'
-    local bundled=icon_path('~~/kairo-modules/r5.8.6-resize/assets/icons/collections/'..theme..'/'..filename)
-    if valid_icon_file(bundled) then return bundled end
+function X.matrix_icon_file()
+    return nil
 end
-function X.icon_collection_available(theme,color,opacity)
-    if theme=='Classic' or theme=='Universal' then return true end
-    for _,name in ipairs({'file','history','playlist','chapter','sub','audio','settings','help','exit','library','bookmark'}) do
-        if not X.matrix_icon_file(theme,name,color,opacity) then return false end
-    end
-    return true
+function X.icon_collection_available(theme)
+    return theme=='Universal'
 end
 local tiles={library=0,bookmark=1,file=2,history=3,playlist=4,chapter=5,sub=6,audio=7,settings=8,help=9,exit=10,play=11,pause=12,close=13,prev=14,next=15,ff=16,rew=17,fullscreen=18,windowed=19,info=20,browser=21,online=22,music=23,guide=24,favorites=25,['bookmark-add']=26}
 local control_tiles={['repeat']=0,['repeat-one']=1,shuffle=2,['favorite-off']=3,['favorite-on']=4}
@@ -65,14 +57,7 @@ local function metal_icon(name,x,y,size,foreground)
     return true
 end
 function icon(x,y,k,c,bg)
-    if prefs.icon_style=='Universal' then return metal_icon(k,x,y,clamp(tonumber(prefs.icon_size) or 40,24,44),c) end
-    if prefs.icon_style~='Classic' then
-        local color=prefs.icon_color=='Monochrome' and 'Monochrome' or 'Original'
-        local opacity=clamp(math.floor((tonumber(prefs.icon_opacity) or 100)/10+.5)*10,50,100)
-        local size=clamp(tonumber(prefs.icon_size) or 40,24,44)
-        local file=X.matrix_icon_file(prefs.icon_style,k,color,opacity)
-        if file then X.icons[#X.icons+1]={file=file,x=x-size/2,y=y+shift-size/2,size=size};return end
-    end
+    if metal_icon(k,x,y,clamp(tonumber(prefs.icon_size) or 40,24,44),c) then return end
     local function r(dx,dy,w,h,col) rect(x+dx,y+dy,w,h,col or c) end
     if k=='browser' or k=='online' then k='file' elseif k=='music' then k='audio' elseif k=='guide' then k='help' elseif k=='favorites' then k='bookmark' end
     if k=='library' then r(-15,-11,9,23);r(-4,-11,9,23);r(7,-11,7,23)
@@ -93,31 +78,7 @@ function X.ui_icon(name,x,y,size,active,foreground)
     local key=name:gsub('^transport%-','')
     key=aliases[key] or key
     if key=='repeat_one' then key='repeat-one' end
-    if prefs.icon_style=='Universal' then
-        return metal_icon(key,x,y,size,foreground or (active and C.ink or C.pearl))
-    end
-    local control=({repeat_one='repeat-one',['repeat-one']='repeat-one',['repeat']='repeat',shuffle='shuffle'})[key]
-    if control then
-        local fg=foreground or C.pearl;local tone=X.legible(fg)=='000000' and 'light' or 'dark'
-        local opacity=clamp(math.floor((tonumber(prefs.icon_opacity) or 100)/10+.5)*10,50,100)
-        local file=icon_path('~~/kairo-modules/r6.2.1-music-refinement/assets/controls/'..control..'-'..tone..'-'..opacity..'.bgra')
-        if valid_icon_file(file) then X.icons[#X.icons+1]={file=file,x=x-size/2,y=y+shift-size/2,size=size,pixels=128};return true end
-    end
-    if key=='favorite-on' or key=='favorite-off' then
-        return metal_icon(key,x,y,size,foreground or (active and C.ink or C.pearl))
-    end
-    if prefs.icon_style~='Classic' then
-        local file=X.matrix_icon_file(prefs.icon_style,key,prefs.icon_color,clamp(math.floor((tonumber(prefs.icon_opacity) or 100)/10+.5)*10,50,100))
-        if not file then return false end
-        X.icons[#X.icons+1]={file=file,x=x-size/2,y=y+shift-size/2,size=size}
-        return true
-    end
-    local file=icon_path('~~/kairo-modules/r5.8.6-resize/assets/icons/'..name..(active and '-focus' or '')..'.bgra')
-    if X.icon_files[file]==nil then local f=utils.file_info(file);X.icon_files[file]=f and f.size==65536 or false end
-    if X.icon_files[file] and not X.icon_failed[file] then
-        X.icons[#X.icons+1]={file=file,x=x-size/2,y=y+shift-size/2,size=size};return true
-    end
-    return false
+    return metal_icon(key,x,y,size,foreground or (active and C.ink or C.pearl))
 end
 function X.sync_icons(blocked)
     if #X.icons==0 and not next(X.icon_shown) then return end

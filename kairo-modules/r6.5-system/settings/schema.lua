@@ -92,7 +92,6 @@ cats={
     uin('UI倍率','Interface scale (%)','ui_scale',80,120,5,100),
     act('カスタム配色','Color presets',function() set_mode('palette-presets') end),
     ui('配色','Color theme','color_theme',theme_names,'Emerald'),
-    ui('アイコンテーマ','Icon theme','icon_style',icon_themes,'Universal'),
     uin('アイコンサイズ','Icon size','icon_size',24,44,2,40),
     ui('アイコン配色','Icon coloration','icon_color',{'Original','Monochrome'},'Original'),
     uin('アイコン不透明度','Icon opacity (%)','icon_opacity',50,100,10,100),
@@ -297,7 +296,7 @@ arrange('Audio',{'Volume','Mute','Audio device','Channels','Audio tracks','Audio
 arrange('Subtitles',{'Visible','Language preference','Subtitle tracks','External subtitle autoload','Load subtitle file','Font','Font size','Subtitle scale','Outline','Shadow','ASS style override','Position (%)','Bottom margin','Subtitle delay (s)'})
 arrange('Playback',{'Speed','Seek step (s)','Volume step','Seek while dragging','Timeline previews','Preview interval (s)','Chapter markers','Bookmark markers','Loop file','Loop playlist','Keep open','Save position','Resume from history','Close media destination','Queue on close media','Playlist','Close media'})
 arrange('Interface',{'Interface language','Interface refresh rate','Animation (ms)','Reduce idle UI work','Header clock','24-hour clock','Show clock seconds','Hover controls','Auto-hide controls','Hide delay (ms)','Panel placement','Panel opacity (%)','Panel height (%)','Navigation sounds','Sound style','UI sound volume (%)','Always on top','Window border','Fullscreen'})
-arrange('Appearance',{'Color theme','Color presets','Surface material','Bevel intensity (%)','Gradient quality','Icon theme','Icon size','Icon coloration','Icon opacity (%)','Interface scale (%)','Density','Motion style','Timer visibility','Timer style','Live theme preview'})
+arrange('Appearance',{'Color theme','Color presets','Surface material','Bevel intensity (%)','Gradient quality','Icon size','Icon coloration','Icon opacity (%)','Interface scale (%)','Density','Motion style','Timer visibility','Timer style','Live theme preview'})
 arrange('Library',{'Default view','Music browsing','Library layout','Preview size','Sort order','Media filter','Media library','Add library folder','Manage library','Rescan library','Track library progress','Resume library media','Completed at (%)','Include subfolders','Library file limit','Read music tags','Local cover art','Thumbnail engine','Preview cache limit (MB)','Preview maximum age (days)','Manage preview cache','Export library','Import library'})
 arrange('History',{'Record local history','History limit','Recent media','Clear history','Thumbnails','Thumbnail position (%)','Clear thumbnail cache'})
 local order={'Playback','Video','Audio','Subtitles','Music','Library','History','Interface','Appearance','Typography','OSD','Keybinds','Capture','Integrations','System'}
