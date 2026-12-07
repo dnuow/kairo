@@ -1,36 +1,42 @@
 local function open_dialog(kind)
-    local sub,url=kind=='sub',kind=='url'
+    local sub,aud,url=kind=='sub',kind=='audio',kind=='url'
     if url then return table.concat({
         'Add-Type -AssemblyName Microsoft.VisualBasic',
         '[Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false)',
         "[Console]::WriteLine([Microsoft.VisualBasic.Interaction]::InputBox("..X.psquote(X.ui_text('URL (requires yt-dlp for supported streaming sites)'))..","..X.psquote(X.ui_text('KAIRO / Open URL'))..",''))"
     },'\n'),sub,url end
-    local filter=sub and 'Subtitle files|*.ass;*.srt;*.vtt;*.ssa;*.sub;*.sup;*.idx;*.lrc;*.ttml|All files|*.*' or 'Media files|*.mkv;*.mp4;*.webm;*.avi;*.mov;*.m4v;*.ts;*.m2ts;*.mpg;*.mpeg;*.wmv;*.flv;*.ogv;*.mp3;*.flac;*.wav;*.m4a;*.ogg;*.opus;*.aac;*.wma;*.aiff;*.alac|All files|*.*'
-    return X.dialog_script(sub and 'KAIRO / Open subtitle' or 'KAIRO / Open file',filter,false),sub,url
+    local filter=sub and 'Subtitle files|*.ass;*.srt;*.vtt;*.ssa;*.sub;*.sup;*.idx;*.lrc;*.ttml|All files|*.*' or (aud and 'Audio files|*.mp3;*.flac;*.wav;*.m4a;*.ogg;*.opus;*.aac;*.ac3;*.dts;*.eac3;*.mka;*.wma;*.aiff;*.alac|All files|*.*' or 'Media files|*.mkv;*.mp4;*.webm;*.avi;*.mov;*.m4v;*.ts;*.m2ts;*.mpg;*.mpeg;*.wmv;*.flv;*.ogv;*.mp3;*.flac;*.wav;*.m4a;*.ogg;*.opus;*.aac;*.wma;*.aiff;*.alac|All files|*.*')
+    local title=sub and 'KAIRO / Open subtitle' or (aud and 'KAIRO / Open audio track' or 'KAIRO / Open file')
+    return X.dialog_script(title,filter,false),sub,url
 end
 local is_windows=package.config:sub(1,1)=='\\'
 dialog=false
 open_media=function(kind)
     if kind=='url' and X.online_prompt then X.online_prompt(false);return end
     if dialog or X.dialog then toast('Another dialog is already open');return end
-    local sub=kind=='sub'
+    local sub,aud=kind=='sub',kind=='audio'
+    if (sub or aud) and idle() then toast(aud and 'Open media before adding an audio track' or 'Open media before adding a subtitle');return end
+    local function apply_selected(p)
+        if not p or p=='' then return end
+        if sub then local loaded=mp.commandv('sub-add',p,'select');if loaded then mp.set_property('sub-visibility','yes') end
+        elseif aud then mp.commandv('audio-add',p,'select')
+        else X.return_library=false;update_current();save_history();pending=nil;mp.commandv('loadfile',p,'replace') end
+    end
     if not is_windows then
         dialog=true
-        X.file_dialog(sub and 'KAIRO / Open subtitle' or 'KAIRO / Open file','',false,function(p)
+        local title=sub and 'KAIRO / Open subtitle' or (aud and 'KAIRO / Open audio track' or 'KAIRO / Open file')
+        X.file_dialog(title,'',false,function(p)
             dialog=false
-            if p and p~='' then
-                if sub then local loaded=mp.commandv('sub-add',p,'select');if loaded then mp.set_property('sub-visibility','yes') end
-                else X.return_library=false;update_current();save_history();pending=nil;mp.commandv('loadfile',p,'replace') end
-            end
+            apply_selected(p)
             dirty=true
         end)
         return
     end
     dialog=true;X.dialog=true
-    local ps,_,url=open_dialog(kind)
+    local ps=open_dialog(kind)
     mp.command_native_async({name='subprocess',args={'powershell.exe','-NoProfile','-STA','-Command',ps},playback_only=false,capture_stdout=true,capture_stderr=true},function(ok,res)
         dialog=false;X.dialog=false;local success=ok and res and res.status==0;local p=success and res.stdout or ''; p=p:gsub('[\r\n]+$','')
-        if p~='' then if sub then local loaded=mp.commandv('sub-add',p,'select');if loaded then mp.set_property('sub-visibility','yes') end else X.return_library=false;update_current(); save_history(); pending=nil; mp.commandv('loadfile',p,'replace') end
+        if p~='' then apply_selected(p)
         elseif not success then mp.msg.error('Open media dialog failed: '..tostring(res and (res.stderr or res.error_string) or 'subprocess unavailable'));toast('File dialog could not be opened') end
         dirty=true
     end)

@@ -77,6 +77,21 @@ function X.record_toggle()
     if X.recording then X.record_stop(false) else X.record_start() end
 end
 
+function X.ab_loop_toggle()
+    if idle() then toast(label('ループするメディアがありません','No active media'));return end
+    mp.commandv('ab-loop')
+    local a=mp.get_property_native('ab-loop-a')
+    local b=mp.get_property_native('ab-loop-b')
+    if type(a)=='number' and type(b)=='number' then
+        toast(label('A-B ループ: '..clock(a)..' – '..clock(b),'A-B loop: '..clock(a)..' – '..clock(b)))
+    elseif type(a)=='number' then
+        toast(label('A-B ループ: A = '..clock(a),'A-B loop: A set at '..clock(a)))
+    else
+        toast(label('A-B ループを解除しました','A-B loop cleared'))
+    end
+    dirty=true
+end
+
 function X.draw_recording_badge(now)
     local r=X.recording
     if not r or (mode~='clean' and mode~='panel') then return end

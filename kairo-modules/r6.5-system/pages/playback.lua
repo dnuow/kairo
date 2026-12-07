@@ -133,6 +133,19 @@ draw_panel=function()
         for _,c in ipairs(mp.get_property_native('chapter-list') or {}) do rect(tx+2+(tw-5)*clamp((c.time or 0)/duration,0,1),sy+2,1,5,C.mute) end
     end
     if prefs.timeline_bookmarks~='no' and duration>0 then for _,b in ipairs(X.bookmark_markers()) do rect(tx+2+(tw-5)*clamp(b.time/duration,0,1),sy+2,2,5,C.amber) end end
+    if duration>0 then
+        local la=mp.get_property_native('ab-loop-a')
+        local lb=mp.get_property_native('ab-loop-b')
+        if type(la)=='number' then
+            local ax=tx+2+(tw-4)*clamp(la/duration,0,1)
+            if type(lb)=='number' and lb>la then
+                local bx=tx+2+(tw-4)*clamp(lb/duration,0,1)
+                rect(ax,sy+1,math.max(2,bx-ax),7,C.jade,'44')
+                rect(bx,sy-2,2,13,C.jade)
+            end
+            rect(ax,sy-2,2,13,C.jade)
+        end
+    end
     X.track_thumb(tx,sy,tw,9,progress)
     X.seek_geometry={x=tx,w=tw,y=sy,duration=duration}
     hit('seek',tx-5,sy-10,tw+10,26,function(x) X.seek_at(x,true) end)

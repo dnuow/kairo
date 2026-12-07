@@ -24,6 +24,7 @@ cats={
     num('彩度','Saturation','saturation',-100,100,5,0,false),
     num('ガンマ','Gamma','gamma',-100,100,5,0,false),
     opt('画面比率','Aspect ratio','video-aspect-override',{'-1','4:3','16:9','2.35:1'},'-1',false),
+    opt('回転','Rotation','video-rotate',{'0','90','180','270'},'0',false),
     num('拡大率','Zoom','video-zoom',-1,2,.1,0,false)}},
  {j='音声',e='Audio',rows={
     ui('音量正規化','Volume normalization','normalization',{'Off','Track tags','Album tags','Dynamic'},'Off'),
@@ -33,7 +34,9 @@ cats={
     opt('音程補正','Pitch correction','audio-pitch-correction',yn,'yes'),
     opt('出力チャンネル','Channels','audio-channels',{'auto-safe','stereo','5.1','7.1'},'auto-safe'),
     num('音声同期','Audio delay (s)','audio-delay',-5,5,.05,0,false),
+    opt('言語優先','Audio language preference','alang',nil,'jpn,eng'),
     act('音声トラック','Audio tracks',function() set_mode('audio') end),
+    act('外部音声','Load audio file',function() open_media('audio') end),
     act('出力機器','Audio device',function() set_mode('devices') end)}},
  {j='字幕',e='Subtitles',rows={
     opt('字幕表示','Visible','sub-visibility',yn,'yes',false),
@@ -49,6 +52,7 @@ cats={
     opt('言語優先','Language preference','slang',nil,'jpn,eng'),
     opt('自動読込','External subtitle autoload','sub-auto',{'no','exact','fuzzy','all'},'exact'),
     act('字幕トラック','Subtitle tracks',function() set_mode('subtitles') end),
+    act('副字幕トラック','Secondary subtitles',function() set_mode('secondary') end),
     act('外部字幕','Load subtitle file',function() open_media('sub') end)}},
  {j='再生',e='Playback',rows={
     num('再生速度','Speed','speed',.25,3,.05,1,false),
@@ -215,6 +219,7 @@ X.keybind_specs={
  {'Fullscreen','全画面','F11 / F','fullscreen','Toggle fullscreen.'},
  {'Screenshot','画面保存','F12 / S','capture','Capture the current media.'},
  {'Record clip','録画開始／停止','Ctrl+R','record-clip','Start or stop lossless recording of the active media or stream.'},
+ {'A-B loop','A-B ループ','L','ab-loop','Set start/end loop points or clear the active A-B loop.'},
  {'Setting information','設定情報','F4','setting-information','Read details about the selected setting.'},
  {'Reset category','カテゴリ初期化','Ctrl+Shift+R','reset-category','Restore the active category after confirmation.'},
  {'Clear media filter','検索解除','Ctrl+Shift+F','clear-search','Clear the media search filter.'},
@@ -285,9 +290,9 @@ for _,r in ipairs(music) do organized[#organized+1]=r end;byname.Music.rows=orga
 local function arrange(name,names)
     local rows=byname[name].rows;local out={};for _,n in ipairs(names) do local r=take(rows,n);if r then out[#out+1]=r end end;for _,r in ipairs(rows) do out[#out+1]=r end;byname[name].rows=out
 end
-arrange('Video',{'Video profiles','Shader manager','Hardware decoding','Upscaling','Downscaling','Chroma scaling','Debanding','Deinterlace','Video sync','Interpolation','Aspect ratio','Zoom','Brightness','Contrast','Saturation','Gamma'})
-arrange('Audio',{'Volume','Mute','Audio device','Channels','Audio tracks','Audio delay (s)','Pitch correction','Volume normalization','Ten-band equalizer','EQ preamp (dB)','EQ automatic headroom'})
-arrange('Subtitles',{'Visible','Language preference','Subtitle tracks','External subtitle autoload','Load subtitle file','Font','Font size','Subtitle scale','Outline','Shadow','ASS style override','Position (%)','Bottom margin','Subtitle delay (s)'})
+arrange('Video',{'Video profiles','Shader manager','Hardware decoding','Upscaling','Downscaling','Chroma scaling','Debanding','Deinterlace','Video sync','Interpolation','Aspect ratio','Rotation','Zoom','Brightness','Contrast','Saturation','Gamma'})
+arrange('Audio',{'Volume','Mute','Audio device','Channels','Audio language preference','Audio tracks','Load audio file','Audio delay (s)','Pitch correction','Volume normalization','Ten-band equalizer','EQ preamp (dB)','EQ automatic headroom'})
+arrange('Subtitles',{'Visible','Language preference','Subtitle tracks','Secondary subtitles','External subtitle autoload','Load subtitle file','Font','Font size','Subtitle scale','Outline','Shadow','ASS style override','Position (%)','Bottom margin','Subtitle delay (s)'})
 arrange('Playback',{'Speed','Seek step (s)','Volume step','Seek while dragging','Timeline previews','Preview interval (s)','Chapter markers','Bookmark markers','Loop file','Loop playlist','Keep open','Save position','Resume from history','Close media destination','Queue on close media'})
 arrange('Interface',{'Interface language','Interface refresh rate','Animation (ms)','Reduce idle UI work','Header clock','24-hour clock','Show clock seconds','Hover controls','Auto-hide controls','Hide delay (ms)','Panel placement','Panel opacity (%)','Panel height (%)','Navigation sounds','Sound style','UI sound volume (%)','Always on top','Window border','Fullscreen'})
 arrange('Appearance',{'Color theme','Color presets','Surface material','Bevel intensity (%)','Gradient quality','Icon size','Icon coloration','Icon opacity (%)','Interface scale (%)','Density','Motion style','Timer visibility','Timer style','Live theme preview'})
@@ -299,6 +304,7 @@ for _,cat in ipairs(cats) do if byname[cat.e] then sorted[#sorted+1]=cat end end
 X.setting_specs={};for _,cat in ipairs(cats) do for _,r in ipairs(cat.rows) do if r.k then X.setting_specs[r.k]=r end end end
 for k,r in pairs(X.setting_specs) do local v=(r.ui and release_ui_defaults or release_option_defaults)[k];if v~=nil then r.default=v end end
 X.setting_specs.slang.language_priority=true
+X.setting_specs.alang.language_priority=true
 function X.language_priority_parse(value)
     if type(value)~='string' or #value>512 then return nil end
     local list,seen={},{}
