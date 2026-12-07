@@ -126,7 +126,7 @@ function X.scan(only_root)
     if #target_roots==0 then toast('Root is not configured');return end
     X.scan_busy=true;X.scan_stage='files';X.scan_problem=nil;X.scan_discovered=0;X.invalidate()
     toast(only_root and 'Rescanning selected root' or 'Discovering media files')
-    local cap=clamp(tonumber(prefs.library_limit) or 50000,100,50000)
+    local cap=clamp(tonumber(prefs.library_limit) or 50000,100,100000)
     local recursive=prefs.library_recursive=='yes'
     local sep=package.config:sub(1,1)
     local queue,qhead={},1

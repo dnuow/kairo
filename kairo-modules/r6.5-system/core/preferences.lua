@@ -27,7 +27,7 @@ end
 clean_appearance_preferences(prefs)
 if prefs.typography_revision~=4 then if prefs.font_timer=='Arial' then prefs.font_timer='D-DIN' end;prefs.typography_revision=4 end
 prefs.music_layout=nil
-prefs.lastfm_enabled=nil
+if prefs.library_limit_revision~=2 then if tonumber(prefs.library_limit)==10000 then prefs.library_limit=50000 end;prefs.library_limit_revision=2 end
 if prefs.gradient_revision~=2 then if prefs.gradient_quality=='Balanced' then prefs.gradient_quality='Smooth' end;prefs.gradient_revision=2 end
 icon_themes={'Universal'}
 theme_names={'Emerald','Silver','Amber','Sakura','Marine','Graphite','Cobalt','Indigo','Amethyst','Burgundy','Copper','Sepia','Olive','Glacier','Teal','Obsidian','Pearl','Rosewood','Custom'}

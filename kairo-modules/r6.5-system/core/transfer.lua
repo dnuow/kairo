@@ -62,7 +62,7 @@ end
 function X.library_data(data)
     if type(data)~='table' or data.kind and data.kind~='kairo-library' then return nil,'Invalid library export' end
     data=data.library or data
-    if type(data.roots)~='table' or type(data.files)~='table' or #data.files>50000 or #data.roots>500 then return nil,'Invalid library index' end
+    if type(data.roots)~='table' or type(data.files)~='table' or #data.files>100000 or #data.roots>500 then return nil,'Invalid library index' end
     local result={roots={},files={},added={},overrides={},artwork={},media={},favorites={},favorite_paths={},favorite_metadata={},progress={}}
     local function number(v) local n=tonumber(v);return n and n==n and n>=0 and n<1000000000000 and n or 0 end
     for _,k in ipairs({'roots','files'}) do

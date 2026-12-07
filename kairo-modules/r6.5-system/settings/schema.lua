@@ -146,7 +146,7 @@ cats={
     ui('続きから再生','Resume library media','library_resume',yn,'yes'),
     uin('視聴済み','Completed at (%)','library_completed',80,100,1,95),
     ui('サブフォルダ','Include subfolders','library_recursive',yn,'yes'),
-    uin('索引上限','Library file limit','library_limit',1000,50000,5000,50000),
+    uin('索引上限','Library file limit','library_limit',1000,100000,5000,50000),
     ui('音楽タグ読込','Read music tags','library_read_tags',yn,'yes'),
     ui('ローカルカバー','Local cover art','library_covers',yn,'yes'),
     ui('画像生成','Thumbnail engine','thumbnail_engine',{'Auto','FFmpeg','Bundled mpv'},'Auto'),
