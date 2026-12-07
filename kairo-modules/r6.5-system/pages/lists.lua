@@ -282,18 +282,19 @@ function draw_list()
             rect(bx_tag,by_tag,badge_w,20,C.deep);rect(bx_tag,by_tag,badge_w,1,C.line)
             txt(bx_tag+badge_w/2,by_tag+10,v.value:upper(),9,C.jade,5,NUM,nil,true,true)
         else
-            local vx_val=mode=='history' and (x+w-52) or (x+w-22)
+            local rm_on=mode=='history' and X.history_remove_mode
+            local vx_val=rm_on and (x+w-52) or (x+w-22)
             txt(vx_val,by+10,v.value or '',11,fg,9,NUM,{vx_val-134,by,vx_val+6,by+30})
         end
         if v.font_sample then txt(x+w-20,by+ch/2,'0123 / 再生',13,fg,6,'KAIRO_SPECIMEN:'..v.font_sample,{x+w-153,by,x+w-16,by+ch},false,true) end
-        if mode=='history' and v.progress then X.recent_progress(x+w-178,by+ch-11,126,v.progress) elseif v.progress then rect(x+w-148,by+ch-9,126,3,C.line);rect(x+w-148,by+ch-9,126*v.progress,3,C.jade) end
+        if mode=='history' and v.progress then X.recent_progress(X.history_remove_mode and (x+w-178) or (x+w-148),by+ch-11,126,v.progress) elseif v.progress then rect(x+w-148,by+ch-9,126,3,C.line);rect(x+w-148,by+ch-9,126*v.progress,3,C.jade) end
         if mode=='history' and v.history_item then
-            local rx_del=x+w-42;local ry_del=by+math.floor((ch-24)/2)
-            local dhot=hover_id=='hdel'..i
-            local dfg=X.key_face(rx_del,ry_del,24,24,(dhot or X.history_remove_mode) and .85 or 0)
-            txt(rx_del+12,ry_del+12,'×',13,(dhot or X.history_remove_mode) and C.amber or dfg,5,EN,nil,false,true)
-            hit('hdel'..i,rx_del,ry_del,24,24,function() X.history_remove(v.history_item) end)
-            hit('row'..i,x+12,by,w-60,ch,function() sel=i;if X.history_remove_mode then X.history_remove(v.history_item) else v.fn() end end,i)
+            if X.history_remove_mode then
+                local rx_del=x+w-42;local ry_del=by+math.floor((ch-24)/2)
+                X.key_face(rx_del,ry_del,24,24,hot and .92 or .55)
+                txt(rx_del+12,ry_del+12,'×',13,C.amber,5,EN,nil,false,true)
+            end
+            hit('row'..i,x+12,by,w-24,ch,function() sel=i;if X.history_remove_mode then X.history_remove(v.history_item) else v.fn() end end,i)
         else
             hit('row'..i,x+12,by,w-24,ch,function() sel=i;v.fn() end,i)
         end
