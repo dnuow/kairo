@@ -274,7 +274,7 @@ local integration_rows={
     text_setting('動画の状態','Video presence state','discord_video_state','Watching video'),
     text_setting('動画の代替画像','Video fallback artwork','discord_video_image',''),
     ui('公開画像の使用','Discord public artwork','discord_artwork',yn,'yes'),
-    ui('LRCLIB 歌詞','LRCLIB lyrics','lrclib_enabled',yn,'no'),
+    ui('LRCLIB 歌詞','LRCLIB lyrics','lrclib_enabled',yn,'yes'),
     act('配信画質','Streaming quality',function() set_mode('online-format') end,function() return X.online_format_label and X.online_format_label() or '' end),
     act('yt-dlp 状態','yt-dlp status',function() X.online_check() end,function() return X.online and X.online.status or X.language_text('未確認','Not checked') end)
 }
