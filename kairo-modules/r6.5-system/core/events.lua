@@ -1,8 +1,10 @@
 function X.toggle_fullscreen()
     local now=mp.get_time()
+    local cw,ch=mp.get_osd_size()
     X.clear_images()
-    X.resize_until=math.max(X.resize_until or 0,now+.28)
-    X.active_until=math.max(X.active_until or 0,X.resize_until+.05)
+    X.fs_pending={w=cw or X.osd_w,h=ch or X.osd_h,until_t=now+.6}
+    X.resize_until=math.max(X.resize_until or 0,now+.22)
+    X.active_until=math.max(X.active_until or 0,now+.65)
     dirty=true
     if X.wake then X.wake('resize') end
     mp.add_timeout(.025,function()

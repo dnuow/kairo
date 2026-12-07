@@ -73,8 +73,17 @@ render=function(now,sw,sh)
     local start=p and mp.get_time()
     if not sw then sw,sh=mp.get_osd_size() end
     if not X.resize_check(sw,sh,now) or not layout(sw,sh) then return end
-    local resizing=X.resize_until~=nil and now<X.resize_until
-    if X.resize_until and not resizing then X.resize_until=nil;X.resize_w,X.resize_h=nil,nil end
+    if X.fs_pending then
+        if now>=X.fs_pending.until_t then
+            X.fs_pending=nil
+        elseif sw~=X.fs_pending.w or sh~=X.fs_pending.h then
+            X.fs_pending=nil
+            X.resize_until=now+.06
+            X.active_until=math.max(X.active_until or 0,X.resize_until+.04)
+        end
+    end
+    local resizing=(X.fs_pending~=nil) or (X.resize_until~=nil and now<X.resize_until)
+    if X.resize_until and now>=X.resize_until then X.resize_until=nil;X.resize_w,X.resize_h=nil,nil end
     local is_idle=idle()
     sync_theme_bg()
     layers={};hits={};X.scrollbars={};X.thumbs={};X.icons={};active_animation=false;X.anim_seen={}
