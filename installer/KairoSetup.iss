@@ -36,7 +36,7 @@ Name: "installfonts"; Description: "Install bundled KAIRO studio typefaces (for 
 Name: "keepconf"; Description: "Keep existing mpv.conf and input.conf (recommended when updating)"; Flags: unchecked
 Name: "desktopicon"; Description: "Create a Desktop shortcut"
 Name: "startmenuicon"; Description: "Create a Start Menu shortcut"
-Name: "defaultvideo"; Description: "Open Windows Default Apps after install to set KAIRO as default video player"; Flags: unchecked
+Name: "defaultvideo"; Description: "Open Windows Default Apps after install to set KAIRO as default video/music player"; Flags: unchecked
 
 [InstallDelete]
 Type: filesandordirs; Name: "{userappdata}\mpv\kairo-modules\r6.5-system"
@@ -102,6 +102,13 @@ Root: HKCU; Subkey: "Software\Classes\KAIRO.Video\Application"; ValueType: strin
 Root: HKCU; Subkey: "Software\Classes\KAIRO.Video\Application"; ValueType: string; ValueName: "ApplicationIcon"; ValueData: "{userappdata}\mpv\kairo.ico,0"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\KAIRO.Video\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{userappdata}\mpv\kairo.ico,0"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\KAIRO.Video\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\bin\mpv.exe"" -- ""%1"""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\KAIRO.Audio"; ValueType: string; ValueName: ""; ValueData: "KAIRO Audio File"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\KAIRO.Audio"; ValueType: string; ValueName: "FriendlyTypeName"; ValueData: "KAIRO Audio File"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\KAIRO.Audio\Application"; ValueType: string; ValueName: "ApplicationName"; ValueData: "KAIRO Media Player"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\KAIRO.Audio\Application"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Lightweight studio media player for mpv"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\KAIRO.Audio\Application"; ValueType: string; ValueName: "ApplicationIcon"; ValueData: "{userappdata}\mpv\kairo.ico,0"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\KAIRO.Audio\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{userappdata}\mpv\kairo.ico,0"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\KAIRO.Audio\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\bin\mpv.exe"" -- ""%1"""; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\Applications\mpv.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "KAIRO Media Player"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\Applications\mpv.exe\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{userappdata}\mpv\kairo.ico,0"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\Applications\mpv.exe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\bin\mpv.exe"" -- ""%1"""; Flags: uninsdeletekey
@@ -135,6 +142,26 @@ Root: HKCU; Subkey: "Software\Classes\.vob\OpenWithProgids"; ValueType: string; 
 Root: HKCU; Subkey: "Software\Classes\.webm\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Video"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKCU; Subkey: "Software\Classes\.wm\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Video"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKCU; Subkey: "Software\Classes\.wmv\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Video"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.aac\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.ac3\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.aif\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.aifc\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.aiff\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.alac\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.ape\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.flac\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.m4a\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.m4b\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.mka\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.mp2\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.mp3\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.mpa\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.oga\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.ogg\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.opus\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.wav\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.weba\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Audio"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.wma\OpenWithProgids"; ValueType: string; ValueName: "KAIRO.Audio"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "KAIRO Media Player"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Lightweight studio media player for mpv"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities"; ValueType: string; ValueName: "ApplicationIcon"; ValueData: "{userappdata}\mpv\kairo.ico,0"; Flags: uninsdeletekey
@@ -168,6 +195,26 @@ Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\File
 Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\FileAssociations"; ValueType: string; ValueName: ".webm"; ValueData: "KAIRO.Video"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\FileAssociations"; ValueType: string; ValueName: ".wm"; ValueData: "KAIRO.Video"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\FileAssociations"; ValueType: string; ValueName: ".wmv"; ValueData: "KAIRO.Video"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\FileAssociations"; ValueType: string; ValueName: ".aac"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\FileAssociations"; ValueType: string; ValueName: ".ac3"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\FileAssociations"; ValueType: string; ValueName: ".aif"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\FileAssociations"; ValueType: string; ValueName: ".aifc"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\FileAssociations"; ValueType: string; ValueName: ".aiff"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\FileAssociations"; ValueType: string; ValueName: ".alac"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\FileAssociations"; ValueType: string; ValueName: ".ape"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\FileAssociations"; ValueType: string; ValueName: ".flac"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\FileAssociations"; ValueType: string; ValueName: ".m4a"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\FileAssociations"; ValueType: string; ValueName: ".m4b"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mka"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mp2"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mp3"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mpa"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\FileAssociations"; ValueType: string; ValueName: ".oga"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\FileAssociations"; ValueType: string; ValueName: ".ogg"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\FileAssociations"; ValueType: string; ValueName: ".opus"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\FileAssociations"; ValueType: string; ValueName: ".wav"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\FileAssociations"; ValueType: string; ValueName: ".weba"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\FileAssociations"; ValueType: string; ValueName: ".wma"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\MIMEAssociations"; ValueType: string; ValueName: "video/3gpp"; ValueData: "KAIRO.Video"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\MIMEAssociations"; ValueType: string; ValueName: "video/3gpp2"; ValueData: "KAIRO.Video"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\MIMEAssociations"; ValueType: string; ValueName: "video/avi"; ValueData: "KAIRO.Video"; Flags: uninsdeletekey
@@ -183,6 +230,21 @@ Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\MIME
 Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\MIMEAssociations"; ValueType: string; ValueName: "video/x-ms-wm"; ValueData: "KAIRO.Video"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\MIMEAssociations"; ValueType: string; ValueName: "video/x-ms-wmv"; ValueData: "KAIRO.Video"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\MIMEAssociations"; ValueType: string; ValueName: "video/x-msvideo"; ValueData: "KAIRO.Video"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\MIMEAssociations"; ValueType: string; ValueName: "audio/aac"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\MIMEAssociations"; ValueType: string; ValueName: "audio/aiff"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\MIMEAssociations"; ValueType: string; ValueName: "audio/flac"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\MIMEAssociations"; ValueType: string; ValueName: "audio/mp3"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\MIMEAssociations"; ValueType: string; ValueName: "audio/mp4"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\MIMEAssociations"; ValueType: string; ValueName: "audio/mpeg"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\MIMEAssociations"; ValueType: string; ValueName: "audio/ogg"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\MIMEAssociations"; ValueType: string; ValueName: "audio/opus"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\MIMEAssociations"; ValueType: string; ValueName: "audio/wav"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\MIMEAssociations"; ValueType: string; ValueName: "audio/webm"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\MIMEAssociations"; ValueType: string; ValueName: "audio/x-aiff"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\MIMEAssociations"; ValueType: string; ValueName: "audio/x-flac"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\MIMEAssociations"; ValueType: string; ValueName: "audio/x-matroska"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\MIMEAssociations"; ValueType: string; ValueName: "audio/x-ms-wma"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\Media\KAIRO Media Player\Capabilities\MIMEAssociations"; ValueType: string; ValueName: "audio/x-wav"; ValueData: "KAIRO.Audio"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "KAIRO Media Player"; ValueData: "Software\Clients\Media\KAIRO Media Player\Capabilities"; Flags: uninsdeletevalue
 
 [Run]

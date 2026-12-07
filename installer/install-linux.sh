@@ -3,9 +3,12 @@ set -euo pipefail
 
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SET_DEFAULT_VIDEO=0
+SET_DEFAULT_AUDIO=0
 for arg in "$@"; do
     case "$arg" in
         --default-video) SET_DEFAULT_VIDEO=1 ;;
+        --default-audio) SET_DEFAULT_AUDIO=1 ;;
+        --default-media) SET_DEFAULT_VIDEO=1; SET_DEFAULT_AUDIO=1 ;;
     esac
 done
 MPV_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/mpv"
@@ -111,7 +114,7 @@ Exec=$MPV_BIN --player-operation-mode=pseudo-gui -- %U
 Icon=kairo
 Terminal=false
 Categories=AudioVideo;Audio;Video;Player;TV;
-MimeType=video/mp4;video/x-matroska;video/webm;video/x-msvideo;video/quicktime;video/mpeg;video/ogg;video/mp2t;video/x-flv;video/x-ms-wmv;video/3gpp;audio/flac;audio/mpeg;audio/ogg;
+MimeType=video/mp4;video/x-matroska;video/webm;video/x-msvideo;video/quicktime;video/mpeg;video/ogg;video/mp2t;video/x-flv;video/x-ms-wmv;video/3gpp;audio/aac;audio/aiff;audio/flac;audio/mp4;audio/mpeg;audio/ogg;audio/opus;audio/wav;audio/webm;audio/x-flac;audio/x-matroska;audio/x-ms-wma;audio/x-wav;
 EOF
 
 if command -v update-desktop-database >/dev/null 2>&1; then
@@ -125,10 +128,26 @@ if [ "$SET_DEFAULT_VIDEO" -eq 0 ] && [ -t 0 ]; then
     esac
 fi
 
+if [ "$SET_DEFAULT_AUDIO" -eq 0 ] && [ -t 0 ]; then
+    read -r -p "Set KAIRO as your default audio player? [y/N]: " REPLY_AUDIO
+    case "$REPLY_AUDIO" in
+        [yY]|[yY][eE][sS]) SET_DEFAULT_AUDIO=1 ;;
+    esac
+fi
+
 if [ "$SET_DEFAULT_VIDEO" -eq 1 ]; then
     if command -v xdg-mime >/dev/null 2>&1; then
         xdg-mime default kairo.desktop video/mp4 video/x-matroska video/webm video/x-msvideo video/quicktime video/mpeg video/ogg video/mp2t video/x-flv video/x-ms-wmv video/3gpp
         echo "Registered KAIRO as the default video player."
+    else
+        echo "xdg-mime not found; set KAIRO Media Player as default in your desktop settings."
+    fi
+fi
+
+if [ "$SET_DEFAULT_AUDIO" -eq 1 ]; then
+    if command -v xdg-mime >/dev/null 2>&1; then
+        xdg-mime default kairo.desktop audio/aac audio/aiff audio/flac audio/mp4 audio/mpeg audio/ogg audio/opus audio/wav audio/webm audio/x-flac audio/x-matroska audio/x-ms-wma audio/x-wav
+        echo "Registered KAIRO as the default audio player."
     else
         echo "xdg-mime not found; set KAIRO Media Player as default in your desktop settings."
     fi
