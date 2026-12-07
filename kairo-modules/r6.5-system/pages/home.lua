@@ -6,7 +6,7 @@ menu={
  {'online','オンラインメディア','Online media','Open streams and supported video sites.',function() X.online_open() end},
  {'music','音楽プレーヤー','Music player','Open the dedicated music interface.',function() X.music_open() end},
  {'settings','設定','Settings','Customize video, audio and interface.',function() set_mode('settings') end},
- {'guide','操作ガイド','Guide','Read the integrated user guide.',function() X.guide_open() end},
+ {'chapter','映像プロファイル','Video profiles','Switch scalers, debanding and neural shaders.',function() set_mode('profiles') end},
  {'favorites','お気に入り','Favorites','Manage favorite media.',function() X.favorites_open() end}
 }
 function back()

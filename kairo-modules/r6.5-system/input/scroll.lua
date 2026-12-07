@@ -79,6 +79,9 @@ function X.wheel(direction)
         offset=clamp(offset+direction*step,0,math.max(0,math.ceil((total-count)/step)*step))
         sel=clamp(sel,offset+1,math.max(offset+1,math.min(total,offset+count)))
         dirty=true
+    elseif mode=='profiles' then
+        local n=#X.profile_defs;local max_off=math.max(0,math.ceil(n/2)*2-8)
+        offset=clamp(offset+direction*2,0,max_off);sel=clamp(sel,offset+1,math.min(n,offset+8));dirty=true
     elseif mode=='home' then
         local panel=X.recent_panel
         if panel and px>=panel.x and px<panel.x+panel.w and py>=panel.y and py<panel.y+panel.h then

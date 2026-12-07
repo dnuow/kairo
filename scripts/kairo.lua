@@ -189,6 +189,7 @@ local modules = {
     'pages/help_confirm',
     'pages/playback',
     'pages/equalizer',
+    'pages/profiles',
     'pages/music',
     'pages/library_cards',
     'media/playback_controls',

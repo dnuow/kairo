@@ -73,6 +73,7 @@ activate=function()
     X.sound()
     if mode=='music' and X.music_queue_focus then X.music_queue_activate()
     elseif mode=='equalizer' then prefs.eq_enabled=prefs.eq_enabled=='yes' and 'no' or 'yes';X.apply_eq();save_prefs()
+    elseif mode=='profiles' then local def=X.profile_defs[sel];if def then X.profile(def.name) end
     elseif mode=='home' then
         X.home_last_sel=sel
         if menu[sel] then menu[sel][5]() end
@@ -115,6 +116,8 @@ function move(dir)
     if mode=='equalizer' then
         if dir=='left' or dir=='right' then X.eq_band=clamp(X.eq_band+(dir=='left' and -1 or 1),1,10)
         else X.eq_adjust(X.eq_band,dir=='up' and 1 or -1) end
+    elseif mode=='profiles' then
+        local n=#X.profile_defs;local d=({left=-1,right=1,up=-2,down=2})[dir];sel=clamp(sel+d,1,math.max(1,n));X.scroll_selection(n,8,2)
     elseif mode=='guide-detail' then X.guide_turn((dir=='up' or dir=='left') and -1 or 1)
     elseif mode=='palette-color' then X.palette_adjust(dir)
     elseif mode=='home' then
