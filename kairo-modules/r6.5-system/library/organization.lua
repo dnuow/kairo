@@ -141,15 +141,10 @@ function X.draw_library_popup()
     local pitch=cols==2 and 24 or 28
     local header_h=30
     local h=header_h+grid_rows*pitch+6
-    local x=clamp(popup.x-(cols==2 and math.floor(w*.72) or 0),14,math.max(14,W-w-14))
-    local below_y=popup.y-shift-4
-    for _,t in ipairs(X.thumbs) do
-        if not (t.x+t.w<=x or t.x>=x+w) then
-            local tb=t.y+t.h-shift+3
-            if tb>below_y and tb+h<=H-6 then below_y=tb end
-        end
-    end
-    local y=clamp(below_y,14,math.max(14,H-h-6))
+    local min_x=(X.library_geometry and X.library_geometry.x) or 14
+    local x=clamp(popup.x-16,min_x,math.max(min_x,W-w-14))
+    local py=popup.y-shift
+    local y=(py+6+h<=H-14) and (py+6) or clamp(py-h-6,14,math.max(14,H-h-14))
     rect(x+3,y+4,w,h,C.black,'38')
     rect(x-1,y-1,w+2,h+2,C.black,'24')
     rect(x,y,w,h,C.edge)

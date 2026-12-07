@@ -107,5 +107,5 @@ mp.add_key_binding('PGDWN','page-down',function() if mode=='settings' then if se
 
 mp.add_key_binding("Ctrl+Shift+b","bookmarks",function() if not X.editing and not X.settings_search_edit then X.bookmark_open() end end)
 mp.add_key_binding("Ctrl+Alt+b","add-bookmark",function() if not X.editing and not X.settings_search_edit then X.bookmark_quick() end end)
-mp.add_key_binding("DEL","history-remove-item",function() if mode=='history' and not X.editing and not X.settings_search_edit then local r=get_list()[sel];if r and r.history_item then X.history_remove(r.history_item) end end end)
+mp.add_key_binding("DEL","history-remove-item",function() if not X.editing and not X.settings_search_edit then local r=get_list()[sel];if mode=='history' and r and r.history_item then X.history_remove(r.history_item) elseif mode=='playlist' and r and r.playlist_index~=nil then X.playlist_remove(r.playlist_index) end end end)
 mp.add_key_binding("Ctrl+Alt+b","add-bookmark",function() if not X.editing and not X.settings_search_edit then X.bookmark_prompt() end end)

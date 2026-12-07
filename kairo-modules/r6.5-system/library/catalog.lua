@@ -326,18 +326,27 @@ function X.library_rows()
 end
 
 function X.library_grid()
-    local size=prefs.library_preview_size or 'Large'
+    local size=prefs.library_preview_size or 'Small'
     if X.portrait_layout then
-        if size=='Small' then return 3,2 elseif size=='Medium' then return 2,2 elseif size=='Extra Large' then return 1,1 end
+        if size=='Compact' then return 3,3 elseif size=='Small' then return 3,2 elseif size=='Medium' then return 2,2 elseif size=='Extra Large' then return 1,1 end
         return 2,1
     end
-    if size=='Small' then return 3,2 elseif size=='Medium' then return 3,1 elseif size=='Extra Large' then return 1,1 end
+    if size=='Compact' then return 5,3 elseif size=='Small' then return 4,2 elseif size=='Medium' then return 3,2 elseif size=='Extra Large' then return 1,1 end
     return 2,1
+end
+function X.cycle_library_density()
+    local order={'Compact','Small','Medium','Large','Extra Large'}
+    local cur=prefs.library_preview_size or 'Small'
+    local next_v=order[1]
+    for i,v in ipairs(order) do if v==cur then next_v=order[(i%#order)+1];break end end
+    prefs.library_preview_size=next_v
+    offset=0;save_prefs();X.invalidate()
+    toast(X.language_text('表示サイズ: ','Grid size: ')..next_v)
 end
 function X.library_capacity()
     if X.card_view() then local cols,rows=X.library_grid();return cols*rows end
-    if X.coverflow_view() then return ({Small=6,Medium=4,Large=3,['Extra Large']=2})[prefs.library_preview_size] or 3 end
-    return 6
+    if X.coverflow_view() then return ({Compact=8,Small=6,Medium=4,Large=3,['Extra Large']=2})[prefs.library_preview_size] or 4 end
+    return ({Compact=10,Small=8,Medium=7,Large=6,['Extra Large']=5})[prefs.library_preview_size] or 6
 end
 function X.library_step()
     if X.card_view() then local cols=X.library_grid();return cols end

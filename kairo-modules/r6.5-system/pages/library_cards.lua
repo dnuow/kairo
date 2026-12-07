@@ -34,12 +34,15 @@ function X.draw_cards(data,rx,y,rw,h,top_y)
         local mid=mix(C.panel,C.lcd,a*.50)
         local fg=X.legible(mid)
         local subfg=fg=='000000' and mix(C.ink,'000000',.35) or C.mute
-        local th=math.max(24,ch-58)
-        X.card_image(v,cx+8,cy+8,cw-16,th)
-        txt(cx+10,cy+th+14,v.title,13,fg,7,'KAIRO_MEDIA_EN',{cx+8,cy+th+10,cx+cw-34,cy+th+33},sel_here,v.path or v.source)
-        txt(cx+10,cy+ch-22,v.value or '',10,subfg,7,NUM,{cx+8,cy+ch-26,cx+cw-34,cy+ch-8})
-        if v.progress and v.progress>0 then rect(cx+10,cy+ch-8,cw-20,3,C.line);rect(cx+10,cy+ch-8,(cw-20)*v.progress,3,C.jade) end
-        local mx_btn,my_btn=cx+cw-28,cy+th+13
+        local dense=rows>=3
+        local pad=dense and 6 or 8
+        local footer_h=dense and 40 or 58
+        local th=math.max(24,ch-footer_h)
+        X.card_image(v,cx+pad,cy+pad,cw-pad*2,th)
+        txt(cx+pad+2,cy+th+(dense and 9 or 14),v.title,dense and 11 or 13,fg,7,'KAIRO_MEDIA_EN',{cx+pad,cy+th+(dense and 6 or 10),cx+cw-(dense and 28 or 34),cy+th+(dense and 24 or 33)},sel_here,v.path or v.source)
+        txt(cx+pad+2,cy+ch-(dense and 17 or 22),v.value or '',dense and 9 or 10,subfg,7,NUM,{cx+pad,cy+ch-(dense and 20 or 26),cx+cw-(dense and 28 or 34),cy+ch-(dense and 5 or 8)})
+        if v.progress and v.progress>0 then rect(cx+pad+2,cy+ch-(dense and 6 or 8),cw-(pad+2)*2,3,C.line);rect(cx+pad+2,cy+ch-(dense and 6 or 8),(cw-(pad+2)*2)*v.progress,3,C.jade) end
+        local mx_btn,my_btn=cx+cw-(dense and 24 or 28),cy+th+(dense and 8 or 13)
         local act_hot=hover_id=='cardact'..i
         if sel_here or hot then
             local dot_color=X.key_face(mx_btn,my_btn,20,20,act_hot and .85 or .12)

@@ -22,7 +22,7 @@ set_mode=function(m,restoring)
         else X.clear_images() end
         if X.thumb_job and (m=='clean' or mode=='library' or (mode=='panel' and X.thumb_job.item and X.thumb_job.item.preview_time~=nil)) then X.abort_thumbnail() end
     end
-    X.library_popup=nil;X.dropdown=nil;X.history_remove_mode=nil
+    X.library_popup=nil;X.dropdown=nil;X.history_remove_mode=nil;X.playlist_remove_mode=nil
     X.cancel_drag()
     if m~='clean' and X.window_drag_original==nil then
         X.window_drag_original=gb('window-dragging',true)
@@ -106,7 +106,7 @@ function move(dir)
             X.library_popup.sel=clamp((X.library_popup.sel or 1)+(dir=='up' and -1 or 1),1,#rows)
             dirty=true
         else
-            X.library_popup=nil;X.dropdown=nil;X.history_remove_mode=nil;dirty=true
+            X.library_popup=nil;X.dropdown=nil;X.history_remove_mode=nil;X.playlist_remove_mode=nil;dirty=true
         end
         return
     end

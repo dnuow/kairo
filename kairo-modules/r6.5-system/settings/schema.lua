@@ -133,7 +133,7 @@ cats={
     ui('初期表示','Default view','library_view',{'All media','Series','Movies','Music','Artists','Albums','Recently added','Folders','Favorites','Continue watching'},'Series'),
     ui('音楽ライブラリ','Music browsing','music_library_view',{'Albums','Tracks'},'Albums'),
     ui('表示形式','Library layout','library_layout',{'Cards','List','Details','Cover flow'},'Cards'),
-    ui('プレビューサイズ','Preview size','library_preview_size',{'Small','Medium','Large','Extra Large'},'Large'),
+    ui('プレビューサイズ','Preview size','library_preview_size',{'Compact','Small','Medium','Large','Extra Large'},'Small'),
     ui('並び順','Sort order','library_sort',{'Title','Title Z-A','Episode','Progress','Recently watched'},'Title'),
     ui('絞り込み','Media filter','library_filter',{'All','Video','Music','Unwatched','In progress','Watched'},'All'),
     act('ライブラリ','Media library',X.open_library),
