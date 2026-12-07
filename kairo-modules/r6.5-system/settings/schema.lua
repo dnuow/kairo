@@ -114,8 +114,7 @@ cats={
  {j='保存',e='Capture',rows={
     opt('画像形式','Image format','screenshot-format',{'png','jpg','webp'},'png'),
     ui('撮影範囲','Capture mode','capture',{'subtitles','video','window'},'subtitles'),
-    act('画面保存','Take screenshot',function() X.capture_media() end),
-    act('保存フォルダ','Open screenshot folder',function() mp.command_native_async({name='subprocess',args={'explorer.exe',path('~~/screenshots')},playback_only=false},function() end) end)}},
+    act('保存フォルダ','Open screenshot folder',function() local a=package.config:sub(1,1)=='\\' and {'explorer.exe',path('~~/screenshots')} or {'xdg-open',path('~~/screenshots')};mp.command_native_async({name='subprocess',args=a,playback_only=false},function() end) end)}},
  {j='履歴',e='History',rows={
     ui('履歴を記録','Record local history','history',yn,'yes'),
     uin('保存件数','History limit','history_limit',10,100,10,40),
