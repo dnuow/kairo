@@ -161,14 +161,6 @@ function X.reset_category(index)
     X.update_font_options();save_prefs();X.invalidate();dirty=true
     return failed==0,failed
 end
-function X.category_reset_rows()
-    local index=X.reset_category_index;local cat=cats[index];if not cat then return {} end
-    return {
-        {title=X.language_text('取消','Cancel'),sub=X.language_text(cat.j,cat.e),fn=back},
-        {title=X.language_text('初期化する','Restore category defaults'),sub=X.language_text('現在のカテゴリの設定のみ初期化します。','Reset only settings listed in '..cat.e..'. Shared options also change wherever shown.'),fn=function() local ok=X.reset_category(index);back();toast(ok and X.language_text('初期値に戻しました','Category defaults restored') or X.language_text('一部の設定は変更できませんでした','Some properties could not be reset')) end}
-    }
-end
--- Only freely available/open and standard Windows faces are used in presets.
 function X.resolve_family(names)
     local function norm(v) return v:lower():gsub('[%s%p]','') end
     for _,want in ipairs(names) do for _,have in ipairs(X.font_inventory) do if norm(want)==norm(have) then return have end end end
@@ -302,16 +294,21 @@ local function reset_all()
     X.search_index_reset();X.update_font_options();save_prefs();X.invalidate()
     return failed
 end
-local category_reset_rows=X.category_reset_rows
 function X.category_reset_rows()
-    if not X.reset_all_pending then return category_reset_rows() end
+    if X.reset_all_pending then
+        return {
+            {title=X.language_text('取消','Cancel'),sub=X.language_text('設定を保持','Keep your settings'),fn=back},
+            {title=X.language_text('全設定初期化','Restore all defaults'),sub=X.language_text('設定とキー割当を初期化。メディアと履歴は保持。','Reset settings and shortcuts; preserve media, library, history and account data.'),fn=function()
+                X.reset_all_pending=nil
+                local failed=reset_all()
+                back()
+                toast(failed==0 and 'Settings restored to defaults' or 'Some properties could not be restored')
+            end}
+        }
+    end
+    local index=X.reset_category_index;local cat=cats[index];if not cat then return {} end
     return {
-        {title=X.language_text('取消','Cancel'),sub=X.language_text('設定を保持','Keep your settings'),fn=back},
-        {title=X.language_text('全設定初期化','Restore all defaults'),sub=X.language_text('設定とキー割当を初期化。メディアと履歴は保持。','Reset settings and shortcuts; preserve media, library, history and account data.'),fn=function()
-            X.reset_all_pending=nil
-            local failed=reset_all()
-            back()
-            toast(failed==0 and 'Settings restored to defaults' or 'Some properties could not be restored')
-        end}
+        {title=X.language_text('取消','Cancel'),sub=X.language_text(cat.j,cat.e),fn=back},
+        {title=X.language_text('初期化する','Restore category defaults'),sub=X.language_text('現在のカテゴリの設定のみ初期化します。','Reset only settings listed in '..cat.e..'. Shared options also change wherever shown.'),fn=function() local ok=X.reset_category(index);back();toast(ok and X.language_text('初期値に戻しました','Category defaults restored') or X.language_text('一部の設定は変更できませんでした','Some properties could not be reset')) end}
     }
 end

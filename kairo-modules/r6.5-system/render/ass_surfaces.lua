@@ -206,6 +206,9 @@ function X.vector_glyph(kind,cx,cy,size,color)
         polygon(cx,cy,{0,-h+3, h-2,h-3, -h+2,h-3},color)
     elseif kind=='dots' then
         for d=-1,1 do rect(cx+d*4-1,cy-1,2,2,color) end
+    elseif kind=='search' then
+        local px,py=math.floor(cx+.5),math.floor(cy+shift+.5)
+        add(string.format('{\\an7\\pos(%d,%d)\\bord0\\shad0\\1c&H%s&\\1a&H00&\\p1}m -1 -6 b 2 -6 4 -4 4 -1 b 4 2 2 4 -1 4 b -4 4 -6 2 -6 -1 b -6 -4 -4 -6 -1 -6 m -1 -4 b -3 -4 -4 -3 -4 -1 b -4 1 -3 2 -1 2 b 1 2 2 1 2 -1 b 2 -3 1 -4 -1 -4 m 2 3 l 3 2 7 6 6 7{\\p0}',px,py,rgb(color)))
     else
         rect(cx-2,cy-2,4,4,color)
     end

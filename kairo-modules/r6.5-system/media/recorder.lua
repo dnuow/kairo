@@ -42,9 +42,7 @@ end
 
 local function open_dir(dir)
     ensure_dir(dir)
-    local target=is_win and dir:gsub('/','\\'):gsub('\\+$','') or dir
-    local args=is_win and {'explorer.exe',target} or {'xdg-open',target}
-    mp.command_native_async({name='subprocess',args=args,playback_only=false},function() end)
+    X.open_folder(dir,false)
 end
 
 function X.open_screenshot_folder()

@@ -73,33 +73,6 @@ function X.eq_adjust(index,delta)
     local key='eq_'..X.eq_freqs[index]
     X.eq_set_band(index,(tonumber(prefs[key]) or 0)+delta,false)
 end
-function X.profile(name)
-    local def
-    for _,p in ipairs(X.profile_defs) do if p.name==name then def=p end end
-    if not def then return end
-    if not next(X.profile_original) then
-        for _,k in ipairs(X.profile_keys) do X.profile_original[k]=gp(k) end
-    end
-    local before={}
-    for _,k in ipairs(X.profile_keys) do before[k]=gp(k) end
-    local values=def.values or X.profile_original
-    for k,v in pairs(values) do
-        if not mp.set_property(k,tostring(v)) then
-            for old,value in pairs(before) do mp.set_property(old,value) end
-            toast('Profile unavailable on this renderer; previous values restored');return
-        end
-    end
-    prefs.av_profile=name;save_prefs();dirty=true;toast('Video profile: '..name)
-end
-function X.profile_rows()
-    local rows={}
-    for _,def in ipairs(X.profile_defs) do local p=def
-        rows[#rows+1]={title=p.name,sub=p.description,value=prefs.av_profile==p.name and 'ACTIVE' or '',fn=function() X.profile(p.name) end}
-    end
-    rows[#rows+1]={title='Shaders',sub='Toggle bundled and existing local GLSL shaders',value='>',fn=function() set_mode('shaders') end}
-    rows[#rows+1]={title='Equalizer',sub='Ten audio bands, presets and automatic headroom',value='>',fn=function() set_mode('equalizer') end}
-    return rows
-end
 function X.shaders()
     if X.shader_files then return X.shader_files end
     local rows={}

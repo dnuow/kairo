@@ -31,23 +31,23 @@ function X.draw_inline_search_bar(id,x,y,w,h,tag_text,placeholder,is_global)
     local val=is_global and (X.global_query or '') or (X.query or '')
     local active=X.inline_setting and X.inline_setting.row==inline_search_row
     local has_val=val~=''
+    local hot=hover_id==(id..'-input')
+    local border=(active or has_val) and mix(C.edge,C.jade,.40) or (hot and mix(C.line,C.edge,.45) or C.line)
     rect(x-1,y-1,w+2,h+2,C.black,'44')
-    rect(x,y,w,h,C.deep)
-    rect(x,y,w,1,(active or has_val) and mix(C.edge,C.jade,.35) or C.line)
-    rect(x,y+h-1,w,1,(active or has_val) and C.jade or C.line)
-    local tag_w=0
-    if tag_text and tag_text~='' then
-        tag_w=math.min(92,math.max(54,#tag_text*7+14))
-        txt(x+10,y+h/2,tag_text,9,C.jade,4,NUM,{x+4,y,x+tag_w,y+h},true,true)
-        rect(x+tag_w,y+4,1,h-8,C.line)
+    grad(x,y,w,h,mix(C.deep,C.black,.28),mix(C.panel,C.deep,.74))
+    local icon_w=26
+    X.vector_glyph('search',x+14,y+h/2,12,(active or has_val) and C.pearl or C.mute)
+    local clear_w=has_val and 22 or 0
+    local fx=x+icon_w
+    local fw=math.max(24,w-icon_w-clear_w-(has_val and 4 or 0))
+    if not X.inline_field(inline_search_row,fx,y+1,fw,h-2,true) then
+        txt(fx+4,y+h/2,has_val and val or placeholder,11,has_val and C.pearl or C.mute,4,EN,{fx+2,y,fx+fw-4,y+h},false,true)
     end
-    local clear_w=(has_val or active) and 24 or 0
-    local fx=x+tag_w+(tag_w>0 and 4 or 0)
-    local fw=math.max(24,w-tag_w-(tag_w>0 and 4 or 0)-clear_w)
-    if not X.inline_field(inline_search_row,fx,y,fw,h) then
-        txt(fx+6,y+h/2,has_val and val or placeholder,11,has_val and C.pearl or C.mute,4,EN,{fx+4,y,fx+fw-4,y+h},false,true)
-    end
-    hit(id..'-input',fx,y,fw,h,function(px)
+    rect(x,y,w,1,border)
+    rect(x,y+h-1,w,1,active and C.jade or border)
+    rect(x,y,1,h,border)
+    rect(x+w-1,y,1,h,border)
+    hit(id..'-input',x,y,w-clear_w,h,function(px)
         if X.inline_setting and X.inline_setting.row==inline_search_row then
             X.text_field_click(X.inline_setting.geometry,px)
         else
@@ -55,10 +55,11 @@ function X.draw_inline_search_bar(id,x,y,w,h,tag_text,placeholder,is_global)
         end
     end)
     if clear_w>0 then
+        local bx,by_c,bw,bh=x+w-clear_w-3,y+3,clear_w,h-6
         local chot=hover_id==(id..'-clear')
-        local cfg=X.key_face(x+w-clear_w+1,y+1,clear_w-2,h-2,chot and .85 or 0)
-        txt(x+w-clear_w/2,y+h/2,'×',12,chot and C.amber or cfg,5,EN,nil,false,true)
-        hit(id..'-clear',x+w-clear_w,y,clear_w,h,function()
+        local cfg=X.key_face(bx,by_c,bw,bh,chot and .85 or .14)
+        txt(bx+bw/2,by_c+bh/2,'×',11,chot and C.amber or cfg,5,EN,nil,false,true)
+        hit(id..'-clear',bx,by_c,bw,bh,function()
             X.settings_search_finish()
             if is_global then X.global_query='';X.global_results={} else X.query='';X.inline_search_open=nil end
             sel=1;offset=0;X.invalidate()
@@ -368,7 +369,10 @@ function draw_list()
     sel=clamp(sel,1,math.max(1,#data));offset=clamp(offset,0,math.max(0,#data-count))
     if input_mode=='keyboard' then X.scroll_selection(#data,count) end
     X.list_geometry={x=x+10,y=y+top,w=w-20,h=h-68-top}
-    if #data==0 then pair(x+w/2,y+h*.42,'項目がありません',mode=='setting-search' and ((X.settings_query or '')=='' and 'Type to search settings' or 'No matching settings') or 'No items available',16,C.mute,C.mute,8) end
+    if #data==0 then
+        local empty_en=mode=='setting-search' and ((X.settings_query or '')=='' and 'Type to search settings' or 'No matching settings') or (mode=='global-search' and ((X.global_query or '')=='' and 'Type above to search media, bookmarks, history & settings' or 'No matching results') or 'No items available')
+        pair(x+w/2,y+h*.42,'項目がありません',empty_en,16,C.mute,C.mute,8)
+    end
     for j=1,count do local i=offset+j; local v=data[i]; if v then
         local by=y+top+(j-1)*rh; local ch=rh-5
         local sel_here=input_mode=='keyboard' and sel==i or sel==i and mode=='setting-values'

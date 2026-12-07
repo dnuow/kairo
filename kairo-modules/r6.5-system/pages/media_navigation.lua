@@ -404,15 +404,13 @@ function X.global_search_build(q)
     table.sort(a,function(l,r) local function rank(v) local s=v.title:lower();return s==q and 0 or s:sub(1,#q)==q and 1 or s:find(q,1,true) and 2 or 3 end;local x,y=rank(l),rank(r);if x~=y then return x<y end;return l.title:lower()<r.title:lower() end);return a
 end
 function X.global_search_prompt()
-    X.text_input(label('全体検索','Global search'),X.global_query or '',function(v)
-        X.global_query=v;X.global_results=X.global_search_build(v);sel=1;offset=0;X.invalidate()
-    end)
+    if X.inline_search_begin then X.inline_search_begin(true);return end
 end
 function X.global_search_open() set_mode('global-search');X.global_search_prompt() end
 function X.global_search_rows()
-    local a={row('Search',X.global_query or label('メディア・設定を検索','Search media and settings'),X.global_search_prompt,'>')}
-    if X.global_query and X.global_query~='' then a[#a+1]=row('Clear search',label('検索結果を消去','Clear global results'),function() X.global_query='';X.global_results={};sel=1;offset=0;X.invalidate() end) end
-    for _,r in ipairs(X.global_results or {}) do a[#a+1]=r end;return a
+    local a={}
+    for _,r in ipairs(X.global_results or {}) do a[#a+1]=r end
+    return a
 end
 
 local guide={

@@ -15,7 +15,6 @@ if use_ffi then
 end
 
 local helper=path('~~/kairo-modules/r6.1.4-artwork/assets/integrations.ps1')
-local lyrics_helper=path('~~/kairo-modules/r6.2.1-music-refinement/assets/lyrics.ps1')
 local config=path('~~/'):gsub('[\\/]+$','')
 local function discord_id() return '1578656247350038590' end
 local function status(k,s) X.integration_states=X.integration_states or {};if X.integration_states[k]~=s then X.integration_states[k]=s;dirty=true end end
@@ -30,13 +29,14 @@ function X.integration_status(k)
 end
 
 local function invoke(action,data,cb)
+    if action=='Lyrics' and type(data)=='table' then
+        local cbin=package.config:sub(1,1)=='\\' and 'curl.exe' or 'curl'
+        return mp.command_native_async({name='subprocess',args={cbin,'-fsSLG','-m','10','https://lrclib.net/api/get','--data-urlencode','artist_name='..tostring(data.artist or ''),'--data-urlencode','track_name='..tostring(data.track or ''),'--data-urlencode','album_name='..tostring(data.album or ''),'--data-urlencode','duration='..tostring(data.duration or 0)},playback_only=false,capture_stdout=true,capture_stderr=true},function(ok,res) cb(ok and res and res.status==0,res and res.stdout or '',res and res.stderr or '') end)
+    end
     if package.config:sub(1,1)~='\\' then
-        if action=='Lyrics' and type(data)=='table' then
-            return mp.command_native_async({name='subprocess',args={'curl','-fsSLG','https://lrclib.net/api/get','--data-urlencode','artist_name='..tostring(data.artist or ''),'--data-urlencode','track_name='..tostring(data.track or ''),'--data-urlencode','album_name='..tostring(data.album or ''),'--data-urlencode','duration='..tostring(data.duration or 0)},playback_only=false,capture_stdout=true,capture_stderr=true},function(ok,res) cb(ok and res and res.status==0,res and res.stdout or '',res and res.stderr or '') end)
-        end
         cb(false,'','Unsupported on Linux');return nil
     end
-    local cmd="& "..X.psquote(action=='Lyrics' and lyrics_helper or helper).." -Action "..X.psquote(action).." -Root "..X.psquote(config).." -Data "..X.psquote(utils.format_json(data or {}) or '{}')
+    local cmd="& "..X.psquote(helper).." -Action "..X.psquote(action).." -Root "..X.psquote(config).." -Data "..X.psquote(utils.format_json(data or {}) or '{}')
     return mp.command_native_async({name='subprocess',args={'powershell.exe','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-Command',cmd},playback_only=false,capture_stdout=true,capture_stderr=true},function(ok,res) cb(ok and res and res.status==0,res and res.stdout or '',res and res.stderr or '') end)
 end
 

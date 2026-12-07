@@ -188,7 +188,7 @@ cats={
     act('設定の書出','Export preferences',function() X.transfer('preferences','export') end),
     act('設定の読込','Import preferences',function() X.transfer('preferences','import') end),
     act('統計情報','Playback statistics',function() set_mode(idle() and 'home' or 'clean'); mp.commandv('script-binding','stats/display-stats-toggle') end),
-    act('設定フォルダ','Open config folder',function() local d=path('~~/');local win=package.config:sub(1,1)=='\\';local t=win and d:gsub('/','\\'):gsub('\\+$','') or d;mp.command_native_async({name='subprocess',args=win and {'explorer.exe',t} or {'xdg-open',t},playback_only=false},function() end) end)}}
+    act('設定フォルダ','Open config folder',function() X.open_folder(path('~~/'),false) end)}}
 }
 
 X.keybind_specs={

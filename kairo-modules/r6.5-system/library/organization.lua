@@ -11,20 +11,7 @@ function X.context_open(target_row,px,py)
     set_mode('library-actions')
 end
 function X.reveal_in_folder(p)
-    if type(p)~='string' or p=='' then return end
-    local is_win=package.config:sub(1,1)=='\\'
-    local info=utils.file_info(p)
-    if is_win then
-        local unc=p:match('^\\\\') or p:match('^//')
-        local target=p:gsub('/','\\'):gsub('\\+','\\'):gsub('\\+$','')
-        if unc then target='\\'..target end
-        if target:match('^[A-Za-z]:$') then target=target..'\\' end
-        local args=(info and not info.is_dir) and {'explorer.exe','/select,',target} or {'explorer.exe',target}
-        mp.command_native_async({name='subprocess',args=args,playback_only=false},function() end)
-    else
-        local dir=(info and info.is_dir) and p or X.dirname(p)
-        mp.command_native_async({name='subprocess',args={'xdg-open',dir},playback_only=false},function() end)
-    end
+    X.open_folder(p,true)
 end
 function X.context_rows(popup_mode)
     local r=X.context;if not r then return {} end

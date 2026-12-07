@@ -180,15 +180,20 @@ function X.inline_begin(r,value,commit,limit,on_change,placeholder,on_cancel)
     X.settings_search_focus(e)
     if X.inline_setting==e then X.settings_search_cursor=#e.text;X.settings_search_anchor=0;dirty=true end
 end
-function X.inline_field(r,x,y,w,h)
+function X.inline_field(r,x,y,w,h,bare)
     local e=X.inline_setting;if not e or e.row~=r then return false end
-    rect(x,y,w,h,C.deep);rect(x,y+h-1,w,1,C.jade)
+    if not bare then rect(x,y,w,h,C.deep);rect(x,y+h-1,w,1,C.jade) end
     local q=e.text;local cursor=X.settings_search_cursor or #q;local anchor=X.settings_search_anchor or cursor
-    local g=X.text_field_layout(q,cursor,anchor,x+6,y,w-12,h,EN)
+    local g=X.text_field_layout(q,cursor,anchor,x+8,y,w-16,h,EN)
     e.geometry=g
     local ph=e.placeholder or (mode=='online-input' and X.language_text('URL を貼り付け','Paste a URL') or nil)
-    txt(x+6,y+h/2,q=='' and ph or g.value,11,q=='' and C.mute or C.pearl,4,EN,{x+4,y,x+w-4,y+h},false,true)
-    rect(g.caret,y+4,1,h-8,C.pearl)
+    if q=='' then
+        rect(x+8,y+5,1.5,math.max(8,h-10),C.jade)
+        if ph then txt(x+14,y+h/2,ph,11,C.mute,4,EN,{x+12,y,x+w-6,y+h},false,true) end
+    else
+        txt(x+8,y+h/2,g.value,11,C.pearl,4,EN,{x+6,y,x+w-6,y+h},false,true)
+        rect(g.caret,y+5,1.5,math.max(8,h-10),C.pearl)
+    end
     return true
 end
 function X.setting_value_click(r,x)
@@ -205,28 +210,51 @@ function X.begin_settings_search()
     X.settings_search_focus()
 end
 function X.settings_search_field(x,y,w,h,active)
-    rect(x,y,w,h,C.deep);rect(x,y,w,1,C.line);rect(x,y+h-1,w,1,active and C.jade or C.line)
-    txt(x+12,y+h/2,X.language_text('設定検索','Search settings'),11,C.jade,4,EN)
     local q=active and (X.settings_query or '') or ''
-    local value=q~='' and q or X.language_text('設定名・カテゴリ・説明','Name, category or description')
+    local has_val=q~=''
+    local hot=hover_id=='settings-search-field'
+    local border=(active or has_val) and mix(C.edge,C.jade,.40) or (hot and mix(C.line,C.edge,.45) or C.line)
+    rect(x-1,y-1,w+2,h+2,C.black,'44')
+    grad(x,y,w,h,mix(C.deep,C.black,.28),mix(C.panel,C.deep,.74))
+    X.vector_glyph('search',x+14,y+h/2,12,(active or has_val) and C.pearl or C.mute)
+    local clear_w=(active and has_val) and 22 or 0
+    local hint_w=active and 0 or 46
+    local fx=x+28
+    local fw=math.max(24,w-32-clear_w-hint_w-(clear_w>0 and 4 or 0))
+    local ph=X.language_text('設定を検索…','Search settings…')
     if active and X.settings_search_edit and not X.inline_setting then
         local cursor=X.settings_search_cursor or #q;local anchor=X.settings_search_anchor
-        local g=X.text_field_layout(q,cursor,anchor,x+126,y,math.max(8,w-270),h,EN)
-        X.search_geometry=g;value=g.value
-        rect(g.caret,y+5,1,h-10,C.pearl)
+        local g=X.text_field_layout(q,cursor,anchor,fx+2,y,fw-4,h,EN)
+        X.search_geometry=g
+        if q=='' then
+            rect(fx+2,y+5,1.5,math.max(8,h-10),C.jade)
+            txt(fx+8,y+h/2,ph,11,C.mute,4,EN,{fx+6,y,fx+fw,y+h},false,true)
+        else
+            txt(fx+2,y+h/2,g.value,11,C.pearl,4,EN,{fx,y,fx+fw,y+h},false,true)
+            rect(g.caret,y+5,1.5,math.max(8,h-10),C.pearl)
+        end
+    else
+        txt(fx+2,y+h/2,has_val and q or ph,11,has_val and C.pearl or C.mute,4,EN,{fx,y,fx+fw,y+h},false,true)
     end
-    txt(x+126,y+h/2,value,12,q~='' and C.pearl or C.mute,4,EN,{x+122,y,x+w-142,y+h},false,true)
-    txt(x+w-12,y+h/2,active and 'ESC / TAB' or 'Ctrl+F',10,C.jade,6,NUM)
-    if active and q~='' then
-        rect(x+w-138,y+3,48,h-6,C.chrome);txt(x+w-114,y+h/2,X.language_text('消去','Clear'),10,C.pearl,5,EN)
-        hit('settings-search-clear',x+w-138,y+2,48,h-4,function() if X.settings_clear_text and not X.inline_setting then X.settings_clear_text() else X.settings_search_finish();X.settings_search_update('');X.settings_search_focus() end end)
+    if not active then txt(x+w-10,y+h/2,'Ctrl+F',9,C.mute,6,NUM) end
+    rect(x,y,w,1,border)
+    rect(x,y+h-1,w,1,active and C.jade or border)
+    rect(x,y,1,h,border)
+    rect(x+w-1,y,1,h,border)
+    if clear_w>0 then
+        local bx,by_c,bw,bh=x+w-clear_w-3,y+3,clear_w,h-6
+        local chot=hover_id=='settings-search-clear'
+        local cfg=X.key_face(bx,by_c,bw,bh,chot and .85 or .14)
+        txt(bx+bw/2,by_c+bh/2,'×',11,chot and C.amber or cfg,5,EN,nil,false,true)
+        hit('settings-search-clear',bx,by_c,bw,bh,function() if X.settings_clear_text and not X.inline_setting then X.settings_clear_text() else X.settings_search_finish();X.settings_search_update('');X.settings_search_focus() end end)
     end
-    hit('settings-search-field',x,y,w,h,function(px)
-        if active and X.settings_search_edit and not X.inline_setting and px and px>=x+126 then X.text_field_click(X.search_geometry,px) else X.begin_settings_search() end
+    hit('settings-search-field',x,y,w-clear_w,h,function(px)
+        if active and X.settings_search_edit and not X.inline_setting and px and px>=fx then X.text_field_click(X.search_geometry,px) else X.begin_settings_search() end
     end)
 end
 
 function X.search()
+    if mode=='home' and X.global_search_open then X.global_search_open();return end
     if mode=='settings' or mode=='setting-search' then X.begin_settings_search();return end
     if mode=='music' and X.music_queue_search_begin then X.music_queue_search_begin();return end
     if mode=='global-search' and X.global_search_prompt then X.global_search_prompt();return end

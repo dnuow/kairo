@@ -74,11 +74,6 @@ function X.play(p)
         update_current();save_history();pending={path=p,pos=v.pos};mp.commandv('loadfile',p,'replace')
     else recent({path=p,pos=0});X.return_library=true end
 end
-function X.favorite(p)
-    if not p then toast('Select a media file first');return end
-    local key=X.key(p);X.library.favorites[key]=not X.library.favorites[key] or nil
-    X.save_library();X.invalidate()
-end
 function X.remove_root(root)
     if X.scan_busy then toast('Wait for indexing to finish');return end
     local roots={}
@@ -90,14 +85,6 @@ function X.remove_root(root)
     end
     X.library.files=files;X.save_library();X.browser_back();X.invalidate()
     toast('Folder removed from library; files were kept')
-end
-function X.metadata(p)
-    local title=X.title(p);local group,ep=X.series(p,title)
-    local season=tonumber(title:match('[Ss](%d+)[Ee]%d+'))
-    local dir=X.dirname(p);local folder=X.basename(dir)
-    local ds=folder:match('^[Ss]eason%s*(%d+)') or folder:match('^[Ss](%d+)$') or folder:match('シーズン%s*(%d+)')
-    if ds then season=season or tonumber(ds);if not ep then group=X.basename(X.dirname(dir)) end end
-    return group,ep,season or 1
 end
 function X.natural(s)
     return s:lower():gsub('%d+',function(n) return string.format('%012d',tonumber(n) or 0) end)

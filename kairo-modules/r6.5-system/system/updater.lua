@@ -96,9 +96,7 @@ local function start_progress(file_path,total_size)
 end
 
 local function open_release_page()
-    local url=X.updater.page_url
-    local args=is_win and {'rundll32.exe','url.dll,FileProtocolHandler',url} or {'xdg-open',url}
-    mp.command_native_async({name='subprocess',args=args,playback_only=false},function() end)
+    X.open_url(X.updater.page_url)
     toast(label('リリースページを開きました','Opened GitHub release page'))
 end
 X.open_release_page=open_release_page
