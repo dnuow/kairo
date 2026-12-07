@@ -157,6 +157,7 @@ function X.setting_value_click(r,x)
     if previous and previous.row==r and now-previous.time<=.42 then X.last_value_click=nil;X.setting_select(r) end
 end
 function X.begin_settings_search()
+    X.dropdown=nil
     if X.inline_setting then X.settings_search_finish() end
     if X.editing or X.dialog then return end
     if mode~='settings' and mode~='setting-search' then return end
@@ -210,7 +211,7 @@ function X.search()
         X.invalidate()
     end)
 end
-function select_cat(i) X.settings_category(i,'rows') end
+function select_cat(i) X.dropdown=nil;X.settings_category(i,'rows') end
 
 function X.dropdown_open(r,x,y,w,h)
     if X.dropdown and X.dropdown.row==r then X.dropdown=nil;dirty=true;return end
