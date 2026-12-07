@@ -34,7 +34,28 @@ local function temp_dir()
     return os.getenv('TMPDIR') or '/tmp'
 end
 
-X.updater={state='idle',latest=nil,asset_url=nil,page_url='https://github.com/'..repo..'/releases/latest',err=nil}
+local function desired_asset()
+    if not is_win then return 'KAIRO-Linux.tar.gz','linux' end
+    local rt=read(path('~~/kairo-runtime.json'))
+    local v=type(rt)=='table' and type(rt.variant)=='string' and rt.variant:lower() or 'full'
+    if v=='lite' then return 'KAIRO-Setup-Lite.exe','lite' end
+    if v=='ui' then return 'KAIRO-Setup-UI-Only.exe','ui' end
+    return 'KAIRO-Setup.exe','full'
+end
+
+local function clean_notes(body)
+    local lines={}
+    for raw in (tostring(body or '')..'\n'):gmatch('(.-)\n') do
+        local s=raw:gsub('\r',''):gsub('^#+%s*',''):gsub('%*%*',''):gsub('`',''):match('^%s*(.-)%s*$')
+        if s~='' and not s:match('^|') and not s:match('^```') then
+            lines[#lines+1]=s
+            if #lines>=8 then break end
+        end
+    end
+    return lines
+end
+
+X.updater={state='idle',latest=nil,title=nil,notes={},variant='full',asset_name=nil,asset_url=nil,page_url='https://github.com/'..repo..'/releases/latest',err=nil}
 
 function X.update_status_text()
     local u=X.updater
@@ -70,23 +91,31 @@ function X.update_check(manual)
             return
         end
         u.page_url=type(data.html_url)=='string' and data.html_url or u.page_url
-        local want=is_win and 'KAIRO-Setup.exe' or 'KAIRO-Linux.tar.gz'
-        local asset_url=nil
+        local want,variant=desired_asset()
+        local fallback=is_win and 'KAIRO-Setup.exe' or 'KAIRO-Linux.tar.gz'
+        local asset_url,fallback_url=nil,nil
         if type(data.assets)=='table' then
             for _,a in ipairs(data.assets) do
-                if type(a)=='table' and a.name==want and type(a.browser_download_url)=='string' then
-                    asset_url=a.browser_download_url;break
+                if type(a)=='table' and type(a.browser_download_url)=='string' then
+                    if a.name==want then asset_url=a.browser_download_url end
+                    if a.name==fallback then fallback_url=a.browser_download_url end
                 end
             end
         end
+        u.variant=variant
+        u.asset_name=asset_url and want or fallback
         if is_newer(data.tag_name,KAIRO_VERSION) then
             u.state='available'
             u.latest=data.tag_name
-            u.asset_url=asset_url
+            u.title=type(data.name)=='string' and data.name~='' and data.name or ('KAIRO '..data.tag_name)
+            u.notes=clean_notes(data.body)
+            u.asset_url=asset_url or fallback_url
             toast(label('新しいバージョンがあります: '..data.tag_name..'（設定 → 情報）','Update available: '..data.tag_name..' (Settings -> System)'))
         else
             u.state='uptodate'
             u.latest=data.tag_name
+            u.title=nil
+            u.notes={}
             u.asset_url=nil
             if manual then toast(label('KAIRO は最新です ('..KAIRO_VERSION..')','KAIRO is up to date ('..KAIRO_VERSION..')')) end
         end
@@ -97,6 +126,7 @@ end
 function X.update_install()
     local u=X.updater
     if u.state=='downloading' or u.state=='installing' then return end
+    if mode=='update-confirm' then back() end
     if not u.asset_url then
         local open_args=is_win and {'cmd','/c','start','',u.page_url} or {'xdg-open',u.page_url}
         mp.command_native_async({name='subprocess',args=open_args,playback_only=false},function() end)
@@ -108,7 +138,8 @@ function X.update_install()
     if X.invalidate then X.invalidate() end
     local tag=(u.latest or 'latest'):gsub('[^%w%._%-]','')
     if is_win then
-        local dst=utils.join_path(temp_dir(),'KAIRO-Setup-'..tag..'.exe')
+        local stem=(u.asset_name or 'KAIRO-Setup.exe'):gsub('%.exe$','')
+        local dst=utils.join_path(temp_dir(),stem..'-'..tag..'.exe')
         local args={curl_bin(),'-fsSL','--retry','2','-o',dst,u.asset_url}
         mp.command_native_async({name='subprocess',args=args,capture_stderr=true,playback_only=false},function(ok,res)
             if not ok or not res or res.status~=0 or not utils.file_info(dst) then
@@ -140,9 +171,33 @@ function X.update_install()
     end
 end
 
+function X.draw_update_confirm()
+    local u=X.updater
+    local w,h=math.min(680,W-24),math.min(360,H-24)
+    local x,y=frame(w,h,'ソフトウェア更新','UPDATE AVAILABLE')
+    local clip={x+20,y+52,x+w-20,y+h-56}
+    txt(x+20,y+60,u.title or ('KAIRO '..(u.latest or '')),16,C.pearl,7,EN,clip,true)
+    local sub=KAIRO_VERSION..'  ->  '..(u.latest or '')..(u.asset_name and ('   •   '..u.asset_name) or '')
+    txt(x+20,y+84,sub,11,C.jade,7,NUM,clip)
+    rect(x+20,y+106,w-40,1,C.line)
+    local ly=y+116
+    local notes=u.notes or {}
+    if #notes==0 then
+        txt(x+20,ly,label('新しいリリースをインストールしますか？','Download and install this release?'),12,C.mute,7,EN,clip)
+    else
+        for _,line in ipairs(notes) do
+            if ly+18<=y+h-58 then
+                txt(x+20,ly,line,11,C.pearl,7,EN,{x+20,ly,x+w-20,ly+19},false,true)
+                ly=ly+20
+            end
+        end
+    end
+    soft(x+8,y+h-43,w-16,{{'取消','Cancel',back,sel==1},{'更新','Download & Install',X.update_install,sel==2}})
+end
+
 function X.update_action()
     if X.updater.state=='available' then
-        X.update_install()
+        set_mode('update-confirm')
     else
         X.update_check(true)
     end

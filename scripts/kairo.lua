@@ -203,6 +203,7 @@ local modules = {
     'input/keybind_editor',
     'media/integrations',
     'system/tray',
+    'system/window_icon',
     'system/updater',
     'core/events',
     'core/scheduler',

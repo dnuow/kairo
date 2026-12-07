@@ -246,8 +246,7 @@ local formats={{'Automatic',nil},{'Best quality','bestvideo+bestaudio/best'},{'U
 local function format_choice() for _,v in ipairs(formats) do if v[1]==X.online.format then return v end end;return formats[1] end
 function X.online_format_label() return format_choice()[1] end
 local function online_save() if not write(online_file,{history=X.online.history,format=X.online.format}) then toast(label('履歴を保存できません','Online preferences could not be saved'));return false end;return true end
-function X.online_check()
-    if X.online.checking then return end;X.online.checking=true;X.online.status=label('確認中','Checking yt-dlp…');dirty=true
+local function yt_candidates()
     local args={};local opts=mp.get_property_native('script-opts')
     local configured=type(opts)=='table' and opts['ytdl_hook-ytdl_path'] or nil
     if type(configured)=='string' then for p in configured:gmatch('[^;]+') do if p~='' then args[#args+1]=p end end end
@@ -258,15 +257,42 @@ function X.online_check()
     if mpv_dir and mpv_dir~='' then local bundled=utils.join_path(mpv_dir,yt_name);if utils.file_info(bundled) then args[#args+1]=bundled end end
     local local_yt=path('~~/'..yt_name);if utils.file_info(local_yt) then args[#args+1]=local_yt end
     for _,p in ipairs(is_win and {'yt-dlp.exe','yt-dlp_x86.exe'} or {'yt-dlp'}) do args[#args+1]=p end
+    return args
+end
+function X.online_check()
+    if X.online.checking then return end;X.online.checking=true;X.online.status=label('確認中','Checking yt-dlp…');dirty=true
+    local args=yt_candidates()
     local function probe(i)
-        if not args[i] then X.online.checking=false;X.online.status=label('yt-dlp が見つかりません','yt-dlp not found');X.invalidate();return end
+        if not args[i] then X.online.checking=false;X.online.bin=nil;X.online.status=label('yt-dlp が見つかりません','yt-dlp not found');X.invalidate();return end
         mp.command_native_async({name='subprocess',args={args[i],'--version'},capture_stdout=true,capture_stderr=true,playback_only=false},function(ok,res)
             if ok and res and res.status==0 and type(res.stdout)=='string' and res.stdout:match('%d%d%d%d[%.%-]%d%d') then
-                X.online.checking=false;X.online.status='yt-dlp '..res.stdout:match('^%s*(.-)%s*$');X.invalidate()
+                X.online.checking=false;X.online.bin=args[i];X.online.status='yt-dlp '..res.stdout:match('^%s*(.-)%s*$');X.invalidate()
             else probe(i+1) end
         end)
     end
     probe(1)
+end
+function X.online_update()
+    if X.online.updating then return end
+    local bin=X.online.bin or yt_candidates()[1]
+    if not bin then toast(label('yt-dlp が見つかりません','yt-dlp not found'));return end
+    X.online.updating=true;X.online.status=label('yt-dlp を更新中…','Updating yt-dlp…');dirty=true
+    toast(label('yt-dlp を更新しています…','Updating yt-dlp…'))
+    mp.command_native_async({name='subprocess',args={bin,'-U'},capture_stdout=true,capture_stderr=true,playback_only=false},function(ok,res)
+        X.online.updating=false
+        local out=(type(res)=='table' and ((res.stdout or '')..' '..(res.stderr or '')) or '')
+        if ok and res and res.status==0 then
+            if out:lower():find('up to date',1,true) then
+                toast(label('yt-dlp は最新です','yt-dlp is already up to date'))
+            else
+                toast(label('yt-dlp を更新しました','yt-dlp updated'))
+            end
+            X.online_check()
+        else
+            toast(label('yt-dlp の更新に失敗しました','yt-dlp update failed'))
+            X.online_check()
+        end
+    end)
 end
 function X.online_open() set_mode('online-media');if not X.online.status then X.online_check() end end
 function X.online_load(p,append)
@@ -315,7 +341,7 @@ function X.online_failed(e)
     X.online.last_error=tostring(e.error or 'Could not open URL');X.online.last_error=X.online.last_error:gsub('[\r\n]',' '):sub(1,240);X.invalidate()
 end
 function X.online_rows()
-    local a={row('Open URL',label('動画サイト・直接配信 URL','Streaming site or direct media URL'),function() X.online_prompt(false) end,'>'),row('Queue URL',label('再生一覧に追加','Append without interrupting playback'),function() X.online_prompt(true) end,'+'),row('Streaming quality',label('次の URL に適用','Applies to the next URL'),function() set_mode('online-format') end,format_choice()[1]),row('yt-dlp status',X.online.status or label('未確認','Not checked'),X.online_check,'↻'),row('Installation guide',label('yt-dlp の導入とトラブル対策','Install and troubleshoot yt-dlp'),function() X.guide_open('online') end,'>')}
+    local a={row('Open URL',label('動画サイト・直接配信 URL','Streaming site or direct media URL'),function() X.online_prompt(false) end,'>'),row('Queue URL',label('再生一覧に追加','Append without interrupting playback'),function() X.online_prompt(true) end,'+'),row('Streaming quality',label('次の URL に適用','Applies to the next URL'),function() set_mode('online-format') end,format_choice()[1]),row('yt-dlp status',X.online.status or label('未確認','Not checked'),X.online_check,'↻'),row('Update yt-dlp',label('yt-dlp を最新版に更新','Self-update yt-dlp binary'),X.online_update,'↑'),row('Installation guide',label('yt-dlp の導入とトラブル対策','Install and troubleshoot yt-dlp'),function() X.guide_open('online') end,'>')}
     if X.online.last_error then a[#a+1]=row('Last online error',X.online.last_error) end
     return a
 end

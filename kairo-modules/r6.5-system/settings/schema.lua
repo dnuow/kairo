@@ -276,7 +276,8 @@ local integration_rows={
     ui('公開画像の使用','Discord public artwork','discord_artwork',yn,'yes'),
     ui('LRCLIB 歌詞','LRCLIB lyrics','lrclib_enabled',yn,'yes'),
     act('配信画質','Streaming quality',function() set_mode('online-format') end,function() return X.online_format_label and X.online_format_label() or '' end),
-    act('yt-dlp 状態','yt-dlp status',function() X.online_check() end,function() return X.online and X.online.status or X.language_text('未確認','Not checked') end)
+    act('yt-dlp 状態','yt-dlp status',function() X.online_check() end,function() return X.online and X.online.status or X.language_text('未確認','Not checked') end),
+    act('yt-dlp 更新','Update yt-dlp',function() X.online_update() end,function() return X.online and X.online.updating and X.language_text('更新中…','Updating…') or X.language_text('更新','Update') end)
 }
 table.insert(cats,{j='外部サービス',e='Integrations',rows=integration_rows})
 local byname={};for _,cat in ipairs(cats) do byname[cat.e]=cat end

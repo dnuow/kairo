@@ -101,7 +101,7 @@ if [ -d "$FONT_SRC" ]; then
 fi
 
 MPV_BIN="$(command -v mpv || echo mpv)"
-printf '{"version":"0.6.5","mpv":"%s"}\n' "$MPV_BIN" > "$MPV_DIR/kairo-runtime.json"
+printf '{"version":"0.6.6","mpv":"%s"}\n' "$MPV_BIN" > "$MPV_DIR/kairo-runtime.json"
 
 mkdir -p "$APP_DIR" "$ICON_DIR"
 [ -f "$MPV_DIR/kairo.png" ] && cp -f "$MPV_DIR/kairo.png" "$ICON_DIR/kairo.png"
