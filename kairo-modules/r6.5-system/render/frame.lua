@@ -98,6 +98,26 @@ render=function(now,sw,sh)
     if notice and now<notice_until then local width=math.min(440,W-12);local x=(W-width)/2;X.notice_outline(x,15,width,30);rect(x+1,16,width-2,28,C.deep,'10',true);txt(W/2,30,notice,13,C.pearl,5,EN) end
     if not notice then X.osd_draw(now) end
     if X.draw_recording_badge then X.draw_recording_badge(now) end
+    local show_load=(X.buffering==true) or (X.online_pending~=nil) or (X.loading_media and (now-X.loading_media)>=.15)
+    if show_load then
+        active_animation=true
+        local lw,lh=176,34
+        local lx=math.floor((W-lw)/2)
+        local ly=(notice and now<notice_until) and 54 or 16
+        rect(lx-1,ly-1,lw+2,lh+2,C.black,'54',true)
+        rect(lx,ly,lw,lh,C.deep,'12',true)
+        rect(lx,ly,lw,1,C.edge,nil,true)
+        rect(lx,ly+lh-1,lw,1,C.line,nil,true)
+        local pct=tonumber(X.buffer_pct)
+        local lbl=X.buffering and (X.language_text('バッファ中','BUFFERING')..(pct and pct>=0 and pct<100 and (' '..math.floor(pct)..'%') or '…')) or X.language_text('読込中…','LOADING…')
+        txt(lx+lw/2,ly+12,lbl,10,C.pearl,5,NUM,nil,true,true)
+        local track_x,track_y,track_w=lx+14,ly+25,lw-28
+        rect(track_x,track_y,track_w,3,C.line,nil,true)
+        local seg_w=40
+        local pos_f=(math.sin(now*5.2)+1)*.5
+        local seg_x=track_x+math.floor((track_w-seg_w)*pos_f+.5)
+        rect(seg_x,track_y,seg_w,3,C.jade,nil,true)
+    end
     if perf_report then draw_perf_report() end
     X.pause_thumbs=perf~=nil or resizing or leaving
     local scene_payload=scene_count and table.concat(layers,'\n',1,scene_count) or nil
