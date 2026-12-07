@@ -13,12 +13,15 @@ A lightweight, keyboard- and mouse-driven studio interface for **mpv** on Window
 ## Download & Install
 
 ### Windows
-Download **`KAIRO-Setup.exe`** from the [**Releases**](../../releases/latest) page and run it.
+Download an installer from the [**Releases**](../../releases/latest) page and run it (no administrator rights required):
 
-- **All-in-one installer & in-place updater** (no administrator rights required)
-- Bundles **mpv v0.42.0**, **FFmpeg**, **yt-dlp**, **Deno**, and all **33 KAIRO studio typefaces** (`Zen Kaku Gothic New`, `M PLUS 1p`, `D-DIN`, `IBM Plex Sans`)
-- Automatically adds `mpv`, `FFmpeg`, `yt-dlp`, and `Deno` to your User `PATH`
-- Optional checkbox to register KAIRO as your default video player (opens Windows Default Apps)
+| Installer | Included |
+| :--- | :--- |
+| **`KAIRO-Setup.exe`** *(Full)* | KAIRO UI + 33 studio fonts + **mpv v0.42.0** + **FFmpeg** + **yt-dlp** + **Deno** |
+| **`KAIRO-Setup-Lite.exe`** *(mpv only)* | KAIRO UI + 33 studio fonts + **mpv v0.42.0** (no FFmpeg, yt-dlp, or Deno) |
+| **`KAIRO-Setup-UI-Only.exe`** *(UI only)* | KAIRO UI + shaders + icons + 33 studio fonts only (for existing `mpv` installs) |
+
+- Automatically registers KAIRO for video & audio file associations (optional checkbox to open Windows Default Apps)
 - Updating an existing installation preserves your library, watch history, favorites, bookmarks, cache, and custom `mpv.conf` / `input.conf`
 
 ### Linux

@@ -1,3 +1,20 @@
+#ifndef Variant
+  #define Variant "full"
+#endif
+#if Variant == "lite"
+  #define OutName "KAIRO-Setup-Lite"
+  #define PathDesc "Add mpv to your User PATH"
+  #define UpdateDesc "Setup will update KAIRO, mpv, and studio fonts in place while preserving your library, history, favorites, bookmarks, and preferences."
+#elif Variant == "ui"
+  #define OutName "KAIRO-Setup-UI-Only"
+  #define PathDesc ""
+  #define UpdateDesc "Setup will update KAIRO UI, shaders, icons, and studio fonts in place while preserving your library, history, favorites, bookmarks, and preferences."
+#else
+  #define OutName "KAIRO-Setup"
+  #define PathDesc "Add mpv, FFmpeg, yt-dlp, and Deno to your User PATH"
+  #define UpdateDesc "Setup will update KAIRO, mpv, FFmpeg, yt-dlp, Deno, and studio fonts in place while preserving your library, history, favorites, bookmarks, and preferences."
+#endif
+
 [Setup]
 AppId={{8A048F03-1EB1-404F-82F2-DBD9A94A4395}
 AppName=KAIRO Media Player
@@ -25,18 +42,22 @@ UninstallDisplayIcon={userappdata}\mpv\kairo.ico
 Compression=lzma2/fast
 SolidCompression=yes
 OutputDir=c:\Users\sa\Documents\Antigravity
-OutputBaseFilename=KAIRO-Setup
+OutputBaseFilename={#OutName}
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "addpath"; Description: "Add mpv, FFmpeg, yt-dlp, and Deno to your User PATH"
+#if Variant != "ui"
+Name: "addpath"; Description: "{#PathDesc}"
+#endif
 Name: "installfonts"; Description: "Install bundled KAIRO studio typefaces (for exact typography)"
 Name: "keepconf"; Description: "Keep existing mpv.conf and input.conf (recommended when updating)"; Flags: unchecked
+#if Variant != "ui"
 Name: "desktopicon"; Description: "Create a Desktop shortcut"
 Name: "startmenuicon"; Description: "Create a Start Menu shortcut"
 Name: "defaultvideo"; Description: "Open Windows Default Apps after install to set KAIRO as default video/music player"; Flags: unchecked
+#endif
 
 [InstallDelete]
 Type: filesandordirs; Name: "{userappdata}\mpv\kairo-modules\r6.5-system"
@@ -46,7 +67,9 @@ Name: "{userappdata}\mpv\screenshots"; Flags: uninsneveruninstall
 Name: "{userappdata}\mpv\kairo-cache"; Flags: uninsneveruninstall
 
 [Files]
+#if Variant != "ui"
 Source: "{#StageDir}\bin\*"; DestDir: "{app}\bin"; Flags: ignoreversion recursesubdirs createallsubdirs
+#endif
 Source: "{#StageDir}\config\scripts\*"; DestDir: "{userappdata}\mpv\scripts"; Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall
 Source: "{#StageDir}\config\kairo-modules\*"; DestDir: "{userappdata}\mpv\kairo-modules"; Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall
 Source: "{#StageDir}\config\kairo-shaders\*"; DestDir: "{userappdata}\mpv\kairo-shaders"; Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall
@@ -90,6 +113,7 @@ Source: "{#StageDir}\config\fonts\IBMPlexSans-TextItalic.ttf"; DestDir: "{userfo
 Source: "{#StageDir}\config\fonts\IBMPlexSans-Thin.ttf"; DestDir: "{userfonts}"; FontInstall: "IBM Plex Sans Thin"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
 Source: "{#StageDir}\config\fonts\IBMPlexSans-ThinItalic.ttf"; DestDir: "{userfonts}"; FontInstall: "IBM Plex Sans Thin Italic"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
 
+#if Variant != "ui"
 [Icons]
 Name: "{userprograms}\KAIRO Media Player"; Filename: "{app}\bin\mpv.exe"; WorkingDir: "{app}\bin"; IconFilename: "{userappdata}\mpv\kairo.ico"; Tasks: startmenuicon
 Name: "{userdesktop}\KAIRO Media Player"; Filename: "{app}\bin\mpv.exe"; WorkingDir: "{app}\bin"; IconFilename: "{userappdata}\mpv\kairo.ico"; Tasks: desktopicon
@@ -250,6 +274,7 @@ Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueN
 [Run]
 Filename: "ms-settings:defaultapps"; Flags: shellexec nowait skipifsilent; Tasks: defaultvideo
 Filename: "{app}\bin\mpv.exe"; WorkingDir: "{app}\bin"; Description: "Launch KAIRO Media Player"; Flags: nowait postinstall skipifsilent
+#endif
 
 [Code]
 function IsExistingInstall(): Boolean;
@@ -265,7 +290,7 @@ begin
   if IsExistingInstall() then
   begin
     WizardForm.WelcomeLabel1.Caption := 'Update KAIRO Media Player';
-    WizardForm.WelcomeLabel2.Caption := 'An existing KAIRO installation was detected.' + #13#10 + #13#10 + 'Setup will update KAIRO, mpv, FFmpeg, yt-dlp, Deno, and studio fonts in place while preserving your library, history, favorites, bookmarks, and preferences.';
+    WizardForm.WelcomeLabel2.Caption := 'An existing KAIRO installation was detected.' + #13#10 + #13#10 + '{#UpdateDesc}';
   end;
 end;
 
@@ -384,18 +409,31 @@ begin
   if CurStep = ssPostInstall then
   begin
     EnsureMpvFontDirs();
-    MpvExe := ExpandConstant('{app}\bin\mpv.exe');
-    FfmpegExe := ExpandConstant('{app}\bin\ffmpeg.exe');
     RuntimePath := ExpandConstant('{userappdata}\mpv\kairo-runtime.json');
-    Json := '{"version":"0.6.5","mpv":"' + EscapeJsonPath(MpvExe) + '","ffmpeg":"' + EscapeJsonPath(FfmpegExe) + '"}';
+#if Variant == "ui"
+    Json := '{"version":"0.6.5","variant":"ui"}';
+    SaveStringToFile(RuntimePath, Json, False);
+#elif Variant == "lite"
+    MpvExe := ExpandConstant('{app}\bin\mpv.exe');
+    Json := '{"version":"0.6.5","variant":"lite","mpv":"' + EscapeJsonPath(MpvExe) + '"}';
     SaveStringToFile(RuntimePath, Json, False);
     if WizardIsTaskSelected('addpath') then
       UpdateUserPath(True);
+#else
+    MpvExe := ExpandConstant('{app}\bin\mpv.exe');
+    FfmpegExe := ExpandConstant('{app}\bin\ffmpeg.exe');
+    Json := '{"version":"0.6.5","variant":"full","mpv":"' + EscapeJsonPath(MpvExe) + '","ffmpeg":"' + EscapeJsonPath(FfmpegExe) + '"}';
+    SaveStringToFile(RuntimePath, Json, False);
+    if WizardIsTaskSelected('addpath') then
+      UpdateUserPath(True);
+#endif
   end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
+#if Variant != "ui"
   if CurUninstallStep = usPostUninstall then
     UpdateUserPath(False);
+#endif
 end;
