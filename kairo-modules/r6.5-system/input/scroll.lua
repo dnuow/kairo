@@ -49,6 +49,11 @@ function X.settings_category(i,focus)
 end
 function X.wheel(direction)
     if perf_report then return end
+    if X.dropdown then
+        local d=X.dropdown;local vis=d.vis or math.min(#(d.items or {}),8)
+        d.offset=clamp((d.offset or 0)+direction,0,math.max(0,#(d.items or {})-vis))
+        dirty=true;return
+    end
     if X.library_popup then X.library_popup=nil;dirty=true;return end
     local sw,sh=mp.get_osd_size();local mouse=mp.get_property_native('mouse-pos')
     if not mouse or not mouse.x or not sw or sw<=0 or not sh or sh<=0 then return end

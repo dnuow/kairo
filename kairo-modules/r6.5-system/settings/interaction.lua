@@ -63,7 +63,10 @@ function X.setting_select(r)
     if X.setting_kind(r)=='boolean' then X.setting_choose(r,X.setting_value(r)=='yes' and 'no' or 'yes');return end
     if r.font then X.scan_fonts(false);X.update_font_options() end
     if r.step then X.inline_begin(r,tostring(X.setting_value(r)),function(v) X.setting_choose(r,v) end)
-    elseif r.values then X.setting_detail=r;set_mode('setting-values');for i,v in ipairs(r.values) do if tostring(v)==tostring(X.setting_value(r)) then sel=i+(r.font and 1 or 0);offset=math.max(0,sel-6);break end end end
+    elseif r.values then
+        if (mode=='settings' or mode=='setting-search') and X.dropdown_open_for_row and X.dropdown_open_for_row(r) then return end
+        X.setting_detail=r;set_mode('setting-values');for i,v in ipairs(r.values) do if tostring(v)==tostring(X.setting_value(r)) then sel=i+(r.font and 1 or 0);offset=math.max(0,sel-6);break end end
+    end
 end
 function X.setting_value_rows()
     local r=X.setting_detail;local rows={};if not r then return rows end

@@ -212,6 +212,78 @@ function X.search()
 end
 function select_cat(i) X.settings_category(i,'rows') end
 
+function X.dropdown_open(r,x,y,w,h)
+    if X.dropdown and X.dropdown.row==r then X.dropdown=nil;dirty=true;return end
+    if r.font then X.scan_fonts(false);X.update_font_options() end
+    local items={}
+    if r.k=='color_theme' then
+        items[#items+1]={label=X.language_text('カスタム配色…','Custom palette…'),custom=true,fn=function() X.dropdown=nil;set_mode('palette-presets') end}
+    elseif r.font then
+        items[#items+1]={label=X.language_text('書体名を入力…','Enter font family…'),custom=true,fn=function() X.dropdown=nil;X.text_input(r.e,tostring(X.setting_value(r)),function(v) if X.valid_font(v) then X.setting_apply(r,v);X.update_font_options() else toast('Invalid font family') end end) end}
+    end
+    local cur=tostring(X.setting_value(r))
+    local cur_idx=1
+    for _,v in ipairs(r.values or {}) do
+        local val=v
+        local is_cur=tostring(val)==cur
+        items[#items+1]={label=r.k=='hwdec' and X.hwdec_label(val) or tostring(val),value=val,selected=is_cur,palette=r.k=='color_theme' and val or nil,fn=function() X.dropdown=nil;X.setting_choose(r,val) end}
+        if is_cur then cur_idx=#items end
+    end
+    local vis=math.min(#items,8)
+    local off=clamp(cur_idx-math.ceil(vis/2),0,math.max(0,#items-vis))
+    X.dropdown={row=r,x=x,y=y,w=w,h=h,items=items,sel=cur_idx,offset=off,vis=vis}
+    dirty=true
+end
+function X.dropdown_open_for_row(r)
+    local rect_info=X.choice_rects and X.choice_rects[r]
+    if rect_info then X.dropdown_open(r,rect_info.x,rect_info.y,rect_info.w,rect_info.h);return true end
+    return false
+end
+local function draw_settings_dropdown(fx,fy,fw,fh)
+    local d=X.dropdown;if not d then return end
+    local items=d.items or {};if #items==0 then X.dropdown=nil;return end
+    local vis=math.min(#items,8);d.vis=vis
+    d.offset=clamp(d.offset or 0,0,math.max(0,#items-vis))
+    local ih=26;local ph=vis*ih+6;local pw=math.max(d.w,168)
+    local px=clamp(d.x,fx+8,fx+fw-pw-8)
+    local below_y=d.y+d.h+2
+    local py=(below_y+ph<=fy+fh-48) and below_y or math.max(fy+48,d.y-ph-2)
+    rect(px-3,py-2,pw+6,ph+5,C.black,'64')
+    rect(px-1,py-1,pw+2,ph+2,C.jade)
+    rect(px,py,pw,ph,C.deep)
+    local needs_scroll=#items>vis
+    local iw=needs_scroll and (pw-10) or (pw-4)
+    local dd_hits={}
+    for j=1,vis do
+        local idx=d.offset+j;local it=items[idx]
+        if it then
+            local iy=py+3+(j-1)*ih
+            local id='dd'..idx
+            local hot=hover_id==id or (input_mode=='keyboard' and d.sel==idx)
+            if hot then
+                grad(px+2,iy,iw,ih,C.chrome,mix(C.panel,C.deep,.4))
+                rect(px+2,iy,2,ih,C.jade)
+            elseif it.selected then
+                rect(px+2,iy,iw,ih,mix(C.panel,C.deep,.6))
+            end
+            local tx=px+10
+            if it.palette and iw>=108 then X.palette_swatches(tx,iy+math.floor((ih-8)/2),7);tx=tx+38 end
+            local fg=it.custom and C.jade or (hot and C.pearl or (it.selected and C.lcd or C.pearl))
+            txt(tx,iy+ih/2,it.label,11,fg,4,EN,{tx,iy,px+iw-14,iy+ih},it.selected,true)
+            if it.selected then txt(px+iw-8,iy+ih/2,'•',12,C.jade,5,EN) end
+            dd_hits[#dd_hits+1]={id=id,x=px+2,y=iy,w=iw,h=ih,fn=it.fn}
+        end
+    end
+    if needs_scroll then
+        local track_x=px+pw-6;local track_y=py+4;local track_h=ph-8
+        rect(track_x,track_y,3,track_h,C.line)
+        local thumb_h=math.max(16,math.floor(track_h*vis/#items))
+        local thumb_y=track_y+math.floor((track_h-thumb_h)*d.offset/math.max(1,#items-vis))
+        rect(track_x,thumb_y,3,thumb_h,C.jade)
+    end
+    dd_hits[#dd_hits+1]={id='dd-backdrop',x=0,y=0,w=W,h=H,fn=function() X.dropdown=nil;dirty=true end}
+    for i=#dd_hits,1,-1 do table.insert(hits,1,dd_hits[i]) end
+end
 draw_settings=function()
     local w,h=math.min(912,W-24),X.adaptive_height(488,850); local x,y=frame(w,h,'設定','SETTINGS')
     local cw=X.portrait_layout and math.min(148,math.floor(w*.26)) or 184; local ry=y+86; local count=X.settings_capacity();local rh=(h-150)/count
@@ -249,6 +321,7 @@ draw_settings=function()
     if filtering and #rows==0 then txt(rx+12,ry+sh/2,X.language_text('一致する設定がありません','No matching settings'),14,C.mute,4,EN) end
 
     local hovered_setting=nil
+    X.choice_rects={}
     for j=1,count do local i=offset+j;local r=rows[i];if r then
         local by=ry+(j-1)*sh
         local focus=input_mode=='keyboard' and (filtering and sel==i or not filtering and settings_focus=='rows' and settings_row==i)
@@ -289,15 +362,17 @@ draw_settings=function()
             control_face('plus'..i,cx+b+vw,b,false,'+',function() adjust(1) end)
         elseif kind=='choice' then
             local bw=control-12;local chot=hover_id=='value'..i;local yy=math.floor(cy-ch/2+.5)
+            local is_open=X.dropdown and X.dropdown.row==r
+            X.choice_rects[r]={x=cx,y=yy,w=bw,h=ch}
             rect(cx-1,yy-1,bw+2,ch+2,C.black,'54')
-            grad(cx,yy,bw,ch,chot and C.chrome or mix(C.deep,C.panel,.5),C.deep)
-            rect(cx,yy,bw,1,chot and C.jade or C.line)
-            rect(cx,yy+ch-1,bw,1,C.line)
+            grad(cx,yy,bw,ch,(chot or is_open) and C.chrome or mix(C.deep,C.panel,.5),C.deep)
+            rect(cx,yy,bw,1,(chot or is_open) and C.jade or C.line)
+            rect(cx,yy+ch-1,bw,1,is_open and C.jade or C.line)
             local vx=cx+9
             if r.k=='color_theme' and bw>=94 then X.palette_swatches(vx,cy-4,7);vx=vx+39 end
             txt(vx,cy,displayval(r),11,C.pearl,4,EN,{vx,yy,cx+bw-20,yy+ch},false,false,nil,true)
-            txt(cx+bw-10,cy,'▾',12,C.jade,5,EN)
-            hit('value'..i,cx,yy,bw,ch,function() select();X.setting_select(r) end)
+            txt(cx+bw-10,cy,is_open and '▴' or '▾',12,C.jade,5,EN)
+            hit('value'..i,cx,yy,bw,ch,function() select();X.dropdown_open(r,cx,yy,bw,ch) end)
         elseif kind=='action' then
             local bw=control-12;local yy=math.floor(cy-ch/2+.5)
             if X.inline_setting and X.inline_setting.row==r then
@@ -336,4 +411,5 @@ draw_settings=function()
     elseif X.resettable(cats[category]) then
         local items={{'戻る','Back',back}};local selected=rows[settings_row];if selected and (selected.k or selected.keybind) then items[#items+1]={'項目初期化','Reset item',function() change(rows[settings_row],0,true) end} end;items[#items+1]={'カテゴリ初期化','Reset category',X.request_category_reset};items[#items+1]={'閉じる','Close',close_ui};settings_footer(x+10,y+h-44,w-20,items)
     else settings_footer(x+10,y+h-44,w-20,{{'戻る','Back',back},{'閉じる','Close',close_ui}}) end
+    draw_settings_dropdown(x,y,w,h)
 end

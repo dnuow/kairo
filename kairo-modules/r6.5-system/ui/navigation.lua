@@ -26,6 +26,7 @@ function X.ui_back()
 end
 function X.mouse_back()
     if X.wake then X.wake() end
+    if X.dropdown then X.dropdown=nil;dirty=true;return end
     if mode=='text-entry' then X.text_entry_cancel();return end
     if mode=='online-input' then X.url_cancel();return end
     if X.inline_setting then X.settings_search_finish();return end

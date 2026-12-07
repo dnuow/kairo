@@ -22,7 +22,7 @@ set_mode=function(m,restoring)
         else X.clear_images() end
         if X.thumb_job and (m=='clean' or mode=='library' or (mode=='panel' and X.thumb_job.item and X.thumb_job.item.preview_time~=nil)) then X.abort_thumbnail() end
     end
-    X.library_popup=nil
+    X.library_popup=nil;X.dropdown=nil
     X.cancel_drag()
     if m~='clean' and X.window_drag_original==nil then
         X.window_drag_original=gb('window-dragging',true)
@@ -56,6 +56,13 @@ set_mode=function(m,restoring)
     if X.exit_scene and X.wake then X.wake() end
 end
 activate=function()
+    if X.dropdown then
+        local items=X.dropdown.items or {}
+        local idx=clamp(X.dropdown.sel or 1,1,math.max(1,#items))
+        local it=items[idx];X.dropdown=nil;dirty=true
+        if it and it.fn then X.sound();it.fn() end
+        return
+    end
     if X.library_popup then
         local rows=X.library_popup.rows or {}
         local idx=clamp(X.library_popup.sel or 1,1,math.max(1,#rows))
@@ -80,13 +87,24 @@ activate=function()
     else mp.commandv('cycle','pause') end
 end
 function move(dir)
+    if X.dropdown then
+        local d=X.dropdown;local items=d.items or {};local vis=d.vis or math.min(#items,8)
+        if #items>0 and (dir=='up' or dir=='down') then
+            d.sel=clamp((d.sel or 1)+(dir=='up' and -1 or 1),1,#items)
+            if d.sel<=d.offset then d.offset=d.sel-1 elseif d.sel>d.offset+vis then d.offset=d.sel-vis end
+            dirty=true
+        else
+            X.dropdown=nil;dirty=true
+        end
+        return
+    end
     if X.library_popup then
         local rows=X.library_popup.rows or {}
         if #rows>0 and (dir=='up' or dir=='down') then
             X.library_popup.sel=clamp((X.library_popup.sel or 1)+(dir=='up' and -1 or 1),1,#rows)
             dirty=true
         else
-            X.library_popup=nil;dirty=true
+            X.library_popup=nil;X.dropdown=nil;dirty=true
         end
         return
     end

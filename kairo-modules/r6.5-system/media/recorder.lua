@@ -11,7 +11,8 @@ end
 
 local function ensure_dir(dir)
     if utils.file_info(dir) then return true end
-    local args=is_win and {'cmd','/c','mkdir',dir} or {'mkdir','-p',dir}
+    local target=is_win and dir:gsub('/','\\') or dir
+    local args=is_win and {'cmd','/c','mkdir',target} or {'mkdir','-p',target}
     mp.command_native({name='subprocess',args=args,playback_only=false})
     return utils.file_info(dir)~=nil
 end
@@ -25,7 +26,8 @@ end
 function X.open_recordings_folder()
     local dir=rec_dir()
     ensure_dir(dir)
-    local args=is_win and {'explorer.exe',dir} or {'xdg-open',dir}
+    local target=is_win and dir:gsub('/','\\') or dir
+    local args=is_win and {'explorer.exe',target} or {'xdg-open',target}
     mp.command_native_async({name='subprocess',args=args,playback_only=false},function() end)
 end
 
