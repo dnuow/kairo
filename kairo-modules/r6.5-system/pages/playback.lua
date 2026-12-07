@@ -13,9 +13,22 @@ end
 function X.timeline_thumb(time,x,y)
     if prefs.timeline_preview~='yes' or prefs.thumbnails~='yes' then return end
     local p=gp('path');if not p or p:match('^%a[%w+.-]*://') or not mp.get_property_native('video-params') then return end
+    local abs_p=absolute(p)
+    if X.timeline_sheet_start and (not X.timeline_sheet or X.timeline_sheet.media~=abs_p) then X.timeline_sheet_start() end
+    local sf,soff,sw0,sh0=X.timeline_sheet_frame and X.timeline_sheet_frame(abs_p,time)
+    if sf then
+        X.thumbs[#X.thumbs+1]={item={path=abs_p,preview_time=time},path=sf,offset=soff,nw=sw0,nh=sh0,direct=true,x=x,y=y+shift,w=144,h=81}
+        rect(x-2,y-2,148,85,C.edge)
+        return
+    end
+    local s=X.timeline_sheet
+    if s and s.media==abs_p and not s.failed then
+        rect(x-2,y-2,148,85,C.edge)
+        txt(x+72,y+40,'LOADING',9,C.mute,5,EN)
+        return
+    end
     local interval=clamp(tonumber(prefs.timeline_interval) or 10,5,60)
     local bucket=math.floor(time/interval)*interval
-    local abs_p=absolute(p)
     local item={path=abs_p,preview_time=bucket}
     local file=X.thumb_path(item)
     local ready=X.thumb_cached(file)

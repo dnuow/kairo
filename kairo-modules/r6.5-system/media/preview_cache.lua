@@ -172,13 +172,13 @@ function X.sync_thumbs(blocked)
     local wanted,requests={},{}
     if not blocked and prefs.thumbnails=='yes' then
         for i,t in ipairs(X.thumbs) do
-            local x,y,dw,dh=X.fit_preview(t,sw,sh);local id=20+i;local key=table.concat({t.path,x,y,dw,dh},':')
+            local x,y,dw,dh=X.fit_preview(t,sw,sh);local id=20+i;local off=t.offset or 0;local key=table.concat({t.path,off,x,y,dw,dh},':')
             wanted[t.path]=true
-            local nw,nh=X.thumb_dims(t.item)
-            if X.thumb_cached(t.path,nw,nh) then
-                wanted[id]=key;X.cache_touch(t.path,nw,nh)
+            local nw,nh=t.nw or select(1,X.thumb_dims(t.item)),t.nh or select(2,X.thumb_dims(t.item))
+            if t.direct or X.thumb_cached(t.path,nw,nh) then
+                wanted[id]=key;if not t.direct then X.cache_touch(t.path,nw,nh) end
                 if X.shown[id]~=key then
-                    local ok,ret=pcall(mp.commandv,'overlay-add',tostring(id),tostring(x),tostring(y),t.path,'0','bgra',tostring(nw),tostring(nh),tostring(nw*4),tostring(dw),tostring(dh))
+                    local ok,ret=pcall(mp.commandv,'overlay-add',tostring(id),tostring(x),tostring(y),t.path,tostring(off),'bgra',tostring(nw),tostring(nh),tostring(nw*4),tostring(dw),tostring(dh))
                     if ok and ret then X.shown[id]=key else wanted[id]=nil end
                 end
             elseif not X.failed[t.path] or t.item.preview_shape=='music-cover' and X.cover_retry and type(X.cover_retry[t.path])=='number' and mp.get_time()>=X.cover_retry[t.path] then
