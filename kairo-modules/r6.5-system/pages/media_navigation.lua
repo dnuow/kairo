@@ -314,7 +314,7 @@ local function ensure_flat_playlist()
     local rt=read(path('~~/kairo-runtime.json'))
     if type(rt)=='table' and type(rt.mpv)=='string' and rt.mpv~='' then
         local dir=rt.mpv:gsub('[\\/][^\\/]+$','')
-        local yt=utils.join_path(dir,is_win and 'yt-dlp.exe' or 'yt-dlp')
+        local yt=utils.join_path(dir,is_win and 'yt-dlp.exe' or 'yt-dlp');if is_win then yt=yt:gsub('/','\\') end
         if utils.file_info(yt) then
             local opts=mp.get_property_native('script-opts') or {}
             if opts['ytdl_hook-ytdl_path']~=yt then
