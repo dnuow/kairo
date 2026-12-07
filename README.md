@@ -47,7 +47,7 @@ cd KAIRO-Linux
 - **Responsive 10-Band Equalizer (`Ctrl+E`)** — Click-and-drag faders, mouse-wheel control, presets, and automatic anti-clipping headroom
 - **Online Media (`Ctrl+U`)** — Stream URLs via `yt-dlp` + `Deno` with selectable quality caps
 - **System Tray Integration (Windows)** — Optional minimize-to-tray / close-to-tray with zero UI rendering overhead while hidden
-- **Automatic GitHub Updates** — Checks `torradamutante/kairo` releases on startup with one-click in-app updating from `Settings → System`
+- **Automatic GitHub Updates** — Checks `dnuow/kairo` releases on startup with one-click in-app updating from `Settings → System`
 - **Low Memory Footprint** — Position-independent ASS surface templates, native FFI integration, and automatic idle memory trimming
 
 ## Repository Structure

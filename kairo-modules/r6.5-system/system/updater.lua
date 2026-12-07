@@ -1,5 +1,5 @@
 local is_win=package.config:sub(1,1)=='\\'
-local repo='torradamutante/kairo'
+local repo='dnuow/kairo'
 local api_url='https://api.github.com/repos/'..repo..'/releases/latest'
 
 local function label(j,e)
