@@ -299,8 +299,16 @@ draw_settings=function()
             txt(cx+bw-10,cy,'▾',12,C.jade,5,EN)
             hit('value'..i,cx,yy,bw,ch,function() select();X.setting_select(r) end)
         elseif kind=='action' then
-            local value=displayval(r);if value=='> ' or value=='>' then value=X.language_text('開く','Open') end
-            control_face('action'..i,cx,control-12,false,value,function() select();if filtering then results[i].fn() end;X.setting_select(r) end)
+            local bw=control-12;local yy=math.floor(cy-ch/2+.5)
+            if X.inline_setting and X.inline_setting.row==r then
+                X.inline_field(r,cx,yy,bw,ch);hit('value'..i,cx,yy,bw,ch,function(px) X.text_field_click(X.inline_setting.geometry,px) end)
+            else
+                local raw_val=displayval(r)
+                local empty_text=r.text_entry and (raw_val=='' or raw_val==' ')
+                local value=empty_text and X.language_text('未設定','None') or raw_val
+                if value=='> ' or value=='>' then value=X.language_text('開く','Open') end
+                control_face('action'..i,cx,bw,false,value,function() select();if filtering then results[i].fn() end;X.setting_select(r) end,empty_text and C.mute or nil)
+            end
         elseif r.keybind then
             local bw=control-12;local yy=math.floor(cy-ch/2+.5)
             rect(cx,yy,bw,ch,C.deep);rect(cx,yy+ch-1,bw,1,C.line)
