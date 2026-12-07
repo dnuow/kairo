@@ -156,14 +156,18 @@ function X.draw_music()
     bevel(ax+inset-2,ay+inset-2,cover_size+4,cover_size+4,C.deep,C.chrome,1)
     grad(ax+inset,ay+inset,cover_size,cover_size,C.deep,C.panel)
     local file=loaded and gp('path') or nil
-    local cover=false
+    local cover,cover_item=false,nil
     if file and prefs.thumbnails=='yes' then
         local is_web=file:match('^%a[%w+.-]*://') or file:match('^ytdl://')
         local cover_path=is_web and (X.online_music_cover and X.online_music_cover(file,tags)) or (not is_web and absolute(file) or nil)
         if cover_path then
-            local item={path=cover_path,duration=0,silent_preview=true,preview_shape='music-cover'}
-            cover=X.thumb_cached(X.thumb_path(item),320,320);X.thumb(item,ax+inset,ay+inset,cover_size,cover_size)
+            cover_item={path=cover_path,duration=0,silent_preview=true,preview_shape='music-cover'}
+            cover=X.thumb_cached(X.thumb_path(cover_item),320,320);X.thumb(cover_item,ax+inset,ay+inset,cover_size,cover_size)
         end
+    end
+    if cover_item then
+        if hover_id=='music-cover' then rect(ax+inset-1,ay+inset-1,cover_size+2,1,C.jade);rect(ax+inset-1,ay+inset+cover_size,cover_size+2,1,C.jade);rect(ax+inset-1,ay+inset-1,1,cover_size+2,C.jade);rect(ax+inset+cover_size,ay+inset-1,1,cover_size+2,C.jade) end
+        hit('music-cover',ax+inset,ay+inset,cover_size,cover_size,function() X.music_cover_zoom=not X.music_cover_zoom;dirty=true end)
     end
     if not cover and not X.ui_icon('music',ax+as/2,ay+as/2,cover_size*.76,false,C.mute) then txt(ax+as/2,ay+as/2,'K A I R O',14,C.mute,5,THIN) end
     local tx=ax+as+14;local right=p+g.left;local clip={tx,ay,right-9,ay+g.infoh};local tw=right-tx-9
@@ -233,6 +237,22 @@ function X.draw_music()
     local hint=hover_id=='music-repeat' and X.ui_text(repeatlabel) or hover_id=='music-shuffle' and X.language_text('再生一覧をシャッフル','Shuffle queue') or hover_id=='music-favorite' and X.language_text(favorite and 'お気に入りを解除' or 'お気に入りに追加',favorite and 'Remove from favorites' or 'Add to favorites')
     if hint then txt(p+3*(size+gap)+8,cy+size/2,hint,10,C.mute,4,EN,{p+3*(size+gap)+8,cy,center-1.5*size-gap-4,cy+size},false,true) end
     for i,v in ipairs({{'開く','Open media',function() open_media() end},{'再生一覧','Queue',function() set_mode('playlist') end},{'可視化','Visualizer',function() set_mode('music-visualizer') end}}) do music_button('music-action'..i,p+(i-1)*(bw2+4),by,bw2,24,v[1],v[2],v[3]) end
+    if X.music_cover_zoom and cover_item then
+        X.thumbs={};X.icons={};hits={}
+        rect(0,0,W,H,C.black,'28')
+        local big=math.floor(math.min(W-80,H-130,540))
+        local bx=math.floor((W-big)/2);local by=math.floor((H-big-48)/2)
+        rect(bx-6,by-6,big+12,big+12,C.black,'54')
+        bevel(bx-4,by-4,big+8,big+8,C.chrome,C.deep,1)
+        rect(bx-1,by-1,big+2,big+2,C.jade)
+        rect(bx,by,big,big,C.black)
+        X.thumb(cover_item,bx,by,big,big)
+        txt(W/2,by+big+16,title,16,C.pearl,8,'KAIRO_MEDIA',{24,by+big+10,W-24,by+big+36},true,true)
+        txt(W/2,by+big+38,artist..(album~='' and ('  ·  '..album) or ''),12,C.mute,8,'KAIRO_MEDIA',{24,by+big+34,W-24,by+big+56},false,true)
+        hit('music-cover-close',0,0,W,H,function() X.music_cover_zoom=nil;dirty=true end)
+    elseif X.music_cover_zoom and not cover_item then
+        X.music_cover_zoom=nil
+    end
 end
 
 function X.music_visualizer_rows()

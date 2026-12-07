@@ -16,6 +16,7 @@ function back()
     if mode=='language-priority-input' then X.settings_search_finish();X.language_priority_entry=nil end
     if mode=='online-input' and X.url_entry then X.url_cancel();return end
     if mode=='clean' and X.music_visualizer_full then X.music_visualizer_full=nil;set_mode('music');return end
+    if mode=='music' and X.music_cover_zoom then X.music_cover_zoom=nil;dirty=true;return end
     if mode=='music' then X.music_back();return end
     if mode=='home' then close_ui();return end
     if mode=='file-browser' and X.file_browser_back() then return end
