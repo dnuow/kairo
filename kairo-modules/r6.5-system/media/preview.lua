@@ -125,9 +125,8 @@ function X.thumbnail_process(item,p,done,job)
         local runtime=read(path('~~/kairo-runtime.json'));local binary=runtime.ffmpeg or 'ffmpeg';local args={binary,'-nostdin','-hide_banner','-loglevel','error','-y'}
         if seek_preview then args[#args+1]='-noaccurate_seek' end
         if item.preview_shape~='music-cover' then args[#args+1]='-ss';args[#args+1]=tostring(pos) end
-        if seek_preview then for _,v in ipairs({'-skip_frame','nokey','-flags2','fast'}) do args[#args+1]=v end end
+        if seek_preview then for _,v in ipairs({'-skip_frame','nokey'}) do args[#args+1]=v end end
         for _,v in ipairs({'-threads','2','-filter_threads','1','-i',item.path,'-map','0:v:0','-frames:v','1','-an','-sn','-vf',ff_vf}) do args[#args+1]=v end
-        if seek_preview then args[#args+1]='-sws_flags';args[#args+1]='fast_bilinear' end
         for _,v in ipairs({'-pix_fmt','bgra','-threads','1','-f','rawvideo',p..'.tmp'}) do args[#args+1]=v end
         local id=mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=true,capture_stderr=true},callback)
         if job then job.id=id end;return id
@@ -194,8 +193,8 @@ function X.timeline_sheet_start()
     end
     local runtime=read(path('~~/kairo-runtime.json'))
     local binary=type(runtime)=='table' and runtime.ffmpeg or 'ffmpeg'
-    local vf=string.format('fps=1/%d,scale=w=%d:h=%d:force_original_aspect_ratio=decrease,setsar=1,pad=%d:%d:(ow-iw)/2:(oh-ih)/2',iv,sheet_w,sheet_h,sheet_w,sheet_h)
-    local args={binary,'-nostdin','-hide_banner','-loglevel','error','-y','-skip_frame','nokey','-flags2','fast','-threads','2','-filter_threads','1','-i',abs_p,'-map','0:v:0','-an','-sn','-vf',vf,'-sws_flags','fast_bilinear','-pix_fmt','bgra','-threads','1','-f','rawvideo',s.tmp}
+    local vf=string.format('fps=1/%d,scale=w=%d:h=%d:force_original_aspect_ratio=decrease,setsar=1,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=bgra',iv,sheet_w,sheet_h,sheet_w,sheet_h)
+    local args={binary,'-nostdin','-hide_banner','-loglevel','error','-y','-skip_frame','nokey','-threads','2','-filter_threads','1','-i',abs_p,'-map','0:v:0','-an','-sn','-vf',vf,'-pix_fmt','bgra','-threads','1','-f','rawvideo',s.tmp}
     s.id=mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=false,capture_stderr=true},function(ok,res)
         if s.canceled or X.timeline_sheet~=s then os.remove(s.tmp);return end
         s.id=nil
