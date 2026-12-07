@@ -30,6 +30,12 @@ function X.integration_status(k)
 end
 
 local function invoke(action,data,cb)
+    if package.config:sub(1,1)~='\\' then
+        if action=='Lyrics' and type(data)=='table' then
+            return mp.command_native_async({name='subprocess',args={'curl','-fsSLG','https://lrclib.net/api/get','--data-urlencode','artist_name='..tostring(data.artist or ''),'--data-urlencode','track_name='..tostring(data.track or ''),'--data-urlencode','album_name='..tostring(data.album or ''),'--data-urlencode','duration='..tostring(data.duration or 0)},playback_only=false,capture_stdout=true,capture_stderr=true},function(ok,res) cb(ok and res and res.status==0,res and res.stdout or '',res and res.stderr or '') end)
+        end
+        cb(false,'','Unsupported on Linux');return nil
+    end
     local cmd="& "..X.psquote(action=='Lyrics' and lyrics_helper or helper).." -Action "..X.psquote(action).." -Root "..X.psquote(config).." -Data "..X.psquote(utils.format_json(data or {}) or '{}')
     return mp.command_native_async({name='subprocess',args={'powershell.exe','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-Command',cmd},playback_only=false,capture_stdout=true,capture_stderr=true},function(ok,res) cb(ok and res and res.status==0,res and res.stdout or '',res and res.stderr or '') end)
 end
@@ -314,6 +320,11 @@ function X.discord_start(now)
         end
         X.discord_worker=w;status('discord','Connecting')
         mp.add_timeout(.25,function() if X.discord_worker==w then X.discord_tick(mp.get_time()) end end)
+        return
+    end
+    if package.config:sub(1,1)~='\\' then
+        X.discord_retry=now+30
+        status('discord','Windows IPC only')
         return
     end
     local file=path('~~/kairo-discord-'..os.time()..'-'..math.floor(now*1000000)..'.json');local worker={file=file,status=file..'.status'}

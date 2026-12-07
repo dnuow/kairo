@@ -95,6 +95,23 @@ function X.scan_fonts(force)
         dirty=true;X.invalidate()
         return
     end
+    if package.config:sub(1,1)~='\\' then
+        X.font_scan_state='Scanning';dirty=true
+        mp.command_native_async({name='subprocess',args={'fc-list',':','family'},playback_only=false,capture_stdout=true,capture_stderr=true},function(ok,res)
+            local found,seen={},{}
+            if ok and res and res.status==0 then
+                for line in tostring(res.stdout or ''):gmatch('[^\r\n]+') do
+                    for v in line:gmatch('[^,]+') do
+                        v=v:match('^%s*(.-)%s*$')
+                        if X.valid_font(v) and not seen[v:lower()] then found[#found+1]=v;seen[v:lower()]=true end
+                    end
+                end
+            end
+            if #found>0 then table.sort(found,function(a,b) return a:lower()<b:lower() end);X.font_inventory=found;X.font_scan_state='Ready' else X.font_scan_state='Unavailable' end
+            X.update_font_options();if selected then for i,v in ipairs(X.setting_detail.values) do if v==selected then sel=i+1;offset=math.max(0,sel-6);break end end end;dirty=true;X.invalidate()
+        end)
+        return
+    end
     X.font_scan_state='Scanning';dirty=true
     X.ps([=[
 $ErrorActionPreference='Stop'

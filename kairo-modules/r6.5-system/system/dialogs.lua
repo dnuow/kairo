@@ -44,9 +44,30 @@ function X.dialog_script(title,filter,save)
         "}"
     },'\n')
 end
+local is_windows=package.config:sub(1,1)=='\\'
+local function linux_dialog(title,save,folder,callback)
+    local t=X.ui_text(title)
+    local cmd
+    if folder then
+        cmd='if command -v zenity >/dev/null 2>&1; then zenity --file-selection --directory --title="$1"; elif command -v kdialog >/dev/null 2>&1; then kdialog --getexistingdirectory "$HOME" --title "$1"; else exit 127; fi'
+    elseif save then
+        cmd='if command -v zenity >/dev/null 2>&1; then zenity --file-selection --save --confirm-overwrite --title="$1"; elif command -v kdialog >/dev/null 2>&1; then kdialog --getsavefilename "$HOME" --title "$1"; else exit 127; fi'
+    else
+        cmd='if command -v zenity >/dev/null 2>&1; then zenity --file-selection --title="$1"; elif command -v kdialog >/dev/null 2>&1; then kdialog --getopenfilename "$HOME" --title "$1"; else exit 127; fi'
+    end
+    return mp.command_native_async({name='subprocess',args={'sh','-c',cmd,'_',t},playback_only=false,capture_stdout=true,capture_stderr=true},function(ok,res)
+        X.dialog=false
+        local file=ok and res and res.status==0 and tostring(res.stdout or ''):gsub('[\r\n]+$','') or ''
+        if not ok or (res and res.status==127) then
+            toast('Install zenity or kdialog for file dialogs');callback(nil)
+        else callback(file~='' and file or nil) end
+        dirty=true
+    end)
+end
 function X.file_dialog(title,filter,save,callback)
     if X.dialog then toast('Another dialog is already open');return end
     X.dialog=true
+    if not is_windows then return linux_dialog(title,save,false,callback) end
     return X.ps(X.dialog_script(title,filter,save),function(ok,out,err)
         X.dialog=false
         local file=out:gsub('[\r\n]+$','')
@@ -55,6 +76,20 @@ function X.file_dialog(title,filter,save,callback)
             toast('File dialog could not be opened');callback(nil)
         else callback(file~='' and file or nil) end
         dirty=true
+    end)
+end
+function X.folder_dialog(title,callback)
+    if X.dialog then toast('Another dialog is already open');return end
+    X.dialog=true
+    if not is_windows then return linux_dialog(title,false,true,callback) end
+    return X.ps([[Add-Type -AssemblyName System.Windows.Forms
+[Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false)
+$d=New-Object System.Windows.Forms.FolderBrowserDialog
+$d.Description=]]..X.psquote(X.ui_text(title))..'\n'..[[
+if($d.ShowDialog() -eq 'OK'){[Console]::WriteLine($d.SelectedPath)}
+$d.Dispose()]],function(ok,out)
+        X.dialog=false;local p=ok and out:gsub('[\r\n]+$','') or ''
+        callback(p~='' and p or nil);dirty=true
     end)
 end
 

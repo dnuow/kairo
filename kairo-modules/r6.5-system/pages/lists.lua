@@ -337,7 +337,7 @@ function X.draw_file_browser()
         end
     end
     for _,p in ipairs(prefs.pinned_folders or {}) do add_loc(X.basename(p),p,'pin') end
-    local user_home=os.getenv('USERPROFILE');add_loc(X.language_text('ホーム','Home'),user_home,'folder')
+    local user_home=os.getenv('USERPROFILE') or os.getenv('HOME');add_loc(X.language_text('ホーム','Home'),user_home,'folder')
     if user_home then
         for _,n in ipairs({'Videos','Music','Downloads','Documents'}) do
             local full=utils.join_path(user_home,n);local info=X.cached_info(full)

@@ -1,12 +1,7 @@
 function X.add_folder()
-    if X.dialog or X.scan_busy then return end;X.dialog=true
-    X.ps([[Add-Type -AssemblyName System.Windows.Forms
-[Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false)
-$d=New-Object System.Windows.Forms.FolderBrowserDialog
-$d.Description=]]..X.psquote(X.ui_text('KAIRO / Add media folder'))..'\n'..[[
-if($d.ShowDialog() -eq 'OK'){[Console]::WriteLine($d.SelectedPath)}
-$d.Dispose()]],function(ok,out)
-        X.dialog=false;local p=out:gsub('[\r\n]+$','');if not ok or p=='' then return end
+    if X.dialog or X.scan_busy then return end
+    X.folder_dialog('KAIRO / Add media folder',function(p)
+        if not p or p=='' then return end
         for _,r in ipairs(X.library.roots) do if X.key(r)==X.key(p) then X.scan(r);return end end
         X.library.roots[#X.library.roots+1]=p;X.save_library();X.scan()
     end)

@@ -8,11 +8,26 @@ local function open_dialog(kind)
     local filter=sub and 'Subtitle files|*.ass;*.srt;*.vtt;*.ssa;*.sub;*.sup;*.idx;*.lrc;*.ttml|All files|*.*' or 'Media files|*.mkv;*.mp4;*.webm;*.avi;*.mov;*.m4v;*.ts;*.m2ts;*.mpg;*.mpeg;*.wmv;*.flv;*.ogv;*.mp3;*.flac;*.wav;*.m4a;*.ogg;*.opus;*.aac;*.wma;*.aiff;*.alac|All files|*.*'
     return X.dialog_script(sub and 'KAIRO / Open subtitle' or 'KAIRO / Open file',filter,false),sub,url
 end
+local is_windows=package.config:sub(1,1)=='\\'
 dialog=false
 open_media=function(kind)
     if kind=='url' and X.online_prompt then X.online_prompt(false);return end
-    if dialog or X.dialog then toast('Another dialog is already open');return end;dialog=true;X.dialog=true
-    local ps,sub,url=open_dialog(kind)
+    if dialog or X.dialog then toast('Another dialog is already open');return end
+    local sub=kind=='sub'
+    if not is_windows then
+        dialog=true
+        X.file_dialog(sub and 'KAIRO / Open subtitle' or 'KAIRO / Open file','',false,function(p)
+            dialog=false
+            if p and p~='' then
+                if sub then local loaded=mp.commandv('sub-add',p,'select');if loaded then mp.set_property('sub-visibility','yes') end
+                else X.return_library=false;update_current();save_history();pending=nil;mp.commandv('loadfile',p,'replace') end
+            end
+            dirty=true
+        end)
+        return
+    end
+    dialog=true;X.dialog=true
+    local ps,_,url=open_dialog(kind)
     mp.command_native_async({name='subprocess',args={'powershell.exe','-NoProfile','-STA','-Command',ps},playback_only=false,capture_stdout=true,capture_stderr=true},function(ok,res)
         dialog=false;X.dialog=false;local success=ok and res and res.status==0;local p=success and res.stdout or ''; p=p:gsub('[\r\n]+$','')
         if p~='' then if sub then local loaded=mp.commandv('sub-add',p,'select');if loaded then mp.set_property('sub-visibility','yes') end else X.return_library=false;update_current(); save_history(); pending=nil; mp.commandv('loadfile',p,'replace') end

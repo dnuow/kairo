@@ -48,8 +48,14 @@ local function helper_sound()
     local now=mp.get_time();if now-X.last_sound<.045 or now<(X.sound_retry_after or 0) then return end
     local worker={};X.sound_worker=worker;X.last_sound=now
     local sample=path('~~/kairo-modules/r5.8.6-resize/assets/sounds/'..(prefs.sound_style=='Soft' and 'soft.wav' or 'crystal.wav'))
-    local binary=path('~~/kairo-modules/r6.5-system/assets/kairo-sound.exe')
-    worker.id=mp.command_native_async({name='subprocess',args={binary,sample,tostring(gain)},playback_only=false,capture_stdout=false,capture_stderr=false},function(ok,result)
+    local args
+    if package.config:sub(1,1)=='\\' then
+        local binary=path('~~/kairo-modules/r6.5-system/assets/kairo-sound.exe')
+        args={binary,sample,tostring(gain)}
+    else
+        args={'sh','-c','if command -v pw-play >/dev/null 2>&1; then exec pw-play "$1"; elif command -v paplay >/dev/null 2>&1; then exec paplay "$1"; elif command -v aplay >/dev/null 2>&1; then exec aplay -q "$1"; else exit 1; fi','_',sample}
+    end
+    worker.id=mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=false,capture_stderr=false},function(ok,result)
         if X.sound_worker==worker then X.sound_worker=nil;if not ok or not result or result.status~=0 then X.sound_retry_after=mp.get_time()+5 end end
     end)
 end
@@ -124,7 +130,7 @@ function X.thumbnail_process(item,p,done,job)
     local function bundled(callback)
         if job and job.canceled then return end
         local runtime=read(path('~~/kairo-runtime.json'))
-        local binary=runtime.mpv or 'mpv.exe'
+        local binary=runtime.mpv or (package.config:sub(1,1)=='\\' and 'mpv.exe' or 'mpv')
         local args={binary,'--no-config','--load-scripts=no','--scripts=','--osc=no','--force-window=no','--vo=lavc','--vd-lavc-threads=2','--ao=null','--audio=no','--sub=no','--idle=no','--keep-open=no','--frames=1','--start='..(unknown and (tostring(percent)..'%') or tostring(pos)),'--of=rawvideo','--ovc=rawvideo','--vf=lavfi=['..mpv_vf..'],format=bgra','--o='..p..'.tmp','--',item.path}
         local id=mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=true,capture_stderr=true},callback)
         if job then job.id=id end;return id

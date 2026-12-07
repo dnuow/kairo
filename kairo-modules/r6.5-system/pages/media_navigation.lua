@@ -98,6 +98,19 @@ end
 function X.system_drives()
     if X.cached_drives and mp.get_time()-(X.cached_drives_at or 0)<15 then return X.cached_drives end
     local drives={}
+    if package.config:sub(1,1)~='\\' then
+        drives[#drives+1]='/'
+        local u=os.getenv('USER') or ''
+        for _,base in ipairs({'/mnt','/media',u~='' and ('/media/'..u) or nil,u~='' and ('/run/media/'..u) or nil}) do
+            if base then
+                for _,n in ipairs(utils.readdir(base,'dirs') or {}) do
+                    if n~='.' and n~='..' then drives[#drives+1]=base..'/'..n end
+                end
+            end
+        end
+        X.cached_drives=drives;X.cached_drives_at=mp.get_time()
+        return drives
+    end
     if use_ffi and kernel32 then
         local ok,mask=pcall(function() return tonumber(kernel32.GetLogicalDrives()) end)
         if ok and mask and mask>0 then
@@ -137,7 +150,7 @@ function X.file_browser_scan(dir)
         b.roots={};local found={}
         local function add(p) if type(p)=='string' and p~='' and not found[X.key(p)] then found[X.key(p)]=true;b.roots[#b.roots+1]=p end end
         for _,d in ipairs(X.system_drives()) do add(d) end
-        local user_home=os.getenv('USERPROFILE');add(user_home)
+        local user_home=os.getenv('USERPROFILE') or os.getenv('HOME');add(user_home)
         if user_home then
             for _,name in ipairs({'Videos','Music','Downloads','Documents'}) do
                 local f=join(user_home,name);local info=utils.file_info(f)
@@ -238,11 +251,13 @@ function X.online_check()
     local args={};local opts=mp.get_property_native('script-opts')
     local configured=type(opts)=='table' and opts['ytdl_hook-ytdl_path'] or nil
     if type(configured)=='string' then for p in configured:gmatch('[^;]+') do if p~='' then args[#args+1]=p end end end
+    local is_win=package.config:sub(1,1)=='\\'
+    local yt_name=is_win and 'yt-dlp.exe' or 'yt-dlp'
     local runtime=read(path('~~/kairo-runtime.json'))
     local mpv_dir=type(runtime)=='table' and type(runtime.mpv)=='string' and X.dirname(runtime.mpv) or nil
-    if mpv_dir and mpv_dir~='' then local bundled=utils.join_path(mpv_dir,'yt-dlp.exe');if utils.file_info(bundled) then args[#args+1]=bundled end end
-    local local_yt=path('~~/yt-dlp.exe');if utils.file_info(local_yt) then args[#args+1]=local_yt end
-    for _,p in ipairs({'yt-dlp.exe','yt-dlp_x86.exe'}) do args[#args+1]=p end
+    if mpv_dir and mpv_dir~='' then local bundled=utils.join_path(mpv_dir,yt_name);if utils.file_info(bundled) then args[#args+1]=bundled end end
+    local local_yt=path('~~/'..yt_name);if utils.file_info(local_yt) then args[#args+1]=local_yt end
+    for _,p in ipairs(is_win and {'yt-dlp.exe','yt-dlp_x86.exe'} or {'yt-dlp'}) do args[#args+1]=p end
     local function probe(i)
         if not args[i] then X.online.checking=false;X.online.status=label('yt-dlp が見つかりません','yt-dlp not found');X.invalidate();return end
         mp.command_native_async({name='subprocess',args={args[i],'--version'},capture_stdout=true,capture_stderr=true,playback_only=false},function(ok,res)
