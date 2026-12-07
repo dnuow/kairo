@@ -101,30 +101,58 @@ local function draw_home_matrix()
     rect(rx-1,ry-1,rw+2,1,C.black,'58');rect(rx-1,ry+rh,rw+2,1,C.black,'58');rect(rx-1,ry,1,rh,C.black,'58');rect(rx+rw,ry,1,rh,C.black,'58')
     rect(rx,ry,rw,rh,C.deep)
     grad(rx,ry,rw,36,mix(C.chrome,C.panel,.45),C.deep)
-    rect(rx,ry,rw,1,mix(C.edge,C.pearl,.22))
+    if X.optical_sheen then X.optical_sheen(rx+1,ry+1,rw-2,18,.32) end
+    rect(rx,ry,rw,2,C.jade)
     rect(rx,ry+36,rw,1,C.line)
-    pair(rx+12,ry+5,'再生履歴','RECENT MEDIA',13,C.pearl,C.mute)
-    if #history>0 then txt(rx+rw-12,ry+12,tostring(#history),11,C.mute,9,EN,nil,false,true) end
-    local body_top=ry+44
-    local avail=rh-88
-    local max_cards=math.min(3,#history,math.max(0,math.floor((avail+6)/68)))
-    if #history==0 then
-        pair(rx+14,body_top+math.max(12,math.floor((avail-36)/2)),'履歴がありません','No recent media',14,C.mute,C.mute)
+    X.recent_filter=X.recent_filter or 'All'
+    local function recent_kind(it)
+        if it.web or tostring(it.path or ''):match('^https?://') then return 'Online' end
+        if X.media_kind and X.media_kind(it.path)=='Music' then return 'Music' end
+        return 'Videos'
     end
-    X.recent_panel={x=rx,y=ry,w=rw,h=rh,count=max_cards}
-    X.recent_offset=clamp(X.recent_offset or 0,0,math.max(0,#history-max_cards))
+    X.recent_kind=recent_kind
+    local r_filtered={}
+    for _,it in ipairs(history) do
+        local k=recent_kind(it)
+        if X.recent_filter=='All' or X.recent_filter==k then r_filtered[#r_filtered+1]=it end
+    end
+    pair(rx+12,ry+5,'再生履歴','RECENT MEDIA',13,C.pearl,C.mute)
+    if #r_filtered>0 then txt(rx+rw-12,ry+12,tostring(#r_filtered),11,C.jade,9,NUM,nil,false,true) end
+    local fy=ry+41;local fh=22
+    local ftabs={{'All','すべて','All'},{'Music','音楽','Music'},{'Videos','動画','Videos'}}
+    local fgw=math.floor((rw-16-8)/3)
+    for fi,ft in ipairs(ftabs) do
+        local fk,fjp,fen=ft[1],ft[2],ft[3]
+        local fx=rx+8+(fi-1)*(fgw+4)
+        local fact=X.recent_filter==fk;local fhot=hover_id=='recent-tab-'..fk
+        local ffg=X.key_face(fx,fy,fgw,fh,fhot and .88 or (fact and .46 or .12))
+        if fact then rect(fx,fy+fh-1,fgw,1,C.jade) end
+        txt(fx+fgw/2,fy+fh/2,X.language_text(fjp,fen),9,fact and C.pearl or ffg,5,EN,nil,false,true)
+        hit('recent-tab-'..fk,fx,fy,fgw,fh,function() X.recent_filter=fk;X.recent_offset=0;dirty=true end)
+    end
+    local body_top=fy+fh+7
+    local avail=ry+rh-44-body_top
+    local card_step=66
+    local max_cards=math.min(3,#r_filtered,math.max(0,math.floor((avail+6)/card_step)))
+    if #r_filtered==0 then
+        pair(rx+14,body_top+math.max(12,math.floor((avail-36)/2)),'履歴がありません',#history==0 and 'No recent media' or 'No matching recent media',13,C.mute,C.mute)
+    end
+    X.recent_panel={x=rx,y=ry,w=rw,h=rh,count=max_cards,total=#r_filtered}
+    X.recent_offset=clamp(X.recent_offset or 0,0,math.max(0,#r_filtered-max_cards))
     for slot=1,max_cards do
         local i=X.recent_offset+slot
-        local item=history[i]
-        local by=body_top+(slot-1)*68
-        local ch=62
+        local item=r_filtered[i]
+        local by=body_top+(slot-1)*card_step
+        local ch=60
         local hot=hover_id=='recent'..i
         local a=tween('recent'..i,hot and 1 or 0)
-        local fg,subfg=X.key_face(rx+8,by,rw-16,ch,a*.78)
+        local fg,subfg=X.key_face(rx+8,by,rw-16,ch,a*.82)
+        if hot then rect(rx+8,by,2,ch,C.jade) end
         local tx=rx+18
-        if prefs.thumbnails=='yes' and not (item.web or item.path:match('^https?://')) then
-            local is_music=X.media_kind and X.media_kind(item.path)=='Music'
-            local tw,th=is_music and 46 or 78,is_music and 46 or 43
+        local kind=recent_kind(item)
+        if prefs.thumbnails=='yes' and kind~='Online' then
+            local is_music=kind=='Music'
+            local tw,th=is_music and 46 or 76,is_music and 46 or 43
             local ty=by+math.floor((ch-th)/2)
             local titem=is_music and {path=item.path,duration=item.duration,preview_shape='music-cover'} or item
             rect(rx+13,ty-1,tw+2,th+2,C.line)
@@ -132,10 +160,11 @@ local function draw_home_matrix()
             X.thumb(titem,rx+14,ty,tw,th,is_music and 'music-cover' or nil)
             tx=rx+22+tw
         end
-        txt(tx,by+8,item.title or item.path,portrait and 14 or 12,fg,7,'KAIRO_MEDIA_EN',{tx,by+2,rx+rw-14,by+27},false,true)
-        txt(tx,by+28,((item.web or item.path:match('^https?://')) and X.language_text('ウェブ','Web')..'  ·  ' or '')..clock(item.pos)..' / '..clock(item.duration),10,subfg,7,NUM)
+        txt(tx,by+7,item.title or item.path,portrait and 14 or 12,fg,7,'KAIRO_MEDIA_EN',{tx,by+2,rx+rw-14,by+26},false,true)
+        local tag=kind=='Online' and X.language_text('ウェブ','WEB') or (kind=='Music' and X.language_text('音楽','AUDIO') or X.language_text('動画','VIDEO'))
+        txt(tx,by+27,tag..'  ·  '..clock(item.pos)..' / '..clock(item.duration),9,subfg,7,NUM,{tx,by+24,rx+rw-14,by+42},false,true)
         local progress=clamp((tonumber(item.pos) or 0)/math.max(1,tonumber(item.duration) or 0),0,1)
-        X.recent_progress(tx,by+47,rx+rw-18-tx,progress)
+        X.recent_progress(tx,by+46,rx+rw-18-tx,progress)
         hit('recent'..i,rx+8,by,rw-16,ch,function() recent(item) end)
     end
     button('library',rx+8,ry+rh-38,rw-16,31,'履歴一覧','View history',function() set_mode('history') end,false,nil,1)

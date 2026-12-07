@@ -349,6 +349,7 @@ function draw_list()
     if mode=='playlist' and X.draw_playlist_deck then X.draw_playlist_deck();return end
     if mode=='favorites' and X.draw_favorites_deck then X.draw_favorites_deck();return end
     if mode=='bookmarks' and X.draw_bookmarks_deck then X.draw_bookmarks_deck();return end
+    if mode=='history' and X.draw_history_deck then X.draw_history_deck();return end
     if mode=='language-priority-input' then X.draw_language_priority_input();return end
     local data=get_list()
     local wide=(mode=='global-search' or mode=='history' or mode=='favorites' or mode=='bookmarks')

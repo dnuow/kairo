@@ -87,7 +87,7 @@ function X.wheel(direction)
         local panel=X.recent_panel
         if panel and px>=panel.x and px<panel.x+panel.w and py>=panel.y and py<panel.y+panel.h then
             if panel.count>0 then
-                X.recent_offset=clamp((X.recent_offset or 0)+direction,0,math.max(0,#history-panel.count))
+                X.recent_offset=clamp((X.recent_offset or 0)+direction,0,math.max(0,(panel.total or #history)-panel.count))
                 dirty=true
             end
             return

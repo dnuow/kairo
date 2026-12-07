@@ -490,3 +490,112 @@ function X.draw_bookmarks_deck()
     X.scrollbar('scroll-bm',x+w-9,y+top,h-66-top,#items,count,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.min(#items,offset+count)) end)
     X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',back,false,'nav'},{'クイック追加','Quick bookmark',function() X.bookmark_quick() end,false,'primary'},{'閉じる','Close',close_ui,false,'utility'}})
 end
+
+function X.draw_history_deck()
+    local w,h=math.min(920,W-24),X.adaptive_height(508,680)
+    local x,y=frame(w,h,'再生履歴','RECENT MEDIA')
+    X.recent_filter=X.recent_filter or 'All'
+    local counts={All=0,Music=0,Videos=0,Online=0}
+    local filtered={}
+    local q=tostring(X.query or ''):lower():match('^%s*(.-)%s*$')
+    for _,it in ipairs(history or {}) do
+        local is_web=it.web or tostring(it.path or ''):match('^https?://')~=nil
+        local kind=is_web and 'Online' or ((X.media_kind and X.media_kind(it.path)=='Music') and 'Music' or 'Videos')
+        counts.All=counts.All+1;counts[kind]=counts[kind]+1
+        local title=it.title or it.path
+        local hay=(tostring(title)..' '..tostring(it.path or '')):lower()
+        if (X.recent_filter=='All' or X.recent_filter==kind) and (q=='' or hay:find(q,1,true)) then
+            filtered[#filtered+1]={item=it,kind=kind,is_web=is_web,title=title,progress=clamp((tonumber(it.pos) or 0)/math.max(1,tonumber(it.duration) or 0),0,1)}
+        end
+    end
+    local bar_y=y+52;local bar_h=28
+    local tabs={{'All','すべて','All'},{'Music','音楽','Music'},{'Videos','動画','Videos'},{'Online','オンライン','Online'}}
+    local tx=x+12
+    for _,t in ipairs(tabs) do
+        local key,jp,en=t[1],t[2],t[3]
+        local lbl=X.language_text(jp,en)..'  '..tostring(counts[key])
+        local tw=math.max(66,#lbl*6+20)
+        local act=X.recent_filter==key;local hot=hover_id=='hist-tab-'..key
+        local fg=X.key_face(tx,bar_y,tw,bar_h,hot and .88 or (act and .45 or .14))
+        if act then rect(tx,bar_y+bar_h-1,tw,1,C.jade) end
+        txt(tx+tw/2,bar_y+bar_h/2,lbl,9,act and C.pearl or fg,5,EN,nil,false,true)
+        hit('hist-tab-'..key,tx,bar_y,tw,bar_h,function() X.recent_filter=key;sel=1;offset=0;dirty=true end)
+        tx=tx+tw+6
+    end
+    local rx_r=x+w-12
+    local clw=54;rx_r=rx_r-clw
+    local chot=hover_id=='hist-clear';local cfg=X.key_face(rx_r,bar_y,clw,bar_h,chot and .88 or .14)
+    txt(rx_r+clw/2,bar_y+bar_h/2,X.language_text('消去','Clear'),9,chot and C.amber or cfg,5,EN,nil,false,true)
+    hit('hist-clear',rx_r,bar_y,clw,bar_h,function() X.history_remove_mode=nil;X.history_clear_origin='history';set_mode('confirm') end)
+    rx_r=rx_r-6
+    local rmw=64;rx_r=rx_r-rmw
+    local rm_on=X.history_remove_mode==true
+    local rhot=hover_id=='hist-rm';local rfg=X.key_face(rx_r,bar_y,rmw,bar_h,rhot and .88 or (rm_on and .45 or .14))
+    if rm_on then rect(rx_r,bar_y+bar_h-1,rmw,1,C.amber) end
+    txt(rx_r+rmw/2,bar_y+bar_h/2,rm_on and X.language_text('完了','Done') or X.language_text('削除','Remove'),9,(rm_on or rhot) and C.amber or rfg,5,EN,nil,false,true)
+    hit('hist-rm',rx_r,bar_y,rmw,bar_h,function() X.history_remove_mode=not X.history_remove_mode;dirty=true end)
+    rx_r=rx_r-8
+    local sw=math.min(184,math.max(106,rx_r-tx-6))
+    if sw>=106 then
+        rx_r=rx_r-sw
+        X.draw_inline_search_bar('hist-search',rx_r,bar_y,sw,bar_h,'',X.language_text('絞り込み…','Filter…'),false)
+    end
+    local top=88;local count=6;local rh=(h-64-top)/count
+    sel=clamp(sel,1,math.max(1,#filtered));offset=clamp(offset,0,math.max(0,#filtered-count))
+    if input_mode=='keyboard' then X.scroll_selection(#filtered,count) end
+    X.list_geometry={x=x+12,y=y+top,w=w-24,h=h-64-top}
+    if #filtered==0 then
+        pair(x+w/2,y+h*.46,'履歴がありません',counts.All==0 and 'No recent media yet' or 'No recent media matches this filter',15,C.mute,C.mute,8)
+    end
+    for j=1,count do local idx=offset+j;local entry=filtered[idx];if entry then
+        local it=entry.item
+        local by=y+top+(j-1)*rh;local ch=rh-5
+        local hot=hover_id=='hrow'..idx
+        local sel_here=input_mode=='keyboard' and sel==idx
+        local a=tween('hrow'..idx,(hot or sel_here) and 1 or 0)
+        local fg,subfg=X.key_face(x+12,by,w-24,ch,a)
+        if hot or sel_here then rect(x+12,by,2,ch,rm_on and C.amber or C.jade) end
+        local ix=x+22
+        if not entry.is_web and prefs.thumbnails=='yes' then
+            local is_sq=entry.kind=='Music'
+            local th=math.min(44,ch-8);local tw=math.floor(th*(is_sq and 1 or 16/9))
+            local ty=by+math.floor((ch-th)/2)
+            local titem=is_sq and {path=it.path,duration=it.duration,preview_shape='music-cover'} or it
+            rect(ix-1,ty-1,tw+2,th+2,C.line)
+            rect(ix,ty,tw,th,C.black)
+            X.thumb(titem,ix,ty,tw,th,is_sq and 'music-cover' or nil)
+            ix=ix+tw+12
+        elseif entry.is_web then
+            local bw_tag=56;local ty=by+math.floor((ch-22)/2)
+            rect(ix,ty,bw_tag,22,C.deep);rect(ix,ty,bw_tag,1,C.line)
+            txt(ix+bw_tag/2,ty+11,online_source_tag(it.path),8,C.jade,5,NUM,nil,true,true)
+            ix=ix+bw_tag+12
+        end
+        local right_pad=rm_on and 210 or 168
+        txt(ix,by+7,entry.title,13,fg,7,'KAIRO_MEDIA_EN',{ix,by+2,x+w-right_pad,by+26},sel_here,true)
+        local kind_lbl=entry.kind=='Online' and X.language_text('ウェブ','WEB') or (entry.kind=='Music' and X.language_text('音楽','AUDIO') or X.language_text('動画','VIDEO'))
+        local sub_txt=kind_lbl..'   ·   '..(entry.is_web and online_host(it.path) or X.basename(X.dirname(it.path)))
+        txt(ix,by+27,sub_txt,9,subfg,7,EN,{ix,by+24,x+w-right_pad,by+ch-4},false,true)
+        local right_x=rm_on and (x+w-62) or (x+w-22)
+        txt(right_x,by+11,clock(it.pos)..' / '..clock(it.duration),10,fg,9,NUM,{right_x-138,by+4,right_x+4,by+28})
+        X.recent_progress(right_x-126,by+ch-13,126,entry.progress)
+        if rm_on then
+            local rx_del=x+w-52;local ry_del=by+math.floor((ch-20)/2);local bw_del=34
+            local bcol=hot and C.amber or C.line
+            rect(rx_del,ry_del,bw_del,20,hot and mix(C.deep,C.amber,.24) or C.deep)
+            rect(rx_del,ry_del,bw_del,1,bcol);rect(rx_del,ry_del+19,bw_del,1,bcol);rect(rx_del,ry_del,1,20,bcol);rect(rx_del+bw_del-1,ry_del,1,20,bcol)
+            txt(rx_del+bw_del/2,ry_del+10,'DEL',9,hot and C.pearl or C.amber,5,NUM,nil,true,true)
+        end
+        hit('hrow'..idx,x+12,by,w-24,ch,function()
+            sel=idx
+            if rm_on then X.history_remove(it) else recent(it) end
+        end,idx)
+    end end
+    X.scrollbar('scroll-hist',x+w-9,y+top,h-64-top,#filtered,count,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.min(#filtered,offset+count)) end)
+    local soft_items={{'戻る','Back',function() if X.history_remove_mode then X.history_remove_mode=nil;dirty=true else back() end end,false,'nav'}}
+    if #filtered>0 then
+        soft_items[#soft_items+1]={'最新を再開','Resume latest',function() recent(filtered[1].item) end,false,'primary'}
+    end
+    soft_items[#soft_items+1]={'閉じる','Close',close_ui,false,'utility'}
+    X.role_soft(x+10,y+h-44,w-20,soft_items)
+end

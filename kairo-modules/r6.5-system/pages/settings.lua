@@ -482,7 +482,7 @@ draw_settings=function()
     X.scrollbar('scroll-categories',x+cw+15,ry,h-154,#cats,count,X.category_offset,function(value) X.category_offset=value end)
     local active_idx=#rows==0 and 0 or (hovered_setting or (filtering and sel or settings_row))
     local vis_str=#rows>count and string.format('  ·  %d–%d',offset+1,math.min(#rows,offset+count)) or ''
-    txt(rx,y+h-60,string.format('%02d / %02d%s   •   %s',active_idx,#rows,vis_str,filtering and X.language_text('検索結果','SEARCH RESULTS') or X.language_text('F4: 詳細情報  •  左右: 変更','F4: INFO  •  LEFT / RIGHT: ADJUST')),10,C.mute,7,EN)
+    txt(rx,y+h-60,string.format('%02d / %02d%s   •   %s',active_idx,#rows,vis_str,filtering and X.language_text('検索結果','SEARCH RESULTS') or X.language_text('左右: 変更','LEFT / RIGHT: ADJUST')),10,C.mute,7,EN)
     local function settings_footer(fx,fy,fw,items)
         for _,v in ipairs(items) do v[5]=v[2]:match('Reset') and 'danger' or (v[2]=='Back' or v[2]=='Close') and 'nav' or 'mode' end
         X.role_soft(fx,fy,fw,items,36)
