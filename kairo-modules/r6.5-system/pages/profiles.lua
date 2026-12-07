@@ -125,19 +125,21 @@ function X.draw_profiles()
             txt(rx+12,sy,label('なし（mpv 標準描画）','None (native mpv renderer)'),10,C.mute,7,EN)
         else
             for idx,sh_file in ipairs(chain) do
-                if sy+15<=ry+grid_h-8 then
+                if sy+15<=ry+grid_h-28 then
                     txt(rx+12,sy,string.format('%d. %s',idx,short_shader(sh_file)),10,C.pearl,7,NUM,{rx+10,sy,rx+right_w-10,sy+15},false,true)
                     sy=sy+16
                 end
             end
         end
+        rect(rx+12,ry+grid_h-26,right_w-24,1,C.line)
+        txt(rx+12,ry+grid_h-19,label('Ctrl+B: 再生中に元映像と処理後を切替','Ctrl+B: Toggle before / after during playback'),9,C.mute,7,EN,{rx+10,ry+grid_h-22,rx+right_w-10,ry+grid_h-4},false,true)
     end
 
     local status=string.format('%02d / %02d   •   %s: %s%s',sel,n,label('現在','Active'),tostring(prefs.av_profile or 'Original'),X.ab_saved and ('   •   '..label('比較中: 元映像','A/B: ORIGINAL')) or '')
     txt(x+14,y+h-61,status,10,X.ab_saved and C.amber or C.mute,7,NUM,{x+12,y+h-64,x+w-12,y+h-46},false,true)
     X.role_soft(x+10,y+h-44,w-20,{
         {'戻る','Back',back,false,'nav'},
-        {'比較 A/B',X.ab_saved and 'A/B: Original' or 'Compare A/B',X.compare_toggle,X.ab_saved~=nil,X.ab_saved and 'primary' or 'mode'},
+        {'元映像と比較',X.ab_saved and 'Showing Original (Ctrl+B)' or 'Before / After (Ctrl+B)',X.compare_toggle,X.ab_saved~=nil,X.ab_saved and 'primary' or 'mode'},
         {'シェーダー','Shaders',function() set_mode('shaders') end,false,'mode'}
     },36)
 end
