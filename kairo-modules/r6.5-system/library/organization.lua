@@ -135,35 +135,46 @@ end
 function X.draw_library_popup()
     local popup=X.library_popup;if not popup then return end
     local rows=popup.rows or {};if #rows==0 then X.library_popup=nil;return end
-    local w=math.min(280,W-24)
-    local pitch=math.min(30,math.max(22,math.floor((H-72)/math.max(1,#rows))))
-    local h=40+#rows*pitch+6
-    local x=clamp(popup.x,14,math.max(14,W-w-14))
-    local y=clamp(popup.y-shift,14,math.max(14,H-h-14))
+    local cols=(#rows>=5 and W>=420) and 2 or 1
+    local grid_rows=math.ceil(#rows/cols)
+    local w=math.min(cols==2 and 372 or 260,W-24)
+    local pitch=cols==2 and 24 or 28
+    local header_h=30
+    local h=header_h+grid_rows*pitch+6
+    local x=clamp(popup.x-(cols==2 and math.floor(w*.72) or 0),14,math.max(14,W-w-14))
+    local below_y=popup.y-shift-4
+    for _,t in ipairs(X.thumbs) do
+        if not (t.x+t.w<=x or t.x>=x+w) then
+            local tb=t.y+t.h-shift+3
+            if tb>below_y and tb+h<=H-6 then below_y=tb end
+        end
+    end
+    local y=clamp(below_y,14,math.max(14,H-h-6))
     rect(x+3,y+4,w,h,C.black,'38')
     rect(x-1,y-1,w+2,h+2,C.black,'24')
     rect(x,y,w,h,C.edge)
     rect(x+1,y+1,w-2,h-2,C.deep)
-    grad(x+1,y+1,w-2,34,mix(C.chrome,C.panel,.48),C.deep)
-    X.optical_sheen(x+1,y+1,w-2,34,.7)
+    grad(x+1,y+1,w-2,header_h-2,mix(C.chrome,C.panel,.48),C.deep)
+    X.optical_sheen(x+1,y+1,w-2,header_h-2,.7)
     rect(x+1,y+1,w-2,1,mix(C.edge,C.pearl,.28))
-    rect(x+1,y+35,w-2,1,C.line)
-    txt(x+12,y+10,X.context and X.context.title or 'Media actions',12,C.pearl,7,'KAIRO_MEDIA_EN',{x+8,y+4,x+w-10,y+32},true,true)
+    rect(x+1,y+header_h-1,w-2,1,C.line)
+    txt(x+12,y+7,X.context and X.context.title or 'Media actions',11,C.pearl,7,'KAIRO_MEDIA_EN',{x+8,y+2,x+w-10,y+header_h-2},true,true)
     hits={}
+    local col_w=math.floor((w-8-(cols-1)*4)/cols)
     for i,r in ipairs(rows) do
-        local by=y+38+(i-1)*pitch
+        local col=(i-1)%cols
+        local row_i=math.floor((i-1)/cols)
+        local bx=x+4+col*(col_w+4)
+        local by=y+header_h+2+row_i*pitch
         local id='context-'..i
         local hot=hover_id==id or (input_mode=='keyboard' and (popup.sel or 1)==i)
         if hot then
-            grad(x+4,by,w-8,pitch-2,mix(C.chrome,C.lcd,.48),mix(C.panel,C.jade,.28))
-            rect(x+4,by,2,pitch-2,C.jade)
+            grad(bx,by,col_w,pitch-2,mix(C.chrome,C.lcd,.48),mix(C.panel,C.jade,.28))
+            rect(bx,by,2,pitch-2,C.jade)
         end
         local fg=hot and X.legible(mix(C.chrome,C.lcd,.42)) or C.pearl
-        txt(x+14,by+math.floor(pitch/2),X.ui_text(r.title),12,fg,4,EN,{x+10,by,x+w-52,by+pitch})
-        if r.value and r.value~='' then
-            txt(x+w-12,by+math.floor(pitch/2),r.value,10,hot and fg or C.jade,6,NUM)
-        end
-        hit(id,x+4,by,w-8,pitch-2,function()
+        txt(bx+10,by+math.floor((pitch-2)/2),X.ui_text(r.title),11,fg,4,EN,{bx+8,by,bx+col_w-8,by+pitch-2},false,true)
+        hit(id,bx,by,col_w,pitch-2,function()
             X.library_popup=nil;dirty=true;r.fn()
         end)
     end
