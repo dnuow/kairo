@@ -157,9 +157,13 @@ function X.draw_music()
     grad(ax+inset,ay+inset,cover_size,cover_size,C.deep,C.panel)
     local file=loaded and gp('path') or nil
     local cover=false
-    if file and not file:match('^%a[%w+.-]*://') and not file:match('^ytdl://') and prefs.thumbnails=='yes' then
-        local item={path=absolute(file),duration=0,silent_preview=true,preview_shape='music-cover'}
-        cover=X.thumb_cached(X.thumb_path(item),320,320);X.thumb(item,ax+inset,ay+inset,cover_size,cover_size)
+    if file and prefs.thumbnails=='yes' then
+        local is_web=file:match('^%a[%w+.-]*://') or file:match('^ytdl://')
+        local cover_path=is_web and (X.online_music_cover and X.online_music_cover(file,tags)) or (not is_web and absolute(file) or nil)
+        if cover_path then
+            local item={path=cover_path,duration=0,silent_preview=true,preview_shape='music-cover'}
+            cover=X.thumb_cached(X.thumb_path(item),320,320);X.thumb(item,ax+inset,ay+inset,cover_size,cover_size)
+        end
     end
     if not cover and not X.ui_icon('music',ax+as/2,ay+as/2,cover_size*.76,false,C.mute) then txt(ax+as/2,ay+as/2,'K A I R O',14,C.mute,5,THIN) end
     local tx=ax+as+14;local right=p+g.left;local clip={tx,ay,right-9,ay+g.infoh};local tw=right-tx-9
