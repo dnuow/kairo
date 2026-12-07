@@ -1,3 +1,17 @@
+function X.history_remove(item)
+    if not item then return end
+    for idx=#history,1,-1 do
+        if history[idx]==item or (item.path and history[idx].path==item.path) then
+            table.remove(history,idx)
+            if current==item then current=nil end
+            save_history()
+            sel=clamp(sel,1,math.max(1,#history))
+            toast(X.language_text('履歴から削除しました','Removed from history'))
+            dirty=true
+            return
+        end
+    end
+end
 function get_list()
     if mode=='music-visualizer' then return X.music_visualizer_rows() end
     local a={}; if mode=='language-priority' then return X.language_priority_rows() elseif mode=='language-priority-item' then return X.language_priority_item_rows() elseif mode=='language-priority-input' then return {} elseif mode=='file-browser' then return X.file_browser_rows() elseif mode=='browser-file-actions' then return X.browser_file_actions() elseif mode=='favorites' then return X.favorites_rows() elseif mode=='favorite-actions' then return X.favorite_actions() elseif mode=='favorite-remove' then return X.favorite_remove_rows() elseif mode=='online-media' then return X.online_rows() elseif mode=='online-format' then return X.online_formats() elseif mode=='online-clear' then return X.online_clear_rows() elseif mode=='global-search' then return X.global_search_rows() elseif mode=='guide' then return X.guide_rows() elseif mode=='guide-detail' then return X.guide_detail_rows() elseif mode=='category-reset' then return X.category_reset_rows() elseif mode=='font-presets' then return X.font_preset_rows() elseif mode=='setting-search' then return X.setting_search_rows() elseif mode=='setting-info' then return X.setting_info_rows() elseif mode=='setting-values' then return X.setting_value_rows() elseif mode=='library-actions' then return X.context_rows()
@@ -19,7 +33,7 @@ function get_list()
     elseif mode=='audio' then return X.audio_track_rows()
     elseif mode=='library' or mode=='series' then return X.library_rows()
     elseif mode=='subtitles' or mode=='secondary' then return X.subtitle_rows(mode=='secondary')
-    elseif mode=='history' then for _,v in ipairs(history) do if X.match((v.title or '')..' '..v.path) then a[#a+1]={title=v.title or v.path,sub=(v.web or v.path:match('^https?://')) and (X.language_text('ウェブ','Web')..'  /  '..(v.date or '')) or (v.date or ''),value=clock(v.pos)..' / '..clock(v.duration),progress=clamp((tonumber(v.pos) or 0)/math.max(1,tonumber(v.duration) or 0),0,1),thumb=not (v.web or v.path:match('^https?://')) and v or nil,fn=function() recent(v) end} end end
+    elseif mode=='history' then for _,v in ipairs(history) do if X.match((v.title or '')..' '..v.path) then a[#a+1]={title=v.title or v.path,sub=(v.web or v.path:match('^https?://')) and (X.language_text('ウェブ','Web')..'  /  '..(v.date or '')) or (v.date or ''),value=clock(v.pos)..' / '..clock(v.duration),progress=clamp((tonumber(v.pos) or 0)/math.max(1,tonumber(v.duration) or 0),0,1),thumb=not (v.web or v.path:match('^https?://')) and v or nil,history_item=v,fn=function() recent(v) end} end end
     elseif mode=='playlist' then for i,v in ipairs(mp.get_property_native('playlist') or {}) do local n=i-1; a[#a+1]={title=v.title or v.filename,sub=v.current and 'Now playing' or '',value=string.format('%02d',i),fn=function() mp.set_property_number('playlist-pos',n); close_ui() end} end
     elseif mode=='chapters' then for i,v in ipairs(mp.get_property_native('chapter-list') or {}) do local n=i-1; a[#a+1]={title=v.title or 'Chapter '..i,sub='Chapter',value=clock(v.time),fn=function() mp.set_property_number('chapter',n);if not X.return_to_playback_panel() then close_ui() end end} end
     elseif mode=='devices' then for _,v in ipairs(mp.get_property_native('audio-device-list') or {}) do local n=v.name; a[#a+1]={title=v.description or n,sub=n,value=gp('audio-device')==n and 'SELECTED' or '',fn=function() if setopt('audio-device',n) then stored['audio-device']=n;save_prefs() end;dirty=true end} end end
@@ -268,11 +282,21 @@ function draw_list()
             rect(bx_tag,by_tag,badge_w,20,C.deep);rect(bx_tag,by_tag,badge_w,1,C.line)
             txt(bx_tag+badge_w/2,by_tag+10,v.value:upper(),9,C.jade,5,NUM,nil,true,true)
         else
-            txt(x+w-22,by+10,v.value or '',11,fg,9,NUM,{x+w-156,by,x+w-16,by+30})
+            local vx_val=mode=='history' and (x+w-52) or (x+w-22)
+            txt(vx_val,by+10,v.value or '',11,fg,9,NUM,{vx_val-134,by,vx_val+6,by+30})
         end
         if v.font_sample then txt(x+w-20,by+ch/2,'0123 / 再生',13,fg,6,'KAIRO_SPECIMEN:'..v.font_sample,{x+w-153,by,x+w-16,by+ch},false,true) end
-        if mode=='history' and v.progress then X.recent_progress(x+w-148,by+ch-11,126,v.progress) elseif v.progress then rect(x+w-148,by+ch-9,126,3,C.line);rect(x+w-148,by+ch-9,126*v.progress,3,C.jade) end
-        hit('row'..i,x+12,by,w-24,ch,function() sel=i;v.fn() end,i)
+        if mode=='history' and v.progress then X.recent_progress(x+w-178,by+ch-11,126,v.progress) elseif v.progress then rect(x+w-148,by+ch-9,126,3,C.line);rect(x+w-148,by+ch-9,126*v.progress,3,C.jade) end
+        if mode=='history' and v.history_item then
+            local rx_del=x+w-42;local ry_del=by+math.floor((ch-24)/2)
+            local dhot=hover_id=='hdel'..i
+            local dfg=X.key_face(rx_del,ry_del,24,24,dhot and .85 or 0)
+            txt(rx_del+12,ry_del+12,'×',13,dhot and C.amber or dfg,5,EN,nil,false,true)
+            hit('hdel'..i,rx_del,ry_del,24,24,function() X.history_remove(v.history_item) end)
+            hit('row'..i,x+12,by,w-60,ch,function() sel=i;v.fn() end,i)
+        else
+            hit('row'..i,x+12,by,w-24,ch,function() sel=i;v.fn() end,i)
+        end
     end end
     X.scrollbar('scroll-list',x+w-9,y+top,h-72-top,#data,count,offset,function(value) offset=value;sel=clamp(sel,offset+1,math.max(offset+1,math.min(#data,offset+count))) end)
     local searchable=mode=='favorites' or mode=='series' or mode=='history' or mode=='setting-values'
@@ -282,7 +306,7 @@ function draw_list()
     elseif mode=='library-actions' then
         X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',back,false,'nav'},{'実行','Run selected action',function() local r=data[sel];if r then r.fn() end end,false,'primary'}})
     elseif mode=='history' then
-        X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',back,false,'nav'},{'メニュー','Menu',home,false,'nav'},{'検索','Search',X.search,false,'mode'},{'履歴消去','Clear history',function() X.history_clear_origin='history';set_mode('confirm') end,false,'danger'}})
+        X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',back,false,'nav'},{'検索','Search',X.search,false,'mode'},{'削除','Remove',function() local r=data[sel];if r and r.history_item then X.history_remove(r.history_item) end end,false,'utility'},{'履歴消去','Clear history',function() X.history_clear_origin='history';set_mode('confirm') end,false,'danger'}})
     elseif searchable then
         X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',back,false,'nav'},{'メニュー','Menu',home,false,'nav'},{'検索','Search',X.search,false,'mode'},{'開く','Open',function() local r=data[sel];if r then r.fn() end end,false,'primary'}})
     elseif mode=='palette' then
