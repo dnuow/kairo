@@ -78,7 +78,7 @@ render=function(now,sw,sh)
             X.fs_pending=nil
         elseif sw~=X.fs_pending.w or sh~=X.fs_pending.h then
             X.fs_pending=nil
-            X.resize_until=now+.06
+            X.resize_until=now+.16
             X.active_until=math.max(X.active_until or 0,X.resize_until+.04)
         end
     end
