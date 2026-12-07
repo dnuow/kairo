@@ -1,3 +1,70 @@
+local inline_search_row={}
+function X.inline_search_begin(is_global)
+    if X.editing or X.dialog then return end
+    X.inline_search_open=true
+    local init_val=is_global and (X.global_query or '') or (X.query or '')
+    local ph=is_global and X.language_text('作品・曲・履歴・設定を検索…','Search media, bookmarks, history & settings…') or (mode=='library' and X.language_text('ライブラリを検索…','Search library…') or X.language_text('絞り込み検索…','Type to filter…'))
+    X.inline_begin(inline_search_row,init_val,function(v)
+        local text=tostring(v or '')
+        if is_global then
+            X.global_query=text;X.global_search_build(text);sel=1;offset=0;X.invalidate()
+        else
+            X.query=text;sel=1;offset=0;if text=='' then X.inline_search_open=nil end;X.invalidate()
+        end
+    end,160,function(v)
+        local text=tostring(v or '')
+        if is_global then
+            X.global_query=text;X.global_search_build(text);sel=1;offset=0;X.invalidate()
+        else
+            X.query=text;sel=1;offset=0;X.invalidate()
+        end
+    end,ph,function()
+        if is_global then
+            X.global_query='';X.global_results={};sel=1;offset=0;X.invalidate()
+        else
+            X.query='';X.inline_search_open=nil;sel=1;offset=0;X.invalidate()
+        end
+    end)
+    if X.inline_setting then X.settings_search_anchor=nil end
+end
+function X.draw_inline_search_bar(id,x,y,w,h,tag_text,placeholder,is_global)
+    local val=is_global and (X.global_query or '') or (X.query or '')
+    local active=X.inline_setting and X.inline_setting.row==inline_search_row
+    local has_val=val~=''
+    rect(x-1,y-1,w+2,h+2,C.black,'44')
+    rect(x,y,w,h,C.deep)
+    rect(x,y,w,1,(active or has_val) and mix(C.edge,C.jade,.35) or C.line)
+    rect(x,y+h-1,w,1,(active or has_val) and C.jade or C.line)
+    local tag_w=0
+    if tag_text and tag_text~='' then
+        tag_w=math.min(92,math.max(54,#tag_text*7+14))
+        txt(x+10,y+h/2,tag_text,9,C.jade,4,NUM,{x+4,y,x+tag_w,y+h},true,true)
+        rect(x+tag_w,y+4,1,h-8,C.line)
+    end
+    local clear_w=(has_val or active) and 24 or 0
+    local fx=x+tag_w+(tag_w>0 and 4 or 0)
+    local fw=math.max(24,w-tag_w-(tag_w>0 and 4 or 0)-clear_w)
+    if not X.inline_field(inline_search_row,fx,y,fw,h) then
+        txt(fx+6,y+h/2,has_val and val or placeholder,11,has_val and C.pearl or C.mute,4,EN,{fx+4,y,fx+fw-4,y+h},false,true)
+    end
+    hit(id..'-input',fx,y,fw,h,function(px)
+        if X.inline_setting and X.inline_setting.row==inline_search_row then
+            X.text_field_click(X.inline_setting.geometry,px)
+        else
+            X.inline_search_begin(is_global)
+        end
+    end)
+    if clear_w>0 then
+        local chot=hover_id==(id..'-clear')
+        local cfg=X.key_face(x+w-clear_w+1,y+1,clear_w-2,h-2,chot and .85 or 0)
+        txt(x+w-clear_w/2,y+h/2,'×',12,chot and C.amber or cfg,5,EN,nil,false,true)
+        hit(id..'-clear',x+w-clear_w,y,clear_w,h,function()
+            X.settings_search_finish()
+            if is_global then X.global_query='';X.global_results={} else X.query='';X.inline_search_open=nil end
+            sel=1;offset=0;X.invalidate()
+        end)
+    end
+end
 function X.history_remove(item)
     if not item then return end
     for idx=#history,1,-1 do
@@ -117,18 +184,44 @@ function X.draw_browser()
     local label=b.folder or b.group or view_name
     if b.season then label=label..' / '..X.ui_text('Season')..' '..b.season end
     if b.album then label=label..' / '..(b.album:match('\n(.*)$') or b.album) end
-    rect(rx,y+51,rw,26,C.deep);rect(rx,y+51,rw,1,C.line)
+    local show_lib_search=(b.view~='manage' and b.view~='remove' and b.view~='root')
+    local sw=show_lib_search and math.min(270,math.max(150,math.floor(rw*.34))) or 0
+    local crumb_w=show_lib_search and (rw-sw-8) or rw
+    rect(rx,y+51,crumb_w,26,C.deep);rect(rx,y+51,crumb_w,1,C.line)
     local crumb_label=X.ui_text('Library')..'  /  '..X.ui_text(label)
-    txt(rx+10,y+64,crumb_label,12,C.pearl,4,'KAIRO_MEDIA_EN',{rx+8,y+51,rx+rw-10,y+77},false,true)
-    if #b.stack>0 then txt(rx+rw-10,y+64,'‹ '..X.language_text('上へ','Back'),10,C.jade,6,EN) end
-    hit('crumb',rx,y+51,rw,26,function() if #b.stack>0 then X.browser_back() end end)
+    local back_pad=#b.stack>0 and 58 or 10
+    txt(rx+10,y+64,crumb_label,12,C.pearl,4,'KAIRO_MEDIA_EN',{rx+8,y+51,rx+crumb_w-back_pad,y+77},false,true)
+    if #b.stack>0 then txt(rx+crumb_w-10,y+64,'‹ '..X.language_text('上へ','Back'),10,C.jade,6,EN) end
+    hit('crumb',rx,y+51,crumb_w,26,function() if #b.stack>0 then X.browser_back() end end)
+    if show_lib_search then
+        X.draw_inline_search_bar('lib-search',rx+rw-sw,y+51,sw,26,'',X.language_text('ライブラリを検索…','Search library…'),false)
+    end
 
     if b.view=='manage' or b.view=='remove' or b.view=='root' then
         txt(rx+2,y+84,X.ui_text('Library management'),11,C.mute,7,EN)
     else
         local dens_x=rx+rw-232
         local info_right=dens_x-12
-        if b.view=='music' and not b.album then
+        local playable_paths=nil
+        if (b.album or b.season or b.folder) and #data>0 then
+            playable_paths={}
+            for i=1,#data do if data[i].path then playable_paths[#playable_paths+1]=data[i].path end end
+            if #playable_paths==0 then playable_paths=nil end
+        end
+        if playable_paths then
+            local qw,pw=74,66
+            local qx=dens_x-8-qw;local px=qx-4-pw;local py=y+80
+            info_right=px-12
+            local phot=hover_id=='lib-play-all'
+            local pfg=X.key_face(px,py,pw,21,phot and .88 or .36)
+            rect(px,py+20,pw,1,C.jade)
+            txt(px+pw/2,py+10,X.language_text('全再生','Play all'),9,pfg,5,EN,{px+2,py,px+pw-2,py+21},false,true)
+            hit('lib-play-all',px,py,pw,21,function() X.collection_queue({members=playable_paths},true) end)
+            local qhot=hover_id=='lib-queue-all'
+            local qfg=X.key_face(qx,py,qw,21,qhot and .85 or .14)
+            txt(qx+qw/2,py+10,X.language_text('キュー追加','Queue all'),9,qfg,5,EN,{qx+2,py,qx+qw-2,py+21},false,true)
+            hit('lib-queue-all',qx,py,qw,21,function() X.collection_queue({members=playable_paths},false) end)
+        elseif b.view=='music' and not b.album then
             local albums_on=prefs.music_library_view~='Tracks'
             local pill_x=dens_x-122;local pill_y=y+80
             info_right=pill_x-12
@@ -178,10 +271,11 @@ function X.draw_browser()
             local muted=fg=='000000' and mix(C.ink,'000000',.35) or C.mute
             local tx=rx+12
             if prefs.library_layout~='Details' and v.thumb and prefs.thumbnails=='yes' then
-                local th=math.min(40,ch-8);local tw=math.floor(th*(v.kind=='Music' and 1 or 16/9))
+                local is_sq=v.kind=='Music' or (v.art_key and (v.art_key:match('^album:') or v.art_key:match('^artist:'))) or (v.thumb.path and X.media_kind(v.thumb.path)=='Music')
+                local th=math.min(40,ch-8);local tw=math.floor(th*(is_sq and 1 or 16/9))
                 rect(tx-1,by+math.floor((ch-th)/2)-1,tw+2,th+2,C.line)
                 rect(tx,by+math.floor((ch-th)/2),tw,th,C.black)
-                X.thumb(v.thumb,tx,by+math.floor((ch-th)/2),tw,th)
+                X.thumb(v.thumb,tx,by+math.floor((ch-th)/2),tw,th,is_sq and 'library-square' or nil)
                 tx=tx+tw+10
             end
             local right_pad=(v.path or v.members) and 154 or 132
@@ -260,16 +354,16 @@ function draw_list()
         h=math.min(h,121+count*math.ceil(27*clamp(tonumber(prefs.text_scale) or 100,80,120)/100))
     end
     local n=list_names[mode]; local x,y=frame(w,h,n[1],n[2])
-    local top=(mode=='setting-search' or mode=='global-search') and 88 or 53
+    local list_can_search=(mode=='history' or mode=='playlist' or mode=='favorites' or mode=='series')
+    local list_search_show=list_can_search and (X.inline_search_open or (X.query or '')~='' or (X.inline_setting and X.inline_setting.row==inline_search_row))
+    local top=(mode=='setting-search' or mode=='global-search' or list_search_show) and 88 or 53
     local rh=(h-68-top)/count
     if mode=='setting-search' then
         X.settings_search_field(x+12,y+52,w-24,28,true)
     elseif mode=='global-search' then
-        rect(x+12,y+52,w-24,28,C.deep);rect(x+12,y+79,w-24,1,C.jade)
-        txt(x+22,y+66,X.language_text('全体検索','GLOBAL QUERY'),10,C.jade,4,NUM)
-        txt(x+126,y+66,(X.global_query or '')~='' and X.global_query or X.language_text('クリックして作品・曲・設定を検索','Click to search media, bookmarks, history & settings'),12,(X.global_query or '')~='' and C.pearl or C.mute,4,EN,{x+122,y+52,x+w-92,y+80},false,true)
-        txt(x+w-22,y+66,'Ctrl+K',10,C.mute,6,NUM)
-        hit('global-query-bar',x+12,y+52,w-24,28,X.global_search_prompt)
+        X.draw_inline_search_bar('global-search',x+12,y+52,w-24,28,X.language_text('全体検索','SEARCH'),X.language_text('作品・曲・履歴・設定を検索…','Search media, bookmarks, history & settings…'),true)
+    elseif list_search_show then
+        X.draw_inline_search_bar('list-search',x+12,y+52,w-24,28,X.language_text('検索','SEARCH'),X.language_text('絞り込み検索…','Type to filter…'),false)
     end
     sel=clamp(sel,1,math.max(1,#data));offset=clamp(offset,0,math.max(0,#data-count))
     if input_mode=='keyboard' then X.scroll_selection(#data,count) end
@@ -284,10 +378,11 @@ function draw_list()
         local tx=x+50
         if not details then txt(x+22,by+9,string.format('%02d',i),10,a>.3 and fg or C.mute,7,NUM) end
         if v.thumb and prefs.thumbnails=='yes' then
-            local th=math.min(40,ch-6);local tw=math.floor(th*(v.thumb.preview_shape=='music-cover' and 1 or 16/9))
+            local is_sq=v.thumb.preview_shape=='music-cover' or (v.thumb.path and X.media_kind(v.thumb.path)=='Music')
+            local th=math.min(40,ch-6);local tw=math.floor(th*(is_sq and 1 or 16/9))
             rect(x+49,by+math.floor((ch-th)/2)-1,tw+2,th+2,C.line)
             rect(x+50,by+math.floor((ch-th)/2),tw,th,C.black)
-            X.thumb(v.thumb,x+50,by+math.floor((ch-th)/2),tw,th)
+            X.thumb(v.thumb,x+50,by+math.floor((ch-th)/2),tw,th,is_sq and 'music-cover' or nil)
             tx=x+60+tw
         end
         if details then
@@ -438,7 +533,8 @@ function X.draw_file_browser()
         elseif dir:sub(1,1)=='/' then base='/';tail=dir:sub(2);crumbs[#crumbs+1]={name='/',path=base} end
         for part in tail:gmatch('[^/]+') do base=base:gsub('/+$','')..'/'..part;crumbs[#crumbs+1]={name=part,path=base} end
     end
-    local path_btn_w=64
+    local fb_sw=math.min(200,math.max(120,math.floor(rw*.26)))
+    local path_btn_w=64+fb_sw+6
     local available=rw-path_btn_w-12;local cursor=rx+6;local first=#crumbs;local total_w=0
     for i=#crumbs,1,-1 do
         local width=math.min(156,math.max(44,math.floor(X.text_width(crumbs[i].name,11,EN,false))+20))

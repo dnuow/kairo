@@ -123,10 +123,14 @@ local function draw_home_matrix()
         local fg,subfg=X.key_face(rx+8,by,rw-16,ch,a*.78)
         local tx=rx+18
         if prefs.thumbnails=='yes' and not (item.web or item.path:match('^https?://')) then
-            rect(rx+13,by+7,80,45,C.line)
-            rect(rx+14,by+8,78,43,C.black)
-            X.thumb(item,rx+14,by+8,78,43)
-            tx=rx+100
+            local is_music=X.media_kind and X.media_kind(item.path)=='Music'
+            local tw,th=is_music and 46 or 78,is_music and 46 or 43
+            local ty=by+math.floor((ch-th)/2)
+            local titem=is_music and {path=item.path,duration=item.duration,preview_shape='music-cover'} or item
+            rect(rx+13,ty-1,tw+2,th+2,C.line)
+            rect(rx+14,ty,tw,th,C.black)
+            X.thumb(titem,rx+14,ty,tw,th,is_music and 'music-cover' or nil)
+            tx=rx+22+tw
         end
         txt(tx,by+8,item.title or item.path,portrait and 14 or 12,fg,7,'KAIRO_MEDIA_EN',{tx,by+2,rx+rw-14,by+27},false,true)
         txt(tx,by+28,((item.web or item.path:match('^https?://')) and X.language_text('ウェブ','Web')..'  ·  ' or '')..clock(item.pos)..' / '..clock(item.duration),10,subfg,7,NUM)

@@ -127,6 +127,90 @@ function X.discord_local_artwork(kind,p)
     return nil
 end
 
+local discord_cover_cache={}
+local discord_cover_pending={}
+local discord_curl=package.config:sub(1,1)=='\\' and 'curl.exe' or 'curl'
+
+local function discord_cover_store(key,url)
+    discord_cover_pending[key]=nil
+    if url then
+        discord_cover_cache[key]={url=url,time=os.time()}
+        X.discord_signature=nil
+        if X.discord_worker then X.discord_tick(mp.get_time()) end
+    else
+        discord_cover_cache[key]={retry=os.time()+600,time=os.time()}
+    end
+    local count=0;for _ in pairs(discord_cover_cache) do count=count+1 end
+    if count>256 then discord_cover_cache={[key]=discord_cover_cache[key]} end
+end
+
+local function discord_itunes_fetch(key,term,entity,fallback_term)
+    mp.command_native_async({name='subprocess',playback_only=false,capture_stdout=true,args={discord_curl,'-fsSLG','-m','8','https://itunes.apple.com/search','--data-urlencode','media=music','--data-urlencode','entity='..entity,'--data-urlencode','limit=1','--data-urlencode','term='..term}},function(ok,res)
+        local data=ok and res and res.status==0 and utils.parse_json(res.stdout or '')
+        local item=type(data)=='table' and type(data.results)=='table' and data.results[1] or nil
+        local raw=type(item)=='table' and (item.artworkUrl100 or item.artworkUrl60) or nil
+        if type(raw)=='string' and raw~='' then
+            local hi=public_url((raw:gsub('100x100bb','600x600bb'):gsub('60x60bb','600x600bb')))
+            if hi then discord_cover_store(key,hi);return end
+        end
+        if fallback_term and fallback_term~='' then
+            discord_itunes_fetch(key,fallback_term,'song',nil)
+        else
+            discord_cover_store(key,nil)
+        end
+    end)
+end
+
+local function discord_cover_lookup(kind,meta,p)
+    if type(p)=='string' and p:match('^https?://') then
+        local yt_id=p:match('[?&]v=([%w_%-]+)') or p:match('youtu%.be/([%w_%-]+)') or p:match('youtube%.com/shorts/([%w_%-]+)')
+        if yt_id and #yt_id==11 then return 'https://i.ytimg.com/vi/'..yt_id..'/hqdefault.jpg' end
+        if p:lower():find('soundcloud.com/',1,true) then
+            local key='sc:'..p
+            local cached=discord_cover_cache[key]
+            if cached then
+                if cached.url then return cached.url end
+                if (cached.retry or 0)>os.time() then return nil end
+            end
+            if not discord_cover_pending[key] then
+                discord_cover_pending[key]=true
+                mp.command_native_async({name='subprocess',playback_only=false,capture_stdout=true,args={discord_curl,'-fsSLG','-m','8','https://soundcloud.com/oembed','--data-urlencode','format=json','--data-urlencode','url='..p}},function(ok,res)
+                    local data=ok and res and res.status==0 and utils.parse_json(res.stdout or '')
+                    local thumb=type(data)=='table' and type(data.thumbnail_url)=='string' and data.thumbnail_url or nil
+                    if thumb and thumb~='' then thumb=public_url(thumb:gsub('%-large%.','-t500x500.')) end
+                    discord_cover_store(key,thumb)
+                end)
+            end
+            return nil
+        end
+    end
+    if kind~='music' then return nil end
+    local artist=tostring(meta.artist or ''):gsub('^%s+',''):gsub('%s+$','')
+    local album=tostring(meta.album or ''):gsub('^%s+',''):gsub('%s+$','')
+    local title=tostring(meta.title or ''):gsub('^%s+',''):gsub('%s+$','')
+    if artist=='' and album=='' and title=='' then return nil end
+    local key='it:'..artist:lower()..'\n'..(album~='' and album:lower() or title:lower())
+    local cached=discord_cover_cache[key]
+    if cached then
+        if cached.url then return cached.url end
+        if (cached.retry or 0)>os.time() then return nil end
+    end
+    if not discord_cover_pending[key] then
+        discord_cover_pending[key]=true
+        if artist~='' and album~='' then
+            local fb=title~='' and (artist..' '..title) or nil
+            discord_itunes_fetch(key,artist..' '..album,'album',fb)
+        elseif artist~='' and title~='' then
+            discord_itunes_fetch(key,artist..' '..title,'song',nil)
+        elseif album~='' then
+            discord_itunes_fetch(key,album,'album',title~='' and title or nil)
+        else
+            discord_itunes_fetch(key,title,'song',nil)
+        end
+    end
+    return nil
+end
+
 function X.presence_artwork(kind,meta,p)
     local local_image=X.discord_local_artwork(kind,p);if local_image then return local_image end
     if prefs.discord_artwork=='yes' then
@@ -134,10 +218,10 @@ function X.presence_artwork(kind,meta,p)
             local url=public_url(meta.cover_url or meta.artwork_url or meta.albumart_url);if url then return url end
             local mb=meta.musicbrainz_albumid or meta.musicbrainz_releaseid
             if mb and #mb==36 and mb:match('^[%x%-]+$') then return 'https://coverartarchive.org/release/'..mb..'/front-250' end
+            local looked=discord_cover_lookup(kind,meta,p);if looked then return looked end
         else
             local url=public_url(meta.thumbnail_url or meta.thumbnail);if url then return url end
-            local id=p:match('^https?://www%.youtube%.com/watch%?[^#]*v=([%w_%-]+)') or p:match('^https?://youtube%.com/watch%?[^#]*v=([%w_%-]+)') or p:match('^https?://youtu%.be/([%w_%-]+)')
-            if id and #id==11 then return 'https://i.ytimg.com/vi/'..id..'/hqdefault.jpg' end
+            local looked=discord_cover_lookup(kind,meta,p);if looked then return looked end
         end
     end
     local fallback=prefs['discord_'..kind..'_image'];if public_url(fallback) then return fallback end
@@ -356,12 +440,12 @@ function X.discord_tick(now)
         end
     end
     local meta=X.music_tags();local title=kind=='video' and gp('media-title','') or (meta.title or gp('media-title',''));local artist=kind=='music' and (meta.artist or '') or '';local album=kind=='music' and (meta.album or '') or '';local pos=gn('time-pos',0);local dur=gn('duration',0);local paused=gb('pause',false) or gb('paused-for-cache',false)
-    local image=X.presence_artwork(kind,meta,gp('path',''));local fields={title=title,artist=artist,album=album,type=kind,status=paused and 'Paused' or kind=='music' and 'Listening' or 'Watching',duration=clock(dur),codec=gp(kind=='music' and 'audio-codec-name' or 'video-codec','')};local details=X.presence_format(prefs['discord_'..kind..'_details'],fields);local state=X.presence_format(prefs['discord_'..kind..'_state'],fields);local signature=table.concat({kind,gp('path',''),details,state,image or '',tostring(paused),tostring(gn('speed',1))},'\n')
+    local image=X.presence_artwork(kind,meta,gp('path',''));local fields={title=title,artist=artist,album=album,type=kind,status=paused and 'Paused' or kind=='music' and 'Listening' or 'Watching',duration=clock(dur),codec=gp(kind=='music' and 'audio-codec-name' or 'video-codec','')};local details=X.presence_format(prefs['discord_'..kind..'_details'],fields);local state_tpl=prefs['discord_'..kind..'_state'];if kind=='music' and image and album~='' and state_tpl=='{artist} / {album}' and artist~='' then state_tpl='{artist}' end;local state=X.presence_format(state_tpl,fields);local signature=table.concat({kind,gp('path',''),details,state,image or '',tostring(paused),tostring(gn('speed',1))},'\n')
     local predicted=X.discord_position and X.discord_position+(paused and 0 or (now-(X.discord_time or now))*gn('speed',1)) or -100
     if signature~=X.discord_signature or math.abs(pos-predicted)>3 then
         X.discord_signature=signature;X.discord_position=pos;X.discord_time=now
         local function limit(s) local n=0;local out={};for ch in tostring(s):gmatch('[%z\1-\127\194-\244][\128-\191]*') do if n+#ch>124 then break end;n=n+#ch;out[#out+1]=ch end;return table.concat(out) end
-        local act={type=kind=='music' and 2 or 3,details=limit(details~='' and details or title~='' and title or (kind=='music' and 'Music' or 'Video')),state=limit(state),instance=false};if image then act.assets={large_image=image,large_text=limit(kind=='music' and (album~='' and album or title) or title)} end
+        local act={type=kind=='music' and 2 or 3,details=limit(details~='' and details or title~='' and title or (kind=='music' and 'Music' or 'Video')),state=limit(state),instance=false};if image then local ltext=kind=='music' and (album~='' and album or title) or title;if ltext~='' and (ltext==act.details or act.state:find(ltext,1,true)) then ltext=nil end;act.assets={large_image=image,large_text=ltext and limit(ltext) or nil} end
         if #act.details<2 then act.details=act.details..' ' end;if #act.state<2 then act.state=paused and 'Paused' or kind=='music' and 'Listening' or 'Watching' end
         if paused then act.state=limit('Paused / '..act.state) elseif dur>0 then act.timestamps={start=os.time()-math.floor(pos/math.max(.25,gn('speed',1))),['end']=os.time()+math.ceil(math.max(0,dur-pos)/math.max(.25,gn('speed',1)))} end
         X.discord_activity=act

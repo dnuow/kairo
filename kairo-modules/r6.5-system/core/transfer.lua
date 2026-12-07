@@ -1,8 +1,15 @@
+local function safe_export_prefs(src)
+    local out={}
+    for k,v in pairs(src or {}) do
+        if k~='lastfm_session' and k~='lastfm_user' then out[k]=v end
+    end
+    return out
+end
 function X.preference_data(data)
     if type(data)~='table' or type(data.ui)~='table' or type(data.options)~='table' then return nil,'Invalid preferences structure' end
     if data.kind and data.kind~='kairo-preferences' then return nil,'This file is not a preferences export' end
     local result={ui={},options={}}
-    local ui={};for k,v in pairs(data.ui) do ui[k]=v end;X.clean_appearance_preferences(ui)
+    local ui=safe_export_prefs(data.ui);X.clean_appearance_preferences(ui)
     local function valid(spec,value)
         if spec.text_entry then return type(value)=='string' and #value<=256 and not value:find('[%c]') end
         if spec.language_priority then return X.language_priority_parse(value)~=nil end
@@ -21,9 +28,8 @@ function X.preference_data(data)
         local key='eq_'..f;local v=data.ui[key]
         if v~=nil then if type(v)~='number' or v~=v or v< -12 or v>12 then return nil,'Invalid equalizer gain' end;result.ui[key]=v end
     end
-    -- Legacy launchers are dormant; imports cannot reactivate them.
     result.ui.music_layout=nil
-    result.ui.lastfm_enabled=nil;result.ui.discord_enabled=nil;result.ui.discord_upload_music=nil;result.ui.discord_upload_video=nil;result.ui.lrclib_enabled=nil
+    result.ui.lastfm_enabled=nil;result.ui.lastfm_session=nil;result.ui.lastfm_user=nil;result.ui.discord_enabled=nil;result.ui.discord_upload_music=nil;result.ui.discord_upload_video=nil;result.ui.lrclib_enabled=nil
     result.ui.home_layout=nil
     if data.ui.eq_preset then local found=false;for _,name in ipairs(X.eq_names) do if data.ui.eq_preset==name then found=true end end;if not found then return nil,'Invalid equalizer preset' end;result.ui.eq_preset=data.ui.eq_preset end
     if data.ui.custom_palette then
@@ -107,7 +113,7 @@ function X.transfer(kind,operation)
     X.file_dialog(operation=='export' and ('Export '..kind) or ('Import '..kind),'KAIRO JSON|*.json|All files|*.*',operation=='export',function(file)
         if not file then return end
         if operation=='export' then
-            local data=kind=='library' and {schema=1,kind='kairo-library',library=X.library} or {schema=1,kind='kairo-preferences',ui=prefs,options=stored}
+            local data=kind=='library' and {schema=1,kind='kairo-library',library=X.library} or {schema=1,kind='kairo-preferences',ui=safe_export_prefs(prefs),options=stored}
             if write(file,data) then toast('Export saved') else toast('Export could not be saved') end
             return
         end
@@ -138,9 +144,9 @@ function X.import_rows()
                 for _,k in ipairs({'added','overrides','artwork','media','favorites','favorite_paths','favorite_metadata','progress'}) do X.library[k]=X.library[k] or {};for key,v in pairs(data[k]) do if X.library[k][key]==nil then X.library[k][key]=v end end end
                 X.save_library();X.open_library();X.invalidate()
             else
-                if not write(path('~~/kairo-preferences-pre-import.json'),{ui=prefs,options=stored}) then toast('Backup failed; import canceled');return end
+                if not write(path('~~/kairo-preferences-pre-import.json'),{ui=safe_export_prefs(prefs),options=stored}) then toast('Backup failed; import canceled');return end
                 local previous_shaders=type(prefs.kairo_shaders)=='table' and prefs.kairo_shaders or {}
-                for k,v in pairs(pending.data.ui) do prefs[k]=v end
+                for k,v in pairs(pending.data.ui) do if k~='lastfm_session' and k~='lastfm_user' then prefs[k]=v end end
                 for k,v in pairs(pending.data.options) do if mp.set_property(k,tostring(v)) then stored[k]=v end end
                 X.setting_undo_stack={};X.setting_redo_stack={};X.palette_refresh();X.palette_apply();X.apply_eq();X.normalize_apply();X.visualizer_apply();X.profile(prefs.av_profile);X.apply_shader_choices(previous_shaders);save_prefs();set_mode('settings')
             end

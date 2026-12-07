@@ -10,6 +10,22 @@ function X.context_open(target_row,px,py)
     end
     set_mode('library-actions')
 end
+function X.reveal_in_folder(p)
+    if type(p)~='string' or p=='' then return end
+    local is_win=package.config:sub(1,1)=='\\'
+    local info=utils.file_info(p)
+    if is_win then
+        local unc=p:match('^\\\\') or p:match('^//')
+        local target=p:gsub('/','\\'):gsub('\\+','\\'):gsub('\\+$','')
+        if unc then target='\\'..target end
+        if target:match('^[A-Za-z]:$') then target=target..'\\' end
+        local args=(info and not info.is_dir) and {'explorer.exe','/select,',target} or {'explorer.exe',target}
+        mp.command_native_async({name='subprocess',args=args,playback_only=false},function() end)
+    else
+        local dir=(info and info.is_dir) and p or X.dirname(p)
+        mp.command_native_async({name='subprocess',args={'xdg-open',dir},playback_only=false},function() end)
+    end
+end
 function X.context_rows(popup_mode)
     local r=X.context;if not r then return {} end
     local rows={}
@@ -50,6 +66,10 @@ function X.context_rows(popup_mode)
     end
     if r.thumb and r.thumb.library_preview and X.media_kind(r.thumb.path)~='Music' then
         action('Regenerate preview','Pick a fresh random non-black frame from the video',function() X.regenerate_library_preview(r) end)
+    end
+    local reveal_target=r.path or r.source or (r.members and r.members[1])
+    if reveal_target and reveal_target~='' then
+        action('Open in folder',reveal_target,function() X.reveal_in_folder(reveal_target) end)
     end
     action('Choose cover','Use a local JPG, PNG or supported image',function() X.choose_cover(r.art_key or X.key(r.path or r.source)) end)
     action('Reset cover','Use automatic artwork again',function() X.library.artwork[r.art_key or X.key(r.path or r.source)]=nil;X.cover_cache={};X.thumb_paths={};X.save_library();X.invalidate() end)

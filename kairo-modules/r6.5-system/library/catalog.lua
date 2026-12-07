@@ -133,7 +133,8 @@ function X.index_records()
                 local album=(o and o.album and o.album~='' and o.album) or (m and m.album and m.album~='' and m.album) or (folder~='' and folder or 'Unknown album')
                 local year=(o and o.year) or (m and m.year) or ''
                 local track=tonumber(o and o.track) or tonumber(m and m.track) or 0
-                local album_key=artist..'\n'..album
+                local album_norm=album:lower():gsub('^%s+',''):gsub('%s+$','')
+                local album_key=(dir_key~='' and dir_key or artist:lower())..'\n'..album_norm
                 local hay=(raw_title..' '..key..' '..series..' '..artist..' '..album):lower()
                 local rec={
                     path=p,norm=norm,key=key,dir=dir,dir_key=dir_key,
