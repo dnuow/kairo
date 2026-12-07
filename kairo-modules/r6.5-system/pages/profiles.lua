@@ -65,7 +65,7 @@ function X.draw_profiles()
             txt(cx+12,cy+sink+10,string.format('%02d',i),10,tag_col,7,NUM)
             txt(cx+cw-10,cy+sink+10,tag,9,tag_col,9,NUM)
             txt(cx+12,cy+sink+28,def.name,14,fg,7,EN,{cx+10,cy+sink+24,cx+cw-10,cy+sink+48},active,false,nil,true,nil,etch)
-            txt(cx+12,cy+sink+ch-18,def.description or '',9,subfg,7,EN,{cx+10,cy+sink+ch-22,cx+cw-10,cy+sink+ch-4},false,true)
+            txt(cx+12,cy+sink+ch-18,X.ui_text(def.description or ''),9,subfg,7,EN,{cx+10,cy+sink+ch-22,cx+cw-10,cy+sink+ch-4},false,true)
             hit(id,cx,cy,cw,ch,function() sel=i;X.profile(def.name) end,i)
         end
     end
@@ -87,12 +87,13 @@ function X.draw_profiles()
         txt(rx+12,ry+8,label('プロファイル詳細','PIPELINE INSPECTOR'),9,C.jade,7,NUM)
         txt(rx+12,ry+22,insp.name,14,C.pearl,7,EN,{rx+10,ry+20,rx+right_w-74,ry+42},true,true)
         if is_active then
-            txt(rx+right_w-12,ry+24,'ACTIVE',9,C.jade,9,NUM)
+            txt(rx+right_w-12,ry+24,X.ui_text('ACTIVE'),9,C.jade,9,NUM)
         elseif X.ab_saved then
-            txt(rx+right_w-12,ry+24,'A/B OFF',9,C.amber,9,NUM)
+            txt(rx+right_w-12,ry+24,X.ui_text('A/B OFF'),9,C.amber,9,NUM)
         end
 
-        local wrapped=X.wrap_readable and X.wrap_readable(insp.description or '',right_w-24,11,EN,false) or {insp.description or ''}
+        local desc_t=X.ui_text(insp.description or '')
+        local wrapped=X.wrap_readable and X.wrap_readable(desc_t,right_w-24,11,EN,false) or {desc_t}
         local dy=ry+52
         for k=1,math.min(#wrapped,3) do
             txt(rx+12,dy,wrapped[k],11,C.mute,7,EN,{rx+10,dy,rx+right_w-10,dy+16},false,true)
@@ -107,7 +108,7 @@ function X.draw_profiles()
             {label('拡大','Upscaler'),vals.scale or gp('scale','default')},
             {label('縮小','Downscaler'),vals.dscale or gp('dscale','default')},
             {label('色差','Chroma'),vals.cscale or gp('cscale','default')},
-            {label('階調補正','Debanding'),(vals.deband or gp('deband','no'))=='yes' and 'ON' or 'OFF'},
+            {label('階調補正','Debanding'),X.ui_text((vals.deband or gp('deband','no'))=='yes' and 'ON' or 'OFF')},
         }
         for _,sp in ipairs(specs) do
             txt(rx+12,sy,sp[1],10,C.mute,7,EN)

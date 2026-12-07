@@ -118,7 +118,8 @@ function X.draw_browser()
     if b.season then label=label..' / '..X.ui_text('Season')..' '..b.season end
     if b.album then label=label..' / '..(b.album:match('\n(.*)$') or b.album) end
     rect(rx,y+51,rw,26,C.deep);rect(rx,y+51,rw,1,C.line)
-    txt(rx+10,y+64,'Library  /  '..label,12,C.pearl,4,'KAIRO_MEDIA_EN',{rx+8,y+51,rx+rw-10,y+77},false,true)
+    local crumb_label=X.ui_text('Library')..'  /  '..X.ui_text(label)
+    txt(rx+10,y+64,crumb_label,12,C.pearl,4,'KAIRO_MEDIA_EN',{rx+8,y+51,rx+rw-10,y+77},false,true)
     if #b.stack>0 then txt(rx+rw-10,y+64,'‹ '..X.language_text('上へ','Back'),10,C.jade,6,EN) end
     hit('crumb',rx,y+51,rw,26,function() if #b.stack>0 then X.browser_back() end end)
 
@@ -138,9 +139,10 @@ function X.draw_browser()
             txt(pill_x+85,pill_y+10,X.language_text('曲一覧','Tracks'),9,not albums_on and C.pearl or C.mute,5,EN)
             hit('music-view-tracks',pill_x+58,pill_y,54,21,function() if prefs.music_library_view~='Tracks' then prefs.music_library_view='Tracks';sel=1;offset=0;save_prefs();X.invalidate() end end)
         end
-        txt(rx+2,y+84,(X.query~='' and ('Search: '..X.query) or ('Filter: '..(prefs.library_filter or 'All')))..(X.scan_busy and ('   ·   '..X.ui_text(X.scan_stage=='tags' and 'Reading music tags' or 'Discovering media files')) or ''),11,C.mute,7,EN,{rx,y+79,info_right,y+102})
+        local filter_str=X.query~='' and X.ui_text('Search: '..X.query) or X.ui_text('Filter: '..(prefs.library_filter or 'All'))
+        txt(rx+2,y+84,filter_str..(X.scan_busy and ('   ·   '..X.ui_text(X.scan_stage=='tags' and 'Reading music tags' or 'Discovering media files')) or ''),11,C.mute,7,EN,{rx,y+79,info_right,y+102})
         local cols,rows=X.library_grid()
-        local dens_label=X.card_view() and (tostring(cols)..'×'..tostring(rows)) or (tostring(X.library_capacity())..(X.coverflow_view() and ' items' or ' rows'))
+        local dens_label=X.card_view() and (tostring(cols)..'×'..tostring(rows)) or X.ui_text(tostring(X.library_capacity())..(X.coverflow_view() and ' items' or ' rows'))
         rect(dens_x,y+80,76,21,hover_id=='density' and C.chrome or C.deep);rect(dens_x,y+100,76,1,hover_id=='density' and C.jade or C.line)
         txt(dens_x+38,y+90,dens_label..'  ▾',10,C.jade,5,NUM,{dens_x+2,y+80,dens_x+74,y+101})
         hit('density',dens_x,y+80,76,21,X.cycle_library_density)

@@ -82,14 +82,40 @@ function X.folder_dialog(title,callback)
     if X.dialog then toast('Another dialog is already open');return end
     X.dialog=true
     if not is_windows then return linux_dialog(title,false,true,callback) end
-    return X.ps([[Add-Type -AssemblyName System.Windows.Forms
-[Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false)
-$d=New-Object System.Windows.Forms.FolderBrowserDialog
-$d.Description=]]..X.psquote(X.ui_text(title))..'\n'..[[
-if($d.ShowDialog() -eq 'OK'){[Console]::WriteLine($d.SelectedPath)}
-$d.Dispose()]],function(ok,out)
-        X.dialog=false;local p=ok and out:gsub('[\r\n]+$','') or ''
-        callback(p~='' and p or nil);dirty=true
+    local script=table.concat({
+        "$ErrorActionPreference='Stop'",
+        "Add-Type -AssemblyName System.Windows.Forms",
+        "[Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false)",
+        "$owner=New-Object System.Windows.Forms.Form",
+        "$owner.TopMost=$true",
+        "$owner.ShowInTaskbar=$false",
+        "$owner.Opacity=0",
+        "$owner.Width=1",
+        "$owner.Height=1",
+        "$owner.StartPosition='CenterScreen'",
+        "$d=New-Object System.Windows.Forms.FolderBrowserDialog",
+        "$d.Description="..X.psquote(X.ui_text(title)),
+        "$d.ShowNewFolderButton=$true",
+        "try {",
+        "    $owner.Show()",
+        "    $owner.Activate()",
+        "    if($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK){[Console]::WriteLine($d.SelectedPath)}",
+        "} finally {",
+        "    $d.Dispose()",
+        "    $owner.Dispose()",
+        "}"
+    },'\n')
+    return X.ps(script,function(ok,out,err)
+        X.dialog=false
+        local p=ok and out:gsub('[\r\n]+$','') or ''
+        if not ok then
+            mp.msg.error('Folder dialog failed: '..tostring(err or 'unknown subprocess error'))
+            toast('File dialog could not be opened')
+            callback(nil)
+        else
+            callback(p~='' and p or nil)
+        end
+        dirty=true
     end)
 end
 

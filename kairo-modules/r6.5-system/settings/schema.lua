@@ -274,6 +274,9 @@ local integration_rows={
     text_setting('動画の代替画像','Video fallback artwork','discord_video_image',''),
     ui('公開画像の使用','Discord public artwork','discord_artwork',yn,'yes'),
     ui('LRCLIB 歌詞','LRCLIB lyrics','lrclib_enabled',yn,'yes'),
+    ui('Last.fm スクロブル','Last.fm scrobbling','lastfm_enabled',yn,'no'),
+    act('Last.fm アカウント','Last.fm account',function() X.lastfm_toggle_account() end,function() return X.lastfm_account_label and X.lastfm_account_label() or 'Connect' end),
+    {j='Last.fm 状態',e='Last.fm status',read_only=true,value=function() return X.lastfm_status and X.lastfm_status() or '' end},
     act('配信画質','Streaming quality',function() set_mode('online-format') end,function() return X.online_format_label and X.online_format_label() or '' end),
     act('yt-dlp 状態','yt-dlp status',function() X.online_check() end,function() return X.online and X.online.status or X.language_text('未確認','Not checked') end),
     act('yt-dlp 更新','Update yt-dlp',function() X.online_update() end,function() return X.online and X.online.updating and X.language_text('更新中…','Updating…') or X.language_text('更新','Update') end)

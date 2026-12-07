@@ -1,0 +1,338 @@
+local bit=require('bit')
+local API_KEY='ff0bff28803dac21d09fe1fca416c098'
+local API_SECRET='8b158eb397d274ea6ec6b1598772b21b'
+local API_URL='https://ws.audioscrobbler.com/2.0/'
+local is_win=package.config:sub(1,1)=='\\'
+local curl_bin=is_win and 'curl.exe' or 'curl'
+
+local md5_k={}
+for i=1,64 do md5_k[i]=math.floor(math.abs(math.sin(i))*4294967296) end
+local md5_s={
+    7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22,
+    5,9,14,20,5,9,14,20,5,9,14,20,5,9,14,20,
+    4,11,16,23,4,11,16,23,4,11,16,23,4,11,16,23,
+    6,10,15,21,6,10,15,21,6,10,15,21,6,10,15,21
+}
+
+local function md5(msg)
+    local len=#msg
+    local pad_len=(55-len)%64
+    local bit_len=len*8
+    local lo=bit_len%4294967296
+    local hi=math.floor(bit_len/4294967296)
+    local function le32(n)
+        return string.char(n%256,math.floor(n/256)%256,math.floor(n/65536)%256,math.floor(n/16777216)%256)
+    end
+    msg=msg..'\128'..string.rep('\0',pad_len)..le32(lo)..le32(hi)
+    local a0,b0,c0,d0=0x67452301,0xefcdab89,0x98badcfe,0x10325476
+    local band,bor,bxor,bnot,rol,tobit=bit.band,bit.bor,bit.bxor,bit.bnot,bit.rol,bit.tobit
+    for chunk=1,#msg,64 do
+        local m={}
+        for j=0,15 do
+            local b1,b2,b3,b4=msg:byte(chunk+j*4,chunk+j*4+3)
+            m[j]=b1+b2*256+b3*65536+b4*16777216
+        end
+        local a,b,c,d=a0,b0,c0,d0
+        for i=0,63 do
+            local f,g
+            if i<16 then
+                f=bor(band(b,c),band(bnot(b),d));g=i
+            elseif i<32 then
+                f=bor(band(d,b),band(bnot(d),c));g=(5*i+1)%16
+            elseif i<48 then
+                f=bxor(b,c,d);g=(3*i+5)%16
+            else
+                f=bxor(c,bor(b,bnot(d)));g=(7*i)%16
+            end
+            local tmp=tobit(a+f+md5_k[i+1]+m[g])
+            a=d;d=c;c=b
+            b=tobit(b+rol(tmp,md5_s[i+1]))
+        end
+        a0=tobit(a0+a);b0=tobit(b0+b);c0=tobit(c0+c);d0=tobit(d0+d)
+    end
+    local function hex_le(n)
+        if n<0 then n=n+4294967296 end
+        return string.format('%02x%02x%02x%02x',n%256,math.floor(n/256)%256,math.floor(n/65536)%256,math.floor(n/16777216)%256)
+    end
+    return hex_le(a0)..hex_le(b0)..hex_le(c0)..hex_le(d0)
+end
+
+local function sign_params(params)
+    local keys={}
+    for k in pairs(params) do
+        if k~='format' and k~='callback' then keys[#keys+1]=k end
+    end
+    table.sort(keys)
+    local parts={}
+    for i=1,#keys do
+        parts[#parts+1]=keys[i]..tostring(params[keys[i]])
+    end
+    parts[#parts+1]=API_SECRET
+    return md5(table.concat(parts))
+end
+
+local function lfm_call(http_method,params,cb)
+    params.api_key=API_KEY
+    params.api_sig=sign_params(params)
+    params.format='json'
+    local args={curl_bin,'-sS','-m','10'}
+    if http_method=='POST' then
+        args[#args+1]='-X';args[#args+1]='POST'
+    else
+        args[#args+1]='-G'
+    end
+    args[#args+1]=API_URL
+    for k,v in pairs(params) do
+        args[#args+1]='--data-urlencode'
+        args[#args+1]=k..'='..tostring(v)
+    end
+    mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=true,capture_stderr=true},function(ok,res)
+        if not ok or not res or res.status~=0 then
+            if cb then cb(nil,'Connection unavailable') end
+            return
+        end
+        local data=utils.parse_json(res.stdout or '')
+        if type(data)~='table' then
+            if cb then cb(nil,'Request failed') end
+            return
+        end
+        if data.error then
+            if cb then cb(nil,tostring(data.message or ('Error '..tostring(data.error))),tonumber(data.error)) end
+            return
+        end
+        if cb then cb(data,nil) end
+    end)
+end
+
+local function open_browser(url)
+    local args=is_win and {'cmd','/c','start','',url} or {'xdg-open',url}
+    mp.command_native_async({name='subprocess',args=args,playback_only=false},function() end)
+end
+
+local lfm_state='Disabled'
+local auth_timer=nil
+local auth_token=nil
+local auth_attempts=0
+local track_state=nil
+local pending_queue={}
+
+local function set_lfm_state(s)
+    if lfm_state~=s then lfm_state=s;dirty=true end
+end
+
+function X.lastfm_connected()
+    return type(prefs.lastfm_session)=='string' and prefs.lastfm_session~=''
+end
+
+function X.lastfm_status()
+    if auth_token then return X.ui_text('Authorizing in browser') end
+    if not X.lastfm_connected() then
+        return prefs.lastfm_enabled=='yes' and X.ui_text('Not connected') or X.ui_text('Disabled')
+    end
+    if prefs.lastfm_enabled~='yes' then return X.ui_text('Disabled') end
+    if lfm_state=='Disabled' or lfm_state=='Not connected' then
+        return X.ui_text('Connected')..(prefs.lastfm_user and prefs.lastfm_user~='' and (' (@'..prefs.lastfm_user..')') or '')
+    end
+    return X.ui_text(lfm_state)
+end
+
+function X.lastfm_account_label()
+    if auth_token then return X.ui_text('Authorizing in browser') end
+    if X.lastfm_connected() then
+        local u=prefs.lastfm_user and prefs.lastfm_user~='' and ('@'..prefs.lastfm_user..' · ') or ''
+        return u..X.ui_text('Disconnect')
+    end
+    return X.ui_text('Connect')
+end
+
+local function cancel_auth()
+    if auth_timer then auth_timer:kill();auth_timer=nil end
+    auth_token=nil;auth_attempts=0
+end
+
+function X.lastfm_disconnect()
+    cancel_auth()
+    prefs.lastfm_session=''
+    prefs.lastfm_user=''
+    save_prefs()
+    set_lfm_state('Not connected')
+    toast(X.language_text('Last.fm 連携を解除しました','Disconnected from Last.fm'))
+    dirty=true
+end
+
+function X.lastfm_toggle_account()
+    if auth_token then
+        cancel_auth()
+        set_lfm_state('Not connected')
+        toast(X.language_text('Last.fm 認証を中止しました','Last.fm authorization canceled'))
+        dirty=true
+        return
+    end
+    if X.lastfm_connected() then
+        X.lastfm_disconnect()
+        return
+    end
+    set_lfm_state('Authorizing in browser')
+    toast(X.language_text('ブラウザで Last.fm を認証してください','Authorizing Last.fm in browser...'))
+    lfm_call('GET',{method='auth.getToken'},function(data,err)
+        local tok=data and data.token
+        if not tok or tok=='' then
+            set_lfm_state('Authorization failed')
+            toast(X.language_text('Last.fm 認証に失敗しました','Last.fm authorization failed')..(err and (': '..err) or ''))
+            return
+        end
+        auth_token=tok;auth_attempts=0
+        open_browser('https://www.last.fm/api/auth/?api_key='..API_KEY..'&token='..tok)
+        if auth_timer then auth_timer:kill() end
+        auth_timer=mp.add_periodic_timer(3,function()
+            if not auth_token then cancel_auth();return end
+            auth_attempts=auth_attempts+1
+            if auth_attempts>40 then
+                cancel_auth()
+                set_lfm_state('Authorization failed')
+                toast(X.language_text('Last.fm 認証がタイムアウトしました','Last.fm authorization timed out'))
+                return
+            end
+            lfm_call('GET',{method='auth.getSession',token=auth_token},function(res,_,code)
+                local sess=res and res.session
+                if sess and sess.key and sess.key~='' then
+                    cancel_auth()
+                    prefs.lastfm_session=tostring(sess.key)
+                    prefs.lastfm_user=tostring(sess.name or '')
+                    prefs.lastfm_enabled='yes'
+                    save_prefs()
+                    set_lfm_state('Connected')
+                    toast(X.language_text('Last.fm に接続しました: ','Connected to Last.fm: ')..(prefs.lastfm_user~='' and ('@'..prefs.lastfm_user) or ''))
+                    dirty=true
+                elseif code and code~=14 and code~=4 then
+                    cancel_auth()
+                    set_lfm_state('Authorization failed')
+                    toast(X.language_text('Last.fm 認証に失敗しました','Last.fm authorization failed'))
+                end
+            end)
+        end)
+    end)
+end
+
+local function flush_queue()
+    if #pending_queue==0 or not X.lastfm_connected() or prefs.lastfm_enabled~='yes' then return end
+    local item=table.remove(pending_queue,1)
+    local p={
+        method='track.scrobble',
+        sk=prefs.lastfm_session,
+        artist=item.artist,
+        track=item.track,
+        timestamp=tostring(item.timestamp),
+    }
+    if item.album and item.album~='' then p.album=item.album end
+    if item.duration and item.duration>=30 then p.duration=tostring(math.floor(item.duration)) end
+    lfm_call('POST',p,function(data,_,code)
+        if not data then
+            if code==9 then
+                prefs.lastfm_session='';save_prefs();set_lfm_state('Not connected')
+            elseif #pending_queue<50 then
+                table.insert(pending_queue,1,item)
+            end
+        elseif #pending_queue>0 then
+            flush_queue()
+        end
+    end)
+end
+
+local function current_track_info()
+    if idle() then return nil end
+    if X.integration_media_kind and X.integration_media_kind()~='music' then return nil end
+    local t=X.music_tags and X.music_tags() or {}
+    local title=tostring(t.title or ''):gsub('^%s+',''):gsub('%s+$','')
+    local artist=tostring(t.artist or ''):gsub('^%s+',''):gsub('%s+$','')
+    local album=tostring(t.album or ''):gsub('^%s+',''):gsub('%s+$','')
+    if title=='' or artist=='' or artist=='Unknown artist' then return nil end
+    if album=='Unknown album' then album='' end
+    local dur=tonumber(mp.get_property_number('duration',0)) or 0
+    return {path=gp('path',''),title=title,artist=artist,album=album,duration=dur}
+end
+
+local function send_now_playing(tr)
+    if not tr or not X.lastfm_connected() or prefs.lastfm_enabled~='yes' then return end
+    local p={
+        method='track.updateNowPlaying',
+        sk=prefs.lastfm_session,
+        artist=tr.artist,
+        track=tr.title,
+    }
+    if tr.album~='' then p.album=tr.album end
+    if tr.duration>=30 then p.duration=tostring(math.floor(tr.duration)) end
+    lfm_call('POST',p,function(data,_,code)
+        if data then
+            set_lfm_state('Now playing: '..tr.title)
+        elseif code==9 then
+            prefs.lastfm_session='';save_prefs();set_lfm_state('Not connected')
+        end
+    end)
+end
+
+local function send_scrobble(tr)
+    if not tr or not X.lastfm_connected() or prefs.lastfm_enabled~='yes' then return end
+    local p={
+        method='track.scrobble',
+        sk=prefs.lastfm_session,
+        artist=tr.artist,
+        track=tr.title,
+        timestamp=tostring(tr.started_epoch),
+    }
+    if tr.album~='' then p.album=tr.album end
+    if tr.duration>=30 then p.duration=tostring(math.floor(tr.duration)) end
+    lfm_call('POST',p,function(data,_,code)
+        if data then
+            set_lfm_state('Scrobbled: '..tr.title)
+            flush_queue()
+        elseif code==9 then
+            prefs.lastfm_session='';save_prefs();set_lfm_state('Not connected')
+        elseif #pending_queue<50 then
+            pending_queue[#pending_queue+1]={artist=tr.artist,track=tr.title,album=tr.album,duration=tr.duration,timestamp=tr.started_epoch}
+        end
+    end)
+end
+
+local function reset_track()
+    track_state=nil
+end
+
+local function lfm_tick()
+    if prefs.lastfm_enabled~='yes' or not X.lastfm_connected() then return end
+    if idle() then reset_track();return end
+    local paused=gb('pause',false)
+    local now=mp.get_time()
+    local cur_path=gp('path','')
+    if not track_state or track_state.path~=cur_path then
+        local info=current_track_info()
+        if not info then track_state=nil;return end
+        track_state={
+            path=info.path,title=info.title,artist=info.artist,album=info.album,duration=info.duration,
+            started_epoch=os.time(),last_tick=now,played=0,np_sent=false,scrobbled=false
+        }
+        return
+    end
+    local dur=tonumber(mp.get_property_number('duration',0)) or 0
+    if dur>0 then track_state.duration=dur end
+    if not paused then
+        local dt=now-(track_state.last_tick or now)
+        if dt>0 and dt<5 then track_state.played=track_state.played+dt end
+    end
+    track_state.last_tick=now
+    if not track_state.np_sent and track_state.played>=3 then
+        track_state.np_sent=true
+        send_now_playing(track_state)
+    end
+    if not track_state.scrobbled and track_state.duration>=30 then
+        local threshold=math.min(track_state.duration*0.5,240)
+        if track_state.played>=threshold then
+            track_state.scrobbled=true
+            send_scrobble(track_state)
+        end
+    end
+end
+
+mp.add_periodic_timer(1,lfm_tick)
+mp.register_event('end-file',reset_track)
+mp.register_event('file-loaded',reset_track)

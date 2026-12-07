@@ -205,6 +205,7 @@ local modules = {
     'input/bindings',
     'input/keybind_editor',
     'media/integrations',
+    'media/lastfm',
     'system/tray',
     'system/window_icon',
     'system/updater',
