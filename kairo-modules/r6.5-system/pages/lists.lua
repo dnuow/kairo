@@ -290,10 +290,10 @@ function draw_list()
         if mode=='history' and v.history_item then
             local rx_del=x+w-42;local ry_del=by+math.floor((ch-24)/2)
             local dhot=hover_id=='hdel'..i
-            local dfg=X.key_face(rx_del,ry_del,24,24,dhot and .85 or 0)
-            txt(rx_del+12,ry_del+12,'×',13,dhot and C.amber or dfg,5,EN,nil,false,true)
+            local dfg=X.key_face(rx_del,ry_del,24,24,(dhot or X.history_remove_mode) and .85 or 0)
+            txt(rx_del+12,ry_del+12,'×',13,(dhot or X.history_remove_mode) and C.amber or dfg,5,EN,nil,false,true)
             hit('hdel'..i,rx_del,ry_del,24,24,function() X.history_remove(v.history_item) end)
-            hit('row'..i,x+12,by,w-60,ch,function() sel=i;v.fn() end,i)
+            hit('row'..i,x+12,by,w-60,ch,function() sel=i;if X.history_remove_mode then X.history_remove(v.history_item) else v.fn() end end,i)
         else
             hit('row'..i,x+12,by,w-24,ch,function() sel=i;v.fn() end,i)
         end
@@ -306,7 +306,7 @@ function draw_list()
     elseif mode=='library-actions' then
         X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',back,false,'nav'},{'実行','Run selected action',function() local r=data[sel];if r then r.fn() end end,false,'primary'}})
     elseif mode=='history' then
-        X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',back,false,'nav'},{'検索','Search',X.search,false,'mode'},{'削除','Remove',function() local r=data[sel];if r and r.history_item then X.history_remove(r.history_item) end end,false,'utility'},{'履歴消去','Clear history',function() X.history_clear_origin='history';set_mode('confirm') end,false,'danger'}})
+        X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',function() if X.history_remove_mode then X.history_remove_mode=nil;dirty=true else back() end end,false,'nav'},{'検索','Search',X.search,false,'mode'},{'削除',X.history_remove_mode and 'Done removing' or 'Remove',function() X.history_remove_mode=not X.history_remove_mode;if X.history_remove_mode then toast(X.language_text('削除する項目をクリックしてください','Click an item to remove it from history')) end;dirty=true end,X.history_remove_mode==true,X.history_remove_mode and 'danger' or 'utility'},{'履歴消去','Clear history',function() X.history_remove_mode=nil;X.history_clear_origin='history';set_mode('confirm') end,false,'danger'}})
     elseif searchable then
         X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',back,false,'nav'},{'メニュー','Menu',home,false,'nav'},{'検索','Search',X.search,false,'mode'},{'開く','Open',function() local r=data[sel];if r then r.fn() end end,false,'primary'}})
     elseif mode=='palette' then

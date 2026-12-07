@@ -7,8 +7,10 @@ A lightweight, keyboard and mouse-driven studio interface for **mpv** on Windows
 | Matrix Launcher | Media Library |
 | :---: | :---: |
 | ![Matrix Launcher](docs/screenshots/home.png) | ![Media Library](docs/screenshots/library.png) |
-| **10-Band Equalizer** | **Settings** |
-| ![10-Band Equalizer](docs/screenshots/equalizer.png) | ![Settings](docs/screenshots/settings.png) |
+| **Video Profiles** | **10-Band Equalizer** |
+| ![Video Profiles](docs/screenshots/profiles.png) | ![10-Band Equalizer](docs/screenshots/equalizer.png) |
+| **Settings** | |
+| ![Settings](docs/screenshots/settings.png) | |
 
 ## Download & Install
 
