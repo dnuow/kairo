@@ -25,6 +25,7 @@ for _,v in ipairs({'left','right','up','down'}) do local d=v;bind(d,function() i
 bind('wheel-up',function() X.wheel(-1) end);bind('wheel-down',function() X.wheel(1) end)
 bind('fullscreen',function() mp.commandv('cycle','fullscreen');dirty=true end)
 bind('capture',X.capture_media)
+mp.add_key_binding('Ctrl+r','record-clip',function() if not X.editing and not X.dialog and not X.settings_search_edit then X.wake();X.record_toggle() end end)
 mp.add_key_binding('Ctrl+i','media-info',function() if not X.editing and not X.dialog and not X.settings_search_edit then X.wake();set_mode('media-info') end end)
 mp.add_key_binding('Ctrl+b','compare-processing',X.compare_toggle)
 mp.add_key_binding('Ctrl+e','equalizer',function() set_mode('equalizer') end)

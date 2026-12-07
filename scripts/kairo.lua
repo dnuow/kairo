@@ -199,6 +199,7 @@ local modules = {
     'render/frame',
     'input/pointer_tick',
     'media/bookmarks',
+    'media/recorder',
     'input/bindings',
     'input/keybind_editor',
     'media/integrations',

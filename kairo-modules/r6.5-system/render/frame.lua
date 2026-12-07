@@ -88,6 +88,7 @@ render=function(now,sw,sh)
     X.opening=t<1;shift=0
     if notice and now<notice_until then local width=math.min(440,W-12);local x=(W-width)/2;X.notice_outline(x,15,width,30);rect(x+1,16,width-2,28,C.deep,'10',true);txt(W/2,30,notice,13,C.pearl,5,EN) end
     if not notice then X.osd_draw(now) end
+    if X.draw_recording_badge then X.draw_recording_badge(now) end
     if perf_report then draw_perf_report() end
     X.pause_thumbs=perf~=nil or resizing or leaving
     local scene_payload=scene_count and table.concat(layers,'\n',1,scene_count) or nil

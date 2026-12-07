@@ -114,7 +114,9 @@ cats={
  {j='保存',e='Capture',rows={
     opt('画像形式','Image format','screenshot-format',{'png','jpg','webp'},'png'),
     ui('撮影範囲','Capture mode','capture',{'subtitles','video','window'},'subtitles'),
-    act('保存フォルダ','Open screenshot folder',function() local a=package.config:sub(1,1)=='\\' and {'explorer.exe',path('~~/screenshots')} or {'xdg-open',path('~~/screenshots')};mp.command_native_async({name='subprocess',args=a,playback_only=false},function() end) end)}},
+    ui('録画形式','Recording format','record_format',{'mkv','mp4','ts'},'mkv'),
+    act('保存フォルダ','Open screenshot folder',function() local a=package.config:sub(1,1)=='\\' and {'explorer.exe',path('~~/screenshots')} or {'xdg-open',path('~~/screenshots')};mp.command_native_async({name='subprocess',args=a,playback_only=false},function() end) end),
+    act('録画フォルダ','Open recordings folder',function() X.open_recordings_folder() end)}},
  {j='履歴',e='History',rows={
     ui('履歴を記録','Record local history','history',yn,'yes'),
     uin('保存件数','History limit','history_limit',10,100,10,40),
@@ -212,6 +214,7 @@ X.keybind_specs={
  {'Compare processing','処理比較','Ctrl+B','compare-processing','Toggle comparison with original video processing.'},
  {'Fullscreen','全画面','F11 / F','fullscreen','Toggle fullscreen.'},
  {'Screenshot','画面保存','F12 / S','capture','Capture the current media.'},
+ {'Record clip','録画開始／停止','Ctrl+R','record-clip','Start or stop lossless recording of the active media or stream.'},
  {'Setting information','設定情報','F4','setting-information','Read details about the selected setting.'},
  {'Reset category','カテゴリ初期化','Ctrl+Shift+R','reset-category','Restore the active category after confirmation.'},
  {'Clear media filter','検索解除','Ctrl+Shift+F','clear-search','Clear the media search filter.'},
