@@ -22,7 +22,7 @@ function X.tray_start()
     local f=io.open(mail,'wb');if not f then toast('Could not start tray session');return false end;f:close()
     local s={mail=mail,offset=0};X.tray_session=s
     s.timer=mp.add_periodic_timer(.25,function() if X.tray_session==s then poll(s) end end)
-    s.id=mp.command_native_async({name='subprocess',args={executable,pid,mail},playback_only=false,capture_stdout=false,capture_stderr=false},function(ok,result)
+    s.id=mp.command_native_async({name='subprocess',args={executable,pid,mail,path('~~/kairo.ico')},playback_only=false,capture_stdout=false,capture_stderr=false},function(ok,result)
         if X.tray_session~=s then return end
         s.timer:kill();poll(s);os.remove(mail);X.tray_session=nil
         local failed=not ok or not result or result.status~=0

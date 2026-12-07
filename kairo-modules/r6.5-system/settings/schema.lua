@@ -65,9 +65,7 @@ cats={
     ui('プレビュー','Timeline previews','timeline_preview',yn,'yes'),
     uin('プレビュー間隔','Preview interval (s)','timeline_interval',5,60,5,10),
     ui('チャプター表示','Chapter markers','timeline_chapters',yn,'yes'),
-    ui('ブックマーク表示','Bookmark markers','timeline_bookmarks',yn,'yes'),
-    act('再生終了','Close media',function() X.close_media() end),
-    act('プレイリスト','Playlist',function() set_mode('playlist') end)}},
+    ui('ブックマーク表示','Bookmark markers','timeline_bookmarks',yn,'yes')}},
  {j='表示',e='Interface',rows={
     ui('表示言語','Interface language','language',{'JP / EN','EN / JP','English only','Japanese only'},'JP / EN'),
     ui('画面更新頻度','Interface refresh rate','ui_refresh',{'Adaptive','30 FPS','60 FPS','120 FPS','144 FPS','165 FPS','240 FPS','360 FPS'},'Adaptive'),
@@ -151,12 +149,6 @@ cats={
     act('索引の書出','Export library',function() X.transfer('library','export') end),
     act('索引の読込','Import library',function() X.transfer('library','import') end)}},
  {j='音楽',e='Music',rows={
-    act('無作為','Shuffle queue',X.music_shuffle),
-    act('繰り返し','Cycle repeat',X.music_repeat),
-    act('アーティスト','Browse artists',function() X.open_library();X.nav_to(X.nav_index('artists')) end),
-    act('アルバム','Browse albums',function() X.open_library();X.nav_to(X.nav_index('albums')) end),
-    act('楽曲情報','Track metadata',function() set_mode('music-details') end),
-    act('音楽プレイヤー','Open music player',X.music_open),
     ui('音楽モード','Music mode','music_mode',{'Auto','Manual','no'},'Auto'),
     ui('可視化','Visualizer','visualizer',{'Off','Spectrum','Waveform','Spectrogram'},'Off'),
     ui('描画品質','Visualizer quality','visualizer_quality',{'Balanced','High'},'Balanced'),
@@ -285,7 +277,7 @@ local function take(rows,name) for i,r in ipairs(rows) do if r.e==name then retu
 local function move_row(src,dst,name) local r=take(src,name);if r then dst[#dst+1]=r end end
 local audio=byname.Audio.rows
 move_row(music,audio,'EQ automatic headroom');move_row(music,audio,'EQ preamp (dB)');take(music,'Equalizer')
-local music_order={'Music mode','Visualizer','Visualizer quality','Open music player','Track metadata','Browse artists','Browse albums','Cycle repeat','Shuffle queue'}
+local music_order={'Music mode','Visualizer','Visualizer quality'}
 local organized={};for _,name in ipairs(music_order) do local r=take(music,name);if r then organized[#organized+1]=r end end
 for _,r in ipairs(music) do organized[#organized+1]=r end;byname.Music.rows=organized
 local function arrange(name,names)
@@ -294,7 +286,7 @@ end
 arrange('Video',{'Video profiles','Shader manager','Hardware decoding','Upscaling','Downscaling','Chroma scaling','Debanding','Deinterlace','Video sync','Interpolation','Aspect ratio','Zoom','Brightness','Contrast','Saturation','Gamma'})
 arrange('Audio',{'Volume','Mute','Audio device','Channels','Audio tracks','Audio delay (s)','Pitch correction','Volume normalization','Ten-band equalizer','EQ preamp (dB)','EQ automatic headroom'})
 arrange('Subtitles',{'Visible','Language preference','Subtitle tracks','External subtitle autoload','Load subtitle file','Font','Font size','Subtitle scale','Outline','Shadow','ASS style override','Position (%)','Bottom margin','Subtitle delay (s)'})
-arrange('Playback',{'Speed','Seek step (s)','Volume step','Seek while dragging','Timeline previews','Preview interval (s)','Chapter markers','Bookmark markers','Loop file','Loop playlist','Keep open','Save position','Resume from history','Close media destination','Queue on close media','Playlist','Close media'})
+arrange('Playback',{'Speed','Seek step (s)','Volume step','Seek while dragging','Timeline previews','Preview interval (s)','Chapter markers','Bookmark markers','Loop file','Loop playlist','Keep open','Save position','Resume from history','Close media destination','Queue on close media'})
 arrange('Interface',{'Interface language','Interface refresh rate','Animation (ms)','Reduce idle UI work','Header clock','24-hour clock','Show clock seconds','Hover controls','Auto-hide controls','Hide delay (ms)','Panel placement','Panel opacity (%)','Panel height (%)','Navigation sounds','Sound style','UI sound volume (%)','Always on top','Window border','Fullscreen'})
 arrange('Appearance',{'Color theme','Color presets','Surface material','Bevel intensity (%)','Gradient quality','Icon size','Icon coloration','Icon opacity (%)','Interface scale (%)','Density','Motion style','Timer visibility','Timer style','Live theme preview'})
 arrange('Library',{'Default view','Music browsing','Library layout','Preview size','Sort order','Media filter','Media library','Add library folder','Manage library','Rescan library','Track library progress','Resume library media','Completed at (%)','Include subfolders','Library file limit','Read music tags','Local cover art','Thumbnail engine','Preview cache limit (MB)','Preview maximum age (days)','Manage preview cache','Export library','Import library'})
