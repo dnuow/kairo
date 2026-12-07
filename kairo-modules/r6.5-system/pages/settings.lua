@@ -267,7 +267,7 @@ local function draw_settings_dropdown(fx,fy,fw,fh)
                 rect(px+2,iy,iw,ih,mix(C.panel,C.deep,.6))
             end
             local tx=px+10
-            if it.palette and iw>=108 then X.palette_swatches(tx,iy+math.floor((ih-8)/2),7);tx=tx+38 end
+            if it.palette and iw>=108 then X.palette_swatches(tx,iy+math.floor((ih-8)/2),7,it.palette);tx=tx+38 end
             local fg=it.custom and C.jade or (hot and C.pearl or (it.selected and C.lcd or C.pearl))
             txt(tx,iy+ih/2,it.label,11,fg,4,EN,{tx,iy,px+iw-14,iy+ih},it.selected,true)
             if it.selected then txt(px+iw-8,iy+ih/2,'•',12,C.jade,5,EN) end
