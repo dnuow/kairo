@@ -178,7 +178,8 @@ function X.sync_thumbs(blocked)
             if t.direct or X.thumb_cached(t.path,nw,nh) then
                 wanted[id]=key;if not t.direct then X.cache_touch(t.path,nw,nh) end
                 if X.shown[id]~=key then
-                    local ok,ret=pcall(mp.commandv,'overlay-add',tostring(id),tostring(x),tostring(y),t.path,tostring(off),'bgra',tostring(nw),tostring(nh),tostring(nw*4),tostring(dw),tostring(dh))
+                    local stride=t.stride or (nw*4)
+                    local ok,ret=pcall(mp.commandv,'overlay-add',tostring(id),tostring(x),tostring(y),t.path,tostring(off),'bgra',tostring(nw),tostring(nh),tostring(stride),tostring(dw),tostring(dh))
                     if ok and ret then X.shown[id]=key else wanted[id]=nil end
                 end
             elseif not X.failed[t.path] or t.item.preview_shape=='music-cover' and X.cover_retry and type(X.cover_retry[t.path])=='number' and mp.get_time()>=X.cover_retry[t.path] then

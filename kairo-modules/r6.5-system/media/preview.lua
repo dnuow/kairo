@@ -159,8 +159,9 @@ function X.fit_preview(t,sw,sh)
     return math.floor(t.x*sw/W+(bw-dw)/2+.5),math.floor(t.y*sh/H+(bh-dh)/2+.5),dw,dh
 end
 
-local sheet_w,sheet_h=192,108
-local sheet_bytes=sheet_w*sheet_h*4
+local sheet_w,sheet_h,sheet_pad_w=228,128,256
+local sheet_stride=sheet_pad_w*4
+local sheet_bytes=sheet_stride*sheet_h
 
 function X.timeline_sheet_stop()
     local s=X.timeline_sheet
@@ -182,9 +183,9 @@ function X.timeline_sheet_start()
     local info=utils.file_info(abs_p);if not info then return end
     local base_iv=clamp(tonumber(prefs.timeline_interval) or 10,5,60)
     local iv=math.max(base_iv,math.ceil(dur/240))
-    local key=X.hash('sheet-v1|'..abs_p..'|'..tostring(info.size or 0)..'|'..tostring(info.mtime or 0)..'|'..tostring(iv))
+    local key=X.hash('sheet-v2|'..abs_p..'|'..tostring(info.size or 0)..'|'..tostring(info.mtime or 0)..'|'..tostring(iv))
     local file=path('~~/kairo-cache/sheet-'..key..'.bgra')
-    local s={media=abs_p,path=file,tmp=file..'.tmp',interval=iv,w=sheet_w,h=sheet_h,bytes=sheet_bytes,done=false,canceled=false,count=0}
+    local s={media=abs_p,path=file,tmp=file..'.tmp',interval=iv,w=sheet_w,h=sheet_h,stride=sheet_stride,bytes=sheet_bytes,done=false,canceled=false,count=0}
     X.timeline_sheet=s
     local existing=utils.file_info(file)
     if existing and existing.size>=sheet_bytes then
@@ -193,7 +194,7 @@ function X.timeline_sheet_start()
     end
     local runtime=read(path('~~/kairo-runtime.json'))
     local binary=type(runtime)=='table' and runtime.ffmpeg or 'ffmpeg'
-    local vf=string.format('fps=1/%d,scale=w=%d:h=%d:force_original_aspect_ratio=decrease,setsar=1,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=bgra',iv,sheet_w,sheet_h,sheet_w,sheet_h)
+    local vf=string.format('fps=1/%d,scale=w=%d:h=%d:force_original_aspect_ratio=decrease,setsar=1,pad=%d:%d:(%d-iw)/2:(%d-ih)/2,format=bgra',iv,sheet_w,sheet_h,sheet_pad_w,sheet_h,sheet_w,sheet_h)
     local args={binary,'-nostdin','-hide_banner','-loglevel','error','-y','-skip_frame','nokey','-threads','2','-filter_threads','1','-i',abs_p,'-map','0:v:0','-an','-sn','-vf',vf,'-pix_fmt','bgra','-threads','1','-f','rawvideo',s.tmp}
     s.id=mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=false,capture_stderr=true},function(ok,res)
         if s.canceled or X.timeline_sheet~=s then os.remove(s.tmp);return end
@@ -217,13 +218,13 @@ function X.timeline_sheet_frame(abs_p,time)
     local idx=math.max(0,math.floor(time/s.interval))
     if s.done then
         if s.count<=0 then return nil end
-        return s.path,math.min(idx,s.count-1)*s.bytes,s.w,s.h
+        return s.path,math.min(idx,s.count-1)*s.bytes,s.w,s.h,s.stride
     end
     local fi=utils.file_info(s.tmp)
     if not fi or fi.size<s.bytes then return nil end
     local avail=math.floor(fi.size/s.bytes)
     if avail<=0 then return nil end
-    return s.tmp,math.min(idx,avail-1)*s.bytes,s.w,s.h
+    return s.tmp,math.min(idx,avail-1)*s.bytes,s.w,s.h,s.stride
 end
 
 function X.thumb(item,x,y,w,h,shape)
