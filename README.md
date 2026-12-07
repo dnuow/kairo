@@ -1,6 +1,6 @@
 # KAIRO Media Player
 
-A lightweight, keyboard- and mouse-driven studio interface for **mpv** on Windows and Linux, inspired by early-2000s Japanese AV and mobile hardware.
+A lightweight, keyboard- and mouse-driven studio interface for **mpv** on Windows and Linux.
 
 ## Screenshots
 

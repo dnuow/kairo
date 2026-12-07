@@ -10,7 +10,7 @@ PackageName: KAIRO Media Player
 PackageUrl: https://github.com/dnuow/kairo
 License: MIT
 LicenseUrl: https://github.com/dnuow/kairo/blob/main/LICENSE
-ShortDescription: Lightweight early-2000s Japanese hardware-inspired studio media player UI for mpv.
+ShortDescription: Lightweight keyboard- and mouse-driven studio media player UI for mpv.
 Description: KAIRO Media Player is a lightweight, keyboard- and mouse-driven studio interface for mpv featuring a Matrix launcher, high-scale media library, dedicated music player with synced lyrics and visualizers, 10-band equalizer, online streaming via yt-dlp and Deno, and bundled FFmpeg.
 Tags:
 - audio-player
