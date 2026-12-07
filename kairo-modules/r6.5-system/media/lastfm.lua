@@ -105,7 +105,7 @@ local function lfm_call(http_method,params,cb)
 end
 
 local function open_browser(url)
-    local args=is_win and {'cmd','/c','start','',url} or {'xdg-open',url}
+    local args=is_win and {'rundll32.exe','url.dll,FileProtocolHandler',url} or {'xdg-open',url}
     mp.command_native_async({name='subprocess',args=args,playback_only=false},function() end)
 end
 
