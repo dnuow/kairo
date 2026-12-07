@@ -242,7 +242,7 @@ end
 
 local online_file=path('~~/kairo-online.json')
 X.online=read(online_file);if type(X.online.history)~='table' then X.online.history={} end
-local formats={{'Automatic',nil},{'Best quality','bestvideo+bestaudio/best'},{'Up to 1080p','bestvideo[height<=1080]+bestaudio/best[height<=1080]'},{'Up to 720p','bestvideo[height<=720]+bestaudio/best[height<=720]'},{'Audio only','bestaudio/best'}}
+local formats={{'Automatic',nil},{'Best quality','bestvideo+bestaudio/bestaudio/best'},{'Up to 1080p','bestvideo[height<=1080]+bestaudio/best[height<=1080]/bestaudio/best'},{'Up to 720p','bestvideo[height<=720]+bestaudio/best[height<=720]/bestaudio/best'},{'Audio only','bestaudio/best'}}
 local function format_choice() for _,v in ipairs(formats) do if v[1]==X.online.format then return v end end;return formats[1] end
 function X.online_format_label() return format_choice()[1] end
 local function online_save() if not write(online_file,{history=X.online.history,format=X.online.format}) then toast(label('履歴を保存できません','Online preferences could not be saved'));return false end;return true end
@@ -298,6 +298,9 @@ local function ensure_flat_playlist()
     local cur=mp.get_property_native('ytdl-raw-options') or {}
     if cur['flat-playlist']==nil then
         mp.commandv('change-list','ytdl-raw-options','append','flat-playlist=')
+    end
+    if cur['ignore-errors']==nil then
+        mp.commandv('change-list','ytdl-raw-options','append','ignore-errors=')
     end
     local lo=gp('stream-lavf-o','')
     if lo=='' or not lo:find('reconnect=1',1,true) then
