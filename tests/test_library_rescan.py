@@ -27,7 +27,8 @@ X={library=prev and utils.parse_json(read(state)) or {roots={root},files={},medi
 prefs={library_read_tags='yes',library_recursive='yes'}
 path=function(p) return env('TEST_TEMP')..'/'..p:sub(4) end
 clamp=function(v,a,b) return math.min(math.max(v,a),b) end
-X.key=function(p) return p end
+dofile(modules..'/library/paths.lua')
+dofile(modules..'/library/navigation.lua')
 X.invalidate=function() end
 X.bump_index=function() end
 X.ensure_library=function() end
@@ -85,8 +86,15 @@ class LibraryRescan(unittest.TestCase):
 
             write_track("01.flac", "Original", "Original artist")
             write_track("02.flac", "Second")
-            first, second = (str(folder / name) for name in ("01.flac", "02.flac"))
+            def key(p):
+                return p.replace("\\", "/").lower() if os.name == "nt" else p
+
+            first, second = (key(str(folder / name)) for name in ("01.flac", "02.flac"))
+            if os.name != "nt":
+                write_track("02.FLAC", "Case-distinct file")
             index = scan()
+            if os.name != "nt":
+                self.assertEqual(index["media"][str(folder / "02.FLAC")]["title"], "Case-distinct file")
             self.assertEqual(index["media"][first]["title"], "Original")
             self.assertEqual(index["media"][first]["artist"], "Original artist")
             signature = index["media"][first]["fingerprint"]
@@ -94,16 +102,19 @@ class LibraryRescan(unittest.TestCase):
             offline = str(Path(tmp) / "other-root" / "offline.flac")
             index["roots"].append(str(Path(offline).parent))
             index["files"].append(offline)
-            index["media"][offline] = {"title": "Offline track"}
+            index["media"][key(offline)] = {"title": "Offline track"}
             state.write_text(json.dumps(index), encoding="utf-8")
+            original_stat = (folder / "01.flac").stat()
             write_track("01.flac", "Renamed on disk")
+            if os.name != "nt":
+                os.utime(folder / "01.flac", ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
             index = scan()
             self.assertEqual(index["media"][first]["title"], "Renamed on disk")
             self.assertNotIn("artist", index["media"][first])
             self.assertNotEqual(index["media"][first]["fingerprint"], signature)
             self.assertEqual(index["media"][second]["title"], "Cached title")
             self.assertIn(offline, index["files"])
-            self.assertEqual(index["media"][offline], {"title": "Offline track"})
+            self.assertEqual(index["media"][key(offline)], {"title": "Offline track"})
 
 
 if __name__ == "__main__":

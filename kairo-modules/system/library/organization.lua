@@ -14,16 +14,10 @@ function X.reveal_in_folder(p)
     X.open_folder(p,true)
 end
 function X.library_album_for_track(p)
-    local records=X.index_records()
-    local record=X.records_by_key[X.key(p)]
+    X.index_records()
+    local record=X.records_by_key and X.records_by_key[X.key(p)]
     if not record or record.kind~='Music' then return nil end
-    local members={}
-    for _,candidate in ipairs(records) do
-        if candidate.kind=='Music' and candidate.album_key==record.album_key then
-            members[#members+1]=candidate.path
-        end
-    end
-    return {title=record.album,art_key='album:'..record.album_key,members=members}
+    return {title=record.album,art_key='album:'..record.album_key,members=record.album_members}
 end
 function X.context_rows(popup_mode)
     local r=X.context;if not r then return {} end
@@ -37,8 +31,10 @@ function X.context_rows(popup_mode)
         action('Add to queue','Append without replacing the current playlist',function() mp.commandv('loadfile',r.path,'append');toast('Added to queue') end)
         if X.media_kind(r.path)=='Music' and r.artist and r.album then
             local function queue_album(play)
-                local album=X.library_album_for_track(r.path)
-                X.collection_queue(album or {art_key='album:'..r.album,members={r.path}},play)
+                X.index_records(function()
+                    local album=X.library_album_for_track(r.path)
+                    X.collection_queue(album or {art_key='album:'..r.album,members={r.path}},play)
+                end)
             end
             action('Play album',r.artist..' / '..r.album,function() queue_album(true) end)
             action('Queue album',r.artist..' / '..r.album,function() queue_album(false) end)
@@ -57,6 +53,9 @@ function X.context_rows(popup_mode)
         action(is_album and 'Play album' or 'Play collection',r.title,function() X.collection_queue(r,true) end)
         action(is_album and 'Queue album' or 'Queue collection',r.title,function() X.collection_queue(r,false) end)
         if r.art_key and not r.art_key:match('^folder:') then action('Edit collection grouping','Apply a name or season override to its indexed members',function() X.rename_collection(r) end) end
+    end
+    if prefs.library_read_tags~='no' and ((r.path and X.media_kind(r.path)=='Music') or (r.art_key or ''):match('^album:')) then
+        action('Refresh metadata','',function() X.refresh_metadata(r.members or {r.path}) end)
     end
     if r.thumb and r.thumb.library_preview and X.media_kind(r.thumb.path)~='Music' then
         action('Regenerate preview','Pick a fresh random non-black frame from the video',function() X.regenerate_library_preview(r) end)

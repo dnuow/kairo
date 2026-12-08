@@ -180,7 +180,13 @@ local function music_slider(x,y,w,h,value,thumb)
     if at>0 then grad(x,y+center-1,at+knob/2,3,C.lcd,C.jade) end
     if thumb then grad(x+at,y-1,knob,h+2,mix(C.lcd,C.pearl,.15),mix(C.jade,C.chrome,.62)) end
 end
-function X.music_media_options(p,title)
+function X.music_media_options(p,title,ready)
+    if not ready then
+        X.index_records(function()
+            if mode=='music' and absolute(gp('path',''))==p then X.music_media_options(p,title,true) end
+        end)
+        return
+    end
     local album=X.library_album_for_track(p)
     local rows={}
     if album and #album.members>1 then
@@ -251,14 +257,16 @@ function X.draw_music()
         hit('music-current-album',tx,ay+69,math.max(0,clip[3]-tx),21,function()
             local current_path=gp('path','')
             if current_path~='' then
-                X.index_records()
-                local record=X.records_by_key[X.key(absolute(current_path))]
-                if record and record.kind=='Music' then
-                    X.open_library()
-                    X.nav_to(X.nav_index('albums'))
-                    X.route('albums',nil,nil,nil,record.album_key)
-                    return
-                end
+                X.index_records(function()
+                    if mode~='music' or gp('path','')~=current_path then return end
+                    local record=X.records_by_key[X.key(absolute(current_path))]
+                    if record and record.kind=='Music' then
+                        X.open_library()
+                        X.nav_to(X.nav_index('albums'))
+                        X.route('albums',nil,nil,nil,record.album_key)
+                    else X.open_library();X.nav_to(X.nav_index('albums')) end
+                end)
+                return
             end
             X.open_library()
             X.nav_to(X.nav_index('albums'))

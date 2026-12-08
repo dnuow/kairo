@@ -5,7 +5,8 @@ local media_exts={
 }
 local audio_exts={mp3=true,flac=true,wav=true,m4a=true,ogg=true,opus=true,aac=true,wma=true,aiff=true,alac=true}
 
-local function read_posix_tags(slice,done)
+local native_posix=package.config:sub(1,1)~="\\"
+local function read_posix_tags(slice,done,signatures)
     local media,errors={},0
     local cursor=1
     local function step()
@@ -17,8 +18,8 @@ local function read_posix_tags(slice,done)
             if not info then
                 errors=errors+1
             else
-                local signature=table.concat({info.size,info.mtime,'ffprobe-posix-v1'},':')
-                if entry.fingerprint~=signature then
+                local signature=signatures and signatures[cursor-1] or table.concat({info.size,info.mtime,'ffprobe-posix-v1'},':')
+                if (native_posix and not signatures) or entry.fingerprint~=signature then
                     local args={'ffprobe','-v','error','-show_entries','format_tags:stream=codec_type:stream_tags:stream_disposition=attached_pic','-of','json','--',entry.path}
                     mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=true},function(ok,res)
                         if not ok or not res or res.error_string=='init' or res.status==-3 or res.status==127 then
@@ -55,13 +56,28 @@ local function read_posix_tags(slice,done)
     step()
 end
 
+-- Linux mp.utils file times can have only second resolution. GNU stat returns
+-- subsecond modification and change times, including for same-size tag edits.
+local function probe_batch(slice,done)
+    if not native_posix then read_posix_tags(slice,done);return end
+    local args={'stat','-L','--printf','%s:%y:%z\\n','--'}
+    for _,entry in ipairs(slice) do args[#args+1]=entry.path end
+    mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=true},function(ok,res)
+        local signatures={}
+        if ok and res and res.status==0 then
+            for stamp in res.stdout:gmatch('[^\r\n]+') do signatures[#signatures+1]='ffprobe-linux-v2:'..stamp end
+        end
+        read_posix_tags(slice,done,#signatures==#slice and signatures or nil)
+    end)
+end
+
 function X.scan_finish(message,problem)
     X.scan_busy=false;X.scan_stage=nil;X.scan_problem=problem
     X.scan_discovered=nil;X.scan_tag_done=nil;X.scan_tag_total=nil
     X.bump_index();X.invalidate();toast(message)
 end
 
-function X.scan_tags(files,cap,summary,upgrade_album_order,check_changes)
+function X.scan_tags(files,cap,summary,upgrade_album_order,check_changes,force)
     if prefs.library_read_tags=='no' then return false end
     local paths={}
     local media_table=X.library.media or {}
@@ -99,7 +115,7 @@ function X.scan_tags(files,cap,summary,upgrade_album_order,check_changes)
         for i=cursor,stop_i do
             local file=paths[i]
             local cached=media_table[X.key(file)]
-            slice[#slice+1]={path=file,fingerprint=cached and cached.album_order_read and cached.fingerprint or nil}
+            slice[#slice+1]={path=file,fingerprint=not force and cached and cached.album_order_read and cached.fingerprint or nil}
         end
         cursor=stop_i+1
         batch_idx=batch_idx+1
@@ -127,7 +143,7 @@ function X.scan_tags(files,cap,summary,upgrade_album_order,check_changes)
             X.invalidate()
             mp.add_timeout(.01,run_batch)
         end
-        if package.config:sub(1,1)~='\\' then read_posix_tags(slice,accept_batch);return end
+        if package.config:sub(1,1)~='\\' then probe_batch(slice,accept_batch);return end
         local manifest=path('~~/kairo-scan-'..os.time()..'-'..math.floor(mp.get_time()*1000)..'-'..math.random(100000,999999)..'.json')
         local encoded=utils.format_json({files=slice})
         local f=encoded and io.open(manifest,'wb')
@@ -307,4 +323,10 @@ function X.scan(only_root)
         finish_discovery()
     end
     mp.add_timeout(.001,step)
+end
+
+function X.refresh_metadata(files)
+    if X.scan_busy then toast('Indexing already in progress');return end
+    X.scan_busy=true
+    if not X.scan_tags(files,#files,'Music tags refreshed',false,true,true) then X.scan_busy=false end
 end

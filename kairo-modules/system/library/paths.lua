@@ -1,10 +1,11 @@
 function X.bump_index()
     X.index_rev=(X.index_rev or 0)+1
+    X.row_job=nil;X.cache=nil
     X.records=nil;X.records_rev=nil;X.records_by_key=nil;X.records_source=nil;X.video_index=nil
     X.cover_results={}
 end
 function X.invalidate()
-    X.cache=nil;dirty=true
+    X.row_job=nil;X.cache=nil;dirty=true
     if X.wake then X.wake() end
 end
 function X.save_library(tags_only)
@@ -14,8 +15,12 @@ function X.save_library(tags_only)
     if not tags_only and X.save_progress then X.progress_dirty=true;return X.save_progress() end
     return true
 end
-function X.basename(p) return (p:gsub('\\','/'):match('([^/]+)$') or p) end
-function X.dirname(p) return (p:gsub('\\','/'):match('^(.*)/[^/]+$') or '') end
+function X.path_slashes(p)
+    if package.config:sub(1,1)=='\\' then return (p:gsub('\\','/')) end
+    return p
+end
+function X.basename(p) return X.path_slashes(p):match('([^/]+)$') or p end
+function X.dirname(p) return X.path_slashes(p):match('^(.*)/[^/]+$') or '' end
 function X.title(p) return X.basename(p):gsub('%.[^%.]+$','') end
 local camera_prefixes={IMG=true,VID=true,DSC=true,DSCF=true,DSCN=true,PXL=true,MVI=true,DJI=true,GOPR=true}
 function X.series(p,title)

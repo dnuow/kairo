@@ -6,7 +6,53 @@ function X.add_folder()
         X.library.roots[#X.library.roots+1]=p;X.save_library();X.scan()
     end)
 end
-function X.key(p) return p:gsub('\\','/'):gsub('/+$',''):lower() end
+local windows_paths=package.config:sub(1,1)=='\\'
+function X.key(p)
+    if windows_paths then return (p:gsub('\\','/'):gsub('/+$',''):lower()) end
+    return (p:gsub('/+$',''))
+end
+
+-- Pre-revision indexes stored lowercase keys. Move only unambiguous records.
+function X.migrate_path_keys(lib)
+    if windows_paths or lib.path_key_revision==1 then return end
+    local owners={}
+    local function remember(p)
+        if type(p)~='string' then return end
+        local old=p:gsub('\\','/'):gsub('/+$',''):lower()
+        local key=X.key(p)
+        if owners[old]==nil then owners[old]=key
+        elseif owners[old]~=key then owners[old]=false end
+    end
+    for _,p in ipairs(lib.files or {}) do
+        remember(p)
+        local dir=X.dirname(p)
+        if dir~='' then remember(dir);remember(X.dirname(dir)) end
+    end
+    for _,p in pairs(lib.favorite_paths or {}) do remember(p) end
+    for old,key in pairs(owners) do
+        if key and old~=key then
+            for _,name in ipairs({'media','progress','favorites','favorite_paths','favorite_metadata','overrides','artwork','added'}) do
+                local map=lib[name]
+                if map and map[key]==nil then map[key],map[old]=map[old],nil end
+            end
+        end
+    end
+    local moved={}
+    for key,value in pairs(lib.artwork or {}) do
+        if type(key)=='string' then
+            local folder=key:match('^folder:(.*)$')
+            local dir,album=key:match('^album:(.-)\n(.*)$')
+            local actual=owners[folder or dir]
+            if actual then
+                local new=folder and ('folder:'..actual) or ('album:'..actual..'\n'..album)
+                if new~=key and lib.artwork[new]==nil then moved[new]=value;lib.artwork[key]=nil end
+            end
+        end
+    end
+    for key,value in pairs(moved) do lib.artwork[key]=value end
+    lib.path_key_revision=1
+end
+X.migrate_path_keys(X.library)
 function X.inside(p,root)
     local a,b=X.key(p),X.key(root)
     return a==b or a:sub(1,#b+1)==b..'/'
@@ -60,7 +106,7 @@ function X.open_library()
     local saved_view=X.browser.saved
     set_mode('library')
     X.browser.saved=saved_view
-    local upgrade_album_order=package.config:sub(1,1)=='\\' and X.library.album_order_revision~=1
+    local upgrade_album_order=X.library.album_order_revision~=1
     if (X.library.tag_repair_pending or upgrade_album_order) and not X.scan_busy and not X.tag_repair_attempted and prefs.library_read_tags~='no' then
         X.tag_repair_attempted=true
         X.scan_busy=true

@@ -610,7 +610,7 @@ function X.online_clear_rows() return {row('Cancel','',back),row('Clear URL hist
     X.online_cleanup();back()
 end)} end
 
-function X.global_search_build(q)
+local function search_results(q,records,checkpoint)
     if prefs.language=='Português' then X.load_portuguese_help() end
     q=X.search_text_key(q):match('^%s*(.-)%s*$');local a,seen={},{};local terms={};for t in q:gmatch('%S+') do terms[#terms+1]=t end
     if #terms==0 then return a end
@@ -621,7 +621,8 @@ function X.global_search_build(q)
         if not match_hay(full) then return end
         seen[key]=true;a[#a+1]=row(title,sub,fn,kind,true)
     end
-    for _,rec in ipairs(X.index_records and X.index_records() or {}) do
+    for i,rec in ipairs(records) do
+        if checkpoint and i%64==0 then checkpoint() end
         local p=rec.path
         put(rec.title,rec.kind=='Music' and (rec.artist..' / '..rec.album) or p,function() X.play(p) end,'Library','file:'..rec.key,rec.hay)
         if #a>=1000 then break end
@@ -631,7 +632,31 @@ function X.global_search_build(q)
     for i,v in ipairs(mp.get_property_native('playlist') or {}) do local n=i-1;local p=v.filename or '';put(v.title or p,p,function() mp.set_property_number('playlist-pos',n);close_ui() end,'Queue','queue:'..i) end
     for p,items in pairs(X.bookmarks or {}) do if type(items)=='table' then for i,v in ipairs(items) do if type(v)=='table' and type(v.name)=='string' and type(v.time)=='number' then local file,item,idx=p,v,i;put(item.name,file..' · '..clock(item.time),function() X.bookmark_selected={path=file,index=idx,item=item};set_mode('bookmark-actions') end,'Bookmark','mark:'..p..':'..i) end end end end
     for ci,cat in ipairs(cats) do for ri,s in ipairs(cat.rows) do if not s.system_only then local c,n=ci,ri;put(X.language_text(s.j,s.e),X.language_text(cat.j,cat.e),function() set_mode('settings');X.settings_category(c,'rows');settings_row=n;rowpage(cats[c].rows);dirty=true end,'Setting','setting:'..ci..':'..ri,table.concat({s.e,cat.e,cat.j,s.j,X.ui_text(s.e),X.ui_text(cat.e),X.descriptions[s.e] or '',X.ui_text(X.descriptions[s.e] or '')},' ')) end end end
-    table.sort(a,function(l,r) local function rank(v) local s=X.search_text_key(v.title);return s==q and 0 or s:sub(1,#q)==q and 1 or s:find(q,1,true) and 2 or 3 end;local x,y=rank(l),rank(r);if x~=y then return x<y end;return X.search_text_key(l.title)<X.search_text_key(r.title) end);return a
+    for i,v in ipairs(a) do
+        v.search_title=X.search_text_key(v.title)
+        local title=v.search_title
+        v.search_rank=title==q and 0 or title:sub(1,#q)==q and 1 or title:find(q,1,true) and 2 or 3
+        if checkpoint and i%64==0 then checkpoint() end
+    end
+    return X.sort_catalog_rows(a,function(l,r)
+        if l.search_rank~=r.search_rank then return l.search_rank<r.search_rank end
+        return l.search_title<r.search_title
+    end,checkpoint)
+end
+function X.global_search_build(q)
+    if q=='' then return {} end
+    if #X.library.files<1000 then return search_results(q,X.index_records()) end
+    local request={}
+    X.search_request=request
+    local function current() return X.search_request==request and X.global_query==q end
+    X.index_records(function(records)
+        if not current() then return end
+        X.schedule_catalog_work(function(checkpoint) return search_results(q,records,checkpoint) end,current,function(rows)
+            X.global_results=rows;dirty=true
+            if X.wake then X.wake() end
+        end)
+    end)
+    return {}
 end
 function X.global_search_prompt()
     if X.inline_search_begin then X.inline_search_begin(true);return end

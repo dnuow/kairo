@@ -1,4 +1,5 @@
 X.translations_pt={
+    ["Choose how many decoder threads FFmpeg uses for timeline previews."]="Escolha quantas threads de decodificação o FFmpeg usa nas prévias da linha do tempo.",
     ["Play media"]="Reproduzir mídia",
     ["Media library"]="Biblioteca",
     ["File browser"]="Navegador de arquivos",
@@ -407,6 +408,9 @@ X.translations_pt={
     ["Timer hidden"]="Temporizador oculto",
     ["Timeline previews"]="Prévias na linha do tempo",
     ["Timeline preview"]="Prévia na linha do tempo",
+    ["Music tags refreshed"]="Tags de música atualizadas",
+    ["Refresh metadata"]="Reler metadados",
+    ["Preview decoder threads"]="Threads de decodificação da prévia",
     ["Preview interval (s)"]="Intervalo da prévia (s)",
     ["Timeline refresh (Hz)"]="Atualização da linha do tempo (Hz)",
     ["Chapter markers"]="Marcadores de capítulo",

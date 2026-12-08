@@ -159,8 +159,8 @@ function X.filter_cycle()
     prefs.library_filter=values[index%#values+1];sel=1;offset=0;save_prefs();X.invalidate()
 end
 
-local function build_records(files,rev,yield_work,video_only)
-    local records,by_key,seen={},{},{}
+local function build_records(files,rev,yield_work)
+    local records,by_key,albums={},{},{}
     local media_map=X.library.media
     local over_map=X.library.overrides
     local added_map=X.library.added
@@ -168,15 +168,12 @@ local function build_records(files,rev,yield_work,video_only)
         if yield_work and i%64==0 then yield_work() end
         local p=files[i]
         if type(p)=='string' then
-            local norm=p:gsub('\\','/'):gsub('/+$','')
-            local key=norm:lower()
-            local ext=key:match('%.([^%./]+)$') or ''
+            local norm=X.path_slashes(p):gsub('/+$','')
+            local key=X.key(p)
+            local ext=(key:match('%.([^%./]+)$') or ''):lower()
             local o=over_map[key]
             local is_audio=audio_extensions[ext]==true
-            local override_kind=o and o.kind
-            local is_video=override_kind=='Series' or override_kind=='Movies' or (override_kind~='Music' and not is_audio)
-            if not seen[key] and (not video_only or is_video) then
-                seen[key]=true
+            if not by_key[key] then
                 local dir=norm:match('^(.*)/[^/]+$') or ''
                 local dir_key=key:match('^(.*)/[^/]+$') or ''
                 local base=norm:match('([^/]+)$') or norm
@@ -229,15 +226,18 @@ local function build_records(files,rev,yield_work,video_only)
                     added=tonumber(added_map[key]) or 0,
                     hay=hay,sort_title=X.natural(raw_title)
                 }
+                if kind=='Music' then
+                    local members=albums[album_key] or {}
+                    albums[album_key]=members
+                    members[#members+1]=p
+                    rec.album_members=members
+                end
                 records[#records+1]=rec
                 by_key[key]=rec
             end
         end
     end
-    if not video_only then
-        X.video_index=nil
-        X.records=records;X.records_by_key=by_key;X.records_rev=rev;X.records_count=#files;X.records_source=files
-    end
+    X.records=records;X.records_by_key=by_key;X.records_rev=rev;X.records_count=#files;X.records_source=files
     return records
 end
 
@@ -254,20 +254,9 @@ local function resume_build(job,deadline)
     return records
 end
 
-function X.index_records()
-    X.ensure_library()
-    local files,rev=X.library.files,X.index_rev or 0
-    if indexed(files,rev) then return X.records end
-    if build and build.files==files and build.rev==rev and build.count==#files then
-        return resume_build(build,math.huge)
-    end
-    build=nil
-    return build_records(files,rev)
-end
-
 local function build_records_in_background(files,rev)
-    if build and build.files==files and build.rev==rev and build.count==#files then return end
-    local job={files=files,rev=rev,count=#files}
+    if build and build.files==files and build.rev==rev and build.count==#files then return build end
+    local job={callbacks=build and build.callbacks or {},started=mp.get_time(),files=files,rev=rev,count=#files}
     job.worker=coroutine.create(function()
         return build_records(files,rev,function()
             if mp.get_time()>=job.deadline then coroutine.yield() end
@@ -277,22 +266,43 @@ local function build_records_in_background(files,rev)
     local function step()
         if build~=job then return end
         if files~=X.library.files or rev~=(X.index_rev or 0) or job.count~=#files or indexed(files,rev) then
-            build=nil;return
+            build=nil
+            for _,callback in ipairs(job.callbacks) do X.index_records(callback) end
+            return
         end
         if X.loading_media then mp.add_timeout(.10,step);return end
-        if resume_build(job,mp.get_time()+.008) then
-            if mode=='library' and not X.cache then X.invalidate() end
+        local records=resume_build(job,mp.get_time()+.004)
+        if records then
+            X.catalog_build_ms=(mp.get_time()-job.started)*1000
+            X.invalidate()
+            for _,fn in ipairs(job.callbacks) do fn(records) end
         else mp.add_timeout(.001,step) end
     end
     mp.add_timeout(.01,step)
+    return job
 end
 
+function X.index_records(callback)
+    X.ensure_library()
+    local files,rev=X.library.files,X.index_rev or 0
+    local records=X.records
+    if not indexed(files,rev) then
+        if #files>=1000 then
+            local job=build_records_in_background(files,rev)
+            if callback then job.callbacks[#job.callbacks+1]=callback end
+            return {}
+        end
+        records=build_records(files,rev)
+    end
+    if callback then callback(records) end
+    return records
+end
 local function warm_library_records()
     local files,rev=X.library.files,X.index_rev or 0
     if #files>=1000 and not indexed(files,rev) then build_records_in_background(files,rev) end
 end
 function X.library_index_loading()
-    return build~=nil and build.files==X.library.files and build.count==#X.library.files and build.rev==(X.index_rev or 0)
+    return X.row_job~=nil or build~=nil and build.files==X.library.files and build.count==#X.library.files and build.rev==(X.index_rev or 0)
 end
 mp.add_timeout(.25,warm_library_records)
 
@@ -324,7 +334,6 @@ end
 
 function X.file_row(p,progress_override,kind_override,key)
     if not key then X.ensure_library();key=X.key(p) end
-    local recs=X.index_records()
     local rec=X.records_by_key and X.records_by_key[key]
     if rec and (not kind_override or kind_override==rec.kind) then
         return record_to_row(rec,progress_override or X.progress(p),X.library.favorites[key],tonumber(prefs.library_completed) or 95,X.ui_text('Track'))
@@ -339,29 +348,47 @@ function X.file_row(p,progress_override,kind_override,key)
         fn=function() X.play(p) end}
 end
 
-function X.library_rows()
-    X.ensure_library()
-    if X.cache then return X.cache end
+-- Bottom-up merge sort can yield between comparisons on Lua 5.1.
+function X.sort_catalog_rows(rows,cmp,checkpoint)
+    if not checkpoint then table.sort(rows,cmp);return rows end
+    local dest,width={},1
+    while width<#rows do
+        for first=1,#rows,2*width do
+            local mid=math.min(first+width,#rows+1)
+            local stop=math.min(first+2*width-1,#rows)
+            local left,right=first,mid
+            for i=first,stop do
+                if right>stop or (left<mid and not cmp(rows[right],rows[left])) then
+                    dest[i]=rows[left];left=left+1
+                else dest[i]=rows[right];right=right+1 end
+                if i%128==0 then checkpoint() end
+            end
+        end
+        rows,dest=dest,rows
+        width=width*2
+    end
+    return rows
+end
+
+function X.schedule_catalog_work(work,current,finish)
+    local deadline
+    local function checkpoint()
+        if mp.get_time()>=deadline then coroutine.yield() end
+    end
+    local thread=coroutine.create(function() return work(checkpoint) end)
+    local function step()
+        if not current() then return end
+        deadline=mp.get_time()+.004
+        local ok,result=coroutine.resume(thread)
+        if not ok then error(result) end
+        if coroutine.status(thread)=='dead' then finish(result)
+        else mp.add_timeout(.001,step) end
+    end
+    mp.add_timeout(0,step)
+end
+local function make_rows(records,checkpoint)
     local b=X.browser;local rows,groups={},{}
     local function action(title,sub,fn,value) rows[#rows+1]={title=title,sub=sub,fn=fn,value=value or ''} end
-    local files,rev=X.library.files,X.index_rev or 0
-    local video_only=b.view=='series' or b.view=='movies'
-    if #files>=1000 and not video_only and not indexed(files,rev) and b.view~='manage' and b.view~='root' and b.view~='remove' and (b.view~='folders' or b.folder) then
-        build_records_in_background(files,rev)
-        return {}
-    end
-    local requires_records=b.view~='root' and b.view~='remove' and (b.view~='folders' or b.folder)
-    local records={}
-    if video_only and not indexed(files,rev) then
-        local video_index=X.video_index
-        if not video_index or video_index.rev~=rev or video_index.files~=files or video_index.count~=#files then
-            video_index={records=build_records(files,rev,nil,true),rev=rev,files=files,count=#files}
-            X.video_index=video_index
-        end
-        records=video_index.records
-    elseif requires_records then
-        records=X.index_records()
-    end
     if b.view=='manage' then
         action('Add folder','Choose a media root',X.add_folder,'+')
         action('Rescan all roots',X.scan_busy and 'Indexing in background...' or 'Refresh files and music tags',X.scan,X.scan_busy and 'BUSY' or #records..' files')
@@ -372,13 +399,20 @@ function X.library_rows()
         action('Import library index','Merge a saved index while keeping existing entries',function() X.transfer('library','import') end)
         for _,root in ipairs(X.library.roots) do
             local r=root;local rk=X.key(r);local prefix=rk..'/';local count=0
-            for i=1,#records do local k=records[i].key;if k==rk or k:sub(1,#prefix)==prefix then count=count+1 end end
+            for i=1,#records do if checkpoint and i%64==0 then checkpoint() end; local k=records[i].key;if k==rk or k:sub(1,#prefix)==prefix then count=count+1 end end
             action(X.basename(r),r,function() X.route('root',r) end,count..' files  >')
         end
     elseif b.view=='root' then
         local root=b.folder
         action('Browse folder',root,function() X.route('folders',root) end,'>')
         action('Rescan this root',root,function() X.scan(root) end,'↻')
+        if prefs.library_read_tags~='no' then
+            action('Refresh metadata',root,function()
+                local files={}
+                for _,p in ipairs(X.library.files) do if X.inside(p,root) then files[#files+1]=p end end
+                X.refresh_metadata(files)
+            end)
+        end
         action('Remove root from index','Media files are kept',function() X.route('remove',root) end,'Remove...')
     elseif b.view=='remove' then
         action('Keep folder',b.folder,X.browser_back,'Cancel')
@@ -412,10 +446,11 @@ function X.library_rows()
         local view=b.view
         local folder_key=b.folder and X.key(b.folder) or nil
         local folder_prefix=folder_key and (folder_key..'/') or nil
-        local folder_norm_len=b.folder and (#(b.folder:gsub('\\','/'):gsub('/+$',''))+2) or 0
+        local folder_norm_len=b.folder and (#(X.path_slashes(b.folder):gsub('/+$',''))+2) or 0
         local album_mode=(view=='albums' or view=='artists' or (view=='music' and prefs.music_library_view~='Tracks')) and not b.album
 
         for i=1,#records do
+            if checkpoint and i%64==0 then checkpoint() end
             local rec=records[i]
             local kind=rec.kind
             local ok=true
@@ -485,21 +520,24 @@ function X.library_rows()
         end
 
         for _,g in pairs(groups) do
+            if checkpoint then checkpoint() end
             local unit=(g.art_key and g.art_key:match('^album:')) and (g.count==1 and 'track' or 'tracks') or (g.count==1 and 'file' or 'files')
             g.value=g.count..' '..unit..'  >'
         end
 
-        for i=1,#rows do if not rows[i].sort_key then rows[i].sort_key=X.natural(rows[i].title) end end
+        for i=1,#rows do if checkpoint and i%64==0 then checkpoint() end;if not rows[i].sort_key then rows[i].sort_key=X.natural(rows[i].title) end end
         local desc=sort=='Title Z-A'
         local cmp
         if b.album then
             local multi_disc=false
-            for _,row in ipairs(rows) do
+            for i,row in ipairs(rows) do
+                if checkpoint and i%64==0 then checkpoint() end
                 X.album_sort_key(row)
                 if (row.disc or 1)>1 then multi_disc=true end
             end
             if multi_disc then
-                for _,row in ipairs(rows) do
+                for i,row in ipairs(rows) do
+                    if checkpoint and i%64==0 then checkpoint() end
                     if row.track>0 and row.progress==0 and not row.watched then
                         row.value=string.format('%02d.%02d',row.disc or 1,row.track)
                     elseif row.track==0 and row.disc and row.progress==0 and not row.watched then
@@ -521,9 +559,32 @@ function X.library_rows()
         else
             cmp=function(a,c) local na,nc=a.sort_key,c.sort_key;if na==nc then return (a.path or a.sub or '')<(c.path or c.sub or '') end;return na<nc end
         end
-        table.sort(rows,cmp)
+        rows=X.sort_catalog_rows(rows,cmp,checkpoint)
     end
-    X.cache=rows;return rows
+    return rows
+end
+
+function X.library_rows()
+    X.ensure_library()
+    if X.cache then return X.cache end
+    local b=X.browser
+    local records={}
+    if b.view~='root' and b.view~='remove' and (b.view~='folders' or b.folder) then
+        records=X.index_records()
+        if build then return {} end
+    end
+    if #records<1000 then X.cache=make_rows(records);return X.cache end
+    if not X.row_job then
+        local job={}
+        X.row_job=job
+        X.schedule_catalog_work(function(checkpoint) return make_rows(records,checkpoint) end,function()
+            return X.row_job==job and X.records==records
+        end,function(rows)
+            X.row_job=nil;X.cache=rows;dirty=true
+            if X.wake then X.wake() end
+        end)
+    end
+    return {}
 end
 
 function X.library_grid()
