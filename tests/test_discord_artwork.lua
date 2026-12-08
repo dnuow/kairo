@@ -1,0 +1,457 @@
+-- Run from the repository root: lua tests/test_discord_artwork.lua
+-- Every subprocess and upload is a fixture; no media or image leaves this test.
+local checks=0
+local function check(value,message) checks=checks+1;assert(value,message) end
+local function clone(value)
+    if type(value)~='table' then return value end
+    local result={};for k,v in pairs(value) do result[k]=clone(v) end;return result
+end
+local function load_module(name,env)
+    local file='kairo-modules/system/'..name..'.lua'
+    local chunk
+    if setfenv then chunk=assert(loadfile(file));setfenv(chunk,env)
+    else chunk=assert(loadfile(file,'t',env)) end
+    return chunk()
+end
+
+local function fixture(options)
+    options=options or {}
+    local f={jobs={},aborted={},removed={},renames={},responses={},timers={},refreshes=0,thumb_requests=0,
+        now=1000,wall=1700000000,path='/music/track.flac',thumb='/cache/current.bgra',
+        meta={artist='bermei.inazawa',album='Campanella',title='2001年10月、徹夜焼肉の帰りに見上げた秋空より降ってきたメロディ。'},
+        runtime=options.runtime or {},idle=false,files={},kind='music',thumb_aborts=0,digest=string.rep('a',64)}
+    f.files[f.path]={size=40000,mtime=123,is_file=true}
+    f.files[f.thumb]={size=320*320*4,mtime=123,is_file=true}
+    local env=setmetatable({
+        X={},C={},dirty=false,
+        prefs={discord_enabled='yes',discord_music='yes',discord_video='yes',discord_music_cover_upload='Follow RPC',
+            discord_video_thumbnail_upload='Follow RPC',discord_artwork='no',discord_music_image='',discord_video_image='',
+            library_covers='yes',thumbnail_position=20,thumbnail_engine='Auto',thumbnails='yes',sounds='no'},
+        package={config=options.windows and '\\\n;\n?\n!\n-' or '/\n;\n?\n!\n-'},
+        path=function(value) return (value:gsub('^~~/','/config/')) end,
+        absolute=function(value) return value:match('^[/\\]') and value or '/music/'..value end,
+        idle=function() return f.idle end,
+        gp=function(key,default) if key=='path' then return f.path end;return default end,
+        gn=function(key,default) if key=='duration' then return 180 end;return default end,
+        gb=function(_,default) return default end,
+        clamp=function(v,a,b) return math.max(a,math.min(b,v)) end,
+        read=function(file) return file:find('kairo-runtime.json',1,true) and clone(f.runtime) or {} end,
+        write=function() return true end,
+        os={time=function() return f.wall end,remove=function(file) f.removed[#f.removed+1]=file;f.files[file]=nil;return true end,
+            rename=function(from,to) f.files[to]=f.files[from];f.files[from]=nil;f.renames[#f.renames+1]={from,to};return f.files[to]~=nil end},
+        utils={file_info=function(file) return f.files[file] end,getpid=function() return 42 end,
+            join_path=function(a,b) return a..'/'..b end,readdir=function() return {} end,
+            parse_json=function(value) return clone(f.responses[value]) end,format_json=function() return '{}' end},
+        mp={get_time=function() return f.now end,
+            get_property_native=function(key)
+                if key=='track-list' then return f.kind=='video' and {{type='audio'},{type='video'}} or {{type='audio'}} end
+            end,
+            command_native_async=function(spec,callback)
+                local id=#f.jobs+1;f.jobs[id]={spec=spec,callback=callback};return id
+            end,
+            abort_async_command=function(id) f.aborted[#f.aborted+1]=id end,
+            add_periodic_timer=function(interval,callback) f.timers[#f.timers+1]={interval=interval,callback=callback};return {} end,
+        },
+    },{__index=_G})
+    f.env=env
+    env.X={failed={},music_tags=function() return f.meta end,thumb_path=function() return f.thumb end,
+        thumb_dims=function(item) if item.preview_shape=='music-cover' then return 320,320 end;return 160,90 end,
+        thumb_ok=function(file,w,h) return f.files[file] and f.files[file].size==w*h*4 end,
+        make_thumb=function(item,file)
+            f.thumb_requests=f.thumb_requests+1;f.thumb_item=item;env.X.busy=true;env.X.thumb_job={item=item,path=file}
+        end,
+        abort_thumbnail=function() f.thumb_aborts=f.thumb_aborts+1;env.X.thumb_job=nil;env.X.busy=false end,
+        ui_text=function(value) return value end,wake=function() end,
+        discord_worker={ready=true,native=false,file='/fake-rpc/mail',status='/fake-rpc/status'},
+        integration_states={discord='Activity accepted'},media_loaded=true,
+    }
+    load_module('media/integrations',env)
+    load_module('settings/features',env)
+    -- Only the transport refresh is replaced; artwork selection/cache are real.
+    env.X.discord_tick=function() f.refreshes=f.refreshes+1 end
+    env.X.discord_publish=function() end
+    function f.local_art() return env.X.discord_local_artwork(f.kind,f.path) end
+    function f.presence() return env.X.presence_artwork(f.kind,f.meta,f.path) end
+    function f.advance(seconds) f.now=f.now+seconds;f.wall=f.wall+seconds end
+    function f.response(data)
+        local token='json-'..tostring(#f.jobs)..'-'..tostring(f.wall)
+        f.responses[token]=data;return token
+    end
+    function f.complete(id,ok,result)
+        local job=assert(f.jobs[id]);job.callback(ok,result or {status=ok and 0 or 1})
+    end
+    function f.encode(id,success,digest)
+        local args=f.jobs[id].spec.args
+        if success then f.files[args[#args]]={size=1234,is_file=true} end
+        f.complete(id,success,{status=success and 0 or -1,error_string=success and nil or 'init',
+            stdout=success and ('SHA256='..(digest or f.digest)..'\n') or nil})
+    end
+    function f.upload(id,url) f.complete(id,true,{status=0,stdout=(url or 'https://litter.catbox.moe/abc123.jpg')..'\n'}) end
+    function f.public_reply(id,data) f.complete(id,true,{status=0,stdout=f.response(data)}) end
+    function f.next_track(name,digest,kind)
+        env.X.integration_track_end()
+        f.kind=kind or f.kind;f.path='/fixture/'..name;f.thumb='/cache/'..name..'.bgra';f.digest=digest or f.digest
+        f.files[f.path]={size=30000,mtime=123,is_file=true}
+        f.files[f.thumb]={size=f.kind=='music' and 320*320*4 or 160*90*4,mtime=123,is_file=true}
+        env.X.integration_track_start()
+    end
+    return f
+end
+
+-- The new visible policy deliberately supersedes the indistinguishable old
+-- persisted default; an explicit choice in the new policy is never overwritten.
+for _,seed in ipairs({{}, {discord_upload_music='no',discord_upload_video='no'}, {discord_upload_music='yes',discord_upload_video='yes'},
+    {discord_music_cover_upload='Off',discord_upload_music='yes'},
+    {discord_music_cover_upload='Follow RPC',discord_upload_music='no'},
+    {discord_video_thumbnail_upload='Off',discord_upload_video='yes'},
+    {discord_video_thumbnail_upload='Follow RPC',discord_upload_video='no'}}) do
+    local saved=clone(seed)
+    local env=setmetatable({hp='/history',pp='/prefs',C={},mp={},
+        read=function(file) return file=='/prefs' and {ui=saved,options={}} or {} end}, {__index=_G})
+    load_module('core/preferences',env)
+    check(env.prefs.discord_music_cover_upload==(seed.discord_music_cover_upload or 'Follow RPC'),'new policy defaults and explicit Off')
+    check(env.prefs.discord_video_thumbnail_upload==(seed.discord_video_thumbnail_upload or 'Follow RPC'),'video policy follows RPC by default and preserves explicit Off')
+    check(env.prefs.discord_enabled=='no','RPC itself remains off by default')
+end
+
+-- Preferences imports can change ordinary settings but must not replace the
+-- local sharing policy. Exercise validation and the actual confirmation action.
+for _,case in ipairs({{current='Off',incoming='Follow RPC'},{current='Follow RPC',incoming='Off'}}) do
+    local f=fixture();local env=f.env;local X=env.X
+    local function noop() end
+    env.prefs.discord_music_cover_upload=case.current
+    env.prefs.discord_video_thumbnail_upload=case.current
+    env.stored={};env.theme_names={};env.release_ui_defaults={};env.release_option_defaults={}
+    env.mp.set_property=function() return true end
+    X.font_options=function() return {} end;X.font_roles={};X.profile_defs={}
+    load_module('settings/schema',env)
+    X.clean_appearance_preferences=function(value) return value end
+    X.eq_freqs={};X.eq_names={}
+    X.palette_refresh=noop;X.palette_apply=noop;X.apply_eq=noop;X.normalize_apply=noop;X.visualizer_apply=noop;X.profile=noop
+    env.save_prefs=function() f.saved=clone(env.prefs) end
+    env.set_mode=noop;env.toast=noop
+    load_module('core/transfer',env)
+    local data,err=X.preference_data({kind='kairo-preferences',ui={discord_music_cover_upload=case.incoming,discord_video_thumbnail_upload=case.incoming,
+        discord_enabled='no',language='Português'},options={}})
+    check(data~=nil,'ordinary preferences import validates: '..tostring(err))
+    X.import_pending={kind='preferences',data=data}
+    X.import_rows()[2].fn()
+    check(env.prefs.discord_music_cover_upload==case.current and f.saved.discord_music_cover_upload==case.current,
+        'confirmed import preserves the local music upload choice')
+    check(env.prefs.discord_video_thumbnail_upload==case.current and f.saved.discord_video_thumbnail_upload==case.current,
+        'confirmed import preserves the local video upload choice')
+    check(env.prefs.discord_enabled=='yes' and env.prefs.language=='Português',
+        'confirmed import preserves RPC choice while applying the ordinary language setting')
+end
+
+for _,disable in ipairs({
+    function(f) f.env.prefs.discord_enabled='no' end,
+    function(f) f.env.prefs.discord_music='no' end,
+    function(f) f.env.prefs.discord_music_cover_upload='Off' end,
+    function(f) f.idle=true end,
+    function(f) f.env.X.media_loaded=false end,
+    function(f) f.env.X.loading_media=1 end,
+    function(f) f.env.X.discord_worker.ready=false end,
+    function(f) f.env.X.integration_states.discord='Connecting' end,
+}) do
+    local f=fixture();disable(f);f.presence()
+    check(#f.jobs==0 and f.thumb_requests==0,'no upload before enabled music playback and accepted RPC')
+end
+do
+    local f=fixture();f.kind='video';f.path='/video/movie.mkv';f.files[f.path]={size=10000,is_file=true}
+    f.files[f.thumb].size=160*90*4;f.local_art()
+    check(#f.jobs==1,'video thumbnails follow enabled RPC and video activity by default')
+    check(f.jobs[1].spec.args[11]=='160x90','video upload encodes the existing160x90 thumbnail')
+    f.env.prefs.discord_video_thumbnail_upload='Off';f.env.X.feature_changed('discord_video_thumbnail_upload')
+    check(f.aborted[#f.aborted]==1,'video Off cancels its encoder through the visible policy')
+    f.encode(1,true);f.local_art()
+    check(#f.jobs==1,'video Off prevents a late encoder callback or a new upload')
+end
+
+do
+    local f=fixture({runtime={ffmpeg='C:/Program Files/KAIRO/ffmpeg.exe'},windows=true})
+    f.presence()
+    check(#f.jobs==1 and f.jobs[1].spec.args[1]=='C:/Program Files/KAIRO/ffmpeg.exe','configured FFmpeg path is a single argument')
+    local args=f.jobs[1].spec.args
+    check(args[11]=='320x320' and args[13]==f.thumb,'encodes the cached 320x320 BGRA cover')
+    local command=table.concat(args,'\n')
+    check(command:find('-c:v\ncopy\n-frames:v\n1\n-f\nhash\n-hash\nsha256\npipe:1',1,true),
+        'the existing encoder also hashes raw cached pixels through stream copy')
+    for _=1,10 do f.presence() end
+    check(#f.jobs==1,'repeated ticks do not start duplicate encoders')
+    f.encode(1,true)
+    check(#f.jobs==2 and f.jobs[2].spec.args[1]=='curl.exe','encoder success starts one upload')
+    local upload=table.concat(f.jobs[2].spec.args,'\n')
+    check(upload:find('time=24h',1,true) and upload:find('https://litterbox.catbox.moe/resources/internals/api.php',1,true),'existing Litterbox endpoint and 24-hour expiry')
+    check(not upload:find(f.path,1,true) and upload:find('fileToUpload=@/config/kairo-cache/discord-art-',1,true),'uploads only a generated image filename')
+    f.presence()
+    check(f.env.X.discord_artwork_status()=='Uploading artwork','status distinguishes the active upload stage')
+    f.env.prefs.discord_music_cover_upload='Off';f.env.X.feature_changed('discord_music_cover_upload')
+    check(f.aborted[#f.aborted]==2,'disable aborts the active curl child, not the completed encoder')
+    f.upload(2)
+    check(f.refreshes==0,'late canceled upload cannot publish artwork')
+    check(f.files[args[#args]]==nil,'temporary JPEG is removed after cancellation')
+end
+for _,windows in ipairs({false,true}) do
+    local f=fixture({windows=windows});f.local_art()
+    check(f.jobs[1].spec.args[1]==(windows and 'ffmpeg.exe' or 'ffmpeg'),'PATH encoder fallback is platform appropriate')
+end
+
+do
+    local f=fixture();f.presence();f.encode(1,true);f.upload(2)
+    local url='https://litter.catbox.moe/abc123.jpg'
+    check(f.refreshes==1 and f.presence()==url,'success caches and refreshes current artwork')
+    for _=1,20 do check(f.presence()==url,'cached cover remains selected') end
+    check(#f.jobs==2,'cached cover prevents uploads every tick')
+    f.advance(86300);check(f.presence()==url and #f.jobs==2,'24-hour URL remains cached until renewal margin')
+    f.advance(41);f.presence();check(#f.jobs==3,'expiring URL renews instead of remaining stale')
+end
+do
+    local f=fixture();f.presence();f.encode(1,false)
+    check(#f.jobs==1 and f.env.X.discord_artwork_status()=='Artwork encoding failed','missing encoder never starts curl and has a distinct status')
+    f.advance(299);f.presence();check(#f.jobs==1,'encoding failure has a five-minute retry backoff')
+    f.advance(1);f.presence();check(#f.jobs==2,'encoder retry resumes after the backoff')
+end
+do
+    local f=fixture();f.presence();f.encode(1,true);f.complete(2,false,{status=28,stderr='timeout'})
+    check(f.env.X.discord_artwork_status()=='Artwork upload failed','network failure has an upload-specific status')
+    f.advance(299);f.presence();check(#f.jobs==2,'upload failure does not repeat every tick')
+end
+for _,digest in ipairs({'','bad',string.rep('g',64),string.rep('a',63),string.rep('a',65)}) do
+    local f=fixture();f.presence();f.encode(1,true,digest)
+    check(#f.jobs==1 and f.env.X.discord_artwork_status()=='Artwork encoding failed',
+        'missing/malformed digest never permits an upload or an assumed album match')
+end
+
+-- A viable local image keeps its identity while preparing; unrelated catalog
+-- art is only eligible when local uploading is disabled, absent or has failed.
+do
+    local f=fixture();f.env.prefs.discord_artwork='yes';f.meta.cover_url='https://example.org/another-edition.jpg'
+    check(f.presence()==nil and #f.jobs==1,'pending local encode uses neutral artwork instead of a different public edition')
+    f.encode(1,true)
+    check(f.presence()==nil and #f.jobs==2 and f.env.X.discord_artwork_status()=='Uploading artwork',
+        'active local upload continues to suppress the unrelated catalog cover')
+    f.upload(2)
+    check(f.presence()=='https://litter.catbox.moe/abc123.jpg','successful local cover takes priority over the public URL')
+end
+for _,failure in ipairs({'missing','encode','upload'}) do
+    local f=fixture();f.env.prefs.discord_artwork='yes';f.meta.cover_url='https://example.org/fallback.jpg'
+    if failure=='missing' then f.files[f.thumb]=nil;f.env.X.failed[f.thumb]=true
+    else f.presence();f.encode(1,failure=='upload');if failure=='upload' then f.complete(2,false,{status=28}) end end
+    check(f.presence()=='https://example.org/fallback.jpg' and f.env.X.discord_artwork_status()=='Using public artwork',
+        failure..': available public fallback is selected only after local artwork is absent or failed')
+end
+
+for _,phase in ipairs({'encode','upload'}) do
+    local f=fixture();f.presence()
+    if phase=='upload' then f.encode(1,true) end
+    local active=#f.jobs
+    f.env.X.integration_track_end();f.path='/music/next.flac';f.files[f.path]={size=20000,is_file=true};f.env.X.integration_track_start()
+    check(f.aborted[#f.aborted]==active,'track transition aborts active '..phase)
+    if phase=='upload' then f.upload(active) else f.encode(active,true) end
+    check(f.refreshes==0 and #f.jobs==active,'late '..phase..' callback cannot affect the next track')
+end
+do
+    local f=fixture();f.presence();f.encode(1,true)
+    f.env.prefs.discord_enabled='no';f.env.X.feature_changed('discord_enabled');f.upload(2)
+    check(f.aborted[#f.aborted]==2 and f.env.X.discord_worker==nil and f.refreshes==0,'RPC-off cancels current upload and prevents stale refresh')
+end
+do
+    local f=fixture();f.presence();f.path='/music/changed-without-event.flac';f.encode(1,true)
+    check(#f.jobs==1 and f.refreshes==0,'path validation prevents a stale encoder launching curl even without an event')
+end
+do
+    local f=fixture();f.files[f.thumb]=nil;f.presence();f.presence()
+    check(f.thumb_requests==1 and f.thumb_item.preview_shape=='music-cover' and f.thumb_item.discord_artwork,'uses one existing thumbnail-pipeline request')
+    f.env.prefs.discord_music_cover_upload='Off';f.env.X.feature_changed('discord_music_cover_upload')
+    check(f.thumb_aborts==1,'turning music upload off cancels its pending thumbnail work')
+end
+
+-- Public URLs, identifiers, and search matches do not require an upload.
+do
+    local f=fixture();f.env.prefs.discord_music_cover_upload='Off';f.env.prefs.discord_artwork='yes'
+    f.meta.cover_url='invalid';f.meta.artwork_url=' https://example.org/cover.jpg '
+    check(f.presence()=='https://example.org/cover.jpg' and #f.jobs==0,'later valid metadata URL survives an invalid first field')
+    check(f.env.X.discord_artwork_status()=='Using public artwork','public image has an accurate status')
+    f.meta.artwork_url=nil;f.meta.musicbrainz_albumid='------------------------------------';f.meta.musicbrainz_releaseid='12345678-1234-1234-1234-123456789abc'
+    check(f.presence()=='https://coverartarchive.org/release/12345678-1234-1234-1234-123456789abc/front-250','valid secondary MusicBrainz ID survives an invalid first ID')
+end
+do
+    local f=fixture();f.kind='video';f.path='https://www.youtube.com/watch?v=abcdefghijk';f.env.prefs.discord_artwork='yes'
+    check(f.presence()=='https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg' and #f.jobs==0,'YouTube thumbnail needs no search or upload')
+    f.path='https://example.org/watch?v=abcdefghijk'
+    check(f.presence()==nil and #f.jobs==0,'unrelated URL query is not mistaken for a YouTube ID')
+end
+do
+    local f=fixture();f.env.prefs.discord_music_cover_upload='Off';f.env.prefs.discord_artwork='yes';f.presence()
+    check(#f.jobs==1 and table.concat(f.jobs[1].spec.args,' '):find('entity=album',1,true),'public search starts with one album request')
+    f.public_reply(1,{results={
+        {artistName='Someone Else',collectionName='Campanella',artworkUrl100='https://example.org/wrong.jpg'},
+        {artistName='bermei.inazawa',collectionName='Campanella',artworkUrl100='https://example.org/100x100bb.jpg'},
+    }})
+    check(f.presence()=='https://example.org/600x600bb.jpg','matching result wins over an unrelated first result')
+    check(f.refreshes==1 and #f.jobs==1,'valid public result is cached and refreshes only once')
+end
+do
+    local f=fixture();f.env.prefs.discord_music_cover_upload='Off';f.env.prefs.discord_artwork='yes';f.presence()
+    f.public_reply(1,{results={}})
+    check(#f.jobs==2 and table.concat(f.jobs[2].spec.args,' '):find('entity=song',1,true),'empty album result uses only the existing song fallback')
+    f.public_reply(2,{results={}})
+    check(#f.jobs==2 and f.refreshes==1,'negative lookup completes once and requests one activity refresh')
+    f.presence();check(f.env.X.discord_artwork_status()=='Public artwork not found','missing release is reported truthfully')
+    f.advance(599);for _=1,5 do f.presence() end
+    check(#f.jobs==2,'negative public lookup is cached for ten minutes')
+    f.advance(1);f.presence();check(#f.jobs==3,'public lookup retries after the bounded cache interval')
+end
+
+-- The visible-page pruner must leave RPC-owned work alone, while its existing
+-- treatment of unrelated UI thumbnails remains unchanged.
+for _,case in ipairs({{mode='clean',thumbnails='yes'},{mode='library',thumbnails='yes'},
+    {mode='music',thumbnails='no'},{mode='music',thumbnails='yes',keep_ui=true}}) do
+    local f=fixture();local X=f.env.X
+    X.thumbs={};X.shown={};X.osd_w=1920;X.osd_h=1080
+    f.env.mode=case.mode;f.env.prefs.thumbnails=case.thumbnails
+    load_module('media/preview_cache',f.env)
+    local job={path='/cache/background.bgra',temp='/cache/background.work',id=77,
+        item={path=f.path,preview_shape='music-cover',discord_artwork='music'}}
+    X.thumb_job=job;X.busy=true
+    for _=1,5 do X.sync_thumbs(false) end
+    check(X.thumb_job==job and #f.aborted==0,case.mode..'/'..case.thumbnails..': page pruning preserves one RPC cover job')
+    f.env.prefs.discord_music_cover_upload='Off';X.feature_changed('discord_music_cover_upload')
+    check(X.thumb_job==nil and not X.busy and f.aborted[1]==77,'policy Off directly cancels the retained background job')
+    X.thumb_job={path='/cache/ui.bgra',temp='/cache/ui.work',id=78,item={path=f.path}};X.busy=true
+    X.sync_thumbs(false)
+    check((X.thumb_job~=nil)==(case.keep_ui or false),'unrelated UI job keeps its shipped pruning behavior')
+end
+for _,stop in ipairs({'discord_enabled','discord_music'}) do
+    local f=fixture();f.files[f.thumb]=nil;f.presence()
+    f.env.prefs[stop]='no';f.env.X.feature_changed(stop)
+    check(f.thumb_aborts==1,stop..': directly cancels the current background cover extraction')
+end
+
+local function upvalue(fn,wanted)
+    for index=1,100 do
+        local name,value=debug.getupvalue(fn,index)
+        if not name then break end
+        if name==wanted then return value end
+    end
+    error('Missing cache upvalue '..wanted)
+end
+local function count_keys(values) local n=0;for _ in pairs(values) do n=n+1 end;return n end
+do
+    local f=fixture();f.presence();f.encode(1,true);f.upload(2)
+    local cache=upvalue(f.env.X.discord_local_artwork,'artwork_cache')
+    local original_expiry=cache[f.thumb].expires
+    f.advance(1);f.next_track('same-cover-second.flac')
+    check(f.presence()==nil and #f.jobs==3,'a different track path can establish image identity inside the15-second HTTP interval')
+    f.encode(3,true,string.rep('A',64))
+    check(#f.jobs==3 and f.presence()=='https://litter.catbox.moe/abc123.jpg','identical actual pixels reuse the uploaded URL without another POST')
+    check(cache[f.thumb].expires==original_expiry,'content reuse preserves the original24-hour expiry')
+    check(count_keys(upvalue(upvalue(f.env.X.discord_local_artwork,'start_upload'),'artwork_content_cache'))==1,
+        'identical covers from different paths share one bounded content entry')
+end
+do
+    local f=fixture();f.presence();f.encode(1,true);f.upload(2)
+    f.advance(1);f.next_track('different-edition.flac',string.rep('b',64))
+    f.env.prefs.discord_artwork='yes';f.meta.cover_url='https://example.org/catalog.jpg'
+    f.presence();local jpeg=f.jobs[3].spec.args[#f.jobs[3].spec.args];f.encode(3,true)
+    check(#f.jobs==3 and f.files[jpeg]~=nil,'different pixels with the same album metadata retain one prepared JPEG while HTTP is throttled')
+    for _=1,10 do check(f.presence()==nil,'throttled local image keeps neutral artwork') end
+    check(#f.jobs==3,'waiting ticks neither re-encode the JPEG nor start catalog requests')
+    f.advance(13);f.presence();check(#f.jobs==3,'HTTP wait respects the remaining interval')
+    f.advance(1);f.presence();check(#f.jobs==4,'existing tick starts exactly one POST when its interval expires')
+    f.upload(4,'https://litter.catbox.moe/different.jpg')
+    check(f.presence()=='https://litter.catbox.moe/different.jpg' and f.files[jpeg]==nil,
+        'different actual cover gets its own URL and temporary JPEG cleanup')
+end
+do
+    local f=fixture();f.presence();f.encode(1,true);f.upload(2)
+    f.advance(86401);f.next_track('expired-same-cover.flac');f.presence();f.encode(3,true)
+    check(#f.jobs==4,'expired identical content requires a fresh POST rather than reusing a dead URL')
+    f.upload(4,'https://litter.catbox.moe/renewed.jpg')
+    check(f.presence()=='https://litter.catbox.moe/renewed.jpg','new upload replaces expired content correctly')
+end
+do
+    local f=fixture();f.presence();f.encode(1,true);f.upload(2)
+    f.advance(16);f.next_track('same-digest-video.mkv',string.rep('a',64),'video');f.presence();f.encode(3,true)
+    check(#f.jobs==4,'different artwork kind and dimensions cannot reuse a music content entry')
+    f.upload(4,'https://litter.catbox.moe/video.jpg')
+    local content=upvalue(upvalue(f.env.X.discord_local_artwork,'start_upload'),'artwork_content_cache')
+    check(content['music:320x320:bgra:'..string.rep('a',64)].url=='https://litter.catbox.moe/abc123.jpg'
+        and content['video:160x90:bgra:'..string.rep('a',64)].url=='https://litter.catbox.moe/video.jpg',
+        'validated content identity explicitly retains kind and image dimensions')
+end
+do
+    local f=fixture();f.presence();f.encode(1,true);f.complete(2,false,{status=28})
+    local cache=upvalue(f.env.X.discord_local_artwork,'artwork_cache');local retry=cache[f.thumb].retry
+    f.advance(1);f.next_track('same-failed-cover.flac');f.presence();f.encode(3,true)
+    check(#f.jobs==3 and cache[f.thumb].retry==retry,'identical failed artwork preserves its original shared retry deadline')
+end
+for _,kind in ipairs({'music','video'}) do
+    local f=fixture();f.next_track('first-'..kind,string.rep('a',64),kind)
+    f.presence();f.encode(1,true);f.upload(2)
+    f.advance(1);f.next_track('waiting-'..kind,string.rep('b',64));f.presence();f.encode(3,true)
+    local jpeg=f.jobs[3].spec.args[#f.jobs[3].spec.args]
+    local policy=kind=='music' and 'discord_music_cover_upload' or 'discord_video_thumbnail_upload'
+    f.env.prefs[policy]='Off';f.env.X.feature_changed(policy)
+    check(f.files[jpeg]==nil,'explicit '..kind..' Off removes its throttled prepared JPEG')
+    f.advance(30);f.presence()
+    check(#f.jobs==3,'explicit '..kind..' Off prevents later HTTP after the wait interval')
+end
+do
+    local f=fixture();f.presence();f.encode(1,true);f.upload(2)
+    f.files[f.thumb].mtime=124;f.digest=string.rep('b',64)
+    check(f.presence()==nil and #f.jobs==3,'changed cached pixels invalidate the thumbnail-path alias')
+    f.files[f.thumb].mtime=125;f.encode(3,true)
+    check(#f.jobs==3 and f.refreshes==1,'a cache rewrite during encoding cannot publish stale image identity')
+end
+do
+    local f=fixture()
+    for index=1,260 do
+        f.thumb='/cache/cover-'..index..'.bgra';f.files[f.thumb]={size=320*320*4,is_file=true}
+        f.digest=string.format('%064x',index)
+        f.advance(16);f.local_art();local id=#f.jobs;f.encode(id,true);f.upload(id+1)
+    end
+    check(count_keys(upvalue(f.env.X.discord_local_artwork,'artwork_cache'))<=256,'uploaded-image cache remains bounded at 256 entries')
+    check(count_keys(upvalue(upvalue(f.env.X.discord_local_artwork,'start_upload'),'artwork_content_cache'))<=256,
+        'actual-content URL cache remains bounded at256 entries')
+end
+do
+    local f=fixture();f.env.prefs.discord_music_cover_upload='Off';f.env.prefs.discord_artwork='yes';f.presence()
+    f.env.X.integration_track_end();f.path='/music/new.flac';f.env.X.integration_track_start()
+    f.public_reply(1,{results={}})
+    check(#f.jobs==1 and f.aborted[#f.aborted]==1 and f.refreshes==0,'canceled lookup cannot launch its song fallback or refresh another track')
+end
+do
+    local f=fixture();f.env.prefs.discord_music_cover_upload='Off';f.env.prefs.discord_artwork='yes';f.presence()
+    f.env.prefs.discord_artwork='no';f.env.X.feature_changed('discord_artwork');f.public_reply(1,{results={}})
+    check(#f.jobs==1 and f.aborted[#f.aborted]==1,'public-artwork switch cancels only the pending lookup')
+end
+
+-- Reuse the real cover-source/hash/cache pipeline, rather than assuming that
+-- the Discord thumbnail key matches the one used by the music page.
+for _,source in ipairs({'embedded','sidecar','override'}) do
+    local f=fixture();local X=f.env.X
+    X.cache_dir='/cache';X.thumb_paths={};X.thumb_state={};X.thumbs={};X.cover_cache={};X.cover_results={};X.cache_size=0;X.last_cache_check=f.now
+    X.cached_info=f.env.utils.file_info;X.library={artwork={}};X.info_cache={}
+    X.key=function(value) return value end
+    X.dirname=function(value) return value:match('^(.*)/[^/]*$') or '' end
+    X.basename=function(value) return value:match('[^/]+$') or value end
+    X.metadata=function() return 'album','',1 end
+    X.tags=function() return f.meta end
+    if source=='sidecar' then f.files['/music/cover.jpg']={size=100,mtime=1,is_file=true} end
+    if source=='override' then X.library.artwork[f.path]='/covers/custom.png';f.files['/covers/custom.png']={size=100,mtime=1,is_file=true} end
+    load_module('media/preview',f.env);load_module('media/artwork',f.env);load_module('media/preview_cache',f.env)
+    local item={path=f.path,duration=0,silent_preview=true,preview_shape='music-cover'}
+    local ui_thumb=X.thumb_path(item)
+    f.files[ui_thumb]={size=320*320*4,mtime=2,is_file=true}
+    f.local_art()
+    check(f.jobs[1].spec.args[13]==ui_thumb,source..': upload reuses the actual music-page BGRA cache key')
+    if source~='embedded' then check(X.cover_source(item)==(source=='sidecar' and '/music/cover.jpg' or '/covers/custom.png'),source..': actual cover selection is retained') end
+end
+
+do
+    local f=fixture()
+    check(#f.timers==1 and f.timers[1].interval==1,'artwork work adds no timer to the existing one-second Discord tick')
+end
+print('Discord artwork checks passed: '..checks)

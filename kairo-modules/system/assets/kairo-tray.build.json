@@ -1,0 +1,56 @@
+{
+  "arguments": {
+    "compile": [
+      "cc",
+      "-target",
+      "x86_64-windows-gnu",
+      "-c",
+      "-Os",
+      "-ffreestanding",
+      "-fno-stack-protector",
+      "-funwind-tables",
+      "-fasynchronous-unwind-tables",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "kairo-modules/system/assets/tray.c"
+    ],
+    "link": [
+      "build-exe",
+      "-target",
+      "x86_64-windows-gnu",
+      "-O",
+      "ReleaseSmall",
+      "-fentry=entry",
+      "--subsystem",
+      "windows",
+      "--stack",
+      "1048576",
+      "--image-base",
+      "0x140000000",
+      "-fsingle-threaded",
+      "-fno-compiler-rt",
+      "-fstrip",
+      "<tray.obj>",
+      "-lkernel32",
+      "-luser32",
+      "-lshell32"
+    ]
+  },
+  "compiler": "Zig 0.13.0",
+  "imports": [
+    "KERNEL32.dll",
+    "SHELL32.dll",
+    "USER32.dll"
+  ],
+  "normalization": "PE COFF timestamp set to zero",
+  "output": "kairo-modules/system/assets/kairo-tray.exe",
+  "output_bytes": 6144,
+  "output_sha256": "9e0f1bf63c948d501782dd1e3d207b1d4dc9e66a8d2606e0469639708fb60750",
+  "source_sha256": {
+    "kairo-modules/system/assets/tray.c": "b81000d831b0ec738df5253cd0a3727eb8b1484c827ca904efbb1e63e1838586",
+    "kairo-modules/system/assets/tray_labels.h": "941ad358f52fb1ac1ecdd40113f11b14a99c2a7f8b0e016c753290c1880cf6b3",
+    "tools/build_tray.py": "add551278b8ab6c0b802727a7ab8fa63a61b046eaa808e46c74421baf3852eab"
+  },
+  "target": "x86_64-windows-gnu"
+}

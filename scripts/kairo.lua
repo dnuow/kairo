@@ -1,5 +1,5 @@
 local mp = require 'mp'
-local root = mp.command_native({'expand-path', '~~/kairo-modules/r6.5-system/'})
+local root = mp.command_native({'expand-path', '~~/kairo-modules/system/'})
 local shared = {
     KAIRO_VERSION = true,
     release_ui_defaults = true,
@@ -214,6 +214,106 @@ local modules = {
     'core/events',
     'core/scheduler',
 }
+
+-- The 0.6.9 updater can install only its old directory name. Release packaging
+-- puts the canonical source in that temporary container with an explicit marker.
+-- Ordinary starts never load an unmarked legacy tree.
+local function migrate_legacy_bridge()
+    local legacy = mp.command_native({'expand-path', '~~/kairo-modules/r6.5-system'})
+    local marker = legacy..'/.kairo-system-bridge'
+    local f = io.open(marker, 'rb')
+    if not f then return end
+    local marker_text = f:read(128) or ''
+    f:close()
+    local version = marker_text:match('^(%d+%.%d+%.%d+)%s*$')
+    if not version then error('KAIRO migration marker is invalid; use the PC update package to recover.', 0) end
+    local major, minor, patch = version:match('^(%d+)%.(%d+)%.(%d+)$')
+    if tonumber(major)==0 and (tonumber(minor)<6 or (tonumber(minor)==6 and tonumber(patch)<10)) then
+        error('KAIRO migration requires version 0.6.10 or later.', 0)
+    end
+    local function require_file(base, relative, lua_source)
+        local file = base..'/'..relative
+        local input = io.open(file, 'rb')
+        if not input then error('KAIRO migration is incomplete: '..relative, 0) end
+        local first = input:read(1)
+        input:close()
+        if not first then error('KAIRO migration file is empty: '..relative, 0) end
+        if lua_source then
+            local chunk, problem = loadfile(file)
+            if not chunk then error('KAIRO migration source is invalid: '..tostring(problem), 0) end
+        end
+    end
+    local function validate_tree(base)
+        for _, name in ipairs(modules) do require_file(base, name..'.lua', true) end
+        for _, name in ipairs({'settings/descriptions_data.lua', 'locales/pt_help.lua'}) do require_file(base, name, true) end
+        for _, name in ipairs({'assets/kairo-tray.exe', 'assets/kairo-sound.exe', 'assets/apply-update.ps1', 'assets/apply-update.sh'}) do require_file(base, name, false) end
+    end
+    local utils = require 'mp.utils'
+    local canonical = root:gsub('[\\/]+$', '')
+    local token = tostring(utils.getpid())..'-'..tostring(os.time())
+    -- A full installer may have repaired canonical while a failed old update
+    -- left a marked container behind. Never let that container downgrade it.
+    local existing = io.open(canonical..'/core/bootstrap.lua', 'rb')
+    if existing then
+        local source = existing:read('*a') or ''
+        existing:close()
+        local a, b, c = source:match("KAIRO_VERSION%s*=%s*['\"](%d+)%.(%d+)%.(%d+)['\"]")
+        local newer = a and (tonumber(a)>tonumber(major) or
+            (tonumber(a)==tonumber(major) and tonumber(b)>tonumber(minor)) or
+            (tonumber(a)==tonumber(major) and tonumber(b)==tonumber(minor) and tonumber(c)>=tonumber(patch)))
+        if newer and pcall(validate_tree, canonical) then
+            local archived = legacy..'.superseded-'..token
+            if not utils.file_info(archived) then
+                local moved = os.rename(legacy, archived)
+                if moved then return end
+            end
+            -- A running helper may keep a Windows directory open. Canonical is
+            -- complete, so leave the old tree intact and try again next start.
+            if mp.msg and mp.msg.warn then mp.msg.warn('KAIRO preserved a superseded legacy update at '..legacy) end
+            return
+        end
+    end
+    validate_tree(legacy)
+    f = assert(io.open(legacy..'/core/bootstrap.lua', 'rb'))
+    local bootstrap = f:read('*a') or ''
+    f:close()
+    if bootstrap:match("KAIRO_VERSION%s*=%s*['\"]([^'\"]+)['\"]") ~= version then
+        error('KAIRO migration version does not match its bootstrap.', 0)
+    end
+    local claim_name = '.kairo-system-bridge.claim-'..token
+    local claim = legacy..'/'..claim_name
+    if utils.file_info(claim) then error('A KAIRO migration claim already exists. Close other instances and use the PC updater.', 0) end
+    local claimed, problem = os.rename(marker, claim)
+    if not claimed then error('KAIRO migration is already in progress; reopen after the other instance finishes. '..tostring(problem), 0) end
+    local backup
+    if utils.file_info(canonical) then
+        backup = canonical..'.before-migration-'..token
+        if utils.file_info(backup) then
+            os.rename(claim, marker)
+            error('KAIRO migration backup already exists: '..backup, 0)
+        end
+        local moved
+        moved, problem = os.rename(canonical, backup)
+        if not moved then
+            os.rename(claim, marker)
+            error('KAIRO could not preserve the existing system directory: '..tostring(problem), 0)
+        end
+    end
+    local moved
+    moved, problem = os.rename(legacy, canonical)
+    if not moved then
+        local restored, restore_problem = true, nil
+        if backup then restored, restore_problem = os.rename(backup, canonical) end
+        os.rename(claim, marker)
+        if not restored then
+            error('KAIRO migration failed; preserve backup '..backup..': '..tostring(restore_problem), 0)
+        end
+        error('KAIRO migration could not move the update into system; previous files remain intact. '..tostring(problem), 0)
+    end
+    os.remove(canonical..'/'..claim_name)
+end
+migrate_legacy_bridge()
+
 local function load_module(name)
     local file = root..'/'..name..'.lua'
     local chunk, problem

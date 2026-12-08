@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# Application-only staged update. Bash 4+ and GNU tar/coreutils; no installer is executed.
+set -euo pipefail
+fail() { printf 'KAIRO update: %s\n' "$*" >&2; exit 1; }
+payload_root=''
+archive=''
+config=''
+expected=''
+require_closed=0
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --payload|--archive|--config-dir|--expected-version)
+            [ "$#" -ge 2 ] && [ -n "$2" ] || fail "$1 needs a value"
+            case "$1" in
+                --payload) payload_root="$2" ;;
+                --archive) archive="$2" ;;
+                --config-dir) config="$2" ;;
+                --expected-version) expected="${2#v}" ;;
+            esac
+            shift ;;
+        --require-closed) require_closed=1 ;;
+        *) fail "Unknown option: $1" ;;
+    esac
+    shift
+done
+[ -n "$config" ] && [ -d "$config" ] || fail 'Supply the existing mpv directory with --config-dir'
+[ ! -L "$config" ] || fail 'Linked configuration directories are not supported'
+if { [ -z "$payload_root" ] && [ -z "$archive" ]; } || { [ -n "$payload_root" ] && [ -n "$archive" ]; }; then
+    fail 'Supply exactly one --payload directory or --archive file'
+fi
+if [ -n "$expected" ]; then [[ "$expected" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'Invalid expected version'; fi
+config="$(cd "$config" && pwd -P)"
+closed_check() {
+    if [ "$require_closed" -eq 1 ]; then
+        command -v pgrep >/dev/null || fail 'pgrep is needed to check that mpv is closed'
+        if pgrep -x mpv >/dev/null || pgrep -x kairo-tray >/dev/null || pgrep -x kairo-sound >/dev/null; then
+            fail 'Close mpv/KAIRO and its tray icon before applying the PC update. No process was stopped.'
+        fi
+    fi
+}
+closed_check
+for relative in scripts scripts/kairo.lua kairo-modules kairo-modules/system kairo-modules/r6.5-system kairo-update-backups; do
+    [ ! -L "$config/$relative" ] || fail "Linked installation path: $relative"
+done
+for relative in scripts kairo-modules kairo-modules/system kairo-modules/r6.5-system kairo-update-backups; do
+    if [ -e "$config/$relative" ] && [ ! -d "$config/$relative" ]; then fail "Expected a directory: $relative"; fi
+done
+if [ -e "$config/scripts/kairo.lua" ] && [ ! -f "$config/scripts/kairo.lua" ]; then fail 'Existing loader is not a regular file'; fi
+if [ "$require_closed" -eq 1 ] && [ ! -f "$config/scripts/kairo.lua" ]; then fail 'This PC payload updates an existing KAIRO installation'; fi
+
+# Set incoming, loader and version only after validating the payload tree.
+validate_payload() {
+    local base="$1" canonical="$1/kairo-modules/system" legacy="$1/kairo-modules/r6.5-system" module relative
+    [ ! -L "$base" ] && [ ! -L "$base/scripts" ] && [ ! -L "$base/kairo-modules" ] || fail 'Linked payload parent path'
+    if [ -d "$canonical" ] && [ ! -d "$legacy" ]; then incoming="$canonical"
+    elif [ -d "$legacy" ] && [ ! -d "$canonical" ]; then incoming="$legacy"
+    else fail 'Payload must contain exactly one KAIRO module tree'; fi
+    [ ! -L "$incoming" ] && [ -z "$(find "$incoming" -type l -print -quit)" ] || fail 'Payload contains a linked module path'
+    loader="$base/scripts/kairo.lua"
+    [ ! -L "$loader" ] && [ -s "$loader" ] && [ -f "$loader" ] || fail 'Payload loader is missing'
+    [ -s "$incoming/core/bootstrap.lua" ] || fail 'Payload bootstrap is missing'
+    version="$(sed -n "s/^KAIRO_VERSION[[:space:]]*=[[:space:]]*['\"]\([0-9][0-9.]*\)['\"].*$/\1/p" "$incoming/core/bootstrap.lua")"
+    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'Invalid payload version'
+    [ "$(printf '%s\n' "$version" 0.6.10 | sort -V | tail -n 1)" = "$version" ] || fail 'A system-layout release 0.6.10 or later is required'
+    if [ -n "$expected" ] && [ "$version" != "$expected" ]; then fail "Payload version $version does not match $expected"; fi
+    if [ "$incoming" = "$legacy" ]; then
+        [ -f "$incoming/.kairo-system-bridge" ] && [ "$(tr -d '\r\n' < "$incoming/.kairo-system-bridge")" = "$version" ] || fail 'Invalid legacy migration marker'
+    fi
+    local modules=()
+    mapfile -t modules < <(sed -n '/^local modules = {/,/^}/p' "$loader" | sed -n "s/^[[:space:]]*'\([^']*\)'.*/\1/p")
+    [ "${#modules[@]}" -gt 0 ] || fail 'No readable loader module inventory'
+    for module in "${modules[@]}"; do
+        [[ "$module" =~ ^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$ ]] || fail 'Invalid loader module path'
+        [ -s "$incoming/$module.lua" ] && [ -f "$incoming/$module.lua" ] || fail "Missing loader module: $module.lua"
+    done
+    for relative in settings/descriptions_data.lua locales/pt_help.lua assets/kairo-tray.exe assets/kairo-sound.exe assets/apply-update.ps1 assets/apply-update.sh; do
+        [ -s "$incoming/$relative" ] && [ -f "$incoming/$relative" ] || fail "Missing required update file: $relative"
+    done
+}
+
+lock="$config/.kairo-update.lock"
+owner="bash-$$-$RANDOM-$RANDOM"
+if ! (set -o noclobber; printf '%s\n' "$owner" > "$lock") 2>/dev/null; then fail 'Another update or a leftover update lock exists; inspect it before retrying'; fi
+stage=''
+backup=''
+transaction=0
+committed=0
+names=(system r6.5-system kairo.lua)
+lives=("$config/kairo-modules/system" "$config/kairo-modules/r6.5-system" "$config/scripts/kairo.lua")
+installed=(0 0 0)
+cleanup() {
+    local status=$? restored=1 i
+    trap - EXIT HUP INT TERM
+    if [ "$transaction" -eq 1 ] && [ "$committed" -eq 0 ]; then
+        for i in 0 1 2; do
+            if [ "${installed[$i]}" -eq 1 ]; then rm -rf -- "${lives[$i]}" || restored=0; fi
+            if [ -e "$backup/${names[$i]}" ]; then mv -T -- "$backup/${names[$i]}" "${lives[$i]}" || restored=0; fi
+        done
+        if [ "$restored" -eq 1 ]; then printf 'KAIRO update: previous application files restored.\n' >&2
+        else printf 'KAIRO update: restoration blocked; preserve backup %s and staging %s\n' "$backup" "$stage" >&2; status=1; fi
+    fi
+    if [ -n "$stage" ] && [ "$restored" -eq 1 ]; then rm -rf -- "$stage" || status=1; fi
+    if [ -f "$lock" ] && [ ! -L "$lock" ] && [ "$(cat "$lock" 2>/dev/null)" = "$owner" ]; then rm -f -- "$lock" || status=1; fi
+    exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+stage="$(mktemp -d "$config/.kairo-update.XXXXXXXX")"
+mkdir -p "$stage/payload"
+if [ -n "$archive" ]; then
+    [ -s "$archive" ] && [ -f "$archive" ] || fail 'Archive is missing or empty'
+    cp -- "$archive" "$stage/update.tar.gz"
+    tar --quoting-style=escape -tzf "$stage/update.tar.gz" > "$stage/names" 2> "$stage/tar-error" || fail 'Archive cannot be read completely'
+    tar --quoting-style=escape -tvzf "$stage/update.tar.gz" > "$stage/details" 2> "$stage/tar-error" || fail 'Archive types cannot be read'
+    mapfile -t archive_names < "$stage/names"
+    mapfile -t details < "$stage/details"
+    [ "${#archive_names[@]}" -gt 0 ] && [ "${#archive_names[@]}" -eq "${#details[@]}" ] || fail 'Invalid archive inventory'
+    declare -A seen=()
+    for i in "${!archive_names[@]}"; do
+        name="${archive_names[$i]}"; kind="${details[$i]:0:1}"
+        [[ "$kind" == '-' || "$kind" == d ]] || fail 'Archive links and special files are not supported'
+        [[ "$name" != /* ]] || fail 'Absolute archive path'
+        name="${name#./}"; name="${name%/}"
+        if [[ "$name" == '.' || -z "$name" ]]; then [ "$kind" = d ] || fail 'Invalid archive root'; continue; fi
+        [[ "$name" =~ ^[A-Za-z0-9_./-]+$ ]] && [[ ! "$name" =~ (^|/)\.\.?(/|$) ]] && [[ "$name" != *//* ]] || fail 'Unsafe archive path'
+        key="${name,,}"; [ -z "${seen[$key]+exists}" ] || fail 'Duplicate archive path'; seen["$key"]=1
+        case "$name" in
+            scripts|kairo-modules|kairo-modules/system|kairo-modules/r6.5-system) [ "$kind" = d ] || fail 'Invalid parent directory' ;;
+            scripts/kairo.lua) [ "$kind" = '-' ] || fail 'Invalid loader entry' ;;
+            kairo-modules/system/*|kairo-modules/r6.5-system/*) ;;
+            *) fail 'Archive contains files outside the KAIRO application' ;;
+        esac
+    done
+    tar --no-same-owner --no-same-permissions -xzf "$stage/update.tar.gz" -C "$stage/payload" || fail 'Archive extraction failed'
+else
+    [ -d "$payload_root" ] || fail 'Payload directory is missing'
+    validate_payload "$payload_root"
+    mkdir -p "$stage/payload/scripts" "$stage/payload/kairo-modules"
+    cp -- "$loader" "$stage/payload/scripts/kairo.lua"
+    cp -a -- "$incoming" "$stage/payload/kairo-modules/system"
+fi
+validate_payload "$stage/payload"
+rm -f -- "$incoming/.kairo-system-bridge"
+closed_check
+mkdir -p "$config/scripts" "$config/kairo-modules" "$config/kairo-update-backups"
+backup="$(mktemp -d "$config/kairo-update-backups/update-$version.XXXXXXXX")"
+transaction=1
+for i in 0 1 2; do
+    if [ -e "${lives[$i]}" ]; then mv -T -- "${lives[$i]}" "$backup/${names[$i]}"; fi
+done
+mv -T -- "$incoming" "${lives[0]}"
+installed[0]=1
+mv -T -- "$loader" "${lives[2]}"
+installed[2]=1
+committed=1
+printf 'KAIRO %s application installed in %s. Previous application files: %s\n' "$version" "$config" "$backup"
+# The calling mpv updater/full Linux installer owns its runtime JSON marker.

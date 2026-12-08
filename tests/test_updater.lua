@@ -1,0 +1,162 @@
+-- Pure Lua regression checks: no downloads, writes, or process launches.
+local source='kairo-modules/system/system/updater.lua'
+local checks=0
+local function check(ok,message)
+    checks=checks+1
+    assert(ok,message)
+end
+
+local function fixture(windows,variant,config)
+    local commands,timers,toasts,opened={},{},{},{}
+    local cfg=config or (windows and 'C:/Users/QA/KAIRO config/' or '/tmp/KAIRO config/')
+    local file_info={size=100}
+    local runtime={mpv=windows and 'C:/Programs/mpv.exe' or '/opt/test/mpv',variant=variant or 'full'}
+    local response
+    local env=setmetatable({
+        X={},prefs={auto_update_check='no'},KAIRO_VERSION='0.6.10',
+        package={config=windows and '\\\n;\n?\n!\n-' or '/\n;\n?\n!\n-'},
+        clamp=function(n,a,b) return math.max(a,math.min(n,b)) end,
+        path=function(s) return s:gsub('^~~/',cfg) end,
+        read=function() return runtime end,
+        write=function() return true end,
+        toast=function(s) toasts[#toasts+1]=s end,
+        utils={
+            getpid=function() return 42 end,
+            join_path=function(a,b) return a..'/'..b end,
+            parse_json=function() return response end,
+            file_info=function() return file_info end,
+        },
+        mp={
+            command_native_async=function(spec,callback) commands[#commands+1]={spec=spec,callback=callback} end,
+            add_timeout=function(delay,callback) timers[#timers+1]={delay=delay,callback=callback} end,
+            add_periodic_timer=function() return {kill=function() end} end,
+            commandv=function(...) commands[#commands+1]={argv={...}} end,
+        },
+        os={getenv=function() return nil end,remove=function() return true end},
+    },{__index=_G})
+    env.X.language_text=function(_,english) return english end
+    env.X.open_url=function(url) opened[#opened+1]=url end
+    env.X.invalidate=function() end
+    local chunk
+    if setfenv then chunk=assert(loadfile(source));setfenv(chunk,env)
+    else chunk=assert(loadfile(source,'t',env)) end
+    chunk()
+    local f={env=env,commands=commands,timers=timers,toasts=toasts,opened=opened,cfg=cfg,runtime=runtime,file_info=file_info}
+    function f.release(assets,tag)
+        response={tag_name=tag or 'v0.6.11',name='KAIRO',body='Release notes',assets=assets,html_url='https://github.com/dnuow/kairo/releases/test'}
+        env.X.update_check(true)
+        commands[#commands].callback(true,{status=0,stdout='release fixture'})
+    end
+    return f
+end
+
+local function asset(name)
+    return {name=name,size=100,browser_download_url='https://github.com/dnuow/kairo/releases/download/test/'..name}
+end
+
+for _,case in ipairs({
+    {true,'full','KAIRO-Setup.exe'},
+    {true,'lite','KAIRO-Setup-Lite.exe'},
+    {true,'ui','KAIRO-Setup-UI-Only.exe'},
+    {false,'full','KAIRO-Linux.tar.gz'},
+}) do
+    local f=fixture(case[1],case[2]);f.release({asset(case[3])})
+    check(f.env.X.updater.state=='available','New release should be available')
+    check(f.env.X.updater.asset_name==case[3],'Preserve requested installation variant')
+    check(f.env.X.updater.asset_url~=nil,'Matching installer should be selected')
+    f=fixture(case[1],case[2]);f.release({asset(case[3]),asset('KAIRO-Patch.tar.gz')})
+    check(f.env.X.updater.is_patch==true,'Prefer compatible UI patch')
+end
+
+for _,variant in ipairs({'lite','ui'}) do
+    local f=fixture(true,variant);f.release({asset('KAIRO-Setup.exe')})
+    check(f.env.X.updater.asset_url==nil,'Do not replace '..variant..' with full installer')
+    f.env.X.update_install()
+    check(#f.opened==1,'Missing installer opens release page')
+end
+
+do
+    local f=fixture(false);f.release({asset('KAIRO-Linux.tar.gz')})
+    f.env.X.update_install()
+    local install=f.commands[#f.commands]
+    check(install.spec.args[8]==f.cfg,'Linux install receives the active configuration directory as argv')
+    check(install.spec.args[3]:find('--config-dir "$4"',1,true)~=nil,'Linux install quotes the configuration argument')
+    install.callback(true,{status=0})
+    check(f.env.X.updater.state=='updated','Successful install is ready to restart')
+    f.timers[#f.timers].callback()
+    local launch=f.commands[#f.commands]
+    check(launch.spec.args[1]==f.runtime.mpv,'Restart uses selected mpv executable')
+    check(launch.spec.args[2]=='--config-dir='..f.cfg:sub(1,-2),'Restart preserves custom configuration directory')
+    local before=#f.timers
+    launch.callback(false,{status=-1})
+    check(#f.timers==before,'Failed restart never schedules quit')
+    check(f.toasts[#f.toasts]=='Could not restart KAIRO','Failed restart is visible')
+    f.env.X.update_install()
+    launch=f.commands[#f.commands]
+    launch.callback(true,{status=0})
+    check(#f.timers==before+1,'Successful restart schedules quit once')
+    f.timers[#f.timers].callback()
+    check(f.commands[#f.commands].argv[1]=='quit','Quit follows successful launch')
+end
+
+do
+    local f=fixture(false);f.release({asset('KAIRO-Linux.tar.gz')},'v0.6.8')
+    check(f.env.X.updater.state=='uptodate','Older release is not offered as an update')
+    check(f.env.X.updater.asset_url==nil,'Older release cannot be downloaded as an update')
+end
+
+for _,windows in ipairs({false,true}) do
+    local cfg=windows and 'C:/QA/space $ [review]/' or "/tmp/space ' $ [review]/"
+    local f=fixture(windows,'ui',cfg);f.release({asset('KAIRO-Patch.tar.gz')})
+    f.env.X.update_install()
+    local download=f.commands[#f.commands]
+    local command_count=#f.commands
+    f.file_info.size=99;download.callback(true,{status=0})
+    check(#f.commands==command_count and f.env.X.updater.state=='available','Truncated patch never starts extraction')
+    check(f.toasts[#f.toasts]=='Update download failed','Truncated patch failure is visible')
+    f.file_info.size=100;f.env.X.update_install();f.commands[#f.commands].callback(true,{status=0})
+    local install=f.commands[#f.commands]
+    local args=install.spec.args
+    if windows then
+        check(args[1]=='powershell.exe' and args[5]=='-File','Windows patch invokes a script file without command interpolation')
+        check(args[6]==cfg..'kairo-modules/system/assets/apply-update.ps1','Windows patch uses the installed transactional helper')
+        check(args[9]=='-ConfigDir' and args[10]==cfg:sub(1,-2),'Windows patch passes the active config directory separately')
+        check(args[11]=='-ExpectedVersion' and args[12]=='0.6.11','Windows patch validates the advertised version')
+    else
+        check(args[1]=='bash' and args[2]==cfg..'kairo-modules/system/assets/apply-update.sh','Linux patch invokes the installed transactional helper')
+        check(args[5]=='--config-dir' and args[6]==cfg:sub(1,-2),'Linux patch passes the literal configuration path separately')
+        check(args[7]=='--expected-version' and args[8]=='0.6.11','Linux patch validates the advertised version')
+    end
+    local before=#f.timers
+    install.callback(false,{status=1})
+    check(f.env.X.updater.state=='available' and #f.timers==before,'Failed patch application never schedules restart')
+    check(f.toasts[#f.toasts]=='Patch install failed','Failed patch application is visible')
+    f.env.X.update_install();f.commands[#f.commands].callback(true,{status=0});f.commands[#f.commands].callback(true,{status=0})
+    check(f.env.X.updater.state=='updated' and #f.timers==before+1,'Successful staged patch schedules restart')
+    check(f.runtime.version=='0.6.11','Runtime version changes only after successful patch application')
+
+    f=fixture(windows,'ui',cfg)
+    before=#f.timers
+    f.env.X.github_sync()
+    command_count=#f.commands
+    f.env.X.update_install()
+    check(#f.commands==command_count and #f.opened==0,'Active sync prevents a concurrent update installation')
+    f.commands[#f.commands].callback(true,{status=0})
+    args=f.commands[#f.commands].spec.args
+    check(args[1]==(windows and 'powershell.exe' or 'bash'),'GitHub sync uses the same transactional helper')
+    check(#args==(windows and 10 or 6),'Sync accepts the latest published patch without an invented target version')
+    f.commands[#f.commands].callback(true,{status=1})
+    check(#f.timers==before and f.toasts[#f.toasts]=='Could not apply GitHub sync','Failed sync does not restart the player')
+    f.env.X.github_sync();f.file_info.size=0
+    command_count=#f.commands;f.commands[#f.commands].callback(true,{status=0})
+    check(#f.commands==command_count and f.toasts[#f.toasts]=='GitHub sync failed','Empty sync download never reaches the helper')
+end
+
+do
+    local f=fixture(true,'lite');f.release({asset('KAIRO-Setup-Lite.exe')})
+    f.env.X.update_install();f.file_info.size=99
+    local command_count=#f.commands;f.commands[#f.commands].callback(true,{status=0})
+    check(#f.commands==command_count and f.env.X.updater.state=='available','Truncated Windows installer is never launched')
+end
+
+print(string.format('Updater: %d checks passed across Linux, Full, Lite and UI-only variants',checks))

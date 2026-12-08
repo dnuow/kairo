@@ -1,0 +1,233 @@
+-- Run from the repository root: lua tests/test_timeline_preview.lua
+-- Real sheet/render/settings code; subprocesses, files and drawing are fixtures.
+local checks=0
+local function check(value,message) checks=checks+1;assert(value,message) end
+local function load_module(name,env)
+    local file='kairo-modules/system/'..name..'.lua'
+    local chunk
+    if setfenv then chunk=assert(loadfile(file));setfenv(chunk,env)
+    else chunk=assert(loadfile(file,'t',env)) end
+    return chunk()
+end
+local bytes=256*128*4
+local function fixture(options)
+    options=options or {}
+    local f={jobs={},aborts={},files={},removed={},labels={},wakes=0,path='/video/fixture.mp4',
+        duration=options.duration or 40,video=true,runtime=options.runtime or {}}
+    f.files[f.path]={size=40000000,mtime=123,is_file=true}
+    local env=setmetatable({X={thumbs={}},prefs={timeline_preview='yes',thumbnails='yes',timeline_interval=10},
+        C={edge='333333',mute='888888'},shift=0,EN='test',dirty=false,
+        path=function(p) return p:gsub('^~~/','/config/') end,
+        absolute=function(p) return p end,
+        gp=function(key,default) if key=='path' then return f.path end;return default end,
+        gn=function(key,default) if key=='duration' then return f.duration end;return default end,
+        clamp=function(value,lo,hi) return math.max(lo,math.min(hi,value)) end,
+        read=function() return f.runtime end,
+        rect=function() end,
+        txt=function(_,_,text) f.labels[#f.labels+1]=text end,
+        os={remove=function(p) f.files[p]=nil;f.removed[#f.removed+1]=p;return true end,
+            rename=function(from,to)
+                if f.rename_fails then return nil,'fixture failure' end
+                f.files[to]=f.files[from];f.files[from]=nil;return f.files[to]~=nil
+            end},
+        utils={file_info=function(p) return f.files[p] end,getpid=function() return options.pid or 42 end},
+        mp={get_property_native=function(key) if key=='video-params' and f.video then return {w=320,h=180} end end,
+            command_native_async=function(spec,callback)
+                local id=#f.jobs+1;f.jobs[id]={spec=spec,callback=callback};return id
+            end,
+            abort_async_command=function(id) f.aborts[#f.aborts+1]=id end},
+    },{__index=_G})
+    f.env=env
+    env.X.wake=function(reason) f.wakes=f.wakes+1;f.wake_reason=reason end
+    -- Any return to the legacy per-hover extraction path is a test failure.
+    env.X.thumb_path=function() error('hover must not request a separate thumbnail') end
+    env.X.cached_info=function() error('hover must not use the legacy thumbnail cache') end
+    load_module('media/preview',env)
+    load_module('pages/playback',env)
+    load_module('settings/features',env)
+    function f.start() env.X.timeline_sheet_start();return env.X.timeline_sheet end
+    function f.partial(count,tail)
+        local s=assert(env.X.timeline_sheet);f.files[s.tmp]={size=count*bytes+(tail or 0),is_file=true}
+    end
+    function f.complete(count,status,tail)
+        local s=assert(env.X.timeline_sheet);local id=assert(s.id)
+        if count then f.partial(count,tail) end
+        f.jobs[id].callback(true,{status=status or 0});return s
+    end
+    function f.hover(time)
+        env.X.thumbs={};f.labels={};env.X.timeline_thumb(time,10,20)
+        return env.X.thumbs,f.labels[#f.labels]
+    end
+    function f.frame(time) return env.X.timeline_sheet_frame(f.path,time) end
+    return f
+end
+local function option(args,key)
+    for i,value in ipairs(args) do if value==key then return args[i+1] end end
+end
+
+-- A partial sheet may serve only a frame that has actually been written.
+do
+    local f=fixture();local s=f.start()
+    check(#f.jobs==1 and s.id==1,'one background pass starts')
+    check(f.frame(0)==nil,'empty sheet has no frame')
+    f.partial(2,bytes-1)
+    local p,offset,w,h,stride=f.frame(10)
+    check(p==s.tmp and offset==bytes and w==228 and h==128 and stride==1024,'complete partial frame uses its own offset')
+    check(f.frame(29)==nil and f.frame(39)==nil,'unwritten requested frames do not repeat the last available frame')
+    check(select(2,f.frame(-1))==0,'negative hover time stays at the first interval')
+    check(f.env.X.timeline_sheet_frame('/other.mp4',0)==nil,'a different media path cannot reuse the sheet')
+    local thumbs,label=f.hover(29)
+    check(#thumbs==0 and label=='LOADING','pending unavailable frame draws only a loading placeholder')
+    for _=1,10 do f.start();f.hover(29) end
+    check(#f.jobs==1 and #f.aborts==0,'hover and delayed file-loaded starts are idempotent')
+    f.complete(4)
+    p,offset=f.frame(40)
+    check(p==s.path and offset==3*bytes,'exact duration selects the last real interval')
+    check(select(2,f.frame(100))==3*bytes,'beyond-end hover cannot read past the sheet')
+    thumbs,label=f.hover(25)
+    check(#thumbs==1 and thumbs[1].direct and thumbs[1].offset==2*bytes and label==nil,'completed hover uses a direct sheet slice')
+    check(f.wakes==1 and f.wake_reason=='background' and f.env.dirty,'completion wakes the existing render scheduler')
+    f.start()
+    check(#f.jobs==1,'completed same-media sheet is not regenerated')
+end
+
+-- Sparse/short successful sheets must not impersonate later timestamps.
+do
+    local f=fixture({duration=30});local s=f.start();f.complete(1)
+    check(s.done and not s.failed and s.count==1,'a complete sparse frame remains usable')
+    check(select(2,f.frame(0))==0 and f.frame(10)==nil and f.frame(29)==nil,'short completed sheet returns only available intervals')
+    local thumbs,label=f.hover(29)
+    check(#thumbs==0 and label=='NO PREVIEW','short completed sheet draws a truthful unavailable placeholder')
+    for _=1,10 do f.start();f.hover(29) end
+    check(#f.jobs==1,'a sparse completed sheet never starts a hover worker or retry loop')
+end
+do
+    local f=fixture({duration=18});f.start();f.complete(2)
+    check(select(2,f.frame(0))==0 and select(2,f.frame(12))==bytes and select(2,f.frame(18))==bytes,
+        '18-second two-keyframe fixture spans both ten-second intervals')
+end
+
+-- Decoder failure, malformed output and installation failure remain bounded.
+for _,case in ipairs({{count=0},{count=1,tail=1},{count=5},{count=1,status=1},{count=4,rename=true}}) do
+    local f=fixture();local s=f.start();f.rename_fails=case.rename;f.complete(case.count,case.status,case.tail)
+    check(s.failed and not s.done and s.id==nil,'invalid/failed output marks one failed pass')
+    check(f.files[s.tmp]==nil and f.frame(0)==nil,'failed temporary output is deleted and never displayed')
+    local thumbs,label=f.hover(30);f.start()
+    check(#thumbs==0 and label=='NO PREVIEW' and #f.jobs==1,'failure does not fall back to hover extraction or auto-respawn')
+    check(f.wakes==1,'failure refreshes the placeholder')
+end
+do
+    local f=fixture();local s=f.start()
+    f.jobs[1].callback(false,{status=-1,error_string='init'})
+    local thumbs,label=f.hover(20)
+    check(s.failed and #f.jobs==1 and #thumbs==0 and label=='NO PREVIEW','missing FFmpeg does not launch a fallback decoder')
+end
+
+-- Sheets belong to an open; no leftover file is reused as a completed cache.
+for _,count in ipairs({1,4,5}) do
+    local f=fixture();local old=f.start();f.env.X.timeline_sheet_stop()
+    f.files[old.path]={size=count*bytes,is_file=true};local s=f.start()
+    check(not s.done and s.id==2 and s.path~=old.path,'every open generates its own fresh sheet regardless of leftover output')
+end
+do
+    local a=fixture({pid=100});local b=fixture({pid=200});b.files=a.files
+    local sa=a.start();local sb=b.start()
+    check(sa.key==sb.key and sa.path~=sb.path and sa.tmp~=sb.tmp,'two player instances cannot share final or temporary sheet paths')
+    a.complete(4);b.complete(4);a.env.X.timeline_sheet_stop()
+    check(b.files[sb.path] and b.env.X.timeline_sheet==sb and b.frame(20)==sb.path,'closing one player cannot delete the other completed sheet')
+end
+
+-- Settings own cancellation, not visibility; stale completion is harmless.
+for _,key in ipairs({'timeline_preview','thumbnails'}) do
+    local f=fixture();local old=f.start();f.partial(1)
+    f.env.prefs[key]='no';f.env.X.feature_changed(key)
+    check(f.env.X.timeline_sheet==nil and old.canceled and f.aborts[1]==1,'turning '..key..' off immediately aborts the pass')
+    check(f.files[old.tmp]==nil and f.files[old.path]==nil,'turning '..key..' off deletes temporary sheets')
+    f.env.prefs[key]='yes';f.env.X.feature_changed(key)
+    local new=f.env.X.timeline_sheet;f.partial(2)
+    check(#f.jobs==2 and new.id==2 and old.tmp~=new.tmp,'re-enable owns one fresh pass and a unique temp file')
+    f.jobs[1].callback(true,{status=0})
+    check(f.files[new.tmp] and f.env.X.timeline_sheet==new and new.id==2,'old aborted callback cannot delete or complete the new pass')
+    f.env.X.feature_changed(key)
+    check(#f.jobs==2,'repeated enabled notification does not duplicate the pass')
+end
+do
+    local f=fixture();local old=f.start()
+    f.env.prefs.timeline_interval=5;f.env.X.feature_changed('timeline_interval')
+    check(old.canceled and #f.aborts==1 and #f.jobs==2 and f.env.X.timeline_sheet.interval==5,'interval change replaces exactly one pass')
+    local current=f.env.X.timeline_sheet
+    f.path='/video/next.mp4';f.files[f.path]={size=20000,mtime=123,is_file=true};f.start()
+    check(current.canceled and #f.aborts==2 and #f.jobs==3,'media change replaces the owned background pass')
+    local final=f.env.X.timeline_sheet;f.partial(1);f.env.X.timeline_sheet_stop();f.env.X.timeline_sheet_stop()
+    check(#f.aborts==3 and f.env.X.timeline_sheet==nil and f.files[final.tmp]==nil and f.files[final.path]==nil,'close cleanup is idempotent')
+end
+do
+    local f=fixture();local X=f.env.X
+    local delayed_start=X.timeline_sheet_start
+    f.hover(5);local first=X.timeline_sheet;delayed_start()
+    check(#f.jobs==1 and first.id==1,'early first-file hover and its delayed file-loaded hook share one pass')
+    X.timeline_sheet_stop()
+    f.path='/video/second.mp4';f.files[f.path]={size=50000000,mtime=124,is_file=true}
+    f.hover(20);local second=X.timeline_sheet;delayed_start()
+    check(#f.jobs==2 and second.id==2 and second.media==f.path,'fresh second-file hover and delayed hook share one new pass')
+    f.partial(1);f.jobs[1].callback(true,{status=0})
+    check(X.timeline_sheet==second and f.files[second.tmp] and not second.done,'first-file completion cannot overwrite the second file')
+    X.timeline_sheet_stop();f.path='/video/fixture.mp4';f.hover(5);local reopened=X.timeline_sheet
+    check(#f.jobs==3 and reopened.tmp~=first.tmp,'reopening the first file owns a new unique temporary sheet')
+    f.partial(2);f.jobs[2].callback(true,{status=0});delayed_start()
+    check(X.timeline_sheet==reopened and f.files[reopened.tmp] and #f.jobs==3,'old second-file completion and delayed hooks cannot damage or duplicate reopened work')
+end
+do
+    local f=fixture();local X=f.env.X;local first=f.start()
+    local delayed_start=X.timeline_sheet_start
+    f.path='/video/loading-next.mp4';f.files[f.path]={size=4000000,mtime=125,is_file=true}
+    X.loading_media=100;X.media_loaded=false
+    delayed_start()
+    check(#f.jobs==1 and first.canceled and X.timeline_sheet==nil,'stale delayed callback cannot use old duration/video metadata while the next file loads')
+    for _=1,5 do f.hover(20);delayed_start() end
+    check(#f.jobs==1,'hover and delayed callbacks launch nothing during the new file load')
+    X.loading_media=nil;X.media_loaded=true;f.duration=18
+    delayed_start();f.hover(12);delayed_start()
+    check(#f.jobs==2 and X.timeline_sheet.media==f.path and X.timeline_sheet.duration==18 and X.timeline_sheet.limit==2,
+        'the fully loaded next file starts exactly one pass with its own metadata')
+end
+for _,state in ipairs({{loading_media=100,media_loaded=true},{media_loaded=false}}) do
+    local f=fixture();for key,value in pairs(state) do f.env.X[key]=value end
+    f.start()
+    check(#f.jobs==0 and f.env.X.timeline_sheet==nil,'either loading or explicitly not-loaded state independently blocks a pass')
+end
+
+-- Command arguments retain the single bounded keyframe-only design.
+do
+    local f=fixture({duration=7200,runtime={ffmpeg='C:/Program Files/KAIRO/ffmpeg.exe'}});local s=f.start()
+    local args=f.jobs[1].spec.args
+    check(args[1]=='C:/Program Files/KAIRO/ffmpeg.exe','configured binary path is one structured argument')
+    check(option(args,'-skip_frame')=='nokey' and option(args,'-map')=='0:V:0','sheet decodes only keyframes from moving video, excluding attached art')
+    check(option(args,'-threads')=='2' and option(args,'-filter_threads')=='1','original two decoder threads and one filter thread')
+    check(option(args,'-readrate')==nil and option(args,'-re')==nil and s.readrate==nil,'original unrestricted input scan')
+    check(s.interval==30 and s.limit==240 and option(args,'-frames:v')=='240','long files have an explicit240-frame output limit')
+    check(option(args,'-vf'):find('fps=1/30:start_time=0:eof_action=pass,',1,true)==1,'FPS keeps the final sparse keyframe interval')
+    check(args[#args]==s.tmp and f.jobs[1].spec.playback_only==false,'one owned temporary sheet is the only output')
+end
+
+do
+    local f=fixture({duration=100});f.files[f.path].size=100*16*1024*1024
+    local s=f.start();local args=f.jobs[1].spec.args
+    check(s.readrate==nil and option(args,'-readrate')==nil,'high bitrate does not impose a rate limit')
+end
+for _,runtime in ipairs({{}, {ffmpeg=''}, {ffmpeg='   '}, {ffmpeg=false}, {ffmpeg=12}, 'malformed'}) do
+    local f=fixture({runtime=runtime});f.start()
+    check(f.jobs[1].spec.args[1]=='ffmpeg','missing/empty/non-string runtime FFmpeg falls back to PATH')
+end
+
+-- Ineligible files do not spawn work and stop a previously active pass.
+for _,change in ipairs({function(f) f.path='https://example.invalid/video.mp4' end,
+    function(f) f.video=false end,function(f) f.duration=0 end,
+    function(f) f.files[f.path]=nil end,function(f) f.duration=math.huge end,
+    function(f) f.duration=0/0 end,function(f) f.files[f.path].size=0 end,
+    function(f) f.files[f.path].size=math.huge end}) do
+    local f=fixture();local old=f.start();change(f);f.start()
+    check(#f.jobs==1 and f.env.X.timeline_sheet==nil and old.canceled,'ineligible media stops the current pass without replacement')
+end
+
+print('Timeline preview: '..checks..' checks passed')

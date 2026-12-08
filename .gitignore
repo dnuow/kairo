@@ -15,3 +15,8 @@ kairo-cache/
 /screenshots/
 kairo-update-backups/
 KAIRO-Setup.exe
+
+__pycache__/
+*.py[cod]
+/dist/
+/build/

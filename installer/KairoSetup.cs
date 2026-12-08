@@ -1,3 +1,6 @@
+// Historical 0.6.5 installer source, retained for reference only.
+// It targets the retired r6.5-system layout. Do not build release installers
+// from this file; the supported Windows installer is KairoSetup.iss.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;

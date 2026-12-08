@@ -1,3 +1,10 @@
+#ifndef StageDir
+  #error StageDir must name a prepared KAIRO installer tree
+#endif
+#define VersionHandle FileOpen(StageDir + "\VERSION")
+#define KairoVersion Trim(FileRead(VersionHandle))
+#expr FileClose(VersionHandle)
+
 #ifndef Variant
   #define Variant "full"
 #endif
@@ -18,20 +25,20 @@
 [Setup]
 AppId={{8A048F03-1EB1-404F-82F2-DBD9A94A4395}
 AppName=KAIRO Media Player
-AppVersion=0.6.9
-AppVerName=KAIRO Media Player 0.6.9
+AppVersion={#KairoVersion}
+AppVerName=KAIRO Media Player {#KairoVersion}
 AppPublisher=KAIRO
-VersionInfoVersion=0.6.9.0
+VersionInfoVersion={#KairoVersion}.0
 VersionInfoDescription=KAIRO Media Player Setup and Updater
 VersionInfoProductName=KAIRO Media Player
-VersionInfoProductVersion=0.6.9
+VersionInfoProductVersion={#KairoVersion}
 DefaultDirName={localappdata}\Programs\KAIRO
 DefaultGroupName=KAIRO Media Player
 PrivilegesRequired=lowest
 DisableProgramGroupPage=yes
 UsePreviousAppDir=yes
 UsePreviousTasks=yes
-CloseApplications=force
+CloseApplications=yes
 CloseApplicationsFilter=mpv.exe,kairo-tray.exe,kairo-sound.exe
 ChangesEnvironment=yes
 ChangesAssociations=yes
@@ -41,7 +48,7 @@ UninstallDisplayName=KAIRO Media Player
 UninstallDisplayIcon={userappdata}\mpv\kairo.ico
 Compression=lzma2/fast
 SolidCompression=yes
-OutputDir=c:\Users\sa\Documents\Antigravity
+OutputDir=..\dist
 OutputBaseFilename={#OutName}
 
 [Languages]
@@ -52,17 +59,12 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "addpath"; Description: "{#PathDesc}"
 #endif
 Name: "installfonts"; Description: "Install bundled KAIRO studio typefaces (for exact typography)"
-Name: "keepconf"; Description: "Keep existing mpv.conf and input.conf (recommended when updating)"; Flags: unchecked
+Name: "keepconf"; Description: "Keep existing mpv.conf and input.conf (recommended when updating)"
 #if Variant != "ui"
 Name: "desktopicon"; Description: "Create a Desktop shortcut"
 Name: "startmenuicon"; Description: "Create a Start Menu shortcut"
 Name: "defaultvideo"; Description: "Open Windows Default Apps after install to set KAIRO as default video/music player"; Flags: unchecked
 #endif
-
-[InstallDelete]
-Type: filesandordirs; Name: "{userappdata}\mpv\kairo-modules\r6.5-system"
-Type: filesandordirs; Name: "{userappdata}\mpv\kairo-modules\r5.8.6-resize\assets\icons"
-Type: filesandordirs; Name: "{userappdata}\mpv\kairo-modules\r6.2.1-music-refinement\assets\controls"
 
 [Dirs]
 Name: "{userappdata}\mpv\screenshots"; Flags: uninsneveruninstall
@@ -81,6 +83,8 @@ Source: "{#StageDir}\config\kairo.png"; DestDir: "{userappdata}\mpv"; Flags: ign
 Source: "{#StageDir}\config\kairo.svg"; DestDir: "{userappdata}\mpv"; Flags: ignoreversion uninsneveruninstall
 Source: "{#StageDir}\config\mpv.conf"; DestDir: "{userappdata}\mpv"; Flags: ignoreversion uninsneveruninstall; Check: ShouldOverwriteFile('mpv.conf')
 Source: "{#StageDir}\config\input.conf"; DestDir: "{userappdata}\mpv"; Flags: ignoreversion uninsneveruninstall; Check: ShouldOverwriteFile('input.conf')
+Source: "{#StageDir}\config\mpv.conf"; DestDir: "{userappdata}\mpv"; DestName: "mpv.conf.kairo-default"; Flags: ignoreversion uninsneveruninstall
+Source: "{#StageDir}\config\input.conf"; DestDir: "{userappdata}\mpv"; DestName: "input.conf.kairo-default"; Flags: ignoreversion uninsneveruninstall
 Source: "{#StageDir}\config\fonts\MPLUS1p-Light.ttf"; DestDir: "{userfonts}"; FontInstall: "M PLUS 1p Light"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
 Source: "{#StageDir}\config\fonts\MPLUS1p-Regular.ttf"; DestDir: "{userfonts}"; FontInstall: "M PLUS 1p Regular"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
 Source: "{#StageDir}\config\fonts\MPLUS1p-Thin.ttf"; DestDir: "{userfonts}"; FontInstall: "M PLUS 1p Thin"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
@@ -315,7 +319,7 @@ var
   TargetPath: String;
 begin
   TargetPath := ExpandConstant('{userappdata}\mpv\') + FileName;
-  if WizardIsTaskSelected('keepconf') and FileExists(TargetPath) then
+  if (WizardSilent() or WizardIsTaskSelected('keepconf')) and FileExists(TargetPath) then
     Result := False
   else
     Result := True;
@@ -326,30 +330,6 @@ begin
   Result := S;
   StringChangeEx(Result, '\', '\\', True);
   StringChangeEx(Result, '"', '\"', True);
-end;
-
-procedure EnsureMpvFontDirs();
-var
-  ConfPath: String;
-  Content: AnsiString;
-  Text: String;
-  Added: String;
-begin
-  ConfPath := ExpandConstant('{userappdata}\mpv\mpv.conf');
-  if not FileExists(ConfPath) then Exit;
-  if not LoadStringFromFile(ConfPath, Content) then Exit;
-  Text := String(Content);
-  Added := '';
-  if Pos('osd-fonts-dir=', Lowercase(Text)) = 0 then
-    Added := Added + 'osd-fonts-dir=~~/fonts' + #13#10;
-  if Pos('sub-fonts-dir=', Lowercase(Text)) = 0 then
-    Added := Added + 'sub-fonts-dir=~~/fonts' + #13#10;
-  if Added <> '' then
-  begin
-    if (Length(Text) > 0) and (Text[Length(Text)] <> #10) then
-      Text := Text + #13#10;
-    SaveStringToFile(ConfPath, Text + Added, False);
-  end;
 end;
 
 procedure UpdateUserPath(AddEntry: Boolean);
@@ -410,21 +390,20 @@ var
 begin
   if CurStep = ssPostInstall then
   begin
-    EnsureMpvFontDirs();
     RuntimePath := ExpandConstant('{userappdata}\mpv\kairo-runtime.json');
 #if Variant == "ui"
-    Json := '{"version":"0.6.9","variant":"ui"}';
+    Json := '{"version":"{#KairoVersion}","variant":"ui"}';
     SaveStringToFile(RuntimePath, Json, False);
 #elif Variant == "lite"
     MpvExe := ExpandConstant('{app}\bin\mpv.exe');
-    Json := '{"version":"0.6.9","variant":"lite","mpv":"' + EscapeJsonPath(MpvExe) + '"}';
+    Json := '{"version":"{#KairoVersion}","variant":"lite","mpv":"' + EscapeJsonPath(MpvExe) + '"}';
     SaveStringToFile(RuntimePath, Json, False);
     if WizardIsTaskSelected('addpath') then
       UpdateUserPath(True);
 #else
     MpvExe := ExpandConstant('{app}\bin\mpv.exe');
     FfmpegExe := ExpandConstant('{app}\bin\ffmpeg.exe');
-    Json := '{"version":"0.6.9","variant":"full","mpv":"' + EscapeJsonPath(MpvExe) + '","ffmpeg":"' + EscapeJsonPath(FfmpegExe) + '"}';
+    Json := '{"version":"{#KairoVersion}","variant":"full","mpv":"' + EscapeJsonPath(MpvExe) + '","ffmpeg":"' + EscapeJsonPath(FfmpegExe) + '"}';
     SaveStringToFile(RuntimePath, Json, False);
     if WizardIsTaskSelected('addpath') then
       UpdateUserPath(True);
