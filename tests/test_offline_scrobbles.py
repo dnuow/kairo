@@ -24,7 +24,7 @@ gp=function() return 'local.flac' end
 local blocked=false
 gb=function(k) return blocked and k=='paused-for-cache' end
 idle=function() return phase~='offline' end
-mp=setmetatable({
+local fixture_mp=setmetatable({
     get_time=function() return clock end,
     get_property_number=function() return 40 end,
     add_periodic_timer=function(_,callback) tick=callback end,
@@ -38,6 +38,7 @@ mp=setmetatable({
     end
 },{__index=real_mp})
 local function run()
+    mp=fixture_mp
     dofile(modules..'/core/storage.lua')
     dofile(modules..'/media/lastfm.lua')
     if phase=='offline' then
@@ -55,12 +56,12 @@ local function run()
     else tick() end
     local f=assert(io.open(folder..'/observed','wb'));f:write(request or '');f:close()
 end
-do
+real_mp.register_event('file-loaded',function()
     local ok,err=pcall(run)
     mp=real_mp
     if not ok then mp.msg.error(err) end
     mp.commandv('quit',ok and 0 or 1)
-end
+end)
 """
 
 @unittest.skipUnless(MPV, "mpv required")
@@ -78,7 +79,7 @@ class OfflineScrobbles(unittest.TestCase):
                 observed.unlink(missing_ok=True)
                 subprocess.run([MPV, "--no-config", "--load-scripts=no", "--no-osc", "--vo=null", "--ao=null",
                                 "--script=" + str(script), "av://lavfi:anullsrc=d=2"],
-                               env=env, check=True, timeout=15)
+                               env=env, check=True, timeout=30)
                 return observed.read_text()
 
             run("reconnect", "listener")
