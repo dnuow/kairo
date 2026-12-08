@@ -5,6 +5,7 @@ function X.settings_capacity()
     local height=X.adaptive_height(478,850)-148
     local scale=clamp(tonumber(prefs.text_scale) or 100,80,120)/100
     local pitch=(prefs.density=='Compact' and 35 or 46)*math.max(1,scale)
+    if prefs.language=='JP / EN' or prefs.language=='EN / JP' then pitch=math.max(pitch,46*scale) end
     return math.max(3,math.floor(height/pitch))
 end
 function X.scroll_selection(total,count,step)

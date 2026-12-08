@@ -1,3 +1,32 @@
+X.reload_marks={}
+X.mark_count=0
+function X.toggle_reload_mark(path)
+    local key=X.key(path)
+    if X.reload_marks[key] then
+        X.reload_marks[key]=nil
+        X.mark_count=X.mark_count-1
+    else
+        X.reload_marks[key]=path
+        X.mark_count=X.mark_count+1
+    end
+    X.library_popup=nil
+    dirty=true
+end
+function X.clear_marks()
+    X.reload_marks={}
+    X.mark_count=0
+    dirty=true
+end
+function X.reload_marked()
+    if X.scan_busy then toast('Indexing already in progress');return end
+    local files={}
+    for _,path in pairs(X.reload_marks) do files[#files+1]=path end
+    if #files==0 then return end
+    if mode=='library-actions' then X.ui_back() end
+    X.library_popup=nil
+    X.clear_marks()
+    X.reload_files(files,true)
+end
 function X.context_open(target_row,px,py)
     local rows=X.library_rows()
     local row=target_row or rows[sel]
@@ -23,11 +52,8 @@ function X.context_rows(popup_mode)
     local r=X.context;if not r then return {} end
     local rows={}
     local function action(title,sub,fn,value) rows[#rows+1]={title=title,sub=sub,fn=fn,value=value or ''} end
-    if r.path or r.members then
-        action('Add to playlist…','',function() X.pick_playlist(r.members or {r.path}) end)
-    end
     if r.path then
-        action('Play',r.path,function() X.play(r.path) end)
+        action('Play','',function() X.play(r.path) end)
         action('Add to queue','Append without replacing the current playlist',function() mp.commandv('loadfile',r.path,'append');toast('Added to queue') end)
         if X.media_kind(r.path)=='Music' and r.artist and r.album then
             local function queue_album(play)
@@ -49,13 +75,31 @@ function X.context_rows(popup_mode)
         action('Edit organization','Title, media type, series, season, episode, artist and album',function() set_mode('metadata-edit') end,'>')
     else
         local is_album=r.art_key and r.art_key:match('^album:')
-        action(is_album and 'Open album' or 'Open collection',r.title,function() X.open_library();r.fn() end)
-        action(is_album and 'Play album' or 'Play collection',r.title,function() X.collection_queue(r,true) end)
-        action(is_album and 'Queue album' or 'Queue collection',r.title,function() X.collection_queue(r,false) end)
-        if r.art_key and not r.art_key:match('^folder:') then action('Edit collection grouping','Apply a name or season override to its indexed members',function() X.rename_collection(r) end) end
+        action(is_album and 'Open album' or 'Open collection','',function() X.open_library();r.fn() end)
+        action(is_album and 'Play album' or 'Play collection','',function() X.collection_queue(r,true) end)
+        action(is_album and 'Queue album' or 'Queue collection','',function() X.collection_queue(r,false) end)
     end
-    if prefs.library_read_tags~='no' and ((r.path and X.media_kind(r.path)=='Music') or (r.art_key or ''):match('^album:')) then
-        action('Refresh metadata','',function() X.refresh_metadata(r.members or {r.path}) end)
+    if r.path or r.members then
+        action('Add to playlist…','',function() X.pick_playlist(r.members or {r.path}) end)
+    end
+    if r.members and r.art_key and not r.art_key:match('^folder:') then
+        action('Edit collection grouping','',function() X.rename_collection(r) end)
+    end
+    if r.path or r.members then
+        action(r.members and 'Reload collection' or 'Reload file','Reload tags and artwork for this selection',function() X.reload_files(r.members or {r.path},true) end)
+    end
+    if r.path then
+        action(X.reload_marks[X.key(r.path)] and 'Unmark file' or 'Mark for reload','',function()
+            X.toggle_reload_mark(r.path)
+            if mode=='library-actions' then X.ui_back() end
+        end)
+    end
+    if X.mark_count>0 then
+        action('Reload marked files','',X.reload_marked,tostring(X.mark_count))
+        action('Clear selection','',function()
+            X.clear_marks()
+            if mode=='library-actions' then X.ui_back() end
+        end)
     end
     if r.thumb and r.thumb.library_preview and X.media_kind(r.thumb.path)~='Music' then
         action('Regenerate preview','Pick a fresh random non-black frame from the video',function() X.regenerate_library_preview(r) end)
@@ -66,7 +110,7 @@ function X.context_rows(popup_mode)
     end
     action('Choose cover','Use a local JPG, PNG or supported image',function() X.choose_cover(r.art_key or X.key(r.path or r.source)) end)
     action('Reset cover','Use automatic artwork again',function() X.library.artwork[r.art_key or X.key(r.path or r.source)]=nil;X.cover_cache={};X.thumb_paths={};X.save_library();X.invalidate() end)
-    if not popup_mode then action('Back to library','Restore your browsing position',X.open_library) end
+    if not popup_mode then action('Back to library','Restore your browsing position',X.ui_back) end
     return rows
 end
 function X.organization_rows()

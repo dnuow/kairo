@@ -97,7 +97,7 @@ do
     check(s.done and not s.failed and s.count==1,'a complete sparse frame remains usable')
     check(select(2,f.frame(0))==0 and f.frame(10)==nil and f.frame(29)==nil,'short completed sheet returns only available intervals')
     local thumbs,label=f.hover(29)
-    check(#thumbs==0 and label=='NO PREVIEW','short completed sheet draws a truthful unavailable placeholder')
+    check(#thumbs==0 and label=='NO PREVIEW','short completed sheet shows NO PREVIEW')
     for _=1,10 do f.start();f.hover(29) end
     check(#f.jobs==1,'a sparse completed sheet never starts a hover worker or retry loop')
 end
@@ -204,7 +204,7 @@ do
     check(args[1]=='C:/Program Files/KAIRO/ffmpeg.exe','configured binary path is one structured argument')
     check(option(args,'-skip_frame')=='nokey' and option(args,'-map')=='0:V:0','sheet decodes only keyframes from moving video, excluding attached art')
     check(option(args,'-threads')=='2' and option(args,'-filter_threads')=='1','original two decoder threads and one filter thread')
-    check(option(args,'-readrate')==nil and option(args,'-re')==nil and s.readrate==nil,'original unrestricted input scan')
+    check(option(args,'-readrate')==nil and option(args,'-re')==nil and s.readrate==nil,'input scan has no read-rate limit')
     check(s.interval==30 and s.limit==240 and option(args,'-frames:v')=='240','long files have an explicit240-frame output limit')
     check(option(args,'-vf'):find('fps=1/30:start_time=0:eof_action=pass,',1,true)==1,'FPS keeps the final sparse keyframe interval')
     check(args[#args]==s.tmp and f.jobs[1].spec.playback_only==false,'one owned temporary sheet is the only output')

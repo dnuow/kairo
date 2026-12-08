@@ -153,30 +153,6 @@ The active module path becomes `kairo-modules/system`. The backup may still
 contain `r6.5-system`; keep that backup until you have checked your installation.
 Do not drag the new loader over an old installation by itself.
 
-## Discord covers
-
-In Settings > Integrations, Upload local music covers and Upload local video
-thumbnails both default to Follow RPC. They use the existing Litterbox uploader
-when RPC and the corresponding activity are on. Each has an Off choice.
-RPC itself still defaults off. Discord artwork status shows the actual result.
-
-Music uses the same cover KAIRO displays; video activity uses a video thumbnail.
-Identical covers across tracks reuse the same uploaded URL within the current
-player session. Different covers stay distinct even if the album name matches.
-The small JPEG requests a 24-hour lifetime; the audio/video file is not sent.
-Disabling uploads cancels pending work but cannot revoke an accepted upload.
-
-## Timeline previews
-
-The existing single background sheet and deletion when the video ends are
-retained. Prepared frames still display immediately. This update fixes repeated
-images and duplicate starts, and makes Off cancel the pass immediately.
-
-Preview generation now uses the original unrestricted input scan and two decoder threads, with no artificial read-rate or media-time cap. Existing frame selection, cancellation, bounded output and cleanup fixes remain. Cached previews are immediate. The earlier local buffering may return; no native Windows performance test was performed.
-There are no per-hover decoder processes and no increase to your playback
-buffer settings. FFmpeg must be configured or on PATH for timeline sheets;
-the Full installation includes it.
-
 ## Restoring the previous application
 
 If you want to undo a successful update, close mpv first and keep a copy of the
@@ -215,8 +191,7 @@ rename the paths inside this archive.
 separately. Both are code-only updates for existing installations. The complete
 source snapshot includes the corrected Windows/Linux installer definitions;
 full installation packages need their external fonts/icon banks and, on
-Windows, runtime binaries and an Inno Setup build. Existing 0.6.9 installer
-binaries must not be relabeled as {version}.
+Windows, runtime binaries and an Inno Setup build. Use the platform installers for a new installation.
 
 `MANIFEST.sha256` covers every other file in this archive.
 """.encode("utf-8")

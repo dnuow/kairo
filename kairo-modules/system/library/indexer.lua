@@ -18,9 +18,9 @@ local function read_posix_tags(slice,done,signatures)
             if not info then
                 errors=errors+1
             else
-                local signature=signatures and signatures[cursor-1] or table.concat({info.size,info.mtime,'ffprobe-posix-v1'},':')
+                local signature=signatures and signatures[cursor-1] or table.concat({info.size,info.mtime,'ffprobe-posix-v2'},':')
                 if (native_posix and not signatures) or entry.fingerprint~=signature then
-                    local args={'ffprobe','-v','error','-show_entries','format_tags:stream=codec_type:stream_tags:stream_disposition=attached_pic','-of','json','--',entry.path}
+                    local args={'ffprobe','-v','error','-show_entries','format=duration:format_tags:stream=codec_type:stream_tags:stream_disposition=attached_pic','-of','json','--',entry.path}
                     mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=true},function(ok,res)
                         if not ok or not res or res.error_string=='init' or res.status==-3 or res.status==127 then
                             done(nil,'ffprobe could not start',true)
@@ -40,7 +40,7 @@ local function read_posix_tags(slice,done,signatures)
                             merge(details.format and details.format.tags)
                             media[entry.path]={title=fields.title,artist=fields.artist,album=fields.album,year=fields.date or fields.year,
                                 track=fields.track or fields.tracknumber,disc=fields.disc or fields.discnumber or fields.partofset,
-                                has_art=art,album_order_read=true,fingerprint=signature}
+                                duration=tonumber(details.format and details.format.duration),has_art=art,album_order_read=true,fingerprint=signature}
                         else
                             errors=errors+1
                         end
@@ -65,7 +65,7 @@ local function probe_batch(slice,done)
     mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=true},function(ok,res)
         local signatures={}
         if ok and res and res.status==0 then
-            for stamp in res.stdout:gmatch('[^\r\n]+') do signatures[#signatures+1]='ffprobe-linux-v2:'..stamp end
+            for stamp in res.stdout:gmatch('[^\r\n]+') do signatures[#signatures+1]='ffprobe-linux-v3:'..stamp end
         end
         read_posix_tags(slice,done,#signatures==#slice and signatures or nil)
     end)
@@ -125,14 +125,14 @@ function X.scan_tags(files,cap,summary,upgrade_album_order,check_changes,force)
                 for file,tags in pairs(data.media) do
                     local key=X.key(file)
                     local record=media_table[key] or {}
-                    for _,field in ipairs({'title','artist','album','year','disc','track','has_art','fast_sig'}) do record[field]=nil end
+                    for _,field in ipairs({'title','artist','album','year','disc','track','has_art','fast_sig','duration'}) do record[field]=nil end
                     for field,value in pairs(tags) do
                         if value~='' then record[field]=value end
                     end
                     media_table[key]=record
                     unsaved_tags=true
                 end
-                if next(data.media) then X.bump_index() end
+                -- Publish the new catalog once at completion; batch checkpoints save tags only.
             else
                 failed=true
                 mp.msg.warn('KAIRO music tag batch failed: '..tostring(err or 'invalid response'))
@@ -161,7 +161,7 @@ try {
     $shell=New-Object -ComObject Shell.Application
     $folders=@{}
     $probe=Get-Command ffprobe.exe -ErrorAction SilentlyContinue
-    $reader=if($probe){'ffprobe-v4'}else{'windows-v3'}
+    $reader=if($probe){'ffprobe-v5'}else{'windows-v4'}
     foreach($entry in $items){
         try {
             $file=$entry.path
@@ -175,6 +175,8 @@ try {
             $tag=@{album_order_read=$true;track='0';disc='0'}
             $read=$false
             if($item){
+                $length=$item.ExtendedProperty('System.Media.Duration')
+                if($length){$tag.duration=[double]$length/10000000}
                 $artist=$item.ExtendedProperty('System.Music.Artist')
                 if($artist -is [Array]){$artist=$artist -join ', '}
                 $tag.title=[string]$item.ExtendedProperty('System.Title')
@@ -189,10 +191,11 @@ try {
             }
             if($probe){
                 try {
-                    $json=& $probe.Source -v quiet -show_entries 'format_tags:stream=codec_type:stream_disposition=attached_pic' -of json -- $file
+                    $json=& $probe.Source -v quiet -show_entries 'format=duration:format_tags:stream=codec_type:stream_disposition=attached_pic' -of json -- $file
                     if($LASTEXITCODE -eq 0){
                         $details=$json | ConvertFrom-Json
                         $read=$true
+                        if($details.format.duration -as [double]){$tag.duration=[double]$details.format.duration}
                         $native=$details.format.tags
                         $tag.has_art=(@($details.streams | Where-Object {$_.codec_type -eq 'video' -and $_.disposition.attached_pic -eq 1}).Count -gt 0)
                         foreach($entry in @(@('title','title'),@('artist','artist'),@('album','album'),@('date','year'),@('track','track'),@('tracknumber','track'),@('disc','disc'),@('discnumber','disc'),@('partofset','disc'))){
@@ -325,8 +328,27 @@ function X.scan(only_root)
     mp.add_timeout(.001,step)
 end
 
-function X.refresh_metadata(files)
+function X.reload_files(files,force)
     if X.scan_busy then toast('Indexing already in progress');return end
+    X.reset_cover_lookup()
+    X.info_cache={};X.info_keys={};X.info_next=1;X.failed={};X.thumb_paths={}
     X.scan_busy=true
-    if not X.scan_tags(files,#files,'Music tags refreshed',false,true,true) then X.scan_busy=false end
+    if not X.scan_tags(files,#files,'Library selection reloaded',false,true,force) then
+        X.scan_busy=false;X.invalidate();toast('Library selection reloaded')
+    end
+end
+
+function X.reload_page(rows,first,count)
+    local files,seen={},{}
+    for i=first,math.min(#rows,first+count-1) do
+        local row=rows[i]
+        for _,file in ipairs(row.members or {row.path}) do
+            if not seen[file] then seen[file]=true;files[#files+1]=file end
+        end
+    end
+    X.reload_files(files,false)
+end
+
+function X.rescan_all()
+    X.scan()
 end

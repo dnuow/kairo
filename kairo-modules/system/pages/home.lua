@@ -49,8 +49,8 @@ local function home_footer(x,y,w)
     X.role_soft(x,y,w,{
         {'ファイル','Open media',function() open_media() end,false,'primary'},
         {'検索','Search',X.global_search_open,false,'mode'},
-        {'閉じる','Close',close_ui,false,'nav'},
-        {'終了','Exit to desktop',function() X.quit() end,false,'utility'}
+        {idle() and 'メニューを閉じる' or '再生に戻る',idle() and 'Dismiss menu' or 'Return to playback',close_ui,false,'nav'},
+        {'アプリ','Application',function() set_mode('application') end,false,'utility'}
     },36)
 end
 

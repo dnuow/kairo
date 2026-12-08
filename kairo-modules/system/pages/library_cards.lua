@@ -1,3 +1,69 @@
+function X.focus_ring(x,y,w,h)
+    rect(x,y,w,1,C.pearl);rect(x,y+h-1,w,1,C.pearl)
+    rect(x,y,1,h,C.pearl);rect(x+w-1,y,1,h,C.pearl)
+end
+function X.mark_badge(row,x,y)
+    if not row.path or not X.reload_marks[X.key(row.path)] then return end
+    rect(x,y,19,18,C.lcd)
+    txt(x+9,y+9,'✓',14,C.ink,5,EN)
+end
+function X.draw_album_tracks(data,x,y,w,h,count)
+    local first=data[offset+1]
+    if not first then return end
+    local head=math.min(72,math.floor(h*.23))
+    grad(x,y,w,head,C.panel,C.deep)
+    local tx=x+12
+    if prefs.thumbnails=='yes' and prefs.library_covers=='yes' and first.thumb then
+        local cover={path=first.path,art_key='album:'..X.browser.album,library_preview=true}
+        X.thumb(cover,x+5,y+4,head-8,head-8,'library-square')
+        tx=x+head+6
+    end
+    X.label(tx,y+head*.36,first.album or '',18,C.pearl,4,'KAIRO_MEDIA_EN',{tx,y,x+w-8,y+head*.68},true,true)
+    X.label(tx,y+head*.77,first.artist or '',12,C.mute,4,'KAIRO_MEDIA_EN',{tx,y+head*.55,x+w-8,y+head},false,true)
+    local last=math.min(#data,offset+count)
+    local breaks=0
+    for i=offset+1,last do
+        if i==offset+1 or (data[i].disc or 1)~=(data[i-1].disc or 1) then breaks=breaks+1 end
+    end
+    local room=h-head-4
+    local label_h=math.min(19,room/(count+breaks)*.62)
+    local row_h=(room-breaks*label_h)/count
+    local by=y+head+3
+    for i=offset+1,last do
+        local row=data[i]
+        if i==offset+1 or (row.disc or 1)~=(data[i-1].disc or 1) then
+            rect(x,by,w,label_h,C.deep)
+            txt(x+8,by+label_h/2,X.ui_text('Disc')..' '..(row.disc or 1),10,C.jade,4,EN)
+            rect(x,by+label_h-1,w,1,C.line)
+            by=by+label_h
+        end
+        local focus=input_mode=='keyboard' and X.browser.focus=='content' and sel==i
+        local hot=input_mode=='mouse' and (hover_id=='librow'..i or hover_id=='rowact'..i or hover_id=='queue-track'..i)
+        rect(x,by,w,row_h-1,(focus or hot) and C.chrome or C.panel)
+        if focus then X.focus_ring(x,by,w,row_h-1) end
+        local cy=by+row_h/2
+        if X.playing and X.key(X.playing)==X.key(row.path) then txt(x+11,cy,'▶',11,C.lcd,5,EN) end
+        txt(x+28,cy,row.track and row.track>0 and string.format('%02d',row.track) or '–',12,C.mute,4,NUM)
+        X.mark_badge(row,x+52,cy-9)
+        local title_x=x+(X.mark_count>0 and 76 or 56)
+        X.label(title_x,cy,row.title,14,C.pearl,4,'KAIRO_MEDIA_EN',{title_x,by,x+w-122,by+row_h},focus,true)
+        local duration=row.thumb and tonumber(row.thumb.duration)
+        txt(x+w-73,cy,duration and duration>0 and clock(duration) or '–',11,C.mute,6,NUM)
+        if focus or hot then
+            local function small(id,label,right,fn)
+                local bw=24;local bh=math.min(24,row_h-3);local bx=x+w-right;local sy=cy-bh/2
+                local ink=X.key_face(bx,sy,bw,bh,hover_id==id and .8 or .2)
+                txt(bx+bw/2,cy,label,14,ink,5,EN)
+                hit(id,bx,sy,bw,bh,fn)
+            end
+            small('queue-track'..i,'+',59,function() mp.commandv('loadfile',row.path,'append');toast('Added to queue') end)
+            small('rowact'..i,'⋯',30,function(px,py) sel=i;X.context_open(row,px,py) end)
+        end
+        hit('librow'..i,x,by,w,row_h,function() sel=i;X.browser.focus='content';row.fn() end,i)
+        hits[#hits].library_row=row
+        by=by+row_h
+    end
+end
 function X.card_shape(v)
     local key=v.art_key or ''
     if key:match('^album:') or key:match('^artist:') or v.kind=='Music' then return 'square' end
@@ -72,6 +138,7 @@ function X.draw_cards(data,rx,y,rw,h,top_y)
         txt(cx+pad+2,title_y,v.title,dense and 11 or 13,fg,7,'KAIRO_MEDIA_EN',{cx+pad,title_y-4,cx+cw-(dense and 28 or 34),title_y+(dense and 15 or 19)},sel_here,v.path or v.source)
         txt(cx+pad+2,value_y,v.value or '',dense and 9 or 10,subfg,7,NUM,{cx+pad,value_y-4,cx+cw-(dense and 28 or 34),value_y+(dense and 12 or 14)})
         if v.progress and v.progress>0 then rect(cx+pad+2,cy+ch-(dense and 6 or 8),cw-(pad+2)*2,3,C.line);rect(cx+pad+2,cy+ch-(dense and 6 or 8),(cw-(pad+2)*2)*v.progress,3,C.jade) end
+        X.mark_badge(v,cx+6,cy+5)
         local mx_btn,my_btn=cx+cw-(dense and 24 or 28),title_y-1
         local act_hot=hover_id=='cardact'..i
         if sel_here or hot then
@@ -156,6 +223,7 @@ function X.draw_coverflow(data,rx,y,rw,h,top_y)
             X.label(cx+cw/2,cy+ch/2,v.title,is_center and 16 or 13,C.pearl,5,'KAIRO_MEDIA_EN',
                 {cx+pad,cy+pad,cx+cw-pad,cy+ch-pad},is_center,true)
         end
+        X.mark_badge(v,cx+6,cy+5)
         if is_center and (hot or input_mode=='keyboard') then
             local mx_btn,my_btn=cx+cw-28,cy+8
             local act_hot=hover_id=='flowact'..idx

@@ -77,7 +77,16 @@ function X.ui_interval(now)
     local active=X.exit_scene or X.resize_until or prefs.idle_saving=='no' or X.settings_search_edit or X.drag or X.control_drag or X.eq_drag or X.palette_drag or X.scroll_drag or active_animation or now<X.active_until or mode~='clean' and now-opened<X.motion_ms()/1000
     if active or perf then return X.refresh_interval() end
     local interval=1
-    if (mode=='panel' or mode=='music') and not gb('pause',false) and not idle() then interval=X.refresh_interval() end
+    if (mode=='panel' or mode=='music') and not gb('pause',false) and not idle() then
+        interval=X.refresh_interval()
+        local g=X.seek_geometry
+        if prefs.ui_refresh=='Adaptive' and g and g.duration>0 and g.w>0 then
+            -- Redraw when the interpolated thumb can move half a display pixel.
+            local pixels=g.w*(X.osd_w or W)/math.max(1,W)
+            local speed=math.max(.01,gn('speed',1))
+            interval=clamp(g.duration/(2*math.max(1,pixels)*speed),interval,.10)
+        end
+    end
     if X.osd_event and X.osd_event.expires>now then interval=math.min(interval,math.max(.01,X.osd_event.expires-now)) end
     if notice and notice_until>now then interval=math.min(interval,math.max(.01,notice_until-now)) end
     return interval
@@ -87,7 +96,7 @@ function X.wake(kind)
     local now=mp.get_time()
     if kind~='timeline' and kind~='background' then X.active_until=math.max(X.active_until,now+X.motion_ms()/1000+.06) end
     if not ui_timer then return end
-    local interval=kind=='timeline' and math.min(X.ui_interval(now),X.refresh_interval()) or X.refresh_interval()
+    local interval=kind=='timeline' and X.ui_interval(now) or X.refresh_interval()
     if ui_timer.timeout>interval+.001 then ui_timer.timeout=interval;ui_timer:kill();ui_timer:resume() end
 end
 function X.timeline_position(now)
@@ -183,8 +192,8 @@ function X.trim_memory(deep)
         if X.clear_color_cache then X.clear_color_cache() end
         X.last_scene=nil;layers={}
     end
-    collectgarbage('collect')
-    if deep then X.release_working_set() end
+    if deep then collectgarbage('collect');X.release_working_set()
+    else collectgarbage('step',160) end
 end
 
 local function trim_tick()

@@ -240,11 +240,11 @@ class BashHelpers(HelperCases, Fixture):
         if fail_moves:
             counter = self.root / "move-count"
             counter.write_text("0")
-            env.update(KAIRO_TEST_COUNTER=str(counter), KAIRO_TEST_FAIL="," + fail_moves + ",")
+            env.update(KAIRO_TEST_MV=shutil.which("mv"), KAIRO_TEST_COUNTER=str(counter), KAIRO_TEST_FAIL="," + fail_moves + ",")
             (mockbin / "mv").write_text('''#!/usr/bin/env bash
 n=$(cat "$KAIRO_TEST_COUNTER"); n=$((n+1)); printf '%s' "$n" > "$KAIRO_TEST_COUNTER"
 case "$KAIRO_TEST_FAIL" in *",$n,"*) echo 'Simulated locked move' >&2; exit 99 ;; esac
-exec /usr/bin/mv "$@"
+exec "$KAIRO_TEST_MV" "$@"
 ''')
             (mockbin / "mv").chmod(0o755)
         elif (mockbin / "mv").exists():

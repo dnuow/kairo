@@ -145,7 +145,7 @@ cats={
     act('ライブラリ','Media library',X.open_library),
     act('フォルダ追加','Add library folder',X.add_folder),
     act('管理','Manage library',function() X.open_library();X.nav_to(X.nav_index('manage')) end),
-    act('索引更新','Rescan library',X.scan),
+    act('索引更新','Rescan library',X.rescan_all),
     ui('進捗記録','Track library progress','library_progress',yn,'yes'),
     ui('続きから再生','Resume library media','library_resume',yn,'yes'),
     uin('視聴済み','Completed at (%)','library_completed',80,100,1,95),

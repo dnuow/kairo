@@ -23,6 +23,7 @@ X.settings_capacity=function() return 9 end
 X.settings_search_field=noop
 X.settings_store=noop
 X.hover_coat=noop
+X.focus_ring=noop
 X.info_circle=noop
 X.setting_kind=function() return 'read-only' end
 X.scrollbar=noop

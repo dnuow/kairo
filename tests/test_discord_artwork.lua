@@ -298,7 +298,7 @@ do
     check(#f.jobs==2 and table.concat(f.jobs[2].spec.args,' '):find('entity=song',1,true),'empty album result uses only the existing song fallback')
     f.public_reply(2,{results={}})
     check(#f.jobs==2 and f.refreshes==1,'negative lookup completes once and requests one activity refresh')
-    f.presence();check(f.env.X.discord_artwork_status()=='Public artwork not found','missing release is reported truthfully')
+    f.presence();check(f.env.X.discord_artwork_status()=='Public artwork not found','missing release shows artwork not found')
     f.advance(599);for _=1,5 do f.presence() end
     check(#f.jobs==2,'negative public lookup is cached for ten minutes')
     f.advance(1);f.presence();check(#f.jobs==3,'public lookup retries after the bounded cache interval')

@@ -73,9 +73,13 @@ end
 function write(p,d,encoded)
     local bytes=encoded or utils.format_json(d)
     if not bytes then return false end
+    local raw=contents(p)
+    if raw==bytes and (generation[p]==nil or generation[p]==raw) then
+        generation[p]=bytes;verified[p]=true
+        return true
+    end
     local tmp=p..'.tmp.'..utils.getpid()
     if not stage(tmp,bytes) then os.remove(tmp);return false end
-    local raw=contents(p)
     local ok=false
     if generation[p]==nil or generation[p]==raw then
         local backup_current=raw and (verified[p] or valid(raw)~=nil)

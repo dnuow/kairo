@@ -64,8 +64,10 @@ local file=os.getenv('STATE')
 local id=os.getenv('WRITER')
 assert(read(file).value==0)
 assert(io.open(file..'.ready'..id,'wb')):close()
-mp.add_periodic_timer(.01,function()
+local timer
+timer=mp.add_periodic_timer(.01,function()
     if utils.file_info(file..'.go') then
+        timer:kill()
         local ok=write(file,{value=tonumber(id)})
         mp.commandv('quit',ok and 0 or 7)
     end

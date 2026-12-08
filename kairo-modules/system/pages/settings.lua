@@ -395,12 +395,13 @@ draw_settings=function()
         local a=tween('cat'..i,(active_cat or hot) and 1 or 0)
         if active_cat then
             grad(x+12,by,cw,rh-3,C.chrome,mix(C.deep,C.panel,.5))
-            rect(x+12,by,3,rh-3,C.jade)
+            rect(x+12,by,4,rh-3,C.lcd)
+            if input_mode=='keyboard' and settings_focus=='categories' and not filtering then X.focus_ring(x+12,by,cw,rh-3) end
         elseif a>.01 then
             X.hover_coat(x+12,by,cw,rh-3,C.chrome,C.panel,a*.65,C.jade)
         end
         rect(x+16,by+rh-3,cw-8,1,C.line)
-        pair(x+22,by+(prefs.density=='Compact' and 3 or 7),c.j,c.e,prefs.density=='Compact' and 12 or 14,C.pearl,C.mute,7,{x+18,by,x+12+cw,by+rh-3})
+        pair(x+22,by+(prefs.density=='Compact' and 3 or 7),c.j,c.e,prefs.density=='Compact' and 13 or 14,C.pearl,mix(C.mute,C.pearl,.35),7,{x+18,by,x+12+cw,by+rh-3})
         hit('cat'..i,x+12,by,cw,rh-3,function() if filtering then X.settings_search_finish();back() end;select_cat(i) end)
     end
     local results=filtering and X.setting_search_rows() or nil
@@ -427,8 +428,8 @@ draw_settings=function()
         local cy=by+(sh-pad)/2;local cx=rx+rw-control;local ch=math.min(28,sh-pad-6)
         if a>.01 then X.hover_coat(rx,by,rw,sh-pad,C.chrome,mix(C.panel,C.deep,.4),a*.52,C.jade) end
         rect(rx+4,by+sh-pad,rw-8,1,C.line)
-        if focus or hot then rect(rx,by,2,sh-pad,C.jade) end
-        pair(rx+10,by+(prefs.density=='Compact' and 3 or 7),r.j,r.e,prefs.density=='Compact' and 12 or 14,C.pearl,C.mute,7,{rx+7,by,cx-36,by+sh-3})
+        if focus then X.focus_ring(rx,by,rw,sh-pad) elseif hot then rect(rx,by,2,sh-pad,C.jade) end
+        pair(rx+10,by+(prefs.density=='Compact' and 3 or 7),r.j,r.e,prefs.density=='Compact' and 13 or 14,C.pearl,mix(C.mute,C.pearl,.35),7,{rx+7,by,cx-36,by+sh-3})
         if filtering and (prefs.language=='English only' or prefs.language=='Japanese only' or prefs.language=='Português') then txt(rx+10,by+(prefs.density=='Compact' and 19 or 24),X.ui_text(results[i].sub),9,C.mute,7,EN,{rx+7,by+17,cx-36,by+sh-3}) end
         local function select() if X.inline_setting and X.inline_setting.row~=r then X.settings_search_finish() end;if filtering then if not X.inline_setting then X.settings_search_finish() end;sel=i else settings_focus='rows';settings_row=i;X.settings_store() end end
         if not r.system_only then X.info_circle('info'..i,cx-19,cy,function() select();X.setting_info(r) end) end

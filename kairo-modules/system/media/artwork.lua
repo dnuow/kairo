@@ -1,4 +1,7 @@
 local cover_cache_n,cover_res_n=0,0
+function X.reset_cover_lookup()
+    X.cover_cache={};X.cover_results={};cover_cache_n,cover_res_n=0,0
+end
 local function cover_source_uncached(item)
     if prefs.library_covers~='yes' or item.preview_time~=nil then return nil end
     local file=item.path;if not file or file:match('^%a[%w+.-]*://') then return nil end
@@ -10,10 +13,10 @@ local function cover_source_uncached(item)
         local key=X.key(file)
         for _,k in ipairs({item.art_key or key,key,'season:'..group..':'..season,'series:'..group,'album:'..tags.artist..'\n'..tags.album,'artist:'..tags.artist,'folder:'..X.key(dir)}) do
             local selected=artwork[k]
-            if selected and utils.file_info(selected) then return selected end
+            if selected and X.cached_info(selected) then return selected end
         end
     end
-    if type(X.cover_cache[file])=='string' and utils.file_info(X.cover_cache[file]) then return X.cover_cache[file] end
+    if type(X.cover_cache[file])=='string' and X.cached_info(X.cover_cache[file]) then return X.cover_cache[file] end
     local dirs={dir,X.dirname(dir)}
     local stem=file:gsub('%.[^%.\\/]+$','')
     local candidates={stem..'.jpg',stem..'.jpeg',stem..'.png',stem..'.webp'}
@@ -21,7 +24,7 @@ local function cover_source_uncached(item)
         for _,name in ipairs({'cover.jpg','cover.png','cover.jpeg','cover.webp','folder.jpg','folder.png','front.jpg','front.png','artwork.jpg','artwork.png','album.jpg','album.png','poster.jpg','poster.png'}) do candidates[#candidates+1]=utils.join_path(folder,name) end
     end end
     for _,p in ipairs(candidates) do
-        if utils.file_info(p) then
+        if X.cached_info(p) then
             if cover_cache_n>=256 then X.cover_cache={};cover_cache_n=0 end
             if not X.cover_cache[file] then cover_cache_n=cover_cache_n+1 end
             X.cover_cache[file]=p;return p

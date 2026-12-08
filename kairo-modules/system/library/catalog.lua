@@ -10,11 +10,11 @@ function X.nav_index(view)
 end
 function X.coverflow_view()
     local v=X.browser.view
-    return prefs.library_layout=='Cover flow' and v~='manage' and v~='remove' and v~='root'
+    return not X.browser.album and prefs.library_layout=='Cover flow' and v~='manage' and v~='remove' and v~='root'
 end
 function X.card_view()
     local v=X.browser.view
-    return prefs.library_layout=='Cards' and v~='manage' and v~='remove' and v~='root'
+    return not X.browser.album and prefs.library_layout=='Cards' and v~='manage' and v~='remove' and v~='root'
 end
 local audio_extensions={mp3=true,flac=true,wav=true,m4a=true,ogg=true,opus=true,aac=true,wma=true,aiff=true,alac=true}
 function X.queue_track_title(entry)
@@ -222,7 +222,7 @@ local function build_records(files,rev,yield_work)
                 local rec={
                     path=p,norm=norm,key=key,dir=dir,dir_key=dir_key,
                     kind=kind,title=raw_title,series=series,ep=ep,season=season,
-                    artist=artist,album=album,album_key=album_key,year=year,track=track,disc=disc,
+                    artist=artist,album=album,album_key=album_key,year=year,track=track,disc=disc,duration=tonumber(m and m.duration),
                     added=tonumber(added_map[key]) or 0,
                     hay=hay,sort_title=X.natural(raw_title)
                 }
@@ -326,7 +326,7 @@ local function record_to_row(rec,progress,fav,completed_pct,track_label)
         artist=rec.artist,album=rec.album,album_key=rec.album_key,track=rec.track,disc=rec.disc,year=rec.year,
         progress=ratio,watched=watched,updated=tonumber(progress and progress.updated) or 0,added=rec.added,
         sort_key=rec.sort_title,
-        thumb={path=p,duration=dur,library_preview=true},
+        thumb={path=p,duration=rec.duration or dur,library_preview=true},
         value=value,
         fn=function() X.play(p) end
     }
@@ -390,17 +390,27 @@ local function make_rows(records,checkpoint)
     local b=X.browser;local rows,groups={},{}
     local function action(title,sub,fn,value) rows[#rows+1]={title=title,sub=sub,fn=fn,value=value or ''} end
     if b.view=='manage' then
-        action('Add folder','Choose a media root',X.add_folder,'+')
-        action('Rescan all roots',X.scan_busy and 'Indexing in background...' or 'Refresh files and music tags',X.scan,X.scan_busy and 'BUSY' or #records..' files')
-        action('Library options','Filtering, recursion, resume and organization',function() X.open_settings('Library') end,'>')
-        action('Remove unavailable entries','Review the missing-file count before cleaning the index',X.cleanup_review,'>')
-        action('Manage thumbnail cache','Usage, size limit and cleanup',function() set_mode('cache') end,'>')
-        action('Export library index','Save roots, metadata, artwork choices, favorites and progress',function() X.transfer('library','export') end)
-        action('Import library index','Merge a saved index while keeping existing entries',function() X.transfer('library','import') end)
-        for _,root in ipairs(X.library.roots) do
-            local r=root;local rk=X.key(r);local prefix=rk..'/';local count=0
-            for i=1,#records do if checkpoint and i%64==0 then checkpoint() end; local k=records[i].key;if k==rk or k:sub(1,#prefix)==prefix then count=count+1 end end
-            action(X.basename(r),r,function() X.route('root',r) end,count..' files  >')
+        if not b.group then
+            for _,group in ipairs({'Folders and indexing','Artwork','Import and export'}) do
+                local name=group
+                action(name,'',function() X.route('manage',nil,name) end,'›')
+            end
+        elseif b.group=='Folders and indexing' then
+            action('Add folder','Choose a media root',X.add_folder,'+')
+            action('Rescan all roots',X.scan_busy and 'Indexing in background...' or 'Refresh files and music tags',X.rescan_all,X.scan_busy and 'BUSY' or #records..' files')
+            action('Library options','Filtering, recursion, resume and organization',function() X.open_settings('Library') end,'>')
+            action('Remove unavailable entries','Review the missing-file count before cleaning the index',X.cleanup_review,'>')
+            for _,root in ipairs(X.library.roots) do
+                local r=root;local rk=X.key(r);local prefix=rk..'/';local count=0
+                for i=1,#records do if checkpoint and i%64==0 then checkpoint() end; local k=records[i].key;if k==rk or k:sub(1,#prefix)==prefix then count=count+1 end end
+                action(X.basename(r),r,function() X.route('root',r) end,count..' files  >')
+            end
+        elseif b.group=='Artwork' then
+            action(X.cover_batch and 'Stop caching covers' or 'Cache album covers','Prepare album artwork within the cache limit',X.toggle_cover_batch)
+            action('Manage thumbnail cache','Usage, size limit and cleanup',function() set_mode('cache') end,'>')
+        elseif b.group=='Import and export' then
+            action('Export library index','Save roots, metadata, artwork choices, favorites and progress',function() X.transfer('library','export') end)
+            action('Import library index','Merge a saved index while keeping existing entries',function() X.transfer('library','import') end)
         end
     elseif b.view=='root' then
         local root=b.folder
@@ -410,7 +420,7 @@ local function make_rows(records,checkpoint)
             action('Refresh metadata',root,function()
                 local files={}
                 for _,p in ipairs(X.library.files) do if X.inside(p,root) then files[#files+1]=p end end
-                X.refresh_metadata(files)
+                X.reload_files(files,true)
             end)
         end
         action('Remove root from index','Media files are kept',function() X.route('remove',root) end,'Remove...')

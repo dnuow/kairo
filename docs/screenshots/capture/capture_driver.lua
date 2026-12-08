@@ -1,5 +1,4 @@
--- Documentation capture controls. Loads the unmodified application from the
--- canonical-only isolated configuration; all graphics remain native app output.
+-- Drive the player in a separate configuration for documentation captures.
 local mp=require'mp'
 local utils=require'mp.utils'
 local source=assert(os.getenv('KAIRO_CAPTURE_SOURCE'))

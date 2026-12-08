@@ -58,7 +58,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 #if Variant != "ui"
 Name: "addpath"; Description: "{#PathDesc}"
 #endif
-Name: "installfonts"; Description: "Install bundled KAIRO studio typefaces (for exact typography)"
+Name: "installfonts"; Description: "Install KAIRO fonts for other Windows applications"
 Name: "keepconf"; Description: "Keep existing mpv.conf and input.conf (recommended when updating)"
 #if Variant != "ui"
 Name: "desktopicon"; Description: "Create a Desktop shortcut"

@@ -199,9 +199,30 @@ function X.make_thumb(item,p)
     elseif cover then folder_fallback()
     else job.id=X.thumbnail_process(item,job.temp,finish_video,job) end
 end
+-- The core uploads bitmaps independently of the Lua renderer. Keep at most
+-- one upload outstanding per slot and let the next render choose its latest row.
+local unpack_args=table.unpack or unpack
+local uploads={}
+local desired={}
+local function upload_library_bitmap(id,key,args)
+    if uploads[id] then return end
+    uploads[id]=key
+    X.shown[id]=key
+    mp.command_native_async(args,function(ok)
+        uploads[id]=nil
+        if not ok or X.shown[id]~=key or desired[id]~=key then
+            if not X.shown[id] or X.shown[id]==key then
+                mp.commandv('overlay-remove',tostring(id))
+                X.shown[id]=nil
+            end
+            if ok or desired[id]~=key then dirty=true;if X.wake then X.wake('background') end end
+        end
+    end)
+end
 function X.sync_thumbs(blocked)
     local sw,sh=X.osd_w,X.osd_h;if not sw or sw<=0 or not sh or sh<=0 then return end
     local wanted,requests={},{}
+    desired=wanted
     if not blocked and prefs.thumbnails=='yes' then
         for i,t in ipairs(X.thumbs) do
             local x,y,dw,dh=X.fit_preview(t,sw,sh);local id=20+i;local off=t.offset or 0;local key=table.concat({t.path,off,x,y,dw,dh},':')
@@ -211,8 +232,12 @@ function X.sync_thumbs(blocked)
                 wanted[id]=key;if not t.direct then X.cache_touch(t.path,nw,nh) end
                 if X.shown[id]~=key then
                     local stride=t.stride or (nw*4)
-                    local ok,ret=pcall(mp.commandv,'overlay-add',tostring(id),tostring(x),tostring(y),t.path,tostring(off),'bgra',tostring(nw),tostring(nh),tostring(stride),tostring(dw),tostring(dh))
-                    if ok and ret then X.shown[id]=key else wanted[id]=nil end
+                    local args={'overlay-add',tostring(id),tostring(x),tostring(y),t.path,tostring(off),'bgra',tostring(nw),tostring(nh),tostring(stride),tostring(dw),tostring(dh)}
+                    if mode=='library' or uploads[id] then upload_library_bitmap(id,key,args)
+                    else
+                        local ok,ret=pcall(mp.commandv,unpack_args(args))
+                        if ok and ret then X.shown[id]=key else wanted[id]=nil end
+                    end
                 end
             elseif not X.failed[t.path] or t.item.preview_shape=='music-cover' and X.cover_retry and type(X.cover_retry[t.path])=='number' and mp.get_time()>=X.cover_retry[t.path] then
                 if X.failed[t.path] then X.failed[t.path]=nil;X.cover_retry[t.path]=true end
@@ -225,7 +250,10 @@ function X.sync_thumbs(blocked)
     if X.thumb_job and X.thumb_job.prefetched and not wanted[X.thumb_job.path] and (#requests>0 or blocked or X.loading_media or not idle() and not gb('pause',false)) then
         X.abort_thumbnail()
     end
-    if X.thumb_job and not X.thumb_job.prefetched and not X.thumb_job.item.discord_artwork and not wanted[X.thumb_job.path] then
+    if X.thumb_job and X.thumb_job.bulk and not wanted[X.thumb_job.path] and (#requests>0 or X.buffering or X.loading_media) then
+        X.abort_thumbnail()
+    end
+    if X.thumb_job and not X.thumb_job.bulk and not X.thumb_job.prefetched and not X.thumb_job.item.discord_artwork and not wanted[X.thumb_job.path] then
         local obsolete=X.thumb_job.item.preview_time~=nil
         local urgent=requests[1] and requests[1].item.preview_time~=nil
         if obsolete or urgent or mode=='clean' or mode=='library' or prefs.thumbnails~='yes' then X.abort_thumbnail() end
@@ -247,7 +275,59 @@ function X.sync_thumbs(blocked)
         end
     end
 end
+function X.toggle_cover_batch()
+    if X.cover_batch then
+        X.cover_result={message="Cover caching stopped",count=X.cover_batch.ready+X.cover_batch.failed}
+        X.cover_batch=nil
+        if X.thumb_job and X.thumb_job.bulk then X.abort_thumbnail() end
+        X.invalidate();return
+    end
+    if prefs.thumbnails~='yes' or prefs.library_covers~='yes' then toast('Enable thumbnails and library covers');return end
+    local job={cursor=1,seen={},ready=0,failed=0}
+    X.cover_result=nil
+    X.cover_batch=job;X.invalidate()
+    X.index_records(function(records)
+        local rev=X.index_rev
+        local function finish(message)
+            X.cover_result={message=message,count=job.ready+job.failed}
+            X.cover_batch=nil;X.invalidate()
+            toast(X.ui_text(message)..'  '..job.ready..' / '..(job.ready+job.failed))
+        end
+        local function step()
+            if X.cover_batch~=job or X.quitting then return end
+            if X.index_rev~=rev or prefs.thumbnails~='yes' or prefs.library_covers~='yes' then finish('Cover caching stopped');return end
+            if X.busy or X.buffering or X.loading_media or X.scan_busy then mp.add_timeout(.2,step);return end
+            local started=mp.get_time()
+            while job.cursor<=#records and mp.get_time()-started<.004 do
+                local rec=records[job.cursor]
+                if rec.kind=='Music' and not job.seen[rec.album_key] then
+                    local item={path=rec.path,art_key='album:'..rec.album_key,library_preview=true,preview_shape='library-square'}
+                    local file=X.thumb_path(item)
+                    local w,h=X.thumb_dims(item)
+                    if X.thumb_ok(file,w,h) then job.ready=job.ready+1
+                    elseif X.failed[file] then job.failed=job.failed+1
+                    else
+                        if X.cache_size==nil then X.cache_size=select(1,X.cache_measure()) end
+                        if X.cache_size+w*h*4>(tonumber(prefs.cache_limit_mb) or 500)*1048576 then finish('Cover cache limit reached');return end
+                        X.make_thumb(item,file)
+                        if X.thumb_job then X.thumb_job.bulk=true end
+                        mp.add_timeout(.12,step);return
+                    end
+                    job.seen[rec.album_key]=true
+                end
+                job.cursor=job.cursor+1
+            end
+            if mode=='library' and X.browser.group=='Artwork' then dirty=true end
+            if job.cursor>#records then finish('Album cover pass complete')
+            else mp.add_timeout(.03,step) end
+        end
+        mp.add_timeout(.15,step)
+    end)
+end
+
 function X.clear_cache()
+    X.cover_batch=nil
+    if X.reset_cover_lookup then X.reset_cover_lookup() end
     X.abort_thumbnail()
     for _,file in ipairs(utils.readdir(X.cache_dir,'files') or {}) do if file:match('^thumb%-%x+%.bgra$') or file:match('^thumb%-%x+%.bgra%.work') or stream_cache_key(file) or file:match('^web%-cover%-%x+%.jpg$') then os.remove(utils.join_path(X.cache_dir,file)) end end
     X.cache_index={};X.cache_size=0;X.info_cache={};X.info_keys={};X.info_next=1;X.cover_cache={};X.cover_results={};X.cover_retry={};X.failed={};X.thumb_paths={};X.thumb_state={};X.ffmpeg_missing=false;X.use_bundled_thumbs=false

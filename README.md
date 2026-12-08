@@ -52,13 +52,11 @@ The installer uses `${XDG_CONFIG_HOME:-~/.config}/mpv` for KAIRO and `${XDG_DATA
 
 FFmpeg and ffprobe support media inspection, previews, and processing. Online playback uses yt-dlp, with Deno required by sites that need a JavaScript runtime. File dialogs use zenity or kdialog. Availability of these optional tools determines which integrations can run.
 
-## Updating from 0.6.9
+## Update an existing installation
 
-Version 0.6.10 moves the application modules from `kairo-modules/r6.5-system/` to `kairo-modules/system/`. The loader, lazy help data, native helpers, installers, and update paths use the new directory. Fonts, icon banks, media files, and user data keep their existing locations.
+On **0.6.10**, open **Settings → System → Sync from GitHub → Sync now**. KAIRO downloads the current patch and restarts. On **0.6.9**, use the update check in the same menu. The update migrates the application modules to the system directory on the next start.
 
-For an installed copy, use the in-app update controls in **Settings > System**, or the **PC update ZIP** and its included instructions. The PC updater changes the KAIRO application files, keeps a backup of the replaced code, and leaves your configuration and media data in place. Close mpv before applying the manual update.
-
-The release patch includes a marked compatibility container for 0.6.9's updater. On first start, the new loader validates and moves that container to `system`. The old directory name in that transport package is intentional; the installed application uses `system`. A manually copied source tree does not migrate an old installation by itself.
+For a manual Windows update, close mpv, extract the PC update ZIP, and run Update-KAIRO.cmd. The updater prints the backup location and keeps your settings and library. For a new installation, use a Windows installer or the Linux package above.
 
 ## Features
 
@@ -80,7 +78,7 @@ The release patch includes a marked compatibility container for 0.6.9's updater.
 
 Choose **English only**, **Japanese only**, **EN / JP**, **JP / EN**, or **Português** in the interface-language setting. Bilingual labels follow the selected order. Interface language does not translate media filenames, metadata, subtitles, or external service responses.
 
-The 0.6.9 translation fixes are retained, including action-based Japanese shortcut help, Portuguese help text, saved-playlist labels, and Windows path handling for portable playlists. Version 0.6.10 extends language selection to the native Windows tray menu.
+The Windows tray menu follows the player’s language setting.
 
 ### Discord artwork
 
@@ -92,17 +90,13 @@ Music uses the same album-cover image KAIRO displays; videos use a video thumbna
 
 ### Timeline previews
 
-Local-video previews retain the existing single background, keyframe-only FFmpeg pass and temporary sheet. Hovering reads prepared frames directly, and the sheet is deleted when the video ends. Full includes FFmpeg; Lite and UI Only need it configured in KAIRO's runtime file or available on PATH for this feature. Music and library thumbnails retain their separate bundled-mpv fallback.
+KAIRO uses FFmpeg to prepare video frames in the background. The preview interval sets their spacing. Hover over the timeline to see a prepared frame. KAIRO removes the sheet when playback ends and cancels pending work when previews are switched off. Full includes FFmpeg. For Lite and UI Only, configure FFmpeg in the runtime file or add it to PATH.
 
-This update preserves the final keyframe at EOF, prevents duplicate starts, and stops substituting an unrelated image when a frame is unavailable. Turning Timeline previews or Thumbnails off now cancels the pass immediately. Prepared frames display immediately; unprepared positions show Loading, and missing or failed output shows No preview.
+### Library and music
 
-Preview generation now uses the original unrestricted input scan and two decoder threads, with no artificial read-rate or media-time cap. Existing frame selection, cancellation, bounded output and cleanup fixes remain. Cached previews are immediate. The earlier local buffering may return; no native Windows performance test was performed. The preview interval controls sample spacing.
+Open an album to browse its tracks by disc and track number. Use a track’s action menu to mark it for reload. The selection bar lets you reload tags and artwork or clear the selection. To find new files, use **Manage library → Folders and indexing → Rescan all roots**.
 
-### Performance
-
-KAIRO uses mpv's ASS/OSD rendering and bounded text-measurement caches. This maintenance release retains the rendering and dropdown-cache behavior of the balanced 0.6.9 build. The folder migration runs once; tray labels are prepared when a tray session starts. There are no new recurring timers or background services in this update.
-
-Playback cost depends on the file, mpv configuration, hardware decoding, shaders, previews, and visualizers you enable. Timeline-sheet generation still reads through the video, so its unrestricted background scan can compete with playback; this update does not enlarge the user's playback buffers. With Discord artwork uploads enabled, a new thumbnail can require extraction and a small JPEG encode. Image identity is checked during that same encode; matching artwork reuses its URL and avoids another upload. Repository screenshots are documentation assets and are not loaded by the player.
+**Manage library → Artwork → Cache album covers** prepares thumbnails up to the cache limit. In portrait mode, use the Queue and Lyrics tabs to switch panes during playback. The visualizer defaults to Off.
 
 ## Source and release packaging
 

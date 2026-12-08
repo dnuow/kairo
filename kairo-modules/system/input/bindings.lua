@@ -16,7 +16,7 @@ mp.add_key_binding('Ctrl+k','global-search',function() if not X.editing and not 
 mp.add_key_binding('Ctrl+Shift+r','reset-category',function() if mode=='settings' and not X.editing and not X.dialog then X.request_category_reset() end end)
 mp.add_key_binding('F4','setting-information',function() if mode=='settings' then local r=cats[category].rows[settings_row];if r then X.setting_info(r) end elseif mode=='setting-search' then local r=X.setting_search_rows()[sel];if r then X.setting_info(r.spec) end end end)
 mp.add_key_binding('Ctrl+Shift+f','clear-search',function() X.query='';sel=1;offset=0;X.invalidate() end)
-bind('menu',function() if mode=='library' then X.context_open() elseif mode=='home' and not idle() then close_ui() else home() end end)
+bind('menu',function() if mode=='library' then X.context_open() elseif mode=='home' then set_mode('application') else home() end end)
 bind('history',function() set_mode('history') end);mp.add_key_binding('Ctrl+,','settings',function() X.wake();set_mode('settings') end);bind('help',function() X.guide_open() end);bind('open',function() open_media() end);bind('url',function() X.online_prompt(false) end)
 for _,v in ipairs({'playlist','subtitles','audio'}) do local m=v;bind(m,function() set_mode(m) end) end
 bind('panel',function() if mode=='setting-search' then X.settings_search_focus() elseif mode=='settings' then settings_focus=settings_focus=='rows' and 'categories' or 'rows';dirty=true elseif mode=='library' then X.browser.focus=X.browser.focus=='nav' and 'content' or 'nav';dirty=true elseif mode=='music' then X.music_focus_queue() elseif idle() then home() elseif mode=='panel' then set_mode('clean') else set_mode('panel');panel_pinned=true end end)
@@ -83,7 +83,22 @@ mp.add_key_binding('Ctrl+d','favorite',function() if X.settings_search_edit or X
 mp.add_key_binding('Ctrl+Shift+l','manage-library',function() X.open_library();X.nav_to(X.nav_index('manage')) end)
 mp.add_key_binding('Ctrl+w','close-media',X.close_media)
 mp.add_key_binding('MBTN_BACK','mouse-back',X.mouse_back)
+function X.sync_mark_key()
+    local active=mode=='library' and X.mark_count>0 and X.browser.focus=='content' and not X.library_popup and not X.inline_setting and not X.editing and not X.dialog
+    if (active==true)==(X.mark_key_bound==true) then return end
+    X.mark_key_bound=active
+    if active then
+        mp.add_forced_key_binding('SPACE','mark-library-file',function()
+            if mode~='library' or X.inline_setting or X.editing or X.dialog then return end
+            local row=X.library_rows()[sel]
+            if row and row.path then X.toggle_reload_mark(row.path);X.sync_mark_key() end
+        end)
+    else
+        mp.remove_key_binding('mark-library-file')
+    end
+end
 function X.update_library_right_binding()
+    X.sync_mark_key()
     if X.library_right_bound then
         X.library_right_bound=false
         mp.remove_key_binding('library-ignore-right')
