@@ -150,17 +150,19 @@ local function draw_home_matrix()
         if hot then rect(rx+8,by,2,ch,C.jade) end
         local tx=rx+18
         local kind=recent_kind(item)
-        if prefs.thumbnails=='yes' and kind~='Online' then
-            local is_music=kind=='Music'
+        local title,art=item.title or item.path,nil
+        if kind=='Online' then title,art=X.online_display(item.path,title,true) end
+        if prefs.thumbnails=='yes' and (kind~='Online' or art) then
+            local is_music=kind=='Music' or (art and art.preview_shape=='music-cover')
             local tw,th=is_music and 46 or 76,is_music and 46 or 43
             local ty=by+math.floor((ch-th)/2)
-            local titem=is_music and {path=item.path,duration=item.duration,preview_shape='music-cover'} or item
+            local titem=art or (is_music and {path=item.path,duration=item.duration,preview_shape='music-cover'} or item)
             rect(rx+13,ty-1,tw+2,th+2,C.line)
             rect(rx+14,ty,tw,th,C.black)
             X.thumb(titem,rx+14,ty,tw,th,is_music and 'music-cover' or nil)
             tx=rx+22+tw
         end
-        txt(tx,by+7,item.title or item.path,portrait and 14 or 12,fg,7,'KAIRO_MEDIA_EN',{tx,by+2,rx+rw-14,by+26},false,true)
+        txt(tx,by+7,title,portrait and 14 or 12,fg,7,'KAIRO_MEDIA_EN',{tx,by+2,rx+rw-14,by+26},false,true)
         local tag=kind=='Online' and X.language_text('ウェブ','WEB') or (kind=='Music' and X.language_text('音楽','AUDIO') or X.language_text('動画','VIDEO'))
         txt(tx,by+27,tag..'  ·  '..clock(item.pos)..' / '..clock(item.duration),9,subfg,7,NUM,{tx,by+24,rx+rw-14,by+42},false,true)
         local progress=clamp((tonumber(item.pos) or 0)/math.max(1,tonumber(item.duration) or 0),0,1)

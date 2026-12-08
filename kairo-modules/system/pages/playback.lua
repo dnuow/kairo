@@ -65,7 +65,7 @@ local function transport_glyph(kind,cx,cy,col)
     end
 end
 
-local function transport_button(id,x,y,w,h,kind,fn)
+function X.transport_button(id,x,y,w,h,kind,fn)
     local a=tween(id,focused(id,false) and 1 or 0)
     local top=mix(C.chrome,C.lcd,a*.72)
     local bottom=mix(C.deep,mix(C.jade,C.chrome,.2),a*.60)
@@ -183,9 +183,9 @@ draw_panel=function()
     else X.panel_controls(tx,bottom_y,left_w,true) end
     local step=tonumber(prefs.seek) or 5
     local buttons={{'prev','prev',function() mp.commandv('add','chapter',-1) end},{'rew','rew',function() mp.commandv('seek',tostring(-step),'relative','exact') end},{'play',paused and 'play' or 'pause',function() mp.commandv('cycle','pause') end},{'ff','ff',function() mp.commandv('seek',tostring(step),'relative','exact') end},{'next','next',function() mp.commandv('add','chapter',1) end}}
-    for i,b in ipairs(buttons) do transport_button('transport-'..b[1],cluster_x+(i-1)*(btn_w+space),bottom_y,btn_w,bh,b[2],b[3]) end
+    for i,b in ipairs(buttons) do X.transport_button('transport-'..b[1],cluster_x+(i-1)*(btn_w+space),bottom_y,btn_w,bh,b[2],b[3]) end
     local actions={{'audio','audio',function() set_mode('audio') end},{'subtitles','subtitle',function() set_mode('subtitles') end},{'chapters','chapters',function() set_mode('chapters') end},{'fullscreen',gb('fullscreen',false) and 'windowed' or 'fullscreen',function() X.toggle_fullscreen() end},{'info','info',function() set_mode('media-info') end},{'bookmark-add','bookmark-add',X.bookmark_quick},{'favorite','favorite',X.favorite_current},{'close','close',X.close_media}}
-    for i,b in ipairs(actions) do transport_button('panel-'..b[1],action_x+(i-1)*(btn_w+space),bottom_y,btn_w,bh,b[2],b[3]) end
+    for i,b in ipairs(actions) do X.transport_button('panel-'..b[1],action_x+(i-1)*(btn_w+space),bottom_y,btn_w,bh,b[2],b[3]) end
     local hints={['panel-bookmark-add']={'しおり追加','Add quick bookmark'},['panel-info']={'メディア情報','Media information'},['panel-audio']={'音声','Audio tracks'},['panel-subtitles']={'字幕','Subtitles'},['panel-chapters']={'チャプター','Chapters'},['panel-fullscreen']={'全画面','Fullscreen / Windowed'},['panel-favorite']={'お気に入り',X.favorite_current_active() and 'Remove favorite' or 'Add favorite'},['panel-close']={'再生終了','Close media'},['transport-prev']={'前のチャプター','Previous chapter'},['transport-next']={'次のチャプター','Next chapter'},['transport-rew']={'早戻し','-'..step..' s'},['transport-ff']={'早送り','+'..step..' s'},['transport-play']={paused and '再生' or '一時停止',paused and 'Play' or 'Pause'}}
     local hint=hints[hover_id]
     if hint then txt(W-15,y+5,X.language_text(hint[1],hint[2]),10,C.pearl,9,EN,nil,false,false,outline) end

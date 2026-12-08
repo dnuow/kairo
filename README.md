@@ -4,9 +4,9 @@ A keyboard and mouse interface for [mpv](https://mpv.io/) on Windows and Linux, 
 
 ## Playback
 
-![KAIRO playing Big Buck Bunny with the top and bottom playback bars visible](docs/screenshots/playback.png)
+![KAIRO playing Tsukihi Phoenix, Part 4, with both playback bars visible](docs/screenshots/playback.png)
 
-Actual video playback with KAIRO's title bar, transport controls, timeline, and volume controls visible. The film is *Big Buck Bunny*, © 2008 Blender Foundation, licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). See [screenshot credits and capture details](docs/screenshots/README.md).
+KAIRO’s title bar, timeline, and transport controls during video playback. [Screenshot credits](docs/screenshots/README.md).
 
 ## Explore the interface
 
@@ -15,8 +15,10 @@ Actual video playback with KAIRO's title bar, transport controls, timeline, and 
 | ![KAIRO Matrix launcher](docs/screenshots/home.png) | ![KAIRO media library](docs/screenshots/library.png) |
 | **Video profiles** | **10-band equalizer** |
 | ![KAIRO video profiles](docs/screenshots/profiles.png) | ![KAIRO 10-band equalizer](docs/screenshots/equalizer.png) |
-| **Settings** | |
-| ![KAIRO settings](docs/screenshots/settings.png) | |
+| **Settings** | **Online Media** |
+| ![KAIRO settings](docs/screenshots/settings.png) | ![KAIRO Online Media](docs/screenshots/online-media.png) |
+| **Music System** | **File browser** |
+| ![KAIRO Music System with album artwork, queue, lyrics, and waveform](docs/screenshots/music.png) | ![KAIRO file browser](docs/screenshots/file-browser.png) |
 
 ## Download and install
 
@@ -115,7 +117,7 @@ Playback cost depends on the file, mpv configuration, hardware decoding, shaders
 | `docs/screenshots/` | Genuine application captures and their attribution |
 | `VERSION` | Release version |
 
-See [release notes](docs/releases/0.6.10.md), the [complete change and verification record](docs/MAINTENANCE-0.6.10.md), and [release packaging](docs/RELEASING.md) for source, patch, installer, and tag instructions. Release assets and their version tag should be built from the same commit.
+See [release notes](docs/releases/0.6.10.md) and [release packaging](docs/RELEASING.md) for source, patch, installer, and tag instructions. Release assets and their version tag should be built from the same commit.
 
 ## License
 

@@ -1476,3 +1476,10 @@ function X.ui_text(value)
     if prefs.language=='Português' then return X.pt_text(value) end
     return orig_ui_text(value)
 end
+
+for e,p in pairs({['Media options']='Opções da mídia',['Open containing folder']='Abrir pasta do arquivo'}) do
+    X.translations_pt[e]=p;X.translations_pt_caps[e:upper()]=p
+end
+
+X.translations_pt['Stop']='Parar'
+X.translations_pt_caps['STOP']='Parar'

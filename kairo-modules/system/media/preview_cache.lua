@@ -3,7 +3,7 @@ X.preview_seeks=read(path('~~/kairo-preview-seeks.json'))
 if type(X.preview_seeks)~='table' then X.preview_seeks={} end
 X.thumb_serial=0
 function X.thumb_path(item)
-    local artwork=X.cover_source and X.cover_source(item)
+    local artwork=not item.stream_art_key and X.cover_source and X.cover_source(item)
     local music=item.preview_shape=='music-cover'
     local media=music and item.path or artwork or item.path
     local info=X.cached_info(media)
@@ -13,19 +13,23 @@ function X.thumb_path(item)
     local token=table.concat({version,media,tostring(info and info.size or ''),tostring(info and info.mtime or ''),tostring(position)},':')
     if music and artwork then local ai=X.cached_info(artwork);token=token..':'..artwork..':'..tostring(ai and ai.size or '')..':'..tostring(ai and ai.mtime or '') end
     if X.thumb_paths[token] then return X.thumb_paths[token] end
-    local p=utils.join_path(X.cache_dir,'thumb-'..X.hash(token)..'.bgra')
+    local prefix=item.stream_art_key and ('stream-thumb-'..item.stream_art_key..'-') or 'thumb-'
+    local p=utils.join_path(X.cache_dir,prefix..X.hash(token)..'.bgra')
     X.thumb_path_count=(X.thumb_path_count or 0)+1;if X.thumb_path_count>512 then X.thumb_paths={};X.thumb_path_count=1 end
     X.thumb_paths[token]=p;return p
 end
-function X.cache_touch(p,w,h)
-    local key=X.basename(p);local now=os.time();local size=(w or 160)*(h or 90)*4;local previous=X.cache_index[key]
+function X.cache_touch(p,w,h,bytes)
+    local key=X.basename(p);local now=os.time();local size=bytes or (w or 160)*(h or 90)*4;local previous=X.cache_index[key]
     if previous and previous.size==size and now-(tonumber(previous.access) or 0)<120 then return end
     if not previous and X.cache_size then X.cache_size=X.cache_size+size end
     X.cache_index[key]={access=now,size=size};X.cache_index_dirty=true
 end
+local function stream_cache_key(name)
+    return name:match('^stream%-art%-(%x+)%.jpg$') or name:match('^stream%-thumb%-(%x+)%-%x+%.bgra$')
+end
 function X.cache_measure()
     local files,total={},0
-    for _,name in ipairs(utils.readdir(X.cache_dir,'files') or {}) do if name:match('^thumb%-%x+%.bgra$') then
+    for _,name in ipairs(utils.readdir(X.cache_dir,'files') or {}) do if name:match('^thumb%-%x+%.bgra$') or stream_cache_key(name) or name:match('^web%-cover%-%x+%.jpg$') or name:match('^stream%-art%-%x+%.jpg%.%d+%.part$') then
         local full=utils.join_path(X.cache_dir,name);local info=utils.file_info(full)
         if info then
             local index=X.cache_index[name] or {}
@@ -49,14 +53,30 @@ function X.cache_prune(force)
     X.last_cache_check=now
     local size,files=X.cache_measure()
     local days=clamp(tonumber(prefs.cache_max_days) or 90,0,365)
+    local online_keys=X.online_art_keys and X.online_art_keys()
+    if online_keys and X.thumb_job and X.thumb_job.item.stream_art_key and not online_keys[X.thumb_job.item.stream_art_key] then
+        X.abort_thumbnail()
+    end
     local protected={}
-    for _,t in ipairs(X.thumbs) do protected[t.path]=true end
+    for _,t in ipairs(X.thumbs) do
+        protected[t.path]=true
+        if t.item.stream_art_key then protected[t.item.path]=true end
+    end
     if X.thumb_job then protected[X.thumb_job.path]=true end
     if size>limit then table.sort(files,function(a,b) return a.access<b.access end) end
     local kept={}
     for _,f in ipairs(files) do
-        local expired=days>0 and os.time()-f.access>days*86400
-        if not protected[f.path] and (expired or size>limit) then
+        local key=stream_cache_key(f.name)
+        local orphaned=key and online_keys and not online_keys[key]
+        local expired=not key and days>0 and os.time()-f.access>days*86400
+        local partial=f.name:match('^stream%-art%-%x+%.jpg%.%d+%.part$')
+        local obsolete=f.name:match('^web%-cover%-%x+%.jpg$') or partial and os.time()-f.access>3600
+        if orphaned then
+            for id,overlay_key in pairs(X.shown) do
+                if overlay_key:sub(1,#f.path+1)==f.path..':' then mp.commandv('overlay-remove',tostring(id));X.shown[id]=nil end
+            end
+        end
+        if orphaned or obsolete or not partial and not protected[f.path] and (expired or size>limit) then
             if os.remove(f.path) then size=size-f.size;X.cache_index[f.name]=nil;X.thumb_state[f.path]=nil;X.info_cache[f.path]=nil else kept[f.name]=true end
         else kept[f.name]=true end
     end
@@ -203,7 +223,7 @@ function X.sync_thumbs(blocked)
 end
 function X.clear_cache()
     X.abort_thumbnail()
-    for _,file in ipairs(utils.readdir(X.cache_dir,'files') or {}) do if file:match('^thumb%-%x+%.bgra$') or file:match('^thumb%-%x+%.bgra%.work') then os.remove(utils.join_path(X.cache_dir,file)) end end
+    for _,file in ipairs(utils.readdir(X.cache_dir,'files') or {}) do if file:match('^thumb%-%x+%.bgra$') or file:match('^thumb%-%x+%.bgra%.work') or stream_cache_key(file) or file:match('^web%-cover%-%x+%.jpg$') then os.remove(utils.join_path(X.cache_dir,file)) end end
     X.cache_index={};X.cache_size=0;X.info_cache={};X.info_keys={};X.info_next=1;X.cover_cache={};X.cover_results={};X.cover_retry={};X.failed={};X.thumb_paths={};X.thumb_state={};X.ffmpeg_missing=false;X.use_bundled_thumbs=false
     write(path('~~/kairo-cache-index.json'),X.cache_index)
     for id in pairs(X.shown) do mp.commandv('overlay-remove',tostring(id));X.shown[id]=nil end

@@ -19,28 +19,18 @@ function X.apply_video_margins(m)
     elseif tuck_vis then margins={top=.995,bottom=0,left=.995,right=0} end
     for k,v in pairs(margins) do if not X.video_margins or X.video_margins[k]~=v then mp.set_property_number('video-margin-ratio-'..k,v) end end
     X.video_margins=margins
-    local wanted=(music or (vis_active and m=='clean' and X.music_visualizer_full)) and '#'..X.palette_colors(prefs.color_theme).deep or (tuck_vis and '#'..X.palette_colors(prefs.color_theme).bg or nil)
-    local current=gp('background-color')
-    if wanted and current~=nil then
-        if not X.visualizer_background then X.visualizer_background={previous=current} end
-        local state=X.visualizer_background
-        if state.applied~=wanted or current~=state.applied_value then
-            if mp.set_property('background-color',wanted) then state.applied=wanted;state.applied_value=gp('background-color',wanted) end
-        end
-    elseif X.visualizer_background then
-        local state=X.visualizer_background;X.visualizer_background=nil
-        if state.applied_value and current==state.applied_value then mp.set_property('background-color',state.previous) end
-    end
+    X.visualizer_uses_deep_background=music or (vis_active and m=='clean' and X.music_visualizer_full)
+    X.apply_theme_background()
 end
-function X.close_media()
+function X.close_media(destination)
     update_current();save_history()
     if X.progress_dirty then X.save_progress() end
     X.abort_thumbnail();pending=nil;X.drag=nil;X.control_drag=nil
     local target=prefs.close_return=='Library' or prefs.close_return=='Context' and X.return_library
-    X.close_target=target and 'library' or 'home'
+    X.close_target=destination=='music' and 'music' or (target and 'library' or 'home')
     mp.set_property('idle','yes')
     if prefs.close_playlist=='Keep' then mp.commandv('stop','keep-playlist') else mp.commandv('stop') end
-    if target then X.open_library() else set_mode('home') end
+    if destination=='music' then set_mode('music') elseif target then X.open_library() else set_mode('home') end
 end
 function X.control_set(id,x)
     local g=X.control_geometry and X.control_geometry[id];if not g then return end

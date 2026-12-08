@@ -13,7 +13,12 @@ function update_current()
     if X and X.capture_progress then X.capture_progress() end
 end
 function trim_history()
-    while #history>clamp(tonumber(prefs.history_limit) or 40,10,100) do table.remove(history) end
+    local removed_web=false
+    while #history>clamp(tonumber(prefs.history_limit) or 40,10,100) do
+        local item=table.remove(history)
+        if item.path and item.path:match('^https?://') then removed_web=true end
+    end
+    if removed_web then X.online_cleanup() end
 end
 function remember()
     if prefs.history~='yes' then current=nil; return end

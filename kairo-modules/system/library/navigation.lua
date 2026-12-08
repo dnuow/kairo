@@ -59,12 +59,14 @@ function X.open_library()
     local saved_view=X.browser.saved
     set_mode('library')
     X.browser.saved=saved_view
-    if X.library.tag_repair_pending and not X.scan_busy and not X.tag_repair_attempted and prefs.library_read_tags~='no' then
+    local upgrade_album_order=package.config:sub(1,1)=='\\' and X.library.album_order_revision~=1
+    if (X.library.tag_repair_pending or upgrade_album_order) and not X.scan_busy and not X.tag_repair_attempted and prefs.library_read_tags~='no' then
         X.tag_repair_attempted=true
         X.scan_busy=true
-        if not X.scan_tags(X.library.files,#X.library.files,'Music tags restored') then
+        if not X.scan_tags(X.library.files,#X.library.files,'Music tags refreshed',upgrade_album_order) then
             X.scan_busy=false
             X.library.tag_repair_pending=nil
+            if upgrade_album_order then X.library.album_order_revision=1 end
             X.save_library()
         end
     end

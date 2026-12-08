@@ -245,7 +245,8 @@ local online_file=path('~~/kairo-online.json')
 X.online=read(online_file);if type(X.online.history)~='table' then X.online.history={} end
 local formats={{'Automatic',nil},{'Best quality','bestvideo+bestaudio/bestaudio/best'},{'Up to 1080p','bestvideo[height<=1080]+bestaudio/best[height<=1080]/bestaudio/best'},{'Up to 720p','bestvideo[height<=720]+bestaudio/best[height<=720]/bestaudio/best'},{'Audio only','bestaudio/best'}}
 local function format_choice() for _,v in ipairs(formats) do if v[1]==X.online.format then return v end end;return formats[1] end
-local function online_save() if not write(online_file,{history=X.online.history,format=X.online.format}) then toast(label('履歴を保存できません','Online preferences could not be saved'));return false end;return true end
+X.online.metadata=type(X.online.metadata)=='table' and X.online.metadata or {}
+local function online_save() if not write(online_file,{history=X.online.history,format=X.online.format,metadata=X.online.metadata}) then toast(label('履歴を保存できません','Online preferences could not be saved'));return false end;return true end
 function X.online_format_label() return format_choice()[1] end
 function X.online_cycle_format()
     local cur=format_choice()[1];local idx=1
@@ -256,13 +257,19 @@ function X.online_cycle_format()
 end
 local function online_record(url)
     if type(url)~='string' or not url:match('^https?://') then return end
-    local hist={};local low=url:lower()
+    if url:match('^https?://[^/]*@') then return end
+    local hist={}
+    local removed=false
     hist[1]={url=url,time=os.time()}
     for _,v in ipairs(X.online.history or {}) do
         local u=type(v)=='table' and v.url or v
-        if type(u)=='string' and u:lower()~=low and #hist<25 then hist[#hist+1]=type(v)=='table' and v or {url=u} end
+        if type(u)=='string' and u~=url then
+            if #hist>=25 then removed=true;break end
+            hist[#hist+1]=type(v)=='table' and v or {url=u}
+        end
     end
     X.online.history=hist;online_save()
+    if removed then X.online_cleanup() end
 end
 local function yt_candidates()
     local args={};local opts=mp.get_property_native('script-opts')
@@ -277,6 +284,142 @@ local function yt_candidates()
     for _,p in ipairs(is_win and {'yt-dlp.exe','yt-dlp_x86.exe'} or {'yt-dlp'}) do args[#args+1]=p end
     return args
 end
+local online_requests,online_pending={},{}
+local online_busy=false
+
+local function stream_url(url)
+    return type(url)=='string' and url:match('^https?://[^%s]+$') and not url:match('^https?://[^/]*@')
+end
+
+local function online_meta(url)
+    local entry=X.online.metadata[url]
+    return type(entry)=='table' and entry or {}
+end
+
+local function cache_online_meta(url,entry)
+    entry.access=os.time()
+    X.online.metadata[url]=entry
+    local keys={}
+    for key,data in pairs(X.online.metadata) do
+        if type(data)=='table' then keys[#keys+1]=key else X.online.metadata[key]=nil end
+    end
+    if #keys>128 then
+        table.sort(keys,function(a,b)
+            if a==url then return false elseif b==url then return true end
+            return (tonumber(X.online.metadata[a].access) or 0)<(tonumber(X.online.metadata[b].access) or 0)
+        end)
+        for i=1,#keys-128 do X.online.metadata[keys[i]]=nil end
+    end
+    online_save()
+    dirty=true
+    X.wake('background')
+end
+
+local function stream_art_keys()
+    local urls,hashes={},{}
+    local function keep(url)
+        if stream_url(url) then urls[url]=true;hashes[X.hash(url)]=true end
+    end
+    for _,item in ipairs(history) do keep(item.path) end
+    for _,item in ipairs(X.online.history) do keep(type(item)=='table' and item.url or item) end
+    return urls,hashes
+end
+
+function X.online_art_keys()
+    local urls,hashes=stream_art_keys()
+    local changed=false
+    for url in pairs(X.online.metadata) do
+        if not urls[url] then X.online.metadata[url]=nil;changed=true end
+    end
+    if changed then online_save() end
+    return hashes
+end
+
+function X.online_cleanup()
+    X.cache_prune(true)
+end
+
+local function stream_art_path(key)
+    return utils.join_path(X.cache_dir,'stream-art-'..key..'.jpg')
+end
+
+local function run_online_request()
+    if online_busy or #online_requests==0 or X.quitting then return end
+    local request=table.remove(online_requests,1)
+    local url=request.url
+    local function retained()
+        for _,item in ipairs(history) do if item.path==url then return true end end
+        for _,item in ipairs(X.online.history) do if (type(item)=='table' and item.url or item)==url then return true end end
+        return false
+    end
+    if not retained() then online_pending[url]=nil;run_online_request();return end
+    online_busy=true
+    local function finish(entry)
+        online_busy=false
+        online_pending[url]=nil
+        if X.quitting then return end
+        if retained() then cache_online_meta(url,entry) end
+        run_online_request()
+    end
+    local bin=X.online.bin or yt_candidates()[1]
+    local args={bin,'--ignore-config','--no-playlist','--skip-download','--socket-timeout','8',
+        '--retries','0','--extractor-retries','0','--print','%(.{title,thumbnail,vcodec})j','--',url}
+    mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=true},function(ok,res)
+        local entry=online_meta(url)
+        local data=ok and res and res.status==0 and utils.parse_json(res.stdout or '')
+        entry.checked=os.time()
+        if request.art then entry.art_checked=entry.checked;entry.cached_art=nil end
+        if type(data)~='table' then finish(entry);return end
+        if type(data.title)=='string' and data.title:match('%S') and not stream_url(data.title) then entry.title=data.title end
+        if type(data.vcodec)=='string' then entry.audio=data.vcodec=='none' end
+        local image=data.thumbnail
+        if not request.art or not stream_url(image) or X.quitting then finish(entry);return end
+        if not retained() then finish(entry);return end
+        local dest=stream_art_path(X.hash(url))
+        local temp=dest..'.'..utils.getpid()..'.part'
+        local curl=package.config:sub(1,1)=='\\' and 'curl.exe' or 'curl'
+        mp.command_native_async({name='subprocess',playback_only=false,args={curl,'-fsSL','--max-time','12',
+            '--max-filesize','4194304','--proto','=http,https','--proto-redir','=http,https','-o',temp,'--',image}},function(success,result)
+            local info=success and result and result.status==0 and utils.file_info(temp)
+            if info and (info.size or 0)>0 and info.size<=4194304 and not X.quitting and retained() then
+                os.remove(dest)
+                entry.cached_art=os.rename(temp,dest) and true or nil
+                X.info_cache[dest]=nil
+                if entry.cached_art then X.cache_touch(dest,nil,nil,info.size) end
+            end
+            os.remove(temp)
+            finish(entry)
+        end)
+    end)
+end
+
+function X.online_display(url,fallback,request)
+    if not stream_url(url) then return fallback end
+    local entry=online_meta(url)
+    local title=type(entry.title)=='string' and entry.title or fallback
+    if not request then return title end
+    local art
+    local wants_art=prefs.thumbnails=='yes'
+    if wants_art then
+        local key=X.hash(url)
+        local file=stream_art_path(key)
+        local info=X.cached_info(file)
+        if info and (info.size or 0)>0 then
+            art={path=file,stream_art_key=key,preview_time=0,preview_shape=entry.audio and 'music-cover' or nil,silent_preview=true}
+            X.cache_touch(file,nil,nil,info.size)
+        end
+    end
+    local now=os.time()
+    local fetch_art=wants_art and not art and (entry.cached_art or now-(tonumber(entry.art_checked) or 0)>86400)
+    local fetch_title=not entry.title and now-(tonumber(entry.checked) or 0)>86400
+    if request and (fetch_art or fetch_title) and not online_pending[url] and #online_requests<24 then
+        online_pending[url]=true
+        online_requests[#online_requests+1]={url=url,art=fetch_art}
+        run_online_request()
+    end
+    return title,art
+end
+
 function X.online_check()
     if X.online.checking then return end;X.online.checking=true;X.online.status=label('確認中','Checking yt-dlp…');dirty=true
     local args=yt_candidates()
@@ -352,6 +495,7 @@ function X.online_load(p,append)
     local ok=mp.commandv('loadfile',p,append and 'append' or 'replace')
     if not ok then X.online_pending=nil;toast(label('URL を開けません','Could not open URL'));return false end
     online_record(p)
+    X.online_display(p,nil,true)
     if append then toast(label('再生一覧に追加しました','Added to queue')) end;return true
 end
 function X.online_prompt(append)
@@ -385,7 +529,21 @@ function X.draw_url_entry()
     txt(bx,by+bh+10,label('Ctrl+V: 貼付け  /  Enter: 決定  /  Esc: 戻る','Ctrl+V: paste  /  Enter: confirm  /  Esc: back'),10,C.mute,7,EN,{bx,by+bh,bx+bw,y+h-48},false,true)
     soft(x+8,y+h-43,w-16,{{'取消','Cancel',X.url_cancel},{'消去','Clear',function() if not X.inline_setting then X.url_focus() end;if X.settings_clear_text then X.settings_clear_text() end end},{e.append and '追加' or '再生',e.append and 'Add to queue' or 'Play',function() X.url_submit() end}})
 end
-function X.online_loaded() X.online_pending=nil end
+function X.online_loaded()
+    X.online_pending=nil
+    local url=(gp('path','') or ''):gsub('^ytdl://','')
+    if not stream_url(url) then return end
+    local urls=stream_art_keys();if not urls[url] then return end
+    local title=gp('media-title','')
+    local entry=online_meta(url)
+    if type(title)~='string' or title=='' or title==url then title=entry.title end
+    if title~=entry.title or X.audio_only~=entry.audio then
+        entry.title=title
+        entry.audio=X.audio_only
+        cache_online_meta(url,entry)
+    end
+    X.online_display(url,nil,true)
+end
 function X.online_failed(e)
     if not X.online_pending then return end;X.online_pending=nil
     X.online.last_error=tostring(e.error or 'Could not open URL');X.online.last_error=X.online.last_error:gsub('[\r\n]',' '):sub(1,240);X.invalidate()
@@ -398,7 +556,12 @@ end
 function X.online_formats()
     local a={};for _,f in ipairs(formats) do local n=f[1];a[#a+1]=row(n,label('次回の URL 再生に適用','Used for subsequent URL playback'),function() X.online.format=n;online_save();back() end,format_choice()[1]==n and 'SELECTED' or '') end;return a
 end
-function X.online_clear_rows() return {row('Cancel','',back),row('Clear URL history',label('メディアファイルは変更しません','Media files are not changed'),function() X.online.history={};online_save();back() end)} end
+function X.online_clear_rows() return {row('Cancel','',back),row('Clear URL history',label('メディアファイルは変更しません','Media files are not changed'),function()
+    local old=X.online.history
+    X.online.history={}
+    if not online_save() then X.online.history=old;return end
+    X.online_cleanup();back()
+end)} end
 
 function X.global_search_build(q)
     if prefs.language=='Português' then X.load_portuguese_help() end

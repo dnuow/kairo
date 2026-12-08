@@ -16,13 +16,21 @@ function X.palette_colors(name,original)
     end
     return colors
 end
+function X.theme_background() return valid(C.bg) and C.bg or '000000' end
+local applied_background
+function X.apply_theme_background()
+    local b=rgb(X.visualizer_uses_deep_background and valid(C.deep) and C.deep or X.theme_background())
+    local target='#'..b:sub(5,6)..b:sub(3,4)..b:sub(1,2)
+    if applied_background~=target and mp.set_property('background-color',target) then
+        applied_background=target
+    end
+end
 function X.palette_apply()
     local name=prefs.color_theme;local colors=X.palette_colors(name)
     if not prefs.palette_presets[name] and not X.builtin_palettes[name] and name~='Custom' then colors=X.color_defaults end
     for k,v in pairs(colors) do C[k]=v end
     color_cache={};X.clear_surface_cache();dirty=true
-    local b=rgb(C.bg)
-    mp.set_property('background-color','#'..b:sub(5,6)..b:sub(3,4)..b:sub(1,2))
+    X.apply_theme_background()
     if X.visualizer_owned and X.visualizer_apply then X.visualizer_apply() end
 end
 X.palette_apply()

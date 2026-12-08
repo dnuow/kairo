@@ -1207,3 +1207,7 @@ function X.rebuild_translation_caps()
     end
 end
 X.rebuild_translation_caps()
+
+for e,j in pairs({['Media options']='メディア操作',['Open containing folder']='保存先フォルダーを開く'}) do
+    X.translations[e]=j;X.translation_caps[e:upper()]={e,j}
+end

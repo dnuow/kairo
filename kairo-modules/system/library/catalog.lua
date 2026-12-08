@@ -17,6 +17,27 @@ function X.card_view()
     return prefs.library_layout=='Cards' and v~='manage' and v~='remove' and v~='root'
 end
 local audio_extensions={mp3=true,flac=true,wav=true,m4a=true,ogg=true,opus=true,aac=true,wma=true,aiff=true,alac=true}
+function X.queue_track_title(entry)
+    local filename=entry.filename or ''
+    local title=entry.title
+    local basename=X.basename(filename)
+    local ext=basename:lower():match('%.([^%.]+)$')
+    if filename:match('^%a[%w+.-]*://') or not audio_extensions[ext or ''] then
+        return type(title)=='string' and title~='' and title or basename
+    end
+    local stem=X.title(filename)
+    if type(title)=='string' and title:match('%S') and title~=filename and title~=basename and title~=stem then
+        return title
+    end
+    local key=X.key(absolute(filename))
+    local override=X.library.overrides[key]
+    local tags=X.library.media[key]
+    if override and type(override.title)=='string' and override.title:match('%S') then return override.title end
+    if tags and type(tags.title)=='string' and tags.title:match('%S') then return tags.title end
+    local stripped=stem:match('^%s*%d%d%s*[-._]+%s*(%S.*)$') or stem:match('^%s*0%d%s+(%S.*)$')
+    return stripped or stem
+end
+
 function X.media_kind(p,key)
     key=key or X.key(p)
     local o=X.library.overrides[key]
@@ -36,11 +57,42 @@ function X.metadata(p,key)
     if ds then season=season or tonumber(ds);if not ep then group=X.basename(X.dirname(dir)) end end
     return (o and o.series and o.series~='') and o.series or group,tonumber(o and o.episode) or ep,tonumber(o and o.season) or season or 1
 end
+function X.album_number(value)
+    if type(value)=='table' then value=value[1] end
+    if type(value)=='string' then
+        value=value:match('^%s*(%d+)%s*$') or value:match('^%s*(%d+)%s*/%s*%d+%s*$')
+    end
+    local number=tonumber(value)
+    return number and number>0 and number<math.huge and number==math.floor(number) and number or nil
+end
+
+local function disc_folder(folder)
+    folder=folder:lower()
+    return X.album_number(folder:match('^cd[%s._%-]*(%d+)$')
+        or folder:match('^disc[%s._%-]*(%d+)$') or folder:match('^disk[%s._%-]*(%d+)$'))
+end
+
+function X.album_sort_key(row)
+    row.album_filename=X.natural(X.basename(row.path))
+    row.album_path=X.natural(row.path)
+    return row
+end
+
+function X.album_track_less(a,b)
+    local ad,bd=a.disc or 1,b.disc or 1
+    if ad~=bd then return ad<bd end
+    local at,bt=a.track>0 and a.track or math.huge,b.track>0 and b.track or math.huge
+    if at~=bt then return at<bt end
+    if a.album_filename~=b.album_filename then return a.album_filename<b.album_filename end
+    if a.album_path~=b.album_path then return a.album_path<b.album_path end
+    return a.path<b.path
+end
+
 function X.tags(p,key)
     if not key then X.ensure_library();key=X.key(p) end
     local rec=X.records_by_key and X.records_by_key[key]
     if rec and X.records_rev==(X.index_rev or 0) then
-        return {title=rec.title,artist=rec.artist,album=rec.album,year=rec.year,track=rec.track}
+        return {title=rec.title,artist=rec.artist,album=rec.album,year=rec.year,track=rec.track,disc=rec.disc}
     end
     local m=X.library.media[key] or {}
     local o=X.library.overrides[key] or {}
@@ -49,7 +101,8 @@ function X.tags(p,key)
         artist=o.artist and o.artist~='' and o.artist or m.artist or 'Unknown artist',
         album=o.album and o.album~='' and o.album or m.album or X.basename(X.dirname(p)),
         year=o.year or m.year or '',
-        track=tonumber(o.track) or tonumber(m.track) or 0
+        track=X.album_number(o.track) or X.album_number(m.track) or 0,
+        disc=X.album_number(o.disc) or X.album_number(m.disc) or disc_folder(X.basename(X.dirname(p)))
     }
 end
 function X.remember_tags()
@@ -61,7 +114,7 @@ function X.remember_tags()
     if type(artist)=='table' then artist=table.concat(artist,', ') end
     local key=X.key(p)
     local cached=X.library.media[key] or {}
-    for k,v in pairs({title=tags.title,artist=artist,album=tags.album,year=tags.date or tags.year,track=tonumber(tostring(tags.track or ''):match('^%d+'))}) do if v and v~='' then cached[k]=v end end
+    for k,v in pairs({title=tags.title,artist=artist,album=tags.album,year=tags.date or tags.year,track=X.album_number(tags.track) or X.album_number(tags.tracknumber),disc=X.album_number(tags.disc) or X.album_number(tags.discnumber) or X.album_number(tags.partofset)}) do if v and v~='' then cached[k]=v end end
     if X.audio_file() then local has_art=false;for _,track in ipairs(mp.get_property_native('track-list') or {}) do if track.type=='video' and (track.image or track.albumart) then has_art=true end end;cached.has_art=has_art end
     X.library.media[key]=cached
     if not X.library.added[key] then X.library.added[key]=os.time() end
@@ -132,14 +185,26 @@ function X.index_records()
                 local artist=(o and o.artist and o.artist~='' and o.artist) or (m and m.artist and m.artist~='' and m.artist) or 'Unknown artist'
                 local album=(o and o.album and o.album~='' and o.album) or (m and m.album and m.album~='' and m.album) or (folder~='' and folder or 'Unknown album')
                 local year=(o and o.year) or (m and m.year) or ''
-                local track=tonumber(o and o.track) or tonumber(m and m.track) or 0
+                local track=X.album_number(o and o.track) or X.album_number(m and m.track) or 0
+                local folder_disc=kind=='Music' and disc_folder(folder) or nil
+                local disc=X.album_number(o and o.disc) or X.album_number(m and m.disc) or folder_disc
+                local album_dir=dir_key
+                if folder_disc then
+                    local parent=dir_key:match('^(.*)/[^/]+$')
+                    if parent and parent~='' then
+                        album_dir=parent
+                        if not ((o and o.album and o.album~='') or (m and m.album and m.album~='')) then
+                            album=X.basename(X.dirname(dir))
+                        end
+                    end
+                end
                 local album_norm=album:lower():gsub('^%s+',''):gsub('%s+$','')
-                local album_key=(dir_key~='' and dir_key or artist:lower())..'\n'..album_norm
+                local album_key=(album_dir~='' and album_dir or artist:lower())..'\n'..album_norm
                 local hay=(raw_title..' '..key..' '..series..' '..artist..' '..album):lower()
                 local rec={
                     path=p,norm=norm,key=key,dir=dir,dir_key=dir_key,
                     kind=kind,title=raw_title,series=series,ep=ep,season=season,
-                    artist=artist,album=album,album_key=album_key,year=year,track=track,
+                    artist=artist,album=album,album_key=album_key,year=year,track=track,disc=disc,
                     added=tonumber(added_map[key]) or 0,
                     hay=hay,sort_title=X.natural(raw_title)
                 }
@@ -169,7 +234,7 @@ local function record_to_row(rec,progress,fav,completed_pct,track_label)
         title=(fav and '★  ' or '')..rec.title,
         sub=kind=='Music' and (rec.artist..' / '..rec.album) or rec.dir,
         ep=rec.ep,season=rec.season,series=rec.series,kind=kind,
-        artist=rec.artist,album=rec.album,track=rec.track,year=rec.year,
+        artist=rec.artist,album=rec.album,album_key=rec.album_key,track=rec.track,disc=rec.disc,year=rec.year,
         progress=ratio,watched=watched,updated=tonumber(progress and progress.updated) or 0,added=rec.added,
         sort_key=rec.sort_title,
         thumb={path=p,duration=dur,library_preview=true},
@@ -257,7 +322,7 @@ function X.library_rows()
             if view=='movies' and kind~='Movies' then ok=false
             elseif (view=='music' or view=='artists' or view=='albums') and kind~='Music' then ok=false
             elseif view=='series' and (kind~='Series' or (b.group and b.group~=rec.series) or (b.season and b.season~=rec.season)) then ok=false
-            elseif view=='artists' and b.group and b.group~=rec.artist then ok=false
+            elseif view=='artists' and not b.album and b.group and b.group~=rec.artist then ok=false
             elseif b.album and rec.album_key~=b.album then ok=false
             elseif filter=='Video' and kind=='Music' then ok=false
             elseif filter=='Music' and kind~='Music' then ok=false
@@ -324,14 +389,28 @@ function X.library_rows()
         for i=1,#rows do if not rows[i].sort_key then rows[i].sort_key=X.natural(rows[i].title) end end
         local desc=sort=='Title Z-A'
         local cmp
-        if view=='added' then
+        if b.album then
+            local multi_disc=false
+            for _,row in ipairs(rows) do
+                X.album_sort_key(row)
+                if (row.disc or 1)>1 then multi_disc=true end
+            end
+            if multi_disc then
+                for _,row in ipairs(rows) do
+                    if row.track>0 and row.progress==0 and not row.watched then
+                        row.value=string.format('%02d.%02d',row.disc or 1,row.track)
+                    elseif row.track==0 and row.disc and row.progress==0 and not row.watched then
+                        row.value=X.language_text('ディスク','Disc')..' '..row.disc
+                    end
+                end
+            end
+            cmp=X.album_track_less
+        elseif view=='added' then
             cmp=function(a,c) local aa,ca=a.added or 0,c.added or 0;if aa~=ca then return aa>ca end;local na,nc=a.sort_key,c.sort_key;if na==nc then return (a.path or a.sub or '')<(c.path or c.sub or '') end;return desc and na>nc or not desc and na<nc end
         elseif sort=='Progress' then
             cmp=function(a,c) local ap,cp=a.progress or 0,c.progress or 0;if ap~=cp then return ap>cp end;local na,nc=a.sort_key,c.sort_key;if na==nc then return (a.path or a.sub or '')<(c.path or c.sub or '') end;return desc and na>nc or not desc and na<nc end
         elseif sort=='Recently watched' or view=='progress' then
             cmp=function(a,c) local au,cu=a.updated or 0,c.updated or 0;if au~=cu then return au>cu end;local na,nc=a.sort_key,c.sort_key;if na==nc then return (a.path or a.sub or '')<(c.path or c.sub or '') end;return desc and na>nc or not desc and na<nc end
-        elseif b.album then
-            cmp=function(a,c) local at,ct=a.track or 0,c.track or 0;if at~=ct then return at<ct end;local na,nc=a.sort_key,c.sort_key;if na==nc then return (a.path or a.sub or '')<(c.path or c.sub or '') end;return desc and na>nc or not desc and na<nc end
         elseif sort=='Episode' or b.season then
             cmp=function(a,c) local ae,ce=a.ep or 0,c.ep or 0;if ae~=ce then return ae<ce end;local na,nc=a.sort_key,c.sort_key;if na==nc then return (a.path or a.sub or '')<(c.path or c.sub or '') end;return desc and na>nc or not desc and na<nc end
         elseif desc then

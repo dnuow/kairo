@@ -13,6 +13,18 @@ end
 function X.reveal_in_folder(p)
     X.open_folder(p,true)
 end
+function X.library_album_for_track(p)
+    local records=X.index_records()
+    local record=X.records_by_key[X.key(p)]
+    if not record or record.kind~='Music' then return nil end
+    local members={}
+    for _,candidate in ipairs(records) do
+        if candidate.kind=='Music' and candidate.album_key==record.album_key then
+            members[#members+1]=candidate.path
+        end
+    end
+    return {title=record.album,art_key='album:'..record.album_key,members=members}
+end
 function X.context_rows(popup_mode)
     local r=X.context;if not r then return {} end
     local rows={}
@@ -24,20 +36,12 @@ function X.context_rows(popup_mode)
         action('Play',r.path,function() X.play(r.path) end)
         action('Add to queue','Append without replacing the current playlist',function() mp.commandv('loadfile',r.path,'append');toast('Added to queue') end)
         if X.media_kind(r.path)=='Music' and r.artist and r.album then
-            action('Play album',r.artist..' / '..r.album,function()
-                local members={}
-                for _,rec in ipairs(X.index_records()) do
-                    if rec.kind=='Music' and rec.artist==r.artist and rec.album==r.album then members[#members+1]=rec.path end
-                end
-                if #members>0 then X.collection_queue({art_key='album:'..r.artist..'\n'..r.album,members=members},true) else X.play(r.path) end
-            end)
-            action('Queue album',r.artist..' / '..r.album,function()
-                local members={}
-                for _,rec in ipairs(X.index_records()) do
-                    if rec.kind=='Music' and rec.artist==r.artist and rec.album==r.album then members[#members+1]=rec.path end
-                end
-                if #members>0 then X.collection_queue({art_key='album:'..r.artist..'\n'..r.album,members=members},false) end
-            end)
+            local function queue_album(play)
+                local album=X.library_album_for_track(r.path)
+                X.collection_queue(album or {art_key='album:'..r.album,members={r.path}},play)
+            end
+            action('Play album',r.artist..' / '..r.album,function() queue_album(true) end)
+            action('Queue album',r.artist..' / '..r.album,function() queue_album(false) end)
         end
         action('Favorite','Toggle favorite status',function() X.favorite(r.path) end,X.library.favorites[X.key(r.path)] and 'ON' or 'OFF')
         action('Mark watched','Store completion without changing the media file',function()
@@ -89,16 +93,19 @@ function X.organization_rows()
 end
 function X.collection_queue(row,play)
     local members={}
+    local album=row.art_key and row.art_key:match('^album:')
     for _,p in ipairs(row.members or {}) do
         local tags=X.tags(p)
-        local _,episode,season=X.metadata(p)
-        members[#members+1]={path=p,track=tags.track or 0,season=season or 0,episode=episode or 0,key=X.natural(tags.title)}
+        if album then
+            members[#members+1]=X.album_sort_key({path=p,track=tags.track,disc=tags.disc})
+        else
+            local _,episode,season=X.metadata(p)
+            members[#members+1]={path=p,season=season or 0,episode=episode or 0,key=X.natural(tags.title)}
+        end
     end
-    local album=row.art_key and row.art_key:match('^album:')
-    table.sort(members,function(a,b)
-        if album and a.track~=b.track then return a.track<b.track end
-        if not album and a.season~=b.season then return a.season<b.season end
-        if not album and a.episode~=b.episode then return a.episode<b.episode end
+    table.sort(members,album and X.album_track_less or function(a,b)
+        if a.season~=b.season then return a.season<b.season end
+        if a.episode~=b.episode then return a.episode<b.episode end
         if a.key~=b.key then return a.key<b.key end
         return a.path<b.path
     end)

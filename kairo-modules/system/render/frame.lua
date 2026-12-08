@@ -2,7 +2,6 @@ local clean_recycled=false
 local mode_switches=0
 local last_overlay_mode=nil
 local pending_old_overlays={}
-local last_hw_bg=nil
 local function flush_old_overlays()
     for i=#pending_old_overlays,1,-1 do
         local ov=pending_old_overlays[i]
@@ -26,15 +25,6 @@ local function swap_osd_overlay_seamless(payload)
     mode_switches=0
     pending_old_overlays[#pending_old_overlays+1]=prev_ov
     mp.add_timeout(.05,flush_old_overlays)
-end
-local function sync_theme_bg()
-    local b=rgb(C.bg)
-    local target=b:sub(5,6)..b:sub(3,4)..b:sub(1,2)
-    if last_hw_bg~=target then
-        last_hw_bg=target
-        mp.set_property('background-color','#'..target)
-        last_payload=nil
-    end
 end
 local function scene_shift(line,d)
     return line:gsub('\\pos%((%-?%d+),(%-?%d+)%)',function(x,y) return '\\pos('..x..','..(tonumber(y)+d)..')' end):gsub('\\clip%((%-?%d+),(%-?%d+),(%-?%d+),(%-?%d+)%)',function(x,y,r,b) return '\\clip('..x..','..(tonumber(y)+d)..','..r..','..(tonumber(b)+d)..')' end)
@@ -85,8 +75,8 @@ render=function(now,sw,sh)
     local resizing=(X.fs_pending~=nil) or (X.resize_until~=nil and now<X.resize_until)
     if X.resize_until and now>=X.resize_until then X.resize_until=nil;X.resize_w,X.resize_h=nil,nil end
     local is_idle=idle()
-    sync_theme_bg()
     layers={};hits={};X.scrollbars={};X.thumbs={};X.icons={};active_animation=false;X.anim_seen={}
+    if is_idle and mode~='clean' then rect(0,0,W,H,X.theme_background(),nil,true) end
     local ms=X.motion_ms();local t=ms<=0 and 1 or clamp((now-opened)/(ms/1000),0,1);local ease=prefs.motion_style=='Classic' and t or 1-(1-t)^4
     shift=(mode=='clean' or mode=='panel' or mode=='music') and 0 or math.floor((1-ease)*math.min(6,math.max(0,(H-420)/10))+.5)
     if mode=='equalizer' then X.draw_equalizer() elseif mode=='profiles' then X.draw_profiles() elseif mode=='music' then X.draw_music() elseif mode=='home' then draw_home() elseif mode=='settings' or mode=='setting-search' then draw_settings() elseif mode=='palette-color' then X.draw_palette_color() elseif mode=='font-preview' then X.draw_font_preview() elseif mode=='text-entry' then X.draw_text_entry() elseif mode=='setting-info' then X.draw_setting_info() elseif mode=='update-confirm' then X.draw_update_confirm() elseif list_names[mode] then draw_list() elseif mode=='confirm' then draw_confirm() elseif mode=='panel' then draw_panel() end
@@ -136,7 +126,7 @@ render=function(now,sw,sh)
     local cover_audio=not is_idle and (X.audio_only and mode~='music' and not (mode=='clean' and X.music_visualizer_full))
     if cover_audio then
         layers={}
-        rect(0,0,W,H,C.bg,nil,true)
+        rect(0,0,W,H,X.theme_background(),nil,true)
         payload=body_payload~='' and (layers[1]..'\n'..body_payload) or layers[1]
     end
     local actual_w,actual_h=mp.get_osd_size()

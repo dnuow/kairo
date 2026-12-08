@@ -11,7 +11,7 @@ function X.scan_finish(message,problem)
     X.bump_index();X.invalidate();toast(message)
 end
 
-function X.scan_tags(files,cap,summary)
+function X.scan_tags(files,cap,summary,upgrade_album_order)
     if prefs.library_read_tags=='no' then return false end
     local paths={}
     local media_table=X.library.media or {}
@@ -20,7 +20,7 @@ function X.scan_tags(files,cap,summary)
         if type(p)=='string' and audio_exts[p:lower():match('%.([^%.\\/]+)$') or ''] then
             local key=X.key(p)
             local cached=media_table[key]
-            if not (cached and (cached.fingerprint or cached.fast_sig)) then
+            if not (cached and cached.album_order_read and (cached.fingerprint or cached.fast_sig)) then
                 paths[#paths+1]=p
                 if #paths>=cap then break end
             end
@@ -35,7 +35,10 @@ function X.scan_tags(files,cap,summary)
     local function run_batch()
         if cursor>#paths then
             X.cover_cache={};X.thumb_paths={}
-            if not failed then X.library.tag_repair_pending=nil end
+            if not failed then
+                X.library.tag_repair_pending=nil
+                if upgrade_album_order then X.library.album_order_revision=1 end
+            end
             local saved_ok=X.save_library()
             X.scan_finish(not saved_ok and 'Library index could not be saved' or failed and 'Some music tags could not be read' or summary,failed and 'Music tag scan incomplete' or nil)
             return
@@ -61,32 +64,42 @@ try {
     $shell=New-Object -ComObject Shell.Application
     $folders=@{}
     $probe=Get-Command ffprobe.exe -ErrorAction SilentlyContinue
-    $reader=if($probe){'ffprobe-v3'}else{'windows-v2'}
+    $reader=if($probe){'ffprobe-v4'}else{'windows-v3'}
     foreach($file in $items){
         try {
             $info=Get-Item -LiteralPath $file -ErrorAction Stop
             $signature=([string]$info.Length)+':'+([string]$info.LastWriteTimeUtc.Ticks)+':'+$reader
             $dir=[IO.Path]::GetDirectoryName($file)
             if(-not $folders.ContainsKey($dir)){$folders[$dir]=$shell.NameSpace($dir)}
-            $folder=$folders[$dir];if(-not $folder){continue}
-            $item=$folder.ParseName([IO.Path]::GetFileName($file));if(-not $item){continue}
-            $artist=$item.ExtendedProperty('System.Music.Artist')
-            if($artist -is [Array]){$artist=$artist -join ', '}
-            $tTitle=[string]$item.ExtendedProperty('System.Title')
-            $tArtist=[string]$artist
-            $tAlbum=[string]$item.ExtendedProperty('System.Music.AlbumTitle')
-            $tags[$file]=@{title=$tTitle;artist=$tArtist;album=$tAlbum;year=[string]$item.ExtendedProperty('System.Media.Year');track=[int]$item.ExtendedProperty('System.Music.TrackNumber')}
-            if($probe -and ([string]::IsNullOrWhiteSpace($tTitle) -and [string]::IsNullOrWhiteSpace($tArtist))){
+            $folder=$folders[$dir]
+            $item=if($folder){$folder.ParseName([IO.Path]::GetFileName($file))}else{$null}
+            $tag=@{album_order_read=$true;track='0';disc='0'}
+            if($item){
+                $artist=$item.ExtendedProperty('System.Music.Artist')
+                if($artist -is [Array]){$artist=$artist -join ', '}
+                $tag.title=[string]$item.ExtendedProperty('System.Title')
+                $tag.artist=[string]$artist
+                $tag.album=[string]$item.ExtendedProperty('System.Music.AlbumTitle')
+                $tag.year=[string]$item.ExtendedProperty('System.Media.Year')
+                $track=$item.ExtendedProperty('System.Music.TrackNumber')
+                $disc=$item.ExtendedProperty('System.Music.PartOfSet')
+                if($track){$tag.track=[string]$track}
+                if($disc){$tag.disc=[string]$disc}
+            }
+            if($probe -and ($tag.track -eq '0' -or $tag.disc -eq '0' -or (!$tag.title -and !$tag.artist))){
                 try {
                     $json=& $probe.Source -v quiet -show_entries 'format_tags:stream=codec_type:stream_disposition=attached_pic' -of json -- $file
-                    $details=$json | ConvertFrom-Json
-                    $native=$details.format.tags
-                    $tags[$file]['has_art']=(@($details.streams | Where-Object {$_.codec_type -eq 'video' -and $_.disposition.attached_pic -eq 1}).Count -gt 0)
-                    foreach($entry in @(@('title','title'),@('artist','artist'),@('album','album'),@('date','year'),@('track','track'))){
-                        $value=$native.($entry[0]);if($value){if($entry[1] -eq 'track'){$value=[int](([string]$value -split '/')[0])};$k=$entry[1];$tags[$file][$k]=$value}
+                    if($LASTEXITCODE -eq 0){
+                        $details=$json | ConvertFrom-Json
+                        $native=$details.format.tags
+                        $tag.has_art=(@($details.streams | Where-Object {$_.codec_type -eq 'video' -and $_.disposition.attached_pic -eq 1}).Count -gt 0)
+                        foreach($entry in @(@('title','title'),@('artist','artist'),@('album','album'),@('date','year'),@('track','track'),@('tracknumber','track'),@('disc','disc'),@('discnumber','disc'),@('partofset','disc'))){
+                            $value=$native.($entry[0]);if($value){$key=$entry[1];$tag[$key]=[string]$value}
+                        }
                     }
                 } catch {}
             }
+            $tags[$file]=$tag
             $tags[$file]['fingerprint']=$signature
         } catch {}
     }
@@ -110,7 +123,7 @@ ConvertTo-Json -InputObject @{media=$tags} -Depth 6 -Compress
             end
             X.scan_tag_done=stop_i
             if batch_idx%4==0 then X.save_library() end
-            X.invalidate()
+            X.bump_index();X.invalidate()
             mp.add_timeout(.01,run_batch)
         end)
     end

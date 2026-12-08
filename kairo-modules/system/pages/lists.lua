@@ -73,7 +73,7 @@ function X.history_remove(item)
         if history[idx]==item or (item.path and history[idx].path==item.path) then
             table.remove(history,idx)
             if current==item then current=nil end
-            save_history()
+            if save_history() and item.path and item.path:match('^https?://') then X.online_cleanup() end
             sel=clamp(sel,1,math.max(1,#history))
             if #history==0 then X.history_remove_mode=nil end
             toast(X.language_text('履歴から削除しました','Removed from history'))
@@ -111,6 +111,7 @@ function get_list()
     elseif mode=='palette-presets' then return X.palette_manage_rows()
     elseif mode=='palette-delete' then return X.palette_delete_rows()
     elseif mode=='import-confirm' then return X.import_rows()
+    elseif mode=='music-media-options' then return X.music_option_rows or {}
     elseif mode=='music-details' then return X.music_details_rows()
     elseif mode=='profiles' then return X.profile_rows()
     elseif mode=='shaders' then return X.shader_rows()
@@ -124,7 +125,7 @@ function get_list()
     elseif mode=='subtitle-tools' or mode=='secondary-tools' then return X.subtitle_rows(mode=='secondary-tools',true)
     elseif mode=='subtitles' or mode=='secondary' then return X.subtitle_rows(mode=='secondary')
     elseif mode=='history' then for _,v in ipairs(history) do if X.match((v.title or '')..' '..v.path) then a[#a+1]={title=v.title or v.path,sub=(v.web or v.path:match('^https?://')) and (X.language_text('ウェブ','Web')..'  /  '..(v.date or '')) or (v.date or ''),value=clock(v.pos)..' / '..clock(v.duration),progress=clamp((tonumber(v.pos) or 0)/math.max(1,tonumber(v.duration) or 0),0,1),thumb=not (v.web or v.path:match('^https?://')) and v or nil,history_item=v,fn=function() recent(v) end} end end
-    elseif mode=='playlist' then for i,v in ipairs(mp.get_property_native('playlist') or {}) do if X.match((v.title or '')..' '..(v.filename or '')) then local n=i-1; a[#a+1]={title=v.title or v.filename,sub=v.current and X.language_text('再生中','Now playing') or '',value=string.format('%02d',i),playlist_index=n,fn=function() mp.set_property_number('playlist-pos',n); close_ui() end} end end
+    elseif mode=='playlist' then for i,v in ipairs(mp.get_property_native('playlist') or {}) do local title=X.queue_track_title(v);if X.match(title..' '..(v.filename or '')) then local n=i-1; a[#a+1]={title=title,sub=v.current and X.language_text('再生中','Now playing') or '',value=string.format('%02d',i),playlist_index=n,fn=function() mp.set_property_number('playlist-pos',n); close_ui() end} end end
     elseif mode=='chapters' then for i,v in ipairs(mp.get_property_native('chapter-list') or {}) do local n=i-1; a[#a+1]={title=v.title or X.language_text('チャプター '..i,'Chapter '..i),sub='',value=clock(v.time),chapter_index=n,raw_title=true,fn=function() mp.set_property_number('chapter',n);if not X.return_to_playback_panel() then close_ui() end end} end
     elseif mode=='devices' then for _,v in ipairs(mp.get_property_native('audio-device-list') or {}) do local n=v.name; a[#a+1]={title=X.ui_text(v.description or n),sub=n,value=gp('audio-device')==n and 'SELECTED' or '',fn=function() if setopt('audio-device',n) then stored['audio-device']=n;save_prefs() end;dirty=true end} end end
     return a
@@ -134,6 +135,7 @@ if stored['audio-device'] then setopt('audio-device',stored['audio-device']) end
 list_names={['saved-delete']={'削除','DELETE PLAYLIST'},['saved-playlists']={'プレイリスト','PLAYLISTS'},['playlist-picker']={'追加先','ADD TO PLAYLIST'},['saved-tracks']={'曲一覧','PLAYLIST TRACKS'},['saved-options']={'プレイリスト設定','PLAYLIST OPTIONS'},['saved-track-actions']={'楽曲操作','TRACK ACTIONS'},['category-reset']={'カテゴリ初期化','RESET CATEGORY'},['font-presets']={'書体組合せ','TYPOGRAPHY PRESETS'},['palette-color']={'色の編集','EDIT COLOR'},['setting-search']={'設定検索','SETTINGS SEARCH'},['setting-info']={'設定情報','SETTING INFORMATION'},['setting-values']={'値の選択','SELECT VALUE'},['library-actions']={'操作','MEDIA ACTIONS'},['metadata-edit']={'整理','EDIT ORGANIZATION'},cleanup={'索引整理','CLEAN INDEX'},cache={'キャッシュ','PREVIEW CACHE'},palette={'色の編集','CUSTOM PALETTE'},['import-confirm']={'設定読込','CONFIRM IMPORT'},['music-details']={'楽曲情報','MUSIC DETAILS'},profiles={'映像プロファイル','VIDEO PROFILES'},shaders={'シェーダー','SHADER MANAGER'},library={'ライブラリ','MEDIA LIBRARY'},series={'シリーズ','EPISODES'},folders={'フォルダ','LIBRARY FOLDERS'},history={'最近の再生','RECENT MEDIA'},playlist={'再生一覧','PLAYLIST'},chapters={'チャプター','CHAPTERS'},audio={'音声トラック','AUDIO TRACKS'},subtitles={'字幕トラック','SUBTITLE TRACKS'},secondary={'第二字幕','SECONDARY SUBTITLES'},devices={'出力機器','AUDIO DEVICES'}}
 list_names['subtitle-tools']={'字幕設定','SUBTITLE TOOLS'}
 list_names['secondary-tools']={'第二字幕設定','SECONDARY SUBTITLE TOOLS'}
+list_names['music-media-options']={'メディア操作','MEDIA OPTIONS'}
 list_names['music-visualizer']={'ビジュアライザー','VISUALIZER'}
 list_names['bookmarks']={'ブックマーク','BOOKMARKS'};list_names['bookmark-actions']={'操作','BOOKMARK ACTIONS'};list_names['bookmark-delete']={'削除','DELETE BOOKMARK'};list_names['keybind-conflict']={'競合','KEYBIND CONFLICT'}
 list_names['palette-presets']={'配色プリセット','COLOR PRESETS'};list_names['palette-delete']={'削除','DELETE PRESET'}
@@ -220,7 +222,7 @@ function X.draw_browser()
                 for _,item in ipairs(data) do
                     if item.path then paths[#paths+1]=item.path end
                 end
-                X.collection_queue({members=paths},play)
+                X.collection_queue({art_key=b.album and 'album:'..b.album or nil,members=paths},play)
             end
             local qw,pw=74,66
             local qx=dens_x-8-qw;local px=qx-4-pw;local py=y+80
@@ -253,8 +255,8 @@ function X.draw_browser()
         txt(dens_x+38,y+90,dens_label..'  ▾',10,C.jade,5,NUM,{dens_x+2,y+80,dens_x+74,y+101})
         hit('density',dens_x,y+80,76,21,X.cycle_library_density)
         rect(rx+rw-148,y+80,148,21,hover_id=='sort' and C.chrome or C.deep);rect(rx+rw-148,y+100,148,1,C.line)
-        txt(rx+rw-10,y+90,X.ui_text(prefs.library_sort)..'  ▾',10,C.jade,6,EN,{rx+rw-144,y+80,rx+rw-6,y+101})
-        hit('sort',rx+rw-148,y+80,148,21,X.sort)
+        txt(rx+rw-10,y+90,b.album and X.language_text('ディスク・曲順','Disc / track') or X.ui_text(prefs.library_sort)..'  ▾',10,C.jade,6,EN,{rx+rw-144,y+80,rx+rw-6,y+101})
+        if not b.album then hit('sort',rx+rw-148,y+80,148,21,X.sort) end
     end
 
     sel=clamp(sel,1,math.max(1,#data));X.priority_path=data[sel] and (data[sel].path or data[sel].source)
@@ -433,7 +435,7 @@ function draw_list()
     local wide=(saved or mode=='global-search' or mode=='history' or mode=='favorites' or mode=='bookmarks')
     local w,h=math.min(saved and 900 or (wide and 860 or 780),W-24),X.adaptive_height(wide and 486 or 458,680)
     local search_view=mode=='setting-search'
-    local item_actions=mode=='library-actions' or mode=='browser-file-actions' or mode=='favorite-actions'
+    local item_actions=mode=='music-media-options' or mode=='library-actions' or mode=='browser-file-actions' or mode=='favorite-actions'
     local appearance=mode=='font-presets' or mode=='palette' or mode=='palette-presets'
     local playlist_actions=mode=='saved-track-actions' or mode=='saved-delete'
     local details=mode=='music-details'
@@ -447,6 +449,7 @@ function draw_list()
     elseif tracks then h=math.min(h,190+math.max(1,math.min(#data,6))*39) end
     local count=(details or mode=='setting-search') and X.list_capacity() or 6
     if search_view then h=math.min(h,156+math.max(1,math.min(#data,count))*34) end
+    if mode=='music-media-options' then w=math.min(w,480) end
     if item_actions or playlist_actions then h=math.min(h,155+math.max(1,math.min(#data,count))*46) end
     if details then
         w=math.min(w,610)
@@ -483,11 +486,11 @@ function draw_list()
     end
     if item_actions then
         local target=mode=='library-actions' and X.context or nil
-        local name=target and (target.title or target.path) or (mode=='browser-file-actions' and X.browser_file or X.favorite_selected)
+        local name=mode=='music-media-options' and X.music_option_title or target and (target.title or target.path) or (mode=='browser-file-actions' and X.browser_file or X.favorite_selected)
         top=81
         X.deck_heading(x+12,y+53,w-24,'対象','SELECTED MEDIA')
         if name then
-            txt(x+w-25,y+65,X.basename(name),11,C.pearl,6,'KAIRO_MEDIA_EN',{x+w*.3,y+53,x+w-20,y+78},false,true)
+            txt(x+w-25,y+65,mode=='music-media-options' and name or X.basename(name),11,C.pearl,6,'KAIRO_MEDIA_EN',{x+w*.3,y+53,x+w-20,y+78},false,true)
         end
     end
     if saved then

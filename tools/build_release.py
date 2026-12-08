@@ -175,7 +175,7 @@ images and duplicate starts, and makes Off cancel the pass immediately.
 Preview generation now uses the original unrestricted input scan and two decoder threads, with no artificial read-rate or media-time cap. Existing frame selection, cancellation, bounded output and cleanup fixes remain. Cached previews are immediate. The earlier local buffering may return; no native Windows performance test was performed.
 There are no per-hover decoder processes and no increase to your playback
 buffer settings. FFmpeg must be configured or on PATH for timeline sheets;
-the Full installation includes it. See DETAILS.md for the exact tradeoffs.
+the Full installation includes it.
 
 ## Restoring the previous application
 
@@ -187,8 +187,7 @@ and/or `system`, whichever that backup contains, to their original names under
 backed-up `kairo-runtime.json` if one is present. Do not combine a new loader
 with old modules. Your settings and media do not need to be moved.
 
-See `CHANGES.md` for release notes and `DETAILS.md` for the full change list,
-resource implications, and verification limits.
+See `CHANGES.md` for the release notes.
 `APP-MANIFEST.sha256` records the included file hashes. No setup EXE or
 administrator access is required by this update.
 """.encode("utf-8")
@@ -280,7 +279,6 @@ def main() -> None:
         "LICENSE": read_file("LICENSE"),
         "README-PC.md": pc_instructions(version),
         "CHANGES.md": read_file(f"docs/releases/{version}.md"),
-        "DETAILS.md": read_file(f"docs/MAINTENANCE-{version}.md"),
     })
     pc["APP-MANIFEST.sha256"] = manifest(pc)
     pc_data = make_zip(pc, epoch)

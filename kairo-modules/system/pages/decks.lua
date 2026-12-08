@@ -38,12 +38,14 @@ local function online_host(u)
 end
 local function online_recent_items()
     local out,seen={},{}
+    local played_titles={}
+    for _,item in ipairs(history or {}) do if item.web and item.title~=item.path then played_titles[item.path]=item.title end end
     local function push(url,title)
         if type(url)~='string' or not url:match('^https?://') then return end
-        local k=url:lower()
+        local k=url
         if seen[k] then return end
         seen[k]=true
-        out[#out+1]={url=url,title=(type(title)=='string' and title~='' and title) or online_host(url),tag=online_source_tag(url)}
+        out[#out+1]={url=url,title=(type(title)=='string' and title~='' and title) or played_titles[url] or online_host(url),tag=online_source_tag(url)}
     end
     for _,v in ipairs((X.online and X.online.history) or {}) do
         if type(v)=='table' then push(v.url,v.title) elseif type(v)=='string' then push(v,nil) end
@@ -196,12 +198,25 @@ function X.draw_online_deck()
             local sel_here=input_mode=='keyboard' and sel==idx
             local a=tween('online-item-'..idx,(hot or sel_here) and 1 or 0)
             local fg,subfg=X.key_face(x+18,ry,w-36,ch,a*.85)
-            local tag_w=math.max(58,#it.tag*7+14)
-            rect(x+26,ry+math.floor((ch-20)/2),tag_w,20,C.deep)
-            rect(x+26,ry+math.floor((ch-20)/2),tag_w,1,C.line)
-            txt(x+26+tag_w/2,ry+ch/2,it.tag,8,C.jade,5,NUM,nil,true,true)
-            local tx=x+34+tag_w
-            txt(tx,ry+7,it.title,12,fg,7,'KAIRO_MEDIA_EN',{tx,ry+2,x+w-108,ry+23},false,true)
+            local title,art=X.online_display(it.url,it.title,true)
+            local ix=x+26
+            local tx
+            if art then
+                local th=ch-8
+                local tw=art.preview_shape=='music-cover' and th or math.floor(th*16/9)
+                local ty=ry+4
+                rect(ix,ty,tw,th,C.black)
+                X.thumb(art,ix,ty,tw,th)
+                tx=ix+tw+10
+            else
+                local tag_w=math.max(58,#it.tag*7+14)
+                local ty=ry+math.floor((ch-20)/2)
+                rect(ix,ty,tag_w,20,C.deep)
+                rect(ix,ty,tag_w,1,C.line)
+                txt(ix+tag_w/2,ry+ch/2,it.tag,8,C.jade,5,NUM,nil,true,true)
+                tx=ix+tag_w+8
+            end
+            txt(tx,ry+7,title,12,fg,7,'KAIRO_MEDIA_EN',{tx,ry+2,x+w-108,ry+23},false,true)
             txt(tx,ry+24,it.url,9,subfg,7,NUM,{tx,ry+21,x+w-108,ry+ch-2},false,true)
             local qbx=x+w-88;local qby=ry+math.floor((ch-22)/2)
             local qhot=hover_id=='online-item-q-'..idx
@@ -227,7 +242,7 @@ function X.draw_playlist_deck()
     local x,y=frame(w,h,'キュー','QUEUE')
     local cur_pos=(mp.get_property_number('playlist-pos',-1) or -1)+1
     local cur_title=''
-    for _,item in ipairs(pl) do if item.current then cur_title=item.title or X.title(item.filename or '') end end
+    for _,item in ipairs(pl) do if item.current then cur_title=X.queue_track_title(item) end end
     local hero_x,hero_y,hero_w=x+12,y+52,w-24
     bevel(hero_x,hero_y,hero_w,49,mix(C.panel,C.chrome,.35),C.deep,1)
     local status=cur_title~='' and X.language_text('再生中','Now playing') or X.language_text('キュー','Queue')
@@ -550,7 +565,7 @@ function X.draw_history_deck()
         local is_web=it.web or tostring(it.path or ''):match('^https?://')~=nil
         local kind=is_web and 'Online' or ((X.media_kind and X.media_kind(it.path)=='Music') and 'Music' or 'Videos')
         counts.All=counts.All+1;counts[kind]=counts[kind]+1
-        local title=it.title or it.path
+        local title=is_web and X.online_display(it.path,it.title or online_host(it.path),false) or (it.title or it.path)
         local hay=(tostring(title)..' '..tostring(it.path or '')):lower()
         if (X.recent_filter=='All' or X.recent_filter==kind) and (q=='' or hay:find(q,1,true)) then
             filtered[#filtered+1]={item=it,kind=kind,is_web=is_web,title=title,progress=clamp((tonumber(it.pos) or 0)/math.max(1,tonumber(it.duration) or 0),0,1)}
@@ -606,11 +621,13 @@ function X.draw_history_deck()
         local fg,subfg=X.key_face(x+12,by,w-24,ch,a)
         if not rm_on and (hot or sel_here) then rect(x+12,by,2,ch,C.jade) end
         local ix=x+22
-        if not entry.is_web and prefs.thumbnails=='yes' then
-            local is_sq=entry.kind=='Music'
+        local title,art=entry.title,nil
+        if entry.is_web then title,art=X.online_display(it.path,title,true) end
+        if (not entry.is_web or art) and prefs.thumbnails=='yes' then
+            local is_sq=entry.kind=='Music' or (art and art.preview_shape=='music-cover')
             local th=math.min(44,ch-8);local tw=math.floor(th*(is_sq and 1 or 16/9))
             local ty=by+math.floor((ch-th)/2)
-            local titem=is_sq and {path=it.path,duration=it.duration,preview_shape='music-cover'} or it
+            local titem=art or (is_sq and {path=it.path,duration=it.duration,preview_shape='music-cover'} or it)
             rect(ix-1,ty-1,tw+2,th+2,C.line)
             rect(ix,ty,tw,th,C.black)
             X.thumb(titem,ix,ty,tw,th,is_sq and 'music-cover' or nil)
@@ -622,7 +639,7 @@ function X.draw_history_deck()
             ix=ix+bw_tag+12
         end
         local right_pad=rm_on and 210 or 168
-        txt(ix,by+7,entry.title,13,fg,7,'KAIRO_MEDIA_EN',{ix,by+2,x+w-right_pad,by+26},sel_here and not rm_on,true)
+        txt(ix,by+7,title,13,fg,7,'KAIRO_MEDIA_EN',{ix,by+2,x+w-right_pad,by+26},sel_here and not rm_on,true)
         local kind_lbl=entry.kind=='Online' and X.language_text('ウェブ','WEB') or (entry.kind=='Music' and X.language_text('音楽','AUDIO') or X.language_text('動画','VIDEO'))
         local sub_txt=kind_lbl..'   ·   '..(entry.is_web and online_host(it.path) or X.basename(X.dirname(it.path)))
         txt(ix,by+27,sub_txt,9,subfg,7,EN,{ix,by+24,x+w-right_pad,by+ch-4},false,true)
