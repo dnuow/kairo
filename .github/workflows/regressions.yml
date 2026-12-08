@@ -14,15 +14,24 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y mpv ffmpeg lua5.4
       - if: runner.os == 'Windows'
-        run: choco install mpvio ffmpeg lua -y --no-progress
+        shell: pwsh
+        run: |
+          choco install mpvio ffmpeg -y --no-progress
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Join-Path $env:ChocolateyInstall 'lib/mpvio.install/tools' >> $env:GITHUB_PATH
+          python -m pip install lupa==2.8
       - name: Verify prerequisites and run player regressions
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach ($tool in 'mpv','ffmpeg','ffprobe','lua') { Get-Command $tool }
+          foreach ($tool in 'mpv','ffmpeg','ffprobe') { Get-Command $tool }
           python -m unittest discover -s tests -v
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           foreach ($test in Get-ChildItem tests/test_*.lua) {
-            lua $test.FullName
+            if ($IsWindows) {
+              python -c "from lupa.lua54 import LuaRuntime; import sys; LuaRuntime().execute('dofile(...)', sys.argv[1])" $test.FullName
+            } else {
+              lua5.4 $test.FullName
+            }
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }

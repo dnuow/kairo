@@ -146,7 +146,7 @@ function Invoke-KairoUpdate([string]$Payload, [string]$TarArchive, [string]$Conf
             $archiveCopy = Join-Path $stage 'update.tar.gz'
             [IO.File]::Copy([IO.Path]::GetFullPath($TarArchive), $archiveCopy, $false)
             # Windows tar accepts these native paths even when an MSYS tar is earlier on PATH.
-            $tar = Join-Path ([Environment]::SystemDirectory) 'tar.exe'
+            $tar = if ([Environment]::SystemDirectory) { Join-Path ([Environment]::SystemDirectory) 'tar.exe' }
             if (-not [IO.File]::Exists($tar)) {
                 $tar = (Get-Command 'tar' -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
             }
