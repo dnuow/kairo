@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-MPV = shutil.which("mpv.com") or shutil.which("mpv")
+MPV = shutil.which("mpv.exe") or shutil.which("mpv")
 HARNESS = """
 utils=require('mp.utils')
 local real_mp=mp
@@ -56,8 +56,10 @@ local function run()
     local f=assert(io.open(folder..'/observed','wb'));f:write(request or '');f:close()
 end
 do
-    local ok,err=pcall(run);if not ok then real_mp.msg.error(err) end
-    real_mp.commandv('quit',ok and 0 or 1)
+    local ok,err=pcall(run)
+    mp=real_mp
+    if not ok then mp.msg.error(err) end
+    mp.commandv('quit',ok and 0 or 1)
 end
 """
 
@@ -74,7 +76,7 @@ class OfflineScrobbles(unittest.TestCase):
                            MODULES=str(ROOT / "kairo-modules/system"))
                 observed = folder / "observed"
                 observed.unlink(missing_ok=True)
-                subprocess.run([MPV, "--no-config", "--vo=null", "--ao=null",
+                subprocess.run([MPV, "--no-config", "--load-scripts=no", "--no-osc", "--vo=null", "--ao=null",
                                 "--script=" + str(script), "av://lavfi:anullsrc=d=2"],
                                env=env, check=True, timeout=15)
                 return observed.read_text()
