@@ -163,7 +163,7 @@ function X.draw_library_popup()
     X.optical_sheen(x+1,y+1,w-2,header_h-2,.7)
     rect(x+1,y+1,w-2,1,mix(C.edge,C.pearl,.28))
     rect(x+1,y+header_h-1,w-2,1,C.line)
-    txt(x+12,y+7,X.context and X.context.title or 'Media actions',11,C.pearl,7,'KAIRO_MEDIA_EN',{x+8,y+2,x+w-10,y+header_h-2},true,true)
+    X.label(x+12,y+7,X.context and X.context.title or X.ui_text('Media actions'),11,C.pearl,7,'KAIRO_MEDIA_EN',{x+8,y+2,x+w-10,y+header_h-2},true,true)
     hits={}
     local col_w=math.floor((w-8-(cols-1)*4)/cols)
     for i,r in ipairs(rows) do
@@ -178,7 +178,7 @@ function X.draw_library_popup()
             rect(bx,by,2,pitch-2,C.jade)
         end
         local fg=hot and X.legible(mix(C.chrome,C.lcd,.42)) or C.pearl
-        txt(bx+10,by+math.floor((pitch-2)/2),X.ui_text(r.title),11,fg,4,EN,{bx+8,by,bx+col_w-8,by+pitch-2},false,true)
+        X.label(bx+10,by+math.floor((pitch-2)/2),X.ui_text(r.title),11,fg,4,EN,{bx+8,by,bx+col_w-8,by+pitch-2},false,true)
         hit(id,bx,by,col_w,pitch-2,function()
             X.library_popup=nil;dirty=true;r.fn()
         end)

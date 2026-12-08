@@ -1,15 +1,25 @@
-local search_index,search_cache,search_query,search_category
+local search_index,search_cache,search_query,search_category,search_language
 function X.search_index_reset() search_index=nil;search_cache=nil end
 function X.setting_search_rows()
-    local q=(X.settings_query or ''):lower():match('^%s*(.-)%s*$')
+    if search_language~=prefs.language then
+        search_index=nil;search_cache=nil;search_language=prefs.language
+    end
+    local q=X.search_text_key(X.settings_query):match('^%s*(.-)%s*$')
     if search_cache and search_query==q and search_category==category then return search_cache end
     if not search_index then
+        if prefs.language=='Português' then X.load_portuguese_help() end
         search_index={}
         for ci,cat in ipairs(cats) do for ri,r in ipairs(cat.rows) do
             if not r.system_only then
             local c,n=ci,ri
-            local hay=table.concat({cat.j,cat.e,r.j,r.e,X.descriptions[r.e] or '',X.setting_guidance[r.e] or '',r.values and table.concat(r.values,' ') or '',r.default_key or ''},' '):lower()
-            search_index[#search_index+1]={hay=hay,name=(r.j..' '..r.e):lower(),cat=(cat.j..' '..cat.e):lower(),title=r.e,sub=cat.e,spec=r,category=ci,row=ri,fn=function()
+            local description=X.descriptions[r.e] or ''
+            local guidance=X.setting_guidance[r.e] or ''
+            local translated_name=X.ui_text(r.e)
+            local translated_category=X.ui_text(cat.e)
+            local values={}
+            for _,value in ipairs(r.values or {}) do values[#values+1]=X.ui_text(value) end
+            local hay=X.search_text_key(table.concat({cat.j,cat.e,r.j,r.e,translated_name,translated_category,description,guidance,X.ui_text(description),X.ui_text(guidance),table.concat(values,' '),r.values and table.concat(r.values,' ') or '',r.default_key or ''},' '))
+            search_index[#search_index+1]={hay=hay,name=X.search_text_key(r.j..' '..r.e..' '..translated_name),cat=X.search_text_key(cat.j..' '..cat.e..' '..translated_category),search_title=X.search_text_key(translated_name),title=r.e,sub=cat.e,spec=r,category=ci,row=ri,fn=function()
                 X.settings_search_finish();if not X.ui_back() then set_mode('settings') end;X.settings_category(c,'rows');settings_row=n;rowpage(cats[c].rows);input_mode='keyboard';dirty=true
             end}
             end
@@ -22,7 +32,7 @@ function X.setting_search_rows()
     end
     if q~='' then
         local function rank(r)
-            local title=r.title:lower();if title==q then return 0 end
+            local title=r.search_title;if title==q then return 0 end
             if title:sub(1,#q)==q then return 1 end
             if r.name:find(q,1,true) then return 2 end
             local all=true;for _,term in ipairs(terms) do if not r.name:find(term,1,true) then all=false;break end end
@@ -61,7 +71,7 @@ end
 function X.setting_value_rows()
     local r=X.setting_detail;local rows={};if not r then return rows end
     if r.font then rows[#rows+1]={title=X.language_text('書体名を入力','Enter font family'),sub=X.language_text('インストール済みの書体名','Installed family name'),fn=function() X.text_input(r.e,tostring(X.setting_value(r)),function(v) if X.valid_font(v) then X.setting_apply(r,v);X.update_font_options();back() else toast('Invalid font family') end end) end} end
-    for _,v in ipairs(r.values or {}) do local value=v;rows[#rows+1]={title=X.setting_value_label(r,v),raw_title=true,font_sample=r.font and value~='Original' and value or nil,sub=tostring(X.setting_value(r))==tostring(v) and 'Selected' or '',palette=r.k=='color_theme' and value or nil,fn=function() X.setting_choose(r,value);back() end} end
+    for _,v in ipairs(r.values or {}) do local value=v;rows[#rows+1]={title=X.setting_value_label(r,v),raw_title=true,font_sample=r.font and value~='Original' and value or nil,sub=tostring(X.setting_value(r))==tostring(v) and X.ui_text('Selected') or '',palette=r.k=='color_theme' and value or nil,fn=function() X.setting_choose(r,value);back() end} end
     return rows
 end
 function X.info_circle(id,x,y,fn)
@@ -71,6 +81,7 @@ function X.info_circle(id,x,y,fn)
 end
 
 function X.info_sections(r)
+    if prefs.language=='Português' then X.load_portuguese_help() end
     local function l(j,e) return X.language_text(j,e) end
     local function section(j,e,t) return {label=l(j,e),text=t} end
     local function val(v) return X.setting_value_label(r,v) end

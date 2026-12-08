@@ -304,7 +304,7 @@ function X.dropdown_open(r,x,y,w,h)
     end
     local vis=math.min(#items,8)
     local off=clamp(cur_idx-math.ceil(vis/2),0,math.max(0,#items-vis))
-    X.dropdown={row=r,x=x,y=y,w=w,h=h,items=items,sel=cur_idx,offset=off,vis=vis}
+    X.dropdown={row=r,x=x,y=y,w=w,h=h,items=items,sel=cur_idx,offset=off,vis=vis,cur=cur}
     dirty=true
 end
 function X.dropdown_open_for_row(r)
@@ -317,7 +317,22 @@ local function draw_settings_dropdown(fx,fy,fw,fh)
     local items=d.items or {};if #items==0 then X.dropdown=nil;return end
     local vis=math.min(#items,8);d.vis=vis
     d.offset=clamp(d.offset or 0,0,math.max(0,#items-vis))
-    local ih=26;local ph=vis*ih+6;local pw=math.max(d.w,168)
+    local ih=math.max(26,math.ceil(22*clamp(tonumber(prefs.text_scale) or 100,80,120)/100))
+    local ph=vis*ih+6
+    local width_sig=table.concat({tostring(d.w),tostring(fw),tostring(prefs.language),tostring(prefs.font_ui),tostring(prefs.font_weight),tostring(prefs.text_scale),tostring(prefs.ui_scale),tostring(W),tostring(H),tostring(#items),tostring(d.cur or '')},'\0')
+    local pw=d.cached_pw
+    if d.width_sig~=width_sig or not pw then
+        pw=math.max(d.w,168)
+        local max_pw=fw-16
+        for _,it in ipairs(items) do
+            local reserve=40+(it.palette and 38 or 0)
+            pw=math.max(pw,math.ceil(X.text_width(it.label,11,EN,it.selected))+reserve)
+            if pw>=max_pw then pw=max_pw;break end
+        end
+        pw=math.min(pw,max_pw)
+        d.width_sig=width_sig
+        d.cached_pw=pw
+    end
     local px=clamp(d.x,fx+8,fx+fw-pw-8)
     local below_y=d.y+d.h+2
     local py=(below_y+ph<=fy+fh-48) and below_y or math.max(fy+48,d.y-ph-2)
@@ -342,7 +357,7 @@ local function draw_settings_dropdown(fx,fy,fw,fh)
             local tx=px+10
             if it.palette and iw>=108 then X.palette_swatches(tx,iy+math.floor((ih-8)/2),7,it.palette);tx=tx+38 end
             local fg=it.custom and C.jade or (hot and C.pearl or (it.selected and C.lcd or C.pearl))
-            txt(tx,iy+ih/2,it.label,11,fg,4,EN,{tx,iy,px+iw-14,iy+ih},it.selected,true)
+            X.label(tx,iy+ih/2,it.label,11,fg,4,EN,{tx,iy,px+iw-14,iy+ih},it.selected,true)
             if it.selected then txt(px+iw-8,iy+ih/2,'•',12,C.jade,5,EN) end
             dd_hits[#dd_hits+1]={id=id,x=px+2,y=iy+shift,w=iw,h=ih,fn=it.fn}
         end
@@ -425,7 +440,7 @@ draw_settings=function()
             local yy=math.floor(cy-ch/2+.5)
             local ink=X.key_face(bx,yy,bw,ch,active and 1 or (chot and .4 or 0))
             ink=fg or ink
-            txt(bx+bw/2,yy+math.floor(ch/2+.5),label,11,ink,5,EN,{bx+4,yy,bx+bw-4,yy+ch},active,false,nil,true,nil,ink~='000000' and C.black or nil)
+            X.label(bx+bw/2,yy+math.floor(ch/2+.5),label,11,ink,5,EN,{bx+4,yy,bx+bw-4,yy+ch},active,false,nil,true,nil,ink~='000000' and C.black or nil)
             hit(id,bx,yy,bw,ch,fn)
         end
         if kind=='boolean' then
@@ -450,7 +465,7 @@ draw_settings=function()
             rect(cx,yy+ch-1,bw,1,is_open and C.jade or C.line)
             local vx=cx+9
             if r.k=='color_theme' and bw>=94 then X.palette_swatches(vx,cy-4,7);vx=vx+39 end
-            txt(vx,cy,displayval(r),11,C.pearl,4,EN,{vx,yy,cx+bw-20,yy+ch},false,false,nil,true)
+            X.label(vx,cy,displayval(r),11,C.pearl,4,EN,{vx,yy,cx+bw-20,yy+ch},false,false,nil,true)
             txt(cx+bw-10,cy,is_open and '▴' or '▾',12,C.jade,5,EN)
             hit('value'..i,cx,yy,bw,ch,function() select();X.dropdown_open(r,cx,yy,bw,ch) end)
         elseif kind=='action' then

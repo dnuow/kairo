@@ -372,6 +372,10 @@ function X.library_step()
     return 1
 end
 function X.list_capacity()
+    local geometry=X.list_geometry
+    if geometry and geometry.mode==mode and tonumber(geometry.count) then
+        return math.max(1,math.floor(geometry.count))
+    end
     return mode=='media-info' and 14 or mode=='music-details' and 8 or mode=='setting-search' and X.settings_capacity() or mode=='library' and X.library_capacity() or mode=='file-browser' and X.file_browser_capacity() or 6
 end
 function X.list_step()

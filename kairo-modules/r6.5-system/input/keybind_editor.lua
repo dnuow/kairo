@@ -138,7 +138,8 @@ function X.open_keybind(id,default,row)
 end
 function X.keybind_conflict_rows()
     local p=X.keybind_pending;if not p then return {} end
-    return {{title=X.language_text('取消','Cancel'),sub=p.description,fn=back},{title=X.language_text('上書き','Replace conflicting shortcut'),sub=p.key..' / '..p.description,fn=function() local ok,err=X.keybind_edit(p.id,p.default,p.key,p.description);X.keybind_pending=nil;back();report(ok,err) end}}
+    local description=X.ui_text(p.description)
+    return {{title=X.language_text('取消','Cancel'),sub=description,fn=back},{title=X.language_text('上書き','Replace conflicting shortcut'),sub=p.key..' / '..description,fn=function() local ok,err=X.keybind_edit(p.id,p.default,p.key,p.description);X.keybind_pending=nil;back();report(ok,err) end}}
 end
 local original,entries=split(raw());if original then
     local originals=base_commands(original)

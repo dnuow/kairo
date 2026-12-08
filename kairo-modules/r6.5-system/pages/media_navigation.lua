@@ -401,12 +401,13 @@ end
 function X.online_clear_rows() return {row('Cancel','',back),row('Clear URL history',label('メディアファイルは変更しません','Media files are not changed'),function() X.online.history={};online_save();back() end)} end
 
 function X.global_search_build(q)
-    q=tostring(q or ''):lower():match('^%s*(.-)%s*$');local a,seen={},{};local terms={};for t in q:gmatch('%S+') do terms[#terms+1]=t end
+    if prefs.language=='Português' then X.load_portuguese_help() end
+    q=X.search_text_key(q):match('^%s*(.-)%s*$');local a,seen={},{};local terms={};for t in q:gmatch('%S+') do terms[#terms+1]=t end
     if #terms==0 then return a end
     local function match_hay(s) for _,t in ipairs(terms) do if not s:find(t,1,true) then return false end end;return true end
     local function put(title,sub,fn,kind,key,hay)
         if #a>=1000 or seen[key] then return end
-        local full=hay or (tostring(title)..' '..tostring(sub)):lower()
+        local full=X.search_text_key(hay or (tostring(title)..' '..tostring(sub)))
         if not match_hay(full) then return end
         seen[key]=true;a[#a+1]=row(title,sub,fn,kind,true)
     end
@@ -419,8 +420,8 @@ function X.global_search_build(q)
     for _,v in ipairs(history) do local item=v;put(item.title or item.path,item.path,function() recent(item) end,'History','history:'..favorite_key(item.path)) end
     for i,v in ipairs(mp.get_property_native('playlist') or {}) do local n=i-1;local p=v.filename or '';put(v.title or p,p,function() mp.set_property_number('playlist-pos',n);close_ui() end,'Queue','queue:'..i) end
     for p,items in pairs(X.bookmarks or {}) do if type(items)=='table' then for i,v in ipairs(items) do if type(v)=='table' and type(v.name)=='string' and type(v.time)=='number' then local file,item,idx=p,v,i;put(item.name,file..' · '..clock(item.time),function() X.bookmark_selected={path=file,index=idx,item=item};set_mode('bookmark-actions') end,'Bookmark','mark:'..p..':'..i) end end end end
-    for ci,cat in ipairs(cats) do for ri,s in ipairs(cat.rows) do if not s.system_only then local c,n=ci,ri;put(s.e,cat.e,function() set_mode('settings');X.settings_category(c,'rows');settings_row=n;rowpage(cats[c].rows);dirty=true end,'Setting','setting:'..ci..':'..ri,(s.e..' '..cat.e..' '..cat.j..' '..s.j..' '..(X.descriptions[s.e] or '')):lower()) end end end
-    table.sort(a,function(l,r) local function rank(v) local s=v.title:lower();return s==q and 0 or s:sub(1,#q)==q and 1 or s:find(q,1,true) and 2 or 3 end;local x,y=rank(l),rank(r);if x~=y then return x<y end;return l.title:lower()<r.title:lower() end);return a
+    for ci,cat in ipairs(cats) do for ri,s in ipairs(cat.rows) do if not s.system_only then local c,n=ci,ri;put(X.language_text(s.j,s.e),X.language_text(cat.j,cat.e),function() set_mode('settings');X.settings_category(c,'rows');settings_row=n;rowpage(cats[c].rows);dirty=true end,'Setting','setting:'..ci..':'..ri,table.concat({s.e,cat.e,cat.j,s.j,X.ui_text(s.e),X.ui_text(cat.e),X.descriptions[s.e] or '',X.ui_text(X.descriptions[s.e] or '')},' ')) end end end
+    table.sort(a,function(l,r) local function rank(v) local s=X.search_text_key(v.title);return s==q and 0 or s:sub(1,#q)==q and 1 or s:find(q,1,true) and 2 or 3 end;local x,y=rank(l),rank(r);if x~=y then return x<y end;return X.search_text_key(l.title)<X.search_text_key(r.title) end);return a
 end
 function X.global_search_prompt()
     if X.inline_search_begin then X.inline_search_begin(true);return end
@@ -433,7 +434,7 @@ function X.global_search_rows()
 end
 
 local guide={
- {'start','Introduction & Main Menu','KAIRO の概要とメニュー',{{'What is KAIRO','KAIRO とは','KAIRO is a lightweight, keyboard- and mouse-driven studio interface for mpv inspired by early-2000s Japanese AV and mobile hardware. It runs natively inside mpv with minimal memory usage, combining an indexed media library, dedicated music system, two-pane file browser, online stream launcher, and customizable color/icon themes without modifying your media files.','KAIRO は 2000 年代の日本の AV 機器や携帯端末の操作思想を取り入れた、軽量で高速な mpv 用インターフェースです。元のメディアファイルを一切変更せず、ライブラリ管理・専用音楽プレーヤー・2ペインのファイルブラウザー・ストリーム再生・細かな外観設定を少ないメモリ消費で提供します。'},{'Matrix Main Menu','Matrix メインメニュー','Press F2 (or Home) to open Matrix at any time: a 3×3 ketai tile launcher for Library, Bookmarks, Playlists, File browser, Online media, Music player, Settings, Guide, and Favorites, paired with your Recent Media deck.','F2（または Home）でいつでも Matrix メインメニューを開けます。ライブラリ・ブックマーク・再生一覧・ファイルブラウザー・オンラインメディア・音楽プレーヤー・設定・ガイド・お気に入りの 3×3 タイルと再生履歴を備えたランチャーです。'},{'Navigation & System Tray','基本操作とシステムトレイ','Use arrow keys + Enter or point and click. Esc or right-click steps back one screen; Close dismisses menus without stopping playback; Ctrl+W stops media; Q saves position and exits. In Settings > System, you can enable Minimize to tray or Close to tray so KAIRO runs quietly in the Windows notification area with zero UI rendering overhead while hidden.','矢印キーと Enter、またはマウスで操作します。Esc や右クリックで1つ戻り、Close は再生を止めずに画面を閉じ、Ctrl+W は再生終了、Q は位置を保存して終了します。「設定 > 情報」でトレイ格納を有効にすると、非表示中は描画負荷ゼロでバックグラウンド再生やトレイ操作が可能です。'}}},
+ {'start','Introduction & Main Menu','KAIRO の概要とメニュー',{{'What is KAIRO','KAIRO とは','KAIRO is a lightweight, keyboard- and mouse-driven studio interface for mpv inspired by early-2000s Japanese AV and mobile hardware. It runs natively inside mpv with minimal memory usage, combining an indexed media library, dedicated music system, two-pane file browser, online stream launcher, and customizable color/icon themes without modifying your media files.','KAIRO は 2000 年代の日本の AV 機器や携帯端末の操作思想を取り入れた、軽量で高速な mpv 用インターフェースです。元のメディアファイルを一切変更せず、ライブラリ管理・専用音楽プレーヤー・2ペインのファイルブラウザー・ストリーム再生・細かな外観設定を少ないメモリ消費で提供します。'},{'Matrix Main Menu','Matrix メインメニュー','Press F2 (or Home) to open Matrix at any time: a 3×3 ketai tile launcher for Library, Bookmarks, Playlists, File browser, Online media, Music player, Settings, Video profiles, and Favorites, paired with your Recent Media deck.','F2（または Home）でいつでも Matrix メインメニューを開けます。ライブラリ・ブックマーク・プレイリスト・ファイルブラウザー・オンラインメディア・音楽プレーヤー・設定・映像プロファイル・お気に入りの 3×3 タイルと再生履歴を備えたランチャーです。'},{'Navigation & System Tray','基本操作とシステムトレイ','Use arrow keys + Enter or point and click. Esc or right-click steps back one screen; Close dismisses menus without stopping playback; Ctrl+W stops media; Q saves position and exits. In Settings > System, you can enable Minimize to tray or Close to tray so KAIRO runs quietly in the Windows notification area with zero UI rendering overhead while hidden.','矢印キーと Enter、またはマウスで操作します。Esc や右クリックで1つ戻り、Close は再生を止めずに画面を閉じ、Ctrl+W は再生終了、Q は位置を保存して終了します。「設定 > 情報」でトレイ格納を有効にすると、非表示中は描画負荷ゼロでバックグラウンド再生やトレイ操作が可能です。'}}},
  {'playback','Playback & Hardware Decoding','再生操作と映像復号',{{'Timeline & Previews','シークバーとプレビュー','Click or drag the timeline to seek, or hover to inspect timestamps, chapters, bookmarks, and cached frame thumbnails. Playback bars appear automatically when hovering the top/bottom edges and auto-hide during video playback.','シークバーをクリック・ドラッグして移動し、マウスを重ねると時刻・チャプター・しおり・サムネイルを表示します。再生バーは画面上下にカーソルを近づけると現れ、一定時間後に自動で隠れます。'},{'Tracks, Profiles & Hardware Decoding','トラック・映像処理・GPU復号','Switch audio and subtitle tracks from the playback dock, or open Settings > Video to configure Video profiles, GLSL shaders, and Hardware decoding (Auto-safe, D3D11VA, NVDEC, Vulkan, QuickSync, or copy-back modes for shader compatibility). Check Settings > System > Active decoder to verify which GPU decoder is active.','下部ドックから音声・字幕を切り替えられます。映像設定ではプロファイル、GLSL シェーダー、ハードウェア復号（D3D11VA / NVDEC / Vulkan やシェーダー互換の copy 方式）を選択でき、システム画面で実際の動作デコーダーを確認できます。'},{'Bookmarks','ブックマーク','Click Bookmark+ on the dock (or press Ctrl+Alt+B) to save a named timestamp for the current video or track. Open Bookmarks to jump directly to saved scenes.','ドックのブックマーク追加（または Ctrl+Alt+B）で現在の再生位置に名前を付けて保存し、一覧からいつでもその場面へ移動できます。'}}},
  {'library','Library, Albums & File Browser','ライブラリ・アルバム・ファイル参照',{{'Large Libraries & Album-First Music','大規模ライブラリとアルバム表示','Add media folders in Library > Manage; KAIRO pre-indexes metadata in memory so browsing thousands of albums or episodes stays responsive. Music defaults to Album-first view (toggleable between Albums and Tracks right in the Music header).','「管理 → フォルダ追加」で登録するとメモリ上で高速索引化され、数千枚のアルバムや大量の動画も軽快に閲覧できます。音楽は初期状態でアルバム単位に整理され、ヘッダーの「Albums / Tracks」で曲一覧と即座に切り替えられます。'},{'Item actions','項目の ⋯ メニュー','Inside the Library, clicking the ⋯ button on a card or row opens a contextual dropdown menu right in place: Play album, Queue album, Favorite, Edit grouping, Choose cover, or Regenerate preview (which selects a fresh non-black scene frame from the video).','ライブラリ内ではカードや行の「⋯」をクリックすると、その場でドロップダウンメニューが開きます。アルバム全体の再生・キュー追加、お気に入り、グループ編集、カバー指定、黒画面を避けたプレビュー再生成が可能です。'},{'Two-Pane File Browser','2ペイン・ファイルブラウザー','File Browser explores drives, Windows user folders, and your Pinned folders without adding them to the Library index. Click breadcrumbs to jump up directories, sort by Name/Type/Size, use Path… to paste any directory, or click Pin folder to keep favorite folders in the sidebar.','ファイルブラウザーは索引登録なしでドライブやフォルダを直接参照します。左ペインの場所・ピン留めフォルダ、クリック可能なパンくずバー、パス直接入力、名前・種類・サイズ順の並び替えに対応しています。'},{'Global Search','全体検索','Press Ctrl+K from anywhere to search across your entire Library, Recent Media, Playlist, Bookmarks, Favorites, and Settings simultaneously.','どの画面からでも Ctrl+K で全体検索を開き、ライブラリ・履歴・再生一覧・ブックマーク・お気に入り・設定を横断検索できます。'}}},
  {'online','Online Media, yt-dlp & Deno','オンライン再生と外部ツール',{{'Streaming URLs','URL ストリーム再生','Open Online Media (or press Ctrl+U) and paste any HTTP/HTTPS video or stream URL. Select Streaming quality beforehand to cap resolution at 1080p/720p or play audio only.','オンラインメディア（または Ctrl+U）から URL を貼り付けて再生・キュー追加できます。事前に画質上限（最高・1080p・720p・音声のみ）も指定できます。'},{'yt-dlp & Deno Runtime','yt-dlp と Deno の連携','mpv relies on yt-dlp for supported video sites, and modern extractors use Deno as a fast JavaScript runtime for signature challenges. When installed via the KAIRO Installer (or placed on your Windows PATH), both work automatically. Use yt-dlp status to verify detection.','対応サイトの抽出には yt-dlp が使われ、最新のサイト仕様では高速な JavaScript 実行環境として Deno が活用されます。KAIRO インストーラーで導入するか PATH に配置すれば自動で認識されます。'}}},
@@ -445,9 +446,11 @@ function X.guide_open(id)
     if id then X.guide_topic=id;sel=1;offset=0;set_mode('guide-detail') else set_mode('guide') end
 end
 function X.guide_rows()
+    if prefs.language=='Português' then X.load_portuguese_help() end
     local a={};for i,g in ipairs(guide) do local id=g[1];a[#a+1]=row(label(g[3],g[2]),label('詳細ガイドを読む','Open chapter '..string.format('%02d',i)),function() X.guide_open(id) end,string.format('CH %02d',i),true) end;return a
 end
 function X.guide_detail_rows()
+    if prefs.language=='Português' then X.load_portuguese_help() end
     local a={};for _,g in ipairs(guide) do if g[1]==X.guide_topic then for _,v in ipairs(g[4]) do a[#a+1]=row(label(v[2],v[1]),label(v[4],v[3]),function() end,'',true) end end end;return a
 end
 local function guide_wrap(text,width,size,bold)
@@ -500,7 +503,7 @@ function X.draw_guide_detail()
             local hot=hover_id=='guidesec'..i
             if active or hot then rect(x+14,sy,side-8,34,active and mix(C.deep,C.chrome,.65) or C.chrome) end
             if active then rect(x+14,sy,3,34,C.jade) end
-            txt(x+24,sy+17,string.format('%02d  ',i)..sec.title,11,active and C.pearl or C.mute,4,EN,{x+22,sy,x+side+2,sy+34},active,true)
+            X.label(x+24,sy+17,string.format('%02d  ',i)..sec.title,11,active and C.pearl or C.mute,4,EN,{x+22,sy,x+side+2,sy+34},active,true)
             hit('guidesec'..i,x+14,sy,side-8,34,function() sel=i;offset=0;dirty=true end)
         end
     end
@@ -511,9 +514,9 @@ function X.draw_guide_detail()
         rect(rx+14,y+page.top-8,rw-28,1,C.jade)
         for i,v in ipairs(page.lines) do txt(rx+14,y+page.top+(i-1)*page.body_pitch,v,bs,C.pearl,7,EN,{rx+10,y+page.top-2,rx+rw-10,y+h-62},false,true,nil,true) end
     end
-    local indicator=string.format('Topic %02d / %02d',sel,#a)
-    if #pages>1 then indicator=indicator..string.format('   ·   Page %02d / %02d',offset+1,#pages) end
-    txt(rx+rw-8,y+h-68,indicator,10,C.jade,9,NUM)
+    local indicator=label('項目','Topic')..string.format(' %02d / %02d',sel,#a)
+    if #pages>1 then indicator=indicator..'   ·   '..label('ページ','Page')..string.format(' %02d / %02d',offset+1,#pages) end
+    X.label(rx+rw-8,y+h-68,indicator,10,C.jade,9,EN,{rx,y+h-72,rx+rw,y+h-48},false,true)
     X.role_soft(x+10,y+h-44,w-20,{
         {'目次へ','Chapters',back,false,'nav'},
         {'前へ','Previous',function() X.guide_turn(-1) end,false,'mode'},

@@ -509,37 +509,86 @@ function X.language_text(japanese,english)
     if prefs.language=='Japanese only' then return japanese end
     return prefs.language=='EN / JP' and english..' / '..japanese or japanese..' / '..english
 end
+-- Match actual Japanese script, not every non-ASCII byte (Portuguese accents
+-- and typographic punctuation are not evidence of a bilingual Japanese label).
+local function has_japanese(value)
+    return value:find('[\227-\233][\128-\191][\128-\191]')~=nil
+end
+function X.split_bilingual(value)
+    local from=1
+    while true do
+        local at=value:find(' / ',from,true)
+        if not at then break end
+        local a,b=value:sub(1,at-1),value:sub(at+3)
+        local aj=X.translations[a] or (X.translation_caps[a:upper()] or {})[2]
+        local bj=X.translations[b] or (X.translation_caps[b:upper()] or {})[2]
+        if aj==b then return b,a end
+        if bj==a then return a,b end
+        from=at+3
+    end
+    -- A simple legacy pair may not be in the dictionary. Leave compound
+    -- captions alone: their slashes can separate values, paths or actions.
+    local a,b=value:match('^([^/]-) / ([^/]-)$')
+    if a and has_japanese(a)~=has_japanese(b) then
+        if has_japanese(a) then return a,b end
+        return b,a
+    end
+end
 function X.ui_text(value)
     if type(value)~='string' or value=='' then return value end
     if value:sub(1,1)=='\1' then return value:sub(2) end
     local e,j=value,X.translations[value]
-    if not j then local found=X.translation_caps[value];if found then j=found[2] end end
+    if not j then local found=X.translation_caps[value:upper()];if found then j=found[2] end end
+    if not j then j,e=X.split_bilingual(value);e=e or value end
     if not j then
-        local a,b=value:match('^(.-) / (.-)$')
-        if a and a:find('[\128-\255]') and b:find('%a') and not b:find('[\128-\255]') then j,e=a,b end
+        local missing_shader=value:match('^Missing shader: (.-) / reinstall the full package$')
+        if missing_shader then j='シェーダーがありません: '..missing_shader..' / 完全版パッケージを再インストールしてください' end
+    end
+    if not j then
+        local device=value:match('^Default %((.-)%)$')
+        if device then j='既定 ('..device..')' end
     end
     if not j then
         local patterns={
-            {'^(%d+) files(.*)$','ファイル'}, {'^(%d+) media(.*)$','メディア'},
-            {'^Indexed (%d+)(.*)$','検索済み'}, {'^Season (%d+)$','シーズン'}, {'^Subtitle (%d+)$','字幕'}, {'^Chapter (%d+)$','チャプター'}
+            {'^Indexed (%d+) media files(.*)$','件のメディアを登録済み'},
+            {'^Indexed (%d+)(.*)$','件を登録済み'},
+            {'^(%d+) files(.*)$','件のファイル'}, {'^(%d+) file(.*)$','件のファイル'},
+            {'^(%d+) tracks(.*)$','曲'}, {'^(%d+) track(.*)$','曲'},
+            {'^(%d+) media(.*)$','件のメディア'}, {'^(%d+) rows(.*)$','行'}, {'^(%d+) items(.*)$','件'},
+            {'^Season (%d+)$','シーズン'}, {'^Subtitle (%d+)$','字幕'}, {'^Chapter (%d+)$','チャプター'},
+            {'^INDEXING (%d+)(.*)$','件を登録中'}
         }
         for _,p in ipairs(patterns) do local n,tail=value:match(p[1]);if n then
-                tail=(tail or ''):gsub(' files','件'):gsub('file limit reached','件数上限'):gsub('unavailable paths retained','見つからないパスを保持')
-                j=n..' '..p[2]..tail;break
+                tail=(tail or ''):gsub('file limit reached','件数の上限に達しました'):gsub('unavailable paths retained','見つからないパスを保持しました')
+                if p[2]=='シーズン' or p[2]=='字幕' or p[2]=='チャプター' then j=p[2]..' '..n..tail
+                else j=n..' '..p[2]..tail end
+                break
             end end
     end
     if not j then
-        for _,p in ipairs({{'Library  /  ','ライブラリ'},{'Search: ','検索'},{'Filter: ','絞り込み'},{'Current: ','現在'},{'Video profile: ','映像プロファイル'},{'VOL ','音量'},{'SPEED ','速度'},{'Missing shader: ','シェーダーなし'},{'Unavailable: ','利用不可'},{'Bookmark saved / ','ブックマークを保存しました'},{'Invalid shortcut: ','無効なショートカット'},{'Conflict: ','競合'},{'yt-dlp error: ','yt-dlp エラー'}}) do
+        for _,p in ipairs({
+            {'Library  /  ','ライブラリ  /  '},{'Search: ','検索: '},{'Filter: ','絞り込み: '},
+            {'Grid size: ','表示サイズ: '},{'Current: ','現在: '},{'Video profile: ','映像プロファイル: '},
+            {'Quality: ','画質: '},{'Loop: ','リピート: '},{'VOL ','音量 '},{'SPEED ','速度 '},
+            {'Missing shader: ','シェーダーなし: '},{'Unavailable: ','利用不可: '},
+            {'Recording started: ','録画開始: '},{'Recording saved: ','録画保存: '},
+            {'Screenshot folder: ','保存先フォルダ: '},{'Recordings folder: ','録画先フォルダ: '},
+            {'Bookmark saved / ','ブックマークを保存しました / '},
+            {'Now playing: ','再生中: '},{'Scrobbled: ','スクロブル済み: '},
+            {'Connected to Last.fm: ','Last.fm に接続しました: '},
+            {'Could not load ','読み込めません: '},{'Invalid shortcut: ','無効なショートカット: '},{'Conflict: ','競合: '},{'yt-dlp error: ','yt-dlp エラー: '}
+        }) do
             if value:sub(1,#p[1])==p[1] then
                 local tail=value:sub(#p[1]+1)
-                local translated=X.translations[tail] or tail
-                j=p[2]..' / '..translated;break
+                local translated=X.translations[tail] or (X.translation_caps[tail:upper()] or {})[2] or tail
+                j=p[2]..translated;break
             end
         end
     end
     if not j then return value end
     return X.language_text(j,e)
 end
+
 
 
 for e,j in pairs({["Playback OSD"]="画面表示",["OSD duration (ms)"]="表示時間 (ms)",["OSD position"]="表示位置",["OSD opacity (%)"]="不透明度 (%)",["Top center"]="上中央",["Top right"]="右上",["Bottom center"]="下中央",["Center"]="中央",["Media information"]="メディア情報",["Audio track"]="音声トラック",["Synchronization"]="同期調整"}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
@@ -652,6 +701,300 @@ for e,j in pairs({
     ['Software (CPU)']='ソフトウェア (CPU)'
 }) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
 
+-- Labels shared by menu rows, search results and notifications.
+for e,j in pairs({
+    ["A-B loop cleared"]="A-B ループを解除しました",
+    ["A/B: ORIGINAL"]="比較中: 元映像",
+    ["A/V sync"]="音声映像同期",
+    ["AUDIO DEVICES"]="出力機器",
+    ["Action, not a saved setting. Open it to perform or review the operation."]="保存設定ではなく、操作または確認を行う項目です。",
+    ["Add"]="追加",
+    ["Add Japanese or English, reorder the list, or enter other language codes manually."]="日本語・英語を追加し、順序を変更できます。他の言語はコードで追加します。",
+    ["Add bookmark"]="追加",
+    ["Add bookmark at"]="しおり追加",
+    ["Add file"]="ファイル追加",
+    ["Add or reorder any language using comma-separated codes"]="カンマ区切りで任意の言語を追加・並べ替え",
+    ["Added favorites to queue"]="すべて再生一覧に追加しました",
+    ["All saved"]="すべて",
+    ["Append without interrupting playback"]="再生一覧に追加",
+    ["Applies to the next URL"]="次の URL に適用",
+    ["Apply"]="適用",
+    ["Audio bitrate"]="音声ビットレート",
+    ["Audio codec"]="音声コーデック",
+    ["Audio delay (s)"]="音声同期",
+    ["Audio format"]="音声形式",
+    ["Audio output"]="出力形式",
+    ["Authorizing Last.fm in browser..."]="ブラウザで Last.fm を認証してください",
+    ["BOOKMARK ACTIONS"]="操作",
+    ["Before"]="変更前",
+    ["Bit depth"]="ビット深度",
+    ["Bookmark deleted"]="しおりを削除しました",
+    ["Bottom margin"]="下余白",
+    ["Brightness"]="明るさ",
+    ["Buffering"]="バッファ中",
+    ["CHANGE PRIORITY"]="優先順位の変更",
+    ["CHAPTERS"]="チャプター",
+    ["CLEAN INDEX"]="索引整理",
+    ["CONFIRM IMPORT"]="設定読込",
+    ["CUSTOM PALETTE"]="色の編集",
+    ["Category defaults restored"]="初期値に戻しました",
+    ["Chapters"]="チャプター",
+    ["Check failed"]="確認失敗",
+    ["Check now"]="今すぐ確認",
+    ["Checking yt-dlp…"]="確認中",
+    ["Checking…"]="確認中…",
+    ["Choose recordings folder"]="録画保存先を選択",
+    ["Choose screenshot folder"]="スクリーンショット保存先を選択",
+    ["Chroma"]="色差",
+    ["Clear KAIRO playback history?"]="再生履歴を消去しますか？",
+    ["Click an item to remove it from history"]="削除する項目をクリックしてください",
+    ["Click an item to remove it from playlist"]="削除する項目をクリックしてください",
+    ["Color matrix"]="色行列",
+    ["Color primaries"]="色域",
+    ["Color range"]="色範囲",
+    ["Connected to Last.fm: "]="Last.fm に接続しました: ",
+    ["Container"]="形式",
+    ["Contrast"]="コントラスト",
+    ["Copy the current palette"]="現在の配色を複製",
+    ["Could not apply GitHub sync"]="ファイルの展開に失敗しました",
+    ["Could not check for updates"]="更新の確認に失敗しました",
+    ["Could not create recordings folder"]="録画フォルダを作成できません",
+    ["Could not start recording"]="録画を開始できません",
+    ["Current media"]="現在のメディア",
+    ["Current status"]="現在の状態",
+    ["Custom palette…"]="カスタム配色…",
+    ["DEL"]="削除",
+    ["DELETE BOOKMARK"]="削除",
+    ["Decoder dropped frames"]="復号フレーム落ち",
+    ["Delete"]="削除",
+    ["Delete bookmark"]="削除",
+    ["Detected"]="検出",
+    ["Disconnected from Last.fm"]="Last.fm 連携を解除しました",
+    ["Display FPS"]="表示周波数",
+    ["Done"]="完了",
+    ["Download and install this release?"]="新しいリリースをインストールしますか？",
+    ["Downloading"]="ダウンロード中",
+    ["Downloading update "]="更新をダウンロードしています…",
+    ["Downloading…"]="ダウンロード中…",
+    ["Downloading… "]="ダウンロード中… ",
+    ["Downscaler"]="縮小",
+    ["Draft"]="変更後",
+    ["Drag to select color  /  Arrow keys: fine adjustment"]="ドラッグ：色選択　矢印：微調整",
+    ["Drive"]="ローカルドライブ",
+    ["Duration"]="長さ",
+    ["Dynamic range"]="ダイナミックレンジ",
+    ["EDIT LANGUAGE CODES"]="言語コードを編集",
+    ["EPISODES"]="シリーズ",
+    ["Edit language codes"]="言語コードを編集",
+    ["Edit timestamp (seconds)"]="位置変更",
+    ["English"]="英語",
+    ["Enter codes in priority order, separated by commas"]="優先順にカンマ区切りで入力",
+    ["Enter font family"]="書体名を入力",
+    ["Enter font family…"]="書体名を入力…",
+    ["Enter hex"]="入力",
+    ["Enter valid comma-separated language codes"]="有効な言語コードを入力してください",
+    ["Enter: confirm / Esc: cancel"]="Enter：確定 / Esc：取消",
+    ["Example: eng, jpn, fra"]="例：eng, jpn, fra",
+    ["FAVORITE ACTIONS"]="お気に入り操作",
+    ["FILE ACTIONS"]="ファイル操作",
+    ["File"]="ファイル",
+    ["File name"]="ファイル名",
+    ["File size"]="容量",
+    ["Filter"]="絞込",
+    ["Filter…"]="絞り込み…",
+    ["Follow"]="同期に戻る",
+    ["Font size"]="文字サイズ",
+    ["Fullscreen / Windowed"]="全画面",
+    ["Gamma"]="ガンマ",
+    ["GitHub sync failed"]="GitHub からの同期に失敗しました",
+    ["Grid size: "]="表示サイズ: ",
+    ["Headroom"]="ヘッドルーム",
+    ["History cleared"]="履歴を消去しました",
+    ["Hue +"]="色相 +",
+    ["Hue −"]="色相 −",
+    ["Install and troubleshoot yt-dlp"]="yt-dlp の導入とトラブル対策",
+    ["Installed family name"]="インストール済みの書体名",
+    ["Installed family name or Original. Manual entry is also available."]="インストール済みの書体名または Original。手入力もできます。",
+    ["Installing update…"]="更新を適用中…",
+    ["Installing…"]="更新を適用中…",
+    ["Instant patch"]="高速パッチ",
+    ["Interface font"]="操作書体",
+    ["Invalid update response"]="更新情報を読み取れませんでした",
+    ["Japanese"]="日本語",
+    ["Jump to bookmark"]="再生",
+    ["KEYBIND CONFLICT"]="競合",
+    ["Keep your settings"]="設定を保持",
+    ["LEFT / RIGHT: ADJUST"]="左右: 変更",
+    ["LIBRARY FOLDERS"]="フォルダ",
+    ["LIVE PREVIEW"]="プレビュー",
+    ["LOCATIONS & PINS"]="場所・ピン留め",
+    ["Language codes in priority order"]="言語コードを優先順に指定",
+    ["Last.fm authorization canceled"]="Last.fm 認証を中止しました",
+    ["Last.fm authorization failed"]="Last.fm 認証に失敗しました",
+    ["Last.fm authorization timed out"]="Last.fm 認証がタイムアウトしました",
+    ["Later"]="閉じる",
+    ["Launching KAIRO updater…"]="インストーラーを起動しています…",
+    ["Live properties"]="ライブ情報",
+    ["Loading…"]="読込中…",
+    ["Location"]="場所",
+    ["Loop: "]="リピート: ",
+    ["MUSIC DETAILS"]="楽曲情報",
+    ["MUSIC SYSTEM"]="音楽",
+    ["Manage"]="管理",
+    ["Media"]="メディア",
+    ["Media title font"]="作品名書体",
+    ["Menu"]="メニュー",
+    ["Move down"]="優先順位を下げる",
+    ["Move up"]="優先順位を上げる",
+    ["Music view"]="音楽画面",
+    ["NAME"]="名前",
+    ["NOW"]="再生中",
+    ["Next"]="次へ",
+    ["Next chapter"]="次のチャプター",
+    ["No"]="いいえ",
+    ["No active media"]="再生中のメディアがありません",
+    ["No active media to record"]="録画するメディアがありません",
+    ["No adjustable settings in this category"]="初期化できる設定なし",
+    ["No audio"]="音声なし",
+    ["No audio tracks detected"]="音声トラックなし",
+    ["None"]="なし",
+    ["Not checked"]="未確認",
+    ["One"]="1曲",
+    ["Online"]="オンライン",
+    ["Open"]="開く",
+    ["Open a file to inspect its properties."]="ファイルを開いてください",
+    ["Open a folder to pin it"]="先にフォルダを開いてください",
+    ["Open a video to take a screenshot"]="キャプチャする動画を開いてください",
+    ["Open chapter "]="詳細ガイドを読む",
+    ["Open media or browse Albums"]="ファイルを開くかアルバムを選択",
+    ["Open selected"]="選択を実行",
+    ["Opened GitHub release page"]="リリースページを開きました",
+    ["Outline"]="縁取り",
+    ["PAUSED"]="一時停止",
+    ["PREVIEW CACHE"]="キャッシュ",
+    ["Parent"]="親フォルダ",
+    ["Paste a YouTube, SoundCloud, Twitch, Bandcamp or stream URL…"]="YouTube・SoundCloud・Twitch・配信 URL を入力または貼付け…",
+    ["Paste any stream URL above to start playing"]="URL を貼り付けて再生を開始",
+    ["Paste or type a URL first"]="URL を入力してください",
+    ["Patch install failed"]="パッチの適用に失敗しました",
+    ["Path…"]="パス入力",
+    ["Paused"]="一時停止",
+    ["Pinned folder to sidebar"]="サイドバーにピン留めしました",
+    ["Pixel format"]="画素形式",
+    ["Play URL"]="再生",
+    ["Play media to add new bookmarks"]="再生中にしおりを追加できます",
+    ["Playback"]="再生",
+    ["Playlist is already empty"]="再生一覧は空です",
+    ["Playlist shuffled"]="シャッフルしました",
+    ["Portuguese"]="ポルトガル語",
+    ["Position (%)"]="表示位置",
+    ["Preamp"]="プリアンプ",
+    ["Preset"]="音色",
+    ["Prev"]="前へ",
+    ["Previous"]="前へ",
+    ["Previous chapter"]="前のチャプター",
+    ["Processing"]="処理",
+    ["QUEUE"]="再生一覧",
+    ["Quality: "]="画質: ",
+    ["Queue"]="再生一覧",
+    ["Quick bookmark"]="クイック追加",
+    ["RECENT STREAMS"]="最近のストリーム",
+    ["RESET CATEGORY"]="カテゴリ初期化",
+    ["Read-only"]="読み取り専用",
+    ["Read-only status; cannot be changed here."]="参照専用の状態表示です。",
+    ["Recording was empty — try a longer clip or MKV format"]="録画が空でした（MKV形式または長めの録画をお試しください）",
+    ["Recordings folder: "]="録画先を設定しました: ",
+    ["Refresh installed fonts"]="書体一覧更新",
+    ["Rename"]="名前変更",
+    ["Renderer"]="描画",
+    ["Rendering"]="描画",
+    ["Replace conflicting shortcut"]="上書き",
+    ["Rescan"]="索引更新",
+    ["Reset category"]="カテゴリ初期化",
+    ["Reset item"]="項目初期化",
+    ["Reset only settings listed in "]="現在のカテゴリの設定のみ初期化します。",
+    ["Reset settings and shortcuts; preserve media, library, history and account data."]="設定とキー割当を初期化。メディアと履歴は保持。",
+    ["Restart to finish ("]="再起動して適用",
+    ["Restore category defaults"]="初期化する",
+    ["Restore defaults"]="初期値に戻す",
+    ["Resume latest"]="最新を再開",
+    ["Rotation"]="回転",
+    ["Run selected action"]="実行",
+    ["SECTIONS"]="セクション",
+    ["SELECT VALUE"]="値の選択",
+    ["SETTING INFORMATION"]="設定情報",
+    ["SETTINGS"]="設定",
+    ["SETTINGS SEARCH"]="設定検索",
+    ["SIZE"]="サイズ",
+    ["STREAM URL"]="ストリーム URL",
+    ["SUBTITLE LANGUAGE PRIORITY"]="字幕の言語優先順位",
+    ["Sample rate"]="サンプルレート",
+    ["Saturation"]="彩度",
+    ["Saved position"]="保存した位置",
+    ["Screenshot"]="画面保存",
+    ["Screenshot folder: "]="保存先を設定しました: ",
+    ["Screenshot saved"]="画面を保存しました",
+    ["Search library…"]="ライブラリを検索…",
+    ["Search media, bookmarks, history & settings…"]="作品・曲・履歴・設定を検索…",
+    ["Search queue…"]="再生一覧を検索…",
+    ["Search settings…"]="設定を検索…",
+    ["Seek"]="再生位置",
+    ["Select to reorder or remove"]="選択して順序変更・削除",
+    ["Self-update yt-dlp binary"]="yt-dlp を最新版に更新",
+    ["Settings"]="設定",
+    ["Shadow"]="影",
+    ["Some properties could not be reset"]="一部の設定は変更できませんでした",
+    ["Streaming site or direct media URL"]="動画サイト・直接配信 URL",
+    ["Subtitle delay (s)"]="字幕同期",
+    ["Subtitle scale"]="字幕倍率",
+    ["Surface material"]="素材",
+    ["Synced with GitHub — restarting…"]="GitHub と同期しました — 再起動しています…",
+    ["Syncing latest from GitHub…"]="GitHub から最新を取得しています…",
+    ["TYPE"]="種類",
+    ["TYPE SPECIMEN"]="書体見本",
+    ["TYPOGRAPHY PRESETS"]="書体組合せ",
+    ["Tech"]="技術情報",
+    ["Technical font"]="技術情報書体",
+    ["Text up to 256 bytes; blank is allowed."]="256バイト以内の文字列。空欄も可。",
+    ["Timer"]="時間表示",
+    ["Timer font"]="時間表示書体",
+    ["Timer style"]="時間表示の形式",
+    ["Timer visibility"]="時間表示",
+    ["Transfer function"]="伝達特性",
+    ["Type to filter…"]="絞り込み検索…",
+    ["Typeface preview"]="書体見本",
+    ["Typography presets"]="書体組合せ",
+    ["UI"]="操作画面",
+    ["UPDATE AVAILABLE"]="ソフトウェア更新",
+    ["USER GUIDE"]="操作ガイド",
+    ["Unpinned folder"]="ピン留めを解除しました",
+    ["Up"]="上へ",
+    ["Update"]="更新",
+    ["Update download failed"]="ダウンロードに失敗しました",
+    ["Update install failed"]="更新の適用に失敗しました",
+    ["Update installed — ready to restart"]="更新が完了しました",
+    ["Update to "]="更新先: ",
+    ["Updated to "]="更新が完了しました — 再起動しています…",
+    ["Updating yt-dlp…"]="yt-dlp を更新中…",
+    ["Updating…"]="更新中…",
+    ["Upscaler"]="拡大",
+    ["Video bitrate"]="映像ビットレート",
+    ["Video resolution"]="映像解像度",
+    ["Videos"]="動画",
+    ["Volume"]="音量",
+    ["Yes"]="はい",
+    ["Your media files will not be deleted."]="動画や音楽ファイル自体は削除されません。",
+    ["Zoom"]="拡大率",
+    ["e.g. YouTube / SoundCloud / Twitch / Bandcamp / Direct streams"]="例: YouTube / SoundCloud / Twitch / Bandcamp / 直接配信",
+    ["saved bookmarks"]="件のしおり",
+    ["yt-dlp is already up to date"]="yt-dlp は最新です",
+    ["yt-dlp not found"]="yt-dlp が見つかりません",
+    ["yt-dlp update failed"]="yt-dlp の更新に失敗しました",
+    ["yt-dlp updated"]="yt-dlp を更新しました",
+    ["⋯: actions"]="⋯: メニュー",
+}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+
+
 for key,value in pairs({
     ['Playlists']='プレイリスト',
     ['Create playlist']='プレイリストを作成',
@@ -691,7 +1034,7 @@ for key,value in pairs({
     ['Track selection']='トラックの選択',
     ['Active track']='使用中のトラック',
     ['Earlier']='早める',
-    ['Later']='遅らせる',
+    ['Later']='後で',
     ['Reload selected subtitle']='選択した字幕を再読み込み',
     ['Choose a second track for bilingual playback']='二言語再生用の第二字幕を選択',
     ['Font, scale, position and language preferences']='フォント、サイズ、位置、言語の設定',
@@ -699,3 +1042,155 @@ for key,value in pairs({
     X.translations[key]=value
     X.translation_caps[key:upper()]={key,value}
 end
+
+for e,v in pairs({
+    ["Added to playlist"]="プレイリストに追加しました",
+    ["BASE"]="基本",
+    ["Could not restart KAIRO"]="KAIRO を再起動できませんでした",
+    ["Delay earlier"]="早める",
+    ["Delay later"]="遅らせる",
+    ["Loop: All"]="リピート: 全曲",
+    ["Loop: Off"]="リピート: なし",
+    ["Loop: One"]="リピート: 1曲",
+    ["M3U playlists"]="M3Uプレイリスト",
+    ["M3U8 playlist"]="M3U8プレイリスト",
+    ["NEURAL"]="ニューラル",
+    ["Open HLS streams with Online Media"]="HLS配信はオンラインメディアから開いてください",
+    ["Page"]="ページ",
+    ["Path contains a line break"]="パスに改行が含まれています",
+    ["Playing playlist"]="プレイリストを再生中",
+    ["SCALER"]="拡大縮小",
+    ["SHADER"]="シェーダー",
+    ["Topic"]="項目",
+}) do X.translations[e]=v end
+
+-- Notifications and utility menus use the same locale as the main screens.
+for e,v in pairs({
+    ["A backup of current data is written first"]="最初に現在のデータをバックアップします",
+    ["Backup failed; import canceled"]="バックアップに失敗したため読み込みを中止しました",
+    ["Bookmark could not be saved"]="ブックマークを保存できませんでした",
+    ["Could not save preview selection"]="プレビューの選択を保存できませんでした",
+    ["Could not start tray session"]="トレイの動作を開始できませんでした",
+    ["Disable KAIRO shader choices"]="KAIROのシェーダー選択を解除",
+    ["Dynamic normalization unavailable"]="動的な音量正規化を利用できません",
+    ["Equalizer unavailable; original audio filters kept"]="イコライザーを利用できないため元の音声フィルターを保持しました",
+    ["Evict least recently used previews; keep visible images"]="古いプレビューを整理し、表示中の画像は保持します",
+    ["Export could not be saved"]="書き出したデータを保存できませんでした",
+    ["File dialog could not be opened"]="ファイル選択画面を開けませんでした",
+    ["History could not be saved"]="履歴を保存できませんでした",
+    ["Import file could not be read"]="読み込み元のファイルを開けませんでした",
+    ["Import file missing or larger than 32 MB"]="読み込み元が存在しないか32 MBを超えています",
+    ["Install zenity or kdialog for file dialogs"]="ファイル選択にはzenityまたはkdialogを導入してください",
+    ["Installation guide"]="導入ガイド",
+    ["Invalid integration text"]="連携用の文字列が無効です",
+    ["KAIRO version"]="KAIROバージョン",
+    ["Keep current data"]="現在のデータを保持",
+    ["Keep current index"]="現在の索引を保持",
+    ["Keep shaders selected elsewhere in your configuration"]="他の設定で選択したシェーダーは保持します",
+    ["Keep the file and return to automatic grouping"]="ファイルを保持して自動分類に戻します",
+    ["Keep the media, history, favorites and artwork choices"]="メディア、履歴、お気に入り、カバーの選択は保持します",
+    ["Last online error"]="オンライン再生の直近のエラー",
+    ["Library could not be saved"]="ライブラリを保存できませんでした",
+    ["Maximum size and maximum age"]="容量上限と保存期間",
+    ["Playback progress could not be saved"]="再生進捗を保存できませんでした",
+    ["Preview override limit reached"]="プレビュー指定数の上限に達しました",
+    ["Preview refreshed"]="プレビューを更新しました",
+    ["Profile unavailable; previous settings restored"]="プロファイルを利用できないため以前の設定に戻しました",
+    ["Read files from kairo-shaders and shaders"]="kairo-shadersとshadersからファイルを読み込みます",
+    ["Reset the custom cover before generating a video frame"]="動画のプレビュー生成前にカスタムカバーを解除してください",
+    ["Restore original palette colors"]="元の配色に戻します",
+    ["Select media or a collection first"]="先にメディアまたはコレクションを選択してください",
+    ["Shader unavailable with current video output"]="現在の映像出力ではシェーダーを利用できません",
+    ["Tray unavailable; window restored"]="トレイを利用できないためウィンドウを復元しました",
+    ["UI test / 8 s: move between tiles and open menus"]="UIテスト / 8秒: タイルを移動してメニューを開いてください",
+    ["Use Auto, Movies, Series or Music"]="Auto、Movies、Series、Music のいずれか（または空欄）を入力してください",
+    ["Use Load external subtitle to add a track"]="外部字幕の読み込みからトラックを追加してください",
+    ["Visualizer could not be started"]="ビジュアライザーを開始できませんでした",
+    ["Visualizer skipped: a custom audio/video graph is active"]="独自の音声・映像処理があるため視覚化を省略しました",
+    ["Windows tray helper is unavailable"]="Windowsのトレイヘルパーを利用できません",
+    ["input.conf changed externally; undo canceled"]="input.confが外部で変更されたため、元に戻す操作を中止しました",
+}) do X.translations[e]=v end
+
+-- Conditional action results and diagnostic captions.
+for e,j in pairs({
+    ["Album added to queue"]="アルバムを再生一覧に追加しました",
+    ["Append without replacing the current playlist"]="現在の再生一覧を保持して追加",
+    ["Import validation failed"]="読み込みデータの検証に失敗しました",
+    ["Keybind saved"]="ショートカットを保存しました",
+    ["Keybind update failed"]="ショートカットの更新に失敗しました",
+    ["Not measured: presented FPS / GPU render time"]="未測定: 表示 FPS / GPU 描画時間",
+    ["Nothing to redo"]="やり直す操作がありません",
+    ["Nothing to undo"]="元に戻す操作がありません",
+    ["Open media before adding an audio track"]="音声トラックを追加する前にメディアを開いてください",
+    ["Playing album"]="アルバムを再生中",
+    ["Queue cleared"]="再生一覧を消去しました",
+    ["Queue is already empty"]="再生一覧は既に空です",
+    ["Queue shuffled"]="再生順をシャッフルしました",
+    ["Removed from queue"]="再生一覧から削除しました",
+    ["Setting redone"]="設定変更をやり直しました",
+    ["Setting undone"]="設定変更を元に戻しました",
+    ["Settings restored to defaults"]="設定を初期値に戻しました",
+    ["Shortcut restored"]="ショートカットを復元しました",
+    ["Some properties could not be restored"]="一部の設定を復元できませんでした",
+    ["Start time"]="開始時刻",
+    ["Subtitle delay"]="字幕の遅延",
+}) do X.translations[e]=j end
+
+-- Captions verified in the real menu inventory.
+for e,j in pairs({
+    ["No saved bookmarks yet"]="保存済みのブックマークはありません",
+    ["SELECTED MEDIA"]="選択中のメディア",
+    ["Enable"]="有効にする",
+    ["BYPASS"]="処理無効",
+    ["Bypass"]="無効にする",
+    ["Save favorite tracks, movies, or streams to build your shelf"]="楽曲・映画・配信をお気に入りに登録して棚を作成できます",
+    ["No recent media yet"]="最近再生したメディアはありません",
+    ["No recent media matches this filter"]="この条件に一致する最近のメディアはありません",
+    ["Manage library → Add folder"]="ライブラリ管理 > フォルダー追加",
+    ["TRACK ACTIONS"]="楽曲操作",
+    ["Use mpv language and default-track preferences"]="mpvの言語・既定トラック設定を使用",
+    ["entries currently unavailable; disconnected drives can appear missing"]="件が利用できません。接続されていないドライブも含まれます",
+    ["Background"]="背景",
+    ["Deep background"]="暗い背景",
+    ["Panel surface"]="パネル面",
+    ["Edge"]="縁",
+    ["Divider"]="区切り線",
+    ["Accent"]="アクセント",
+    ["Primary text"]="主な文字",
+    ["Secondary text"]="補助文字",
+    ["Timer background"]="タイマー背景",
+    ["Timer text"]="タイマー文字",
+    ["Warning"]="警告",
+    ["Elevated surface"]="浮き上がった面",
+    ["Dark contrast"]="暗部のコントラスト",
+    ["Scanning"]="検出中",
+    ["Autoselect device"]="出力機器を自動選択",
+    ["← → band   ↑ ↓ gain   Drag / Wheel: adjust   Enter: bypass   •   Gains persist; your other audio filters stay in place."]="← → バンド選択　↑ ↓ ゲイン　ドラッグ / ホイール：調整　Enter：バイパス　•　ゲインを保存し、他の音声フィルターは保持します。",
+}) do X.translations[e]=j end
+
+-- Media-dependent and confirmation states.
+for e,j in pairs({
+    ["Add audio track"]="音声トラックを追加",
+    ["Click \"Add bookmark\" above to save a timestamp in this media"]="上の「ブックマークを追加」で、このメディアの再生位置を保存できます",
+    ["☆ Favorite current"]="☆ 現在のメディアを登録",
+    ["★ Unfavorite current"]="★ 現在のメディアを登録解除",
+    ["Import validated preferences"]="検証済みの設定を読み込む",
+    ["Store completion without changing the media file"]="メディア本体を変更せずに視聴済みとして保存",
+    ["Type: Auto, Movies, Series or Music"]="種類: Auto、Movies、Series、Music",
+    ["Season number"]="シーズン番号",
+    ["Episode number"]="エピソード番号",
+}) do X.translations[e]=j end
+
+-- Exact uppercase entries win; otherwise choose a stable canonical spelling.
+-- pairs() order must not decide how a case-insensitive label is translated.
+function X.rebuild_translation_caps()
+    X.translation_caps={}
+    local keys={}
+    for e in pairs(X.translations) do keys[#keys+1]=e end
+    table.sort(keys)
+    for _,e in ipairs(keys) do
+        local caps=e:upper()
+        if not X.translation_caps[caps] or e==caps then X.translation_caps[caps]={e,X.translations[e]} end
+    end
+end
+X.rebuild_translation_caps()

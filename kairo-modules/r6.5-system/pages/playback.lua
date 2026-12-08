@@ -102,8 +102,8 @@ local function header_button(id,x,y,w,h,j,e,fn)
     bevel(x,y,w,h,top,bottom,1,100)
     local fg=X.legible(mix(top,bottom,.45));local first,second,face,other=names(j,e)
     local clip={x+3,y,x+w-3,y+h}
-    if second and h>=20 then txt(x+w/2,y+h*.32,first,11,fg,5,face,clip);txt(x+w/2,y+h*.76,second,9,fg,5,other,clip)
-    else txt(x+w/2,y+h/2,first,11,fg,5,face,clip) end
+    if second and h>=20 then X.label(x+w/2,y+h*.32,first,11,fg,5,face,clip);X.label(x+w/2,y+h*.76,second,9,fg,5,other,clip)
+    else X.label(x+w/2,y+h/2,first,11,fg,5,face,clip) end
     hit(id,x,y,w,h,fn)
 end
 

@@ -138,8 +138,10 @@ function X.music_lyric_follow()
     X.lyric_manual=false;dirty=true
 end
 local function heading(x,y,w,j,e,detail)
-    bevel(x,y,w,25,C.chrome,C.deep,1);txt(x+10,y+6,X.language_text(j,e),12,C.pearl,7,EN)
-    if detail then txt(x+w-9,y+7,detail,10,C.mute,9,NUM,nil,false,true) end
+    bevel(x,y,w,25,C.chrome,C.deep,1)
+    local reserve=detail and math.min(w*.4,X.text_width(tostring(detail),10,NUM,false)+20) or 8
+    X.label(x+10,y+6,X.language_text(j,e),12,C.pearl,7,EN,{x+8,y,x+w-reserve,y+25},false,true)
+    if detail then X.label(x+w-9,y+7,detail,10,C.mute,9,NUM,{x+w-reserve,y,x+w-7,y+25},false,true) end
 end
 local function music_button(id,x,y,w,h,j,e,fn,selected)
     button(id,x,y,w,h,j,e,fn,selected)
@@ -148,7 +150,7 @@ local function icon_button(id,x,y,w,h,k,j,e,fn,selected)
     local a=tween(id,(hover_id==id or selected) and 1 or 0)
     local sink=X.press_feedback(id)>.35 and 1 or 0
     local fg=X.key_face(x,y+sink,w,h,a)
-    if not X.ui_icon(k,x+w/2,y+h/2+sink,math.min(w,h)*.62,a>.5,fg) then txt(x+w/2,y+h/2+sink,X.language_text(j,e),10,fg,5,EN,{x,y,x+w,y+h}) end
+    if not X.ui_icon(k,x+w/2,y+h/2+sink,math.min(w,h)*.62,a>.5,fg) then X.label(x+w/2,y+h/2+sink,X.language_text(j,e),10,fg,5,EN,{x,y,x+w,y+h}) end
     hit(id,x,y,w,h,fn)
 end
 local function music_slider(x,y,w,h,value,thumb)

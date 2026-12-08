@@ -47,9 +47,9 @@ function X.subtitle_rows(secondary,utilities)
     rows={}
     local delay=secondary and 'secondary-sub-delay' or 'sub-delay'
     for _,control in ipairs({
-        {'字幕を早める','Earlier','−0.1 s',-.1},
+        {'字幕を早める','Delay earlier','−0.1 s',-.1},
         {'リセット','Reset','0.00 s',0},
-        {'字幕を遅らせる','Later','+0.1 s',.1}
+        {'字幕を遅らせる','Delay later','+0.1 s',.1}
     }) do
         local delta=control[4]
         row(control[2],control[3],function()

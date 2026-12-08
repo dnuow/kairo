@@ -90,8 +90,8 @@ local function draw_home_matrix()
         local primary=portrait and math.min(18,math.floor(bw/6),math.floor(bh*.22)) or 16
         local secondary=portrait and math.min(11,math.floor(bw/8),math.floor(bh*.15)) or 10
         icon(center,by+sink+bh*icon_y,k[1],fg,mix(C.chrome,C.lcd,a))
-        txt(center,by+sink+bh*label_y,j,primary,fg,5,f,clip,false,false,nil,true,nil,etch)
-        if e then txt(center,by+sink+bh*(portrait and .84 or .86),e,secondary,subfg,5,g,clip,false,false,nil,true,nil,etch) end
+        X.label(center,by+sink+bh*label_y,j,primary,fg,5,f,clip,false,false,nil,true,nil,etch)
+        if e then X.label(center,by+sink+bh*(portrait and .84 or .86),e,secondary,subfg,5,g,clip,false,false,nil,true,nil,etch) end
         hit('tile'..i,bx,by,bw,bh,function() sel=i;k[5]() end,i)
     end
     local rx=portrait and x+14 or x+left+6
@@ -127,7 +127,7 @@ local function draw_home_matrix()
         local fact=X.recent_filter==fk;local fhot=hover_id=='recent-tab-'..fk
         local ffg=X.key_face(fx,fy,fgw,fh,fhot and .88 or (fact and .46 or .12))
         if fact then rect(fx,fy+fh-1,fgw,1,C.jade) end
-        txt(fx+fgw/2,fy+fh/2,X.language_text(fjp,fen),9,fact and C.pearl or ffg,5,EN,nil,false,true)
+        X.label(fx+fgw/2,fy+fh/2,X.language_text(fjp,fen),9,fact and C.pearl or ffg,5,EN,{fx+4,fy,fx+fgw-4,fy+fh},false,true)
         hit('recent-tab-'..fk,fx,fy,fgw,fh,function() X.recent_filter=fk;X.recent_offset=0;dirty=true end)
     end
     local body_top=fy+fh+7

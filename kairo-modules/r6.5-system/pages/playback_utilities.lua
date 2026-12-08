@@ -1,6 +1,6 @@
 -- Playback utilities use the same state, theme and input stack as the Matrix.
 local function label(j,e) return X.language_text(j,e) end
-local function val(v) if v==nil or v=='' then return '—' end; if type(v)=='boolean' then return v and 'Yes' or 'No' end;return tostring(v) end
+local function val(v) if v==nil or v=='' then return '—' end; if type(v)=='boolean' then return v and label('はい','Yes') or label('いいえ','No') end;return tostring(v) end
 local function metric(v,fmt) v=tonumber(v);return v and string.format(fmt,v) or '—' end
 function X.track_summary(t)
     if not t then return label('なし','None') end
@@ -28,7 +28,7 @@ function X.media_info_rows()
     section=label('音声','Audio');row('音声コーデック','Audio codec',gp('audio-codec-name'));row('音声形式','Audio format',a.format);row('チャンネル','Channels',a.channels or a['channel-count']);row('サンプルレート','Sample rate',metric(a.samplerate,'%.0f Hz'));row('出力形式','Audio output',out.format and (out.format..' / '..val(out.channels)..' / '..val(out.samplerate)..' Hz') or gp('current-ao'));row('音声ビットレート','Audio bitrate',metric(gn('audio-bitrate') and gn('audio-bitrate')/1000,'%.0f kbps'))
     section=label('描画','Rendering');row('復号','Hardware decoding',gp('hwdec-current'));row('描画','Renderer',gp('current-vo'));row('拡大処理','Upscaling',gp('scale'));row('縮小処理','Downscaling',gp('dscale'));row('色差補間','Chroma scaling',gp('cscale'));row('映像同期','Video sync',gp('video-sync'));row('表示周波数','Display FPS',metric(gn('display-fps'),'%.3f Hz'));row('フレーム落ち','Dropped frames',gn('frame-drop-count'));row('復号フレーム落ち','Decoder dropped frames',gn('decoder-frame-drop-count'));row('音声映像同期','A/V sync',metric(gn('avsync'),'%+.3f s'))
     section=label('処理','Processing');for _,spec in ipairs({{'glsl-shaders','Shader','シェーダー'},{'vf','Video filter','映像フィルター'},{'af','Audio filter','音声フィルター'}}) do local items=mp.get_property_native(spec[1]) or {};row(spec[3],spec[2]..' count',#items);for i,t in ipairs(items) do local name=type(t)=='table' and ((t.label and t.label..' / ' or '')..val(t.name)) or tostring(t);row(spec[3]..' '..i,spec[2]..' '..i,name) end end
-    section=label('トラック','Tracks');for _,t in ipairs(mp.get_property_native('track-list') or {}) do row('トラック '..t.id,'Track '..t.type..' '..t.id,((t.selected or (X.active_track(t.type) or {}).id==t.id) and '[Selected] ' or '')..(t.title and t.title..' / ' or '')..X.track_summary(t)) end
+    section=label('トラック','Tracks');for _,t in ipairs(mp.get_property_native('track-list') or {}) do row('トラック '..t.id,'Track '..t.type..' '..t.id,((t.selected or (X.active_track(t.type) or {}).id==t.id) and ('['..label('選択中','Selected')..'] ') or '')..(t.title and t.title..' / ' or '')..X.track_summary(t)) end
     return r
 end
 function X.draw_media_info()
@@ -74,8 +74,8 @@ function X.draw_media_info()
             rect(bx,by,cw,rh-1,active and mix(C.deep,C.chrome,.55) or mix(C.deep,C.panel,j%2*.25))
             if row.section~=previous then rect(bx,by,cw,1,C.line) end
             previous=row.section
-            txt(bx+5,center,label(row.j,row.title),11,C.mute,4,EN,{bx+4,by,split-5,by+rh},false,true)
-            txt(split,center,row.sub,12,C.pearl,4,'KAIRO_MEDIA_EN',{split,by,bx+cw-5,by+rh},false,true)
+            X.label(bx+5,center,label(row.j,row.title),11,C.mute,4,EN,{bx+4,by,split-5,by+rh},false,true)
+            X.label(split,center,row.sub,12,C.pearl,4,'KAIRO_MEDIA_EN',{math.floor(split)-2,by,bx+cw-5,by+rh},false,true)
             hit('info-row'..i,bx,by,cw,rh,function() sel=i;dirty=true end,i)
         end
     end

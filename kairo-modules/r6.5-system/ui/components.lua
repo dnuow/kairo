@@ -7,26 +7,22 @@ function names(j,e)
 end
 function pair(x,y,j,e,size,c,sub,align,clip)
     local a,b,f,g=names(j,e)
-    txt(x,y,a,size,c,align,f,clip)
+    size=X.label(x,y,a,size,c,align,f,clip)
     if b then
-        txt(x,y+size*clamp(tonumber(prefs.text_scale) or 100,80,120)/100+2,b,math.max(9,math.floor(size*.66)),sub or c,align,g,clip)
+        X.label(x,y+math.floor(size*clamp(tonumber(prefs.text_scale) or 100,80,120)/100+.5)+2,b,math.max(9,math.floor(size*.66)),sub or c,align,g,clip)
     end
 end
 function X.row_text(x,y,v,fg,muted,right,bottom,plain)
-    if prefs.language=='Português' and not plain then
-        txt(x,y+5,X.pt_text(v.title),14,fg,7,EN,{x,y,right,y+26},false,false)
-        txt(x,y+28,X.pt_text(v.sub),9,muted,7,EN,{x,y+26,right,bottom},false,false)
-        return
-    end
-    local j=not plain and X.translations[v.title]
-    if j then
-        pair(x,y+4,j,v.title,13,fg,muted,7,{x,y,right,y+30})
-        local sub=X.translations[v.sub]
-        if sub then pair(x,y+31,sub,v.sub,8,muted,muted,7,{x,y+29,right,bottom})
-        else txt(x,y+31,v.sub,9,muted,7,EN,{x,y+29,right,bottom},false,plain) end
+    local j=not plain and (v.j or X.translations[v.title])
+    if j and (prefs.language=='EN / JP' or prefs.language=='JP / EN') then
+        local scale=clamp(tonumber(prefs.text_scale) or 100,80,120)/100
+        local subtitle_y=y+math.floor(13*scale+.5)+math.floor(9*scale+.5)+7
+        pair(x,y+2,j,v.title,13,fg,muted,7,{x,y,right,math.min(bottom,subtitle_y)})
+        X.label(x,subtitle_y,v.sub,9,muted,7,EN,{x,subtitle_y,right,bottom},false,false)
     else
-        txt(x,y+5,v.title,14,fg,7,plain and 'KAIRO_MEDIA_EN' or EN,{x,y,right,y+26},false,plain)
-        txt(x,y+28,v.sub,9,muted,7,EN,{x,y+26,right,bottom},false,plain)
+        local title=j and prefs.language=='Japanese only' and j or v.title
+        X.label(x,y+5,title,14,fg,7,plain and 'KAIRO_MEDIA_EN' or EN,{x,y,right,y+26},false,plain)
+        X.label(x,y+28,v.sub,9,muted,7,EN,{x,y+26,right,bottom},false,plain)
     end
 end
 function X.legible(background)
@@ -46,12 +42,12 @@ local function button_labels(x,y,w,h,j,e,fg,subfg,press_sink,opacity)
     local outline=opacity and opacity<60 and fg~='000000' and C.black or nil
     local psize=q and math.min(13,math.max(10,math.floor(h*.35))) or math.min(14,math.max(11,math.floor(h*.39)))
     local py=y+press_sink+(q and math.floor(h*.34+.5) or math.floor(h*.50+.5))
-    txt(x+w/2,py,p,psize,fg,5,f,clip,false,false,outline,true,nil,dark_etch)
+    X.label(x+w/2,py,p,psize,fg,5,f,clip,false,false,outline,true,nil,dark_etch)
     if q then
         local qsize=math.min(10,math.max(8,math.floor(h*.25)))
         local qy=y+press_sink+math.floor(h*.71+.5)
         local sub_outline=opacity and opacity<60 and subfg~='000000' and C.black or nil
-        txt(x+w/2,qy,q,qsize,subfg,5,g,clip,false,false,sub_outline,true,nil,subfg~='000000' and dark_etch or nil)
+        X.label(x+w/2,qy,q,qsize,subfg,5,g,clip,false,false,sub_outline,true,nil,subfg~='000000' and dark_etch or nil)
     end
 end
 function X.key_face(x,y,w,h,amount,opacity)
@@ -66,7 +62,7 @@ function X.key_face(x,y,w,h,amount,opacity)
 end
 function X.draw_remove_button(x,y,w,hot)
     local fg=X.key_face(x,y,w,20,hot and .8 or .12)
-    txt(x+w/2,y+10,X.language_text('削除','Del'),11,fg,5,EN,nil,false,true)
+    X.label(x+w/2,y+10,X.language_text('削除','Del'),11,fg,5,EN,{x+2,y,x+w-2,y+20},false,true)
 end
 function button(id,x,y,w,h,j,e,fn,focus,index,depth,opacity)
     local a=tween(id,focused(id,focus) and 1 or 0)
@@ -92,8 +88,10 @@ function frame(w,h,j,e)
     txt(x+15,y+4,'K A I R O',22,C.pearl,7,THIN,nil,false,false,C.pearl,true,.32,C.black)
     txt(x+17,y+29,prefs.language=='Japanese only' and 'メディアプレーヤー' or (prefs.language=='Português' and 'R E P R O D U T O R   D E   M Í D I A' or 'M E D I A   P L A Y E R'),8,C.mute,7,EN,nil,false,false,nil,true,nil,C.black)
     local a,b,f,g=names(j,e)
-    txt(x+w-15,y+(b and 6 or 12),a,16,C.pearl,9,f,nil,false,false,nil,true,nil,C.black)
-    if b then txt(x+w-15,y+28,b,9,C.mute,9,g,nil,false,false,nil,true,nil,C.black) end
+    local title_left=x+(prefs.ui_clock=='yes' and math.max(180,w/2+72) or 180)
+    local title_clip={title_left,y+2,x+w-12,y+43}
+    X.label(x+w-15,y+(b and 6 or 12),a,16,C.pearl,9,f,title_clip,false,false,nil,true,nil,C.black)
+    if b then X.label(x+w-15,y+28,b,9,C.mute,9,g,title_clip,false,false,nil,true,nil,C.black) end
     if X.header_clock then X.header_clock(x,y,w) end
     return x,y
 end

@@ -262,18 +262,20 @@ function X.closed_track(x,y,w,h,value,thumb)
     if thumb then X.track_thumb(x,y,w,h,value) end
 end
 
-local measure_overlay,measure_cache,measure_count=nil,{},0
+local measure_overlay,measure_cache,measure_keys,measure_next=nil,{},{},1
 local measure_marker={}
+local fit_cache,fit_keys,fit_next={},{},1
 function X.release_measure_overlay()
     if measure_overlay then measure_overlay:remove();measure_overlay=nil end
 end
 function X.clear_measure_cache()
     if measure_overlay then measure_overlay:remove();measure_overlay=nil end
-    measure_cache={};measure_marker={};measure_count=0
+    measure_cache={};measure_keys={};measure_next=1;measure_marker={}
+    fit_cache={};fit_keys={};fit_next=1
 end
 function X.text_width(value,size,face,bold)
     if value=='' then return 0 end
-    size=math.max(7,math.floor(size*clamp(tonumber(prefs.text_scale) or 100,80,120)/100+.5))
+    if face~=THIN then size=math.max(7,math.floor(size*clamp(tonumber(prefs.text_scale) or 100,80,120)/100+.5)) end
     local family,weight=X.font_face(face,bold)
     local signature=table.concat({family,size,weight and 1 or 0,W,H,X.osd_w or 0,X.osd_h or 0},'\0')
     local key=signature..'\0'..value
@@ -295,11 +297,61 @@ function X.text_width(value,size,face,bold)
             width=width+size*ratio
         end
     end
-    if measure_count>=256 then measure_cache={};measure_marker={};measure_count=0 end
-    measure_cache[key]=width;measure_count=measure_count+1;return width
+    local old=measure_keys[measure_next]
+    if old then measure_cache[old]=nil end
+    measure_keys[measure_next]=key
+    measure_next=measure_next%256+1
+    measure_cache[key]=width
+    return width
 end
 function X.text_boundaries(q)
     local points={0};for i=1,#q do local b=q:byte(i+1);if not b or b<128 or b>=192 then points[#points+1]=i end end;return points
+end
+function X.fit_text(value,width,size,face,bold,plain,min_size)
+    local text=tostring(value or '')
+    if not plain then text=X.ui_text(text) end
+    width=math.max(0,width or 0)
+    local minimum=math.min(size,min_size or math.max(7,math.floor(size*.78)))
+    local family,weight=X.font_face(face,bold)
+    local scale=face~=THIN and clamp(tonumber(prefs.text_scale) or 100,80,120) or 100
+    local fkey=table.concat({text,math.floor(width*10+.5),size,minimum,family,weight and 1 or 0,scale,W,H,X.osd_w or 0,X.osd_h or 0},'\0')
+    local fcached=fit_cache[fkey]
+    if fcached then return fcached[1],fcached[2] end
+    local out_text,out_size=text,size
+    local cur_w=X.text_width(text,out_size,face,bold)
+    while out_size>minimum and cur_w>width do
+        out_size=out_size-1
+        cur_w=X.text_width(text,out_size,face,bold)
+    end
+    if cur_w>width then
+        local ellipsis='…'
+        if X.text_width(ellipsis,out_size,face,bold)>width then
+            out_text=''
+        else
+            local points=X.text_boundaries(text);local lo,hi,best=1,#points,1
+            while lo<=hi do
+                local mid=math.floor((lo+hi)/2)
+                if X.text_width(text:sub(1,points[mid])..ellipsis,out_size,face,bold)<=width then best=mid;lo=mid+1 else hi=mid-1 end
+            end
+            out_text=text:sub(1,points[best]):gsub('%s+$','')..ellipsis
+        end
+    end
+    local old=fit_keys[fit_next]
+    if old then fit_cache[old]=nil end
+    fit_keys[fit_next]=fkey
+    fit_next=fit_next%512+1
+    fit_cache[fkey]={out_text,out_size}
+    return out_text,out_size
+end
+function X.label(x,y,value,size,color,align,face,clip,bold,plain,outline,no_wrap,outline_width,etch)
+    if clip then
+        local column=((align or 7)-1)%3
+        local width=column==0 and clip[3]-x or column==2 and x-clip[1] or 2*math.min(x-clip[1],clip[3]-x)
+        value,size=X.fit_text(value,math.max(0,width-2),size,face,bold,plain)
+        plain=true
+    end
+    txt(x,y,value,size,color,align,face,clip,bold,plain,outline,true,outline_width,etch)
+    return size
 end
 function X.text_field_layout(q,cursor,anchor,x,y,w,h,face)
     local points=X.text_boundaries(q);local function width(s) return X.text_width(s,12,face,false) end

@@ -38,8 +38,8 @@ function X.draw_equalizer()
             X.eq_flush()
         end)
     end
-    txt(x+20,y+h-90,'← → band   ↑ ↓ gain   Drag / Wheel: adjust   Enter: bypass   •   Gains persist; your other audio filters stay in place.',11,C.mute,7,EN)
-    txt(x+20,y+h-69,X.language_text('プリアンプ','Preamp')..' '..tostring(prefs.eq_preamp)..' dB  /  '..X.ui_text('Automatic headroom')..' '..X.ui_text(prefs.eq_headroom=='yes' and 'ON' or 'OFF'),11,C.mute,7,EN)
+    X.label(x+20,y+h-90,'← → band   ↑ ↓ gain   Drag / Wheel: adjust   Enter: bypass   •   Gains persist; your other audio filters stay in place.',11,C.mute,7,EN,{x+20,y+h-94,x+w-20,y+h-72})
+    X.label(x+20,y+h-69,X.language_text('プリアンプ','Preamp')..' '..tostring(prefs.eq_preamp)..' dB  /  '..X.ui_text('Automatic headroom')..' '..X.ui_text(prefs.eq_headroom=='yes' and 'ON' or 'OFF'),11,C.mute,7,EN,{x+20,y+h-72,x+w-20,y+h-48})
     soft(x+8,y+h-45,w-16,{{'有効',enabled and 'Bypass' or 'Enable',function() prefs.eq_enabled=enabled and 'no' or 'yes';X.eq_flush() end},
         {'音色','Preset',function()
             local index=1;for i,n in ipairs(X.eq_names) do if prefs.eq_preset==n then index=i end end

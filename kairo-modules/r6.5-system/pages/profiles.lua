@@ -64,8 +64,8 @@ function X.draw_profiles()
             local tag_col=active and (fg=='000000' and '000000' or C.jade) or (fg=='000000' and mix(C.ink,'000000',.3) or C.mute)
             txt(cx+12,cy+sink+10,string.format('%02d',i),10,tag_col,7,NUM)
             txt(cx+cw-10,cy+sink+10,tag,9,tag_col,9,NUM)
-            txt(cx+12,cy+sink+28,def.name,14,fg,7,EN,{cx+10,cy+sink+24,cx+cw-10,cy+sink+48},active,false,nil,true,nil,etch)
-            txt(cx+12,cy+sink+ch-18,X.ui_text(def.description or ''),9,subfg,7,EN,{cx+10,cy+sink+ch-22,cx+cw-10,cy+sink+ch-4},false,true)
+            X.label(cx+12,cy+sink+28,def.name,14,fg,7,EN,{cx+10,cy+sink+24,cx+cw-10,cy+sink+48},active,false,nil,true,nil,etch)
+            X.label(cx+12,cy+sink+ch-18,X.ui_text(def.description or ''),9,subfg,7,EN,{cx+10,cy+sink+ch-22,cx+cw-10,cy+sink+ch-4},false,true)
             hit(id,cx,cy,cw,ch,function() sel=i;X.profile(def.name) end,i)
         end
     end
@@ -84,8 +84,8 @@ function X.draw_profiles()
         local is_active=prefs.av_profile==insp.name
         grad(rx+1,ry+1,right_w-2,42,mix(C.chrome,C.panel,.45),C.deep)
         rect(rx+1,ry+43,right_w-2,1,C.line)
-        txt(rx+12,ry+8,label('プロファイル詳細','PIPELINE INSPECTOR'),9,C.jade,7,EN)
-        txt(rx+12,ry+22,insp.name,14,C.pearl,7,EN,{rx+10,ry+20,rx+right_w-74,ry+42},true,true)
+        X.label(rx+12,ry+8,label('プロファイル詳細','PIPELINE INSPECTOR'),9,C.jade,7,EN,{rx+10,ry,rx+right_w-10,ry+22},false,true)
+        X.label(rx+12,ry+22,X.ui_text(insp.name),14,C.pearl,7,EN,{rx+10,ry+20,rx+right_w-74,ry+42},true,true)
         if is_active then
             txt(rx+right_w-12,ry+24,X.ui_text('ACTIVE'),9,C.jade,9,EN)
         elseif X.ab_saved then
@@ -111,8 +111,9 @@ function X.draw_profiles()
             {label('階調補正','Debanding'),X.ui_text((vals.deband or gp('deband','no'))=='yes' and 'ON' or 'OFF')},
         }
         for _,sp in ipairs(specs) do
-            txt(rx+12,sy,sp[1],10,C.mute,7,EN)
-            txt(rx+right_w-12,sy,tostring(sp[2]),10,C.pearl,9,NUM,{rx+92,sy,rx+right_w-10,sy+16},false,true)
+            local split=rx+right_w*.5
+            X.label(rx+12,sy,sp[1],10,C.mute,7,EN,{rx+10,sy,split-4,sy+18},false,true)
+            X.label(rx+right_w-12,sy,tostring(sp[2]),10,C.pearl,9,NUM,{split+4,sy,rx+right_w-10,sy+18},false,true)
             sy=sy+20
         end
 
@@ -123,7 +124,7 @@ function X.draw_profiles()
         txt(rx+12,sy,label('シェーダー構成','SHADER CHAIN')..(chain and (' ('..#chain..')') or ''),9,C.jade,7,EN)
         sy=sy+18
         if not chain or #chain==0 then
-            txt(rx+12,sy,label('なし（mpv 標準描画）','None (native mpv renderer)'),10,C.mute,7,EN)
+            X.label(rx+12,sy,label('なし（mpv 標準描画）','None (native mpv renderer)'),10,C.mute,7,EN,{rx+10,sy,rx+right_w-10,sy+18},false,true)
         else
             for idx,sh_file in ipairs(chain) do
                 if sy+15<=ry+grid_h-28 then
@@ -133,7 +134,7 @@ function X.draw_profiles()
             end
         end
         rect(rx+12,ry+grid_h-26,right_w-24,1,C.line)
-        txt(rx+12,ry+grid_h-19,label('Ctrl+B: 再生中に元映像と処理後を切替','Ctrl+B: Toggle before / after during playback'),9,C.mute,7,EN,{rx+10,ry+grid_h-22,rx+right_w-10,ry+grid_h-4},false,true)
+        X.label(rx+12,ry+grid_h-19,label('Ctrl+B: 再生中に元映像と処理後を切替','Ctrl+B: Toggle before / after during playback'),9,C.mute,7,EN,{rx+10,ry+grid_h-22,rx+right_w-10,ry+grid_h-4},false,true)
     end
 
     local status=string.format('%02d / %02d   •   %s: %s%s',sel,n,label('現在','Active'),tostring(prefs.av_profile or 'Original'),X.ab_saved and ('   •   '..label('比較中: 元映像','A/B: ORIGINAL')) or '')

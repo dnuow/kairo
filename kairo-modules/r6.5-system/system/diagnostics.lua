@@ -39,7 +39,7 @@ function draw_perf_report()
     rect(x-1,y-1,w+2,h+2,C.edge)
     rect(x,y,w,h,C.panel)
     grad(x,y,w,42,C.chrome,C.deep)
-    txt(x+14,y+6,X.language_text('性能診断 / UI 診断','UI DIAGNOSTIC'),17,C.pearl,7,JP)
+    X.label(x+14,y+6,X.language_text('性能診断 / UI 診断','UI DIAGNOSTIC'),17,C.pearl,7,JP,{x+12,y+4,x+w-74,y+36},false,true)
     txt(x+w-14,y+13,string.format('%.1f s',r.elapsed),13,C.mute,9,NUM)
     local data={
         {X.ui_text('Overlay updates'),tostring(r.updates)},
@@ -52,10 +52,10 @@ function draw_perf_report()
     for i,v in ipairs(data) do
         local ry=y+49+(i-1)*31
         rect(x+12,ry,w-24,28,C.deep)
-        txt(x+22,ry+6,v[1],14,C.pearl,7,EN,{x+20,ry,x+w-140,ry+28},false,true)
+        X.label(x+22,ry+6,v[1],14,C.pearl,7,EN,{x+20,ry,x+w-140,ry+28},false,true)
         txt(x+w-22,ry+6,v[2],14,C.lcd,9,NUM)
     end
-    txt(x+14,y+h-89,X.ui_text('Not measured: presented FPS / GPU render time'),12,C.mute,7,EN,{x+12,y+h-92,x+w-14,y+h-70},false,true)
+    X.label(x+14,y+h-89,X.ui_text('Not measured: presented FPS / GPU render time'),12,C.mute,7,EN,{x+12,y+h-92,x+w-14,y+h-70},false,true)
     txt(x+14,y+h-70,X.ui_text('F9 / Esc: Close'),11,C.mute,7,EN)
     button('perf-close',x+12,y+h-43,w-24,34,'閉じる','Close',function() perf_report=nil;dirty=true end,false)
 end

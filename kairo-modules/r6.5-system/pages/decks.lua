@@ -2,8 +2,26 @@ local online_url_row={}
 function X.deck_heading(hx,hy,hw,jp,en,badge)
     bevel(hx,hy,hw,25,mix(C.panel,C.chrome,.26),C.deep,1)
     rect(hx,hy,hw,1,C.edge)
-    txt(hx+10,hy+12,X.language_text(jp,en),10,C.jade,4,NUM,{hx+8,hy,hx+hw-80,hy+25},true,true)
-    if badge and badge~='' then txt(hx+hw-10,hy+12,tostring(badge),10,C.mute,6,NUM) end
+    local title=jp==en and en or X.language_text(jp,en)
+    local reserve=badge and badge~='' and math.min(hw*.4,X.text_width(tostring(badge),10,NUM,false)+26) or 10
+    X.label(hx+10,hy+12,title,10,C.jade,4,EN,{hx+8,hy,hx+hw-reserve,hy+25},true,true)
+    if badge and badge~='' then X.label(hx+hw-10,hy+12,tostring(badge),10,C.mute,6,NUM,{hx+hw-reserve+4,hy,hx+hw-8,hy+25},false,true) end
+end
+-- Measure visible glyphs, not UTF-8 bytes, and reserve a separate toolbar
+-- row when translated filters would collide with search/action controls.
+local function filter_tab_layout(tabs,counts,width,reserve)
+    local entries,total={},0
+    for _,tab in ipairs(tabs) do
+        local text=X.language_text(tab[2],tab[3])..'  '..tostring(counts[tab[1]])
+        local tw=math.max(66,math.ceil(X.text_width(text,9,EN,false))+20)
+        entries[#entries+1]={key=tab[1],label=text,width=tw};total=total+tw
+    end
+    local gaps=math.max(0,#entries-1)*6
+    local wrap=total+gaps+reserve>width
+    local room=math.max(0,width-(wrap and 0 or reserve)-gaps)
+    local ratio=math.min(1,room/math.max(1,total))
+    for _,entry in ipairs(entries) do entry.width=math.max(1,math.floor(entry.width*ratio)) end
+    return entries,wrap
 end
 local function online_source_tag(u)
     local low=tostring(u or ''):lower()
@@ -125,7 +143,7 @@ function X.draw_online_deck()
     hit('online-queue-btn',qx,by,queue_w,bh,function() online_deck_submit(true) end)
     local qual_x=qx+queue_w+12
     local qual_lbl=X.ui_text(X.online_format_label())
-    local qual_w=math.min(184,math.max(118,#qual_lbl*7+34))
+    local qual_w=math.min(184,math.max(118,math.ceil(X.text_width(qual_lbl,10,EN,false))+34))
     local ph3=hover_id=='online-qual-btn';local fg3=X.key_face(qual_x,by,qual_w,bh,ph3 and .86 or .14)
     txt(qual_x+qual_w/2,by+bh/2,qual_lbl..'  ▾',10,fg3,5,EN,{qual_x+4,by,qual_x+qual_w-4,by+bh},false,true)
     hit('online-qual-btn',qual_x,by,qual_w,bh,function() if X.online_cycle_format then X.online_cycle_format() else set_mode('online-format') end end)
@@ -219,10 +237,11 @@ function X.draw_playlist_deck()
     txt(hero_x+hero_w-14,hero_y+25,tostring(#pl),13,C.mute,6,NUM)
     local bar_y=y+106;local bar_h=30
     local lf=gp('loop-file','no');local lp=gp('loop-playlist','no')
-    local loop_lbl=(lf=='inf' or lf=='yes') and X.language_text('1曲','One') or ((lp=='inf' or lp=='yes') and X.language_text('全曲','All') or X.language_text('なし','Off'))
+    local loop_active=lf=='inf' or lf=='yes' or lp=='inf' or lp=='yes'
+    local loop_lbl=(lf=='inf' or lf=='yes') and X.language_text('リピート: 1曲','Loop: One') or ((lp=='inf' or lp=='yes') and X.language_text('リピート: 全曲','Loop: All') or X.language_text('リピート: なし','Loop: Off'))
     local pills={
         {id='pl-shuffle',label=X.language_text('シャッフル','Shuffle'),w=68,active=false,fn=function() if #pl>1 then mp.commandv('playlist-shuffle');toast(X.language_text('シャッフルしました','Queue shuffled'));X.invalidate() end end},
-        {id='pl-loop',label=X.language_text('リピート: ','Loop: ')..loop_lbl,w=82,active=(loop_lbl~=X.language_text('なし','Off')),fn=function()
+        {id='pl-loop',label=loop_lbl,w=82,active=loop_active,fn=function()
             if lf=='inf' or lf=='yes' then mp.set_property('loop-file','no');mp.set_property('loop-playlist','inf')
             elseif lp=='inf' or lp=='yes' then mp.set_property('loop-playlist','no');mp.set_property('loop-file','no')
             else mp.set_property('loop-file','inf');mp.set_property('loop-playlist','no') end;dirty=true
@@ -231,6 +250,13 @@ function X.draw_playlist_deck()
         {id='pl-rm',label=X.playlist_remove_mode and X.language_text('完了','Done') or X.language_text('削除','Remove'),w=62,active=X.playlist_remove_mode==true,fn=function() X.playlist_remove_mode=not X.playlist_remove_mode;dirty=true end},
         {id='pl-clear',label=X.language_text('消去','Clear'),w=54,active=false,fn=X.playlist_clear},
     }
+    local pill_width=0
+    for _,pill in ipairs(pills) do
+        pill.w=math.max(pill.w,math.ceil(X.text_width(pill.label,9,EN,false))+14)
+        pill_width=pill_width+pill.w
+    end
+    local pill_scale=math.min(1,(w-36-(#pills-1)*5)/pill_width)
+    for _,pill in ipairs(pills) do pill.w=math.floor(pill.w*pill_scale) end
     local px_r=x+w-18
     for i=#pills,1,-1 do
         local p=pills[i]
@@ -239,7 +265,7 @@ function X.draw_playlist_deck()
         local hot=hover_id==p.id
         local fg=X.key_face(px_r,bar_y+4,p.w,bar_h-8,hot and .88 or (p.active and .45 or .14))
 
-        txt(px_r+p.w/2,bar_y+bar_h/2,p.label,9,fg,5,EN,nil,false,true)
+        X.label(px_r+p.w/2,bar_y+bar_h/2,p.label,9,fg,5,EN,{px_r+3,bar_y,px_r+p.w-3,bar_y+bar_h},false,true)
         hit(p.id,px_r,bar_y+3,p.w,bar_h-6,p.fn)
         px_r=px_r-5
         end
@@ -250,12 +276,14 @@ function X.draw_playlist_deck()
     bevel(x+12,y+heading_y,w-24,h-63-heading_y,mix(C.panel,C.deep,.28),C.deep,1)
     X.deck_heading(x+12,y+heading_y,w-24,'再生順','PLAY ORDER',tostring(#data))
     if show_s and #pl>0 then X.draw_inline_search_bar('list-search',x+12,y+140,w-24,28,'',X.language_text('絞り込み検索…','Type to filter…'),false) end
-    local count=math.max(1,math.min(7,math.floor((h-66-top)/44)));local rh=(h-66-top)/count
+    local text_scale=clamp(tonumber(prefs.text_scale) or 100,80,120)/100
+    local count=math.max(1,math.min(7,math.floor((h-66-top)/(46*math.max(1,text_scale)))))
+    local rh=(h-66-top)/count
     sel=clamp(sel,1,math.max(1,#data));offset=clamp(offset,0,math.max(0,#data-count))
     if input_mode=='keyboard' then X.scroll_selection(#data,count) end
-    X.list_geometry={x=x+12,y=y+top,w=w-24,h=h-66-top}
+    X.list_geometry={x=x+12,y=y+top,w=w-24,h=h-66-top,mode=mode,count=count}
     if #data==0 then
-        pair(x+w/2,y+(#pl==0 and 164 or h*.46),'項目がありません',#pl==0 and 'Queue is empty — add media from Library or File browser' or 'No matching tracks',15,C.mute,C.mute,8)
+        pair(x+w/2,y+(#pl==0 and 164 or h*.46),'項目がありません',#pl==0 and 'Queue is empty — add media from Library or File browser' or 'No matching tracks',15,C.mute,C.mute,8,{x+20,y+70,x+w-20,y+h-54})
     end
     for j=1,count do local i=offset+j;local v=data[i];if v then
         local by=y+top+(j-1)*rh;local ch=rh-4
@@ -266,7 +294,7 @@ function X.draw_playlist_deck()
         local a=tween('row'..i,not removing and (focused('row'..i,sel==i) or sel_here) and 1 or 0)
         local fg,subfg=X.key_face(x+12,by,w-24,ch,is_cur and math.max(a,.32) or a)
         if is_cur then rect(x+12,by,3,ch,C.jade) end
-        txt(x+24,by+ch/2,is_cur and '▶' or string.format('%02d',i),10,is_cur and C.jade or (a>.3 and fg or C.mute),4,NUM)
+        txt(x+24,by+ch/2,is_cur and '▶' or string.format('%02d',i),10,is_cur and (fg=='000000' and fg or C.jade) or (a>.3 and fg or C.mute),4,NUM)
         local tx=x+48
         if v.thumb and prefs.thumbnails=='yes' then
             local is_sq=v.thumb.preview_shape=='music-cover' or (v.thumb.path and X.media_kind(v.thumb.path)=='Music')
@@ -282,7 +310,7 @@ function X.draw_playlist_deck()
             X.draw_remove_button(rx_del,ry_del,bw_del,hot or sel_here)
             hit('del'..i,rx_del,ry_del,bw_del,20,function() sel=i;X.playlist_remove(v.playlist_index) end,i)
         elseif is_cur then
-            txt(x+w-22,by+ch/2,X.language_text('再生中','NOW'),9,C.jade,6,EN,nil,false,true)
+            txt(x+w-22,by+ch/2,X.language_text('再生中','NOW'),9,fg=='000000' and fg or C.jade,6,EN,nil,false,true)
         end
         if not removing then hit('row'..i,x+12,by,w-24,ch,function() sel=i;v.fn() end,i) end
     end end
@@ -317,46 +345,49 @@ function X.draw_favorites_deck()
     end
     local bar_y=y+52;local bar_h=28
     local tabs={{'All','すべて','All'},{'Music','音楽','Music'},{'Videos','動画','Videos'},{'Online','オンライン','Online'}}
+    local queue_label='+ '..X.language_text('全追加','Queue all')
+    local play_label='▶ '..X.language_text('全再生','Play all')
+    local qw=math.min(math.floor((w-24)*.32),math.max(78,math.ceil(X.text_width(queue_label,9,EN,false))+18))
+    local pw=math.min(math.floor((w-24)*.32),math.max(72,math.ceil(X.text_width(play_label,9,EN,false))+18))
+    local actions_width=#filtered>0 and qw+pw+14 or 0
+    local tab_items,wrapped=filter_tab_layout(tabs,counts,w-24,actions_width+118)
     local tx=x+12
-    local compact_tabs=w<760
-    for _,t in ipairs(tabs) do
-        local key,jp,en=t[1],t[2],t[3]
-        local lbl=X.language_text(jp,en)..'  '..tostring(counts[key])
-        local tw=math.max(compact_tabs and 54 or 66,#lbl*(compact_tabs and 5 or 6)+(compact_tabs and 14 or 20))
+    for _,tab in ipairs(tab_items) do
+        local key,lbl,tw=tab.key,tab.label,tab.width
         local act=X.fav_filter==key;local hot=hover_id=='fav-tab-'..key
         local fg=X.key_face(tx,bar_y,tw,bar_h,hot and .88 or (act and .45 or .14))
         if act then rect(tx,bar_y+bar_h-1,tw,1,C.jade) end
-        txt(tx+tw/2,bar_y+bar_h/2,lbl,9,act and C.pearl or fg,5,EN,{tx+2,bar_y,tx+tw-2,bar_y+bar_h},false,true)
+        X.label(tx+tw/2,bar_y+bar_h/2,lbl,9,act and C.pearl or fg,5,EN,{tx+4,bar_y,tx+tw-4,bar_y+bar_h},false,true)
         hit('fav-tab-'..key,tx,bar_y,tw,bar_h,function() X.fav_filter=key;sel=1;offset=0;dirty=true end)
-        tx=tx+tw+4
+        tx=tx+tw+6
     end
+    local controls_y=bar_y+(wrapped and bar_h+6 or 0)
+    local controls_left=wrapped and x+12 or tx
     local rx_r=x+w-12
-    local min_actions_w=#filtered>0 and 156 or 0
-    local sw=math.min(180,rx_r-tx-min_actions_w-10)
-    if sw>=88 then
+    local sw=math.min(180,math.max(0,rx_r-controls_left-actions_width-8))
+    if sw>=80 then
         rx_r=rx_r-sw
-        X.draw_inline_search_bar('fav-search',rx_r,bar_y,sw,bar_h,'',X.language_text('絞り込み…','Filter…'),false)
+        X.draw_inline_search_bar('fav-search',rx_r,controls_y,sw,bar_h,'',X.language_text('絞り込み…','Filter…'),false)
         rx_r=rx_r-8
     end
     if #filtered>0 then
-        local qw=78;rx_r=rx_r-qw
-        local qhot=hover_id=='fav-queue-all';local qfg=X.key_face(rx_r,bar_y,qw,bar_h,qhot and .88 or .16)
-        txt(rx_r+qw/2,bar_y+bar_h/2,'+ '..X.language_text('全追加','Queue all'),9,qfg,5,EN,nil,false,true)
-        hit('fav-queue-all',rx_r,bar_y,qw,bar_h,function() for _,it in ipairs(filtered) do mp.commandv('loadfile',it.path,'append') end;toast(X.language_text('すべて再生一覧に追加しました','Added favorites to queue')) end)
-        rx_r=rx_r-6
-        local pw=72;rx_r=rx_r-pw
-        local phot=hover_id=='fav-play-all';local pfg=X.key_face(rx_r,bar_y,pw,bar_h,phot and .90 or .30)
-        rect(rx_r,bar_y+bar_h-1,pw,1,C.jade)
-        txt(rx_r+pw/2,bar_y+bar_h/2,'▶ '..X.language_text('全再生','Play all'),9,pfg,5,EN,nil,false,true)
-        hit('fav-play-all',rx_r,bar_y,pw,bar_h,function() for i,it in ipairs(filtered) do if i==1 then X.play(it.path) else mp.commandv('loadfile',it.path,'append') end end;close_ui() end)
+        rx_r=rx_r-qw
+        local qhot=hover_id=='fav-queue-all';local qfg=X.key_face(rx_r,controls_y,qw,bar_h,qhot and .88 or .16)
+        X.label(rx_r+qw/2,controls_y+bar_h/2,queue_label,9,qfg,5,EN,{rx_r+4,controls_y,rx_r+qw-4,controls_y+bar_h},false,true)
+        hit('fav-queue-all',rx_r,controls_y,qw,bar_h,function() for _,it in ipairs(filtered) do mp.commandv('loadfile',it.path,'append') end;toast(X.language_text('すべて再生一覧に追加しました','Added favorites to queue')) end)
+        rx_r=rx_r-6-pw
+        local phot=hover_id=='fav-play-all';local pfg=X.key_face(rx_r,controls_y,pw,bar_h,phot and .90 or .30)
+        rect(rx_r,controls_y+bar_h-1,pw,1,C.jade)
+        X.label(rx_r+pw/2,controls_y+bar_h/2,play_label,9,pfg,5,EN,{rx_r+4,controls_y,rx_r+pw-4,controls_y+bar_h},false,true)
+        hit('fav-play-all',rx_r,controls_y,pw,bar_h,function() for i,it in ipairs(filtered) do if i==1 then X.play(it.path) else mp.commandv('loadfile',it.path,'append') end end;close_ui() end)
     end
-    local top=88;local avail_h=h-62-top
+    local top=88+(wrapped and bar_h+6 or 0);local avail_h=h-62-top
     local cols=w>=760 and 4 or 3;local rows=2;local cap=cols*rows
     local gap=8;local cw=(w-24-(cols-1)*gap)/cols;local rh=avail_h/rows
     sel=clamp(sel,1,math.max(1,#filtered));offset=clamp(offset,0,math.max(0,#filtered-cap))
     X.list_geometry={x=x+12,y=y+top,w=w-24,h=avail_h}
     if #filtered==0 then
-        pair(x+w/2,y+h*.46,'お気に入りがありません',counts.All==0 and 'Save favorite tracks, movies, or streams to build your shelf' or 'No favorites match this filter',15,C.mute,C.mute,8)
+        pair(x+w/2,y+h*.46,'お気に入りがありません',counts.All==0 and 'Save favorite tracks, movies, or streams to build your shelf' or 'No favorites match this filter',15,C.mute,C.mute,8,{x+20,y+70,x+w-20,y+h-70})
     end
     for j=1,cap do local idx=offset+j;local it=filtered[idx];if it then
         local cx=x+12+((j-1)%cols)*(cw+gap);local cy=y+top+math.floor((j-1)/cols)*rh;local ch=rh-8
@@ -430,20 +461,20 @@ function X.draw_bookmarks_deck()
     if cur_p~='' then
         local pos_s=clock(gn('time-pos',0))
         local add_lbl='+  '..X.language_text('しおり追加','Add bookmark at')..' '..pos_s
-        local aw=math.min(220,math.max(150,#add_lbl*7+20))
+        local aw=math.min(220,math.max(150,math.ceil(X.text_width(add_lbl,10,EN,false))+20))
         local ahot=hover_id=='bm-add-now';local afg=X.key_face(x+18,bar_y+3,aw,bar_h-6,ahot and .92 or .34)
         rect(x+18,bar_y+bar_h-4,aw,1,C.jade)
-        txt(x+18+aw/2,bar_y+bar_h/2,add_lbl,10,afg,5,EN,nil,false,true)
+        X.label(x+18+aw/2,bar_y+bar_h/2,add_lbl,10,afg,5,EN,{x+21,bar_y,x+18+aw-3,bar_y+bar_h},false,true)
         hit('bm-add-now',x+18,bar_y+3,aw,bar_h-6,function() X.bookmark_prompt() end)
         local sw1,sw2=106,86
         local sx2=x+w-18-sw2;local sx1=sx2-sw1-6
         local h1=hover_id=='bm-scope-cur';local f1=X.key_face(sx1,bar_y+4,sw1,bar_h-8,h1 and .86 or (X.bm_scope=='current' and .45 or .14))
         if X.bm_scope=='current' then rect(sx1,bar_y+bar_h-5,sw1,1,C.jade) end
-        txt(sx1+sw1/2,bar_y+bar_h/2,X.language_text('現在のメディア','Current media'),9,X.bm_scope=='current' and C.pearl or f1,5,EN,nil,false,true)
+        X.label(sx1+sw1/2,bar_y+bar_h/2,X.language_text('現在のメディア','Current media'),9,X.bm_scope=='current' and C.pearl or f1,5,EN,{sx1+3,bar_y,sx1+sw1-3,bar_y+bar_h},false,true)
         hit('bm-scope-cur',sx1,bar_y+3,sw1,bar_h-6,function() X.bm_scope='current';sel=1;offset=0;dirty=true end)
         local h2=hover_id=='bm-scope-all';local f2=X.key_face(sx2,bar_y+4,sw2,bar_h-8,h2 and .86 or (X.bm_scope=='all' and .45 or .14))
         if X.bm_scope=='all' then rect(sx2,bar_y+bar_h-5,sw2,1,C.jade) end
-        txt(sx2+sw2/2,bar_y+bar_h/2,X.language_text('すべて','All saved'),9,X.bm_scope=='all' and C.pearl or f2,5,EN,nil,false,true)
+        X.label(sx2+sw2/2,bar_y+bar_h/2,X.language_text('すべて','All saved'),9,X.bm_scope=='all' and C.pearl or f2,5,EN,{sx2+3,bar_y,sx2+sw2-3,bar_y+bar_h},false,true)
         hit('bm-scope-all',sx2,bar_y+3,sw2,bar_h-6,function() X.bm_scope='all';sel=1;offset=0;dirty=true end)
     else
         txt(x+22,bar_y+bar_h/2,tostring(#items)..' '..X.language_text('件のしおり','saved bookmarks')..'   ·   '..X.language_text('再生中にしおりを追加できます','Play media to add new bookmarks'),10,C.mute,4,EN,{x+20,bar_y,x+w-20,bar_y+bar_h},false,true)
@@ -453,7 +484,7 @@ function X.draw_bookmarks_deck()
     if input_mode=='keyboard' then X.scroll_selection(#items,count) end
     X.list_geometry={x=x+12,y=y+top,w=w-24,h=h-66-top}
     if #items==0 then
-        pair(x+w/2,y+h*.46,'しおりがありません',cur_p~='' and 'Click "Add bookmark" above to save a timestamp in this media' or 'No saved bookmarks yet',15,C.mute,C.mute,8)
+        pair(x+w/2,y+h*.46,'しおりがありません',cur_p~='' and 'Click "Add bookmark" above to save a timestamp in this media' or 'No saved bookmarks yet',15,C.mute,C.mute,8,{x+20,y+70,x+w-20,y+h-70})
     end
     local cur_dur=cur_p~='' and gn('duration',0) or 0
     for j=1,count do local idx=offset+j;local it=items[idx];if it then
@@ -527,42 +558,44 @@ function X.draw_history_deck()
     end
     local bar_y=y+52;local bar_h=28
     local tabs={{'All','すべて','All'},{'Music','音楽','Music'},{'Videos','動画','Videos'},{'Online','オンライン','Online'}}
+    local clear_label=X.language_text('消去','Clear')
+    local rm_on=X.history_remove_mode==true
+    local remove_label=rm_on and X.language_text('完了','Done') or X.language_text('削除','Remove')
+    local clw=math.max(54,math.ceil(X.text_width(clear_label,9,EN,false))+18)
+    local rmw=math.max(64,math.ceil(X.text_width(remove_label,9,EN,false))+18)
+    local tab_items,wrapped=filter_tab_layout(tabs,counts,w-24,clw+rmw+134)
     local tx=x+12
-    local compact_htabs=w<760
-    for _,t in ipairs(tabs) do
-        local key,jp,en=t[1],t[2],t[3]
-        local lbl=X.language_text(jp,en)..'  '..tostring(counts[key])
-        local tw=math.max(compact_htabs and 54 or 66,#lbl*(compact_htabs and 5 or 6)+(compact_htabs and 14 or 20))
+    for _,tab in ipairs(tab_items) do
+        local key,lbl,tw=tab.key,tab.label,tab.width
         local act=X.recent_filter==key;local hot=hover_id=='hist-tab-'..key
         local fg=X.key_face(tx,bar_y,tw,bar_h,hot and .88 or (act and .45 or .14))
         if act then rect(tx,bar_y+bar_h-1,tw,1,C.jade) end
-        txt(tx+tw/2,bar_y+bar_h/2,lbl,9,act and C.pearl or fg,5,EN,{tx+2,bar_y,tx+tw-2,bar_y+bar_h},false,true)
+        X.label(tx+tw/2,bar_y+bar_h/2,lbl,9,act and C.pearl or fg,5,EN,{tx+4,bar_y,tx+tw-4,bar_y+bar_h},false,true)
         hit('hist-tab-'..key,tx,bar_y,tw,bar_h,function() X.recent_filter=key;sel=1;offset=0;dirty=true end)
-        tx=tx+tw+4
+        tx=tx+tw+6
     end
-    local rx_r=x+w-12
-    local clw=54;rx_r=rx_r-clw
-    local chot=hover_id=='hist-clear';local cfg=X.key_face(rx_r,bar_y,clw,bar_h,chot and .88 or .14)
-    txt(rx_r+clw/2,bar_y+bar_h/2,X.language_text('消去','Clear'),9,cfg,5,EN,nil,false,true)
-    hit('hist-clear',rx_r,bar_y,clw,bar_h,function() X.history_remove_mode=nil;X.history_clear_origin='history';set_mode('confirm') end)
-    rx_r=rx_r-6
-    local rmw=64;rx_r=rx_r-rmw
-    local rm_on=X.history_remove_mode==true
-    local rhot=hover_id=='hist-rm';local rfg=X.key_face(rx_r,bar_y,rmw,bar_h,rhot and .88 or (rm_on and .45 or .14))
-    txt(rx_r+rmw/2,bar_y+bar_h/2,rm_on and X.language_text('完了','Done') or X.language_text('削除','Remove'),9,rfg,5,EN,nil,false,true)
-    hit('hist-rm',rx_r,bar_y,rmw,bar_h,function() X.history_remove_mode=not X.history_remove_mode;dirty=true end)
+    local controls_y=bar_y+(wrapped and bar_h+6 or 0)
+    local controls_left=wrapped and x+12 or tx
+    local rx_r=x+w-12-clw
+    local chot=hover_id=='hist-clear';local cfg=X.key_face(rx_r,controls_y,clw,bar_h,chot and .88 or .14)
+    X.label(rx_r+clw/2,controls_y+bar_h/2,clear_label,9,cfg,5,EN,{rx_r+4,controls_y,rx_r+clw-4,controls_y+bar_h},false,true)
+    hit('hist-clear',rx_r,controls_y,clw,bar_h,function() X.history_remove_mode=nil;X.history_clear_origin='history';set_mode('confirm') end)
+    rx_r=rx_r-6-rmw
+    local rhot=hover_id=='hist-rm';local rfg=X.key_face(rx_r,controls_y,rmw,bar_h,rhot and .88 or (rm_on and .45 or .14))
+    X.label(rx_r+rmw/2,controls_y+bar_h/2,remove_label,9,rfg,5,EN,{rx_r+4,controls_y,rx_r+rmw-4,controls_y+bar_h},false,true)
+    hit('hist-rm',rx_r,controls_y,rmw,bar_h,function() X.history_remove_mode=not X.history_remove_mode;dirty=true end)
     rx_r=rx_r-8
-    local sw=math.min(184,rx_r-tx-6)
-    if sw>=88 then
+    local sw=math.min(184,math.max(0,rx_r-controls_left))
+    if sw>=80 then
         rx_r=rx_r-sw
-        X.draw_inline_search_bar('hist-search',rx_r,bar_y,sw,bar_h,'',X.language_text('絞り込み…','Filter…'),false)
+        X.draw_inline_search_bar('hist-search',rx_r,controls_y,sw,bar_h,'',X.language_text('絞り込み…','Filter…'),false)
     end
-    local top=88;local count=6;local rh=(h-64-top)/count
+    local top=88+(wrapped and bar_h+6 or 0);local count=6;local rh=(h-64-top)/count
     sel=clamp(sel,1,math.max(1,#filtered));offset=clamp(offset,0,math.max(0,#filtered-count))
     if input_mode=='keyboard' then X.scroll_selection(#filtered,count) end
     X.list_geometry={x=x+12,y=y+top,w=w-24,h=h-64-top}
     if #filtered==0 then
-        pair(x+w/2,y+h*.46,'履歴がありません',counts.All==0 and 'No recent media yet' or 'No recent media matches this filter',15,C.mute,C.mute,8)
+        pair(x+w/2,y+h*.46,'履歴がありません',counts.All==0 and 'No recent media yet' or 'No recent media matches this filter',15,C.mute,C.mute,8,{x+20,y+70,x+w-20,y+h-70})
     end
     for j=1,count do local idx=offset+j;local entry=filtered[idx];if entry then
         local it=entry.item
