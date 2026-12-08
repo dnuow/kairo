@@ -2,6 +2,7 @@ function X.feature_changed(key)
     if key=='close_to_tray' and X.tray_bindings then X.tray_bindings() end
     if key=='discord_enabled' or key=='discord_music_cover_upload' or key=='discord_artwork' or key=='discord_video_thumbnail_upload' or key=='discord_music' or key=='discord_video' then if X.integration_changed then X.integration_changed(key) end end
     if key=='sounds' and X.sound_start then if prefs.sounds=='yes' then X.sound_start() else X.sound_stop() end end
+    if key=='timeline_threads' then X.timeline_sheet_stop();X.timeline_sheet_start() end
     if key=='timeline_preview' or key=='thumbnails' or key=='timeline_interval' then
         if X.timeline_sheet_start then X.timeline_sheet_start() end
     end

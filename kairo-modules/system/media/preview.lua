@@ -179,6 +179,7 @@ end
 
 function X.timeline_sheet_start()
     if prefs.timeline_preview~='yes' or prefs.thumbnails~='yes' then X.timeline_sheet_stop();return end
+    if X.buffering or X.preview_wait then return end
     if X.loading_media or X.media_loaded==false then X.timeline_sheet_stop();return end
     local p=gp('path');if not p or p:match('^%a[%w+.-]*://') then X.timeline_sheet_stop();return end
     if not mp.get_property_native('video-params') then X.timeline_sheet_stop();return end
@@ -206,7 +207,7 @@ function X.timeline_sheet_start()
     local binary=type(runtime)=='table' and runtime.ffmpeg
     if type(binary)~='string' or not binary:find('%S') then binary='ffmpeg' end
     local vf=string.format('fps=1/%d:start_time=0:eof_action=pass,scale=w=%d:h=%d:force_original_aspect_ratio=decrease,setsar=1,pad=%d:%d:(%d-iw)/2:(%d-ih)/2,format=bgra',iv,sheet_w,sheet_h,sheet_pad_w,sheet_h,sheet_w,sheet_h)
-    local args={binary,'-nostdin','-hide_banner','-loglevel','error','-y','-skip_frame','nokey','-threads','2','-filter_threads','1','-i',abs_p,'-map','0:V:0','-an','-sn','-vf',vf,'-frames:v',tostring(limit),'-pix_fmt','bgra','-threads','1','-f','rawvideo',s.tmp}
+    local args={binary,'-nostdin','-hide_banner','-loglevel','error','-y','-skip_frame','nokey','-threads',prefs.timeline_threads==1 and '1' or '2','-filter_threads','1','-i',abs_p,'-map','0:V:0','-an','-sn','-vf',vf,'-frames:v',tostring(limit),'-pix_fmt','bgra','-threads','1','-f','rawvideo',s.tmp}
     local function refresh()
         dirty=true
         if X.wake then X.wake('background') end
@@ -225,6 +226,24 @@ function X.timeline_sheet_start()
         os.remove(s.tmp)
         s.failed=true;refresh()
     end)
+end
+
+function X.preview_buffer_changed(v)
+    X.buffering=v==true;dirty=true
+    if v then
+        if perf then perf.buffer_events=(perf.buffer_events or 0)+1 end
+        if X.timeline_sheet and X.timeline_sheet.id then
+            X.timeline_sheet_stop()
+            X.preview_interruptions=(X.preview_interruptions or 0)+1
+        end
+        if X.media_loaded and not (X.timeline_sheet and X.timeline_sheet.done) then X.preview_wait={} end
+        if X.wake then X.wake('background') end
+    elseif X.preview_wait and (X.preview_interruptions or 0)<2 then
+        local wait=X.preview_wait
+        mp.add_timeout(5,function()
+            if X.preview_wait==wait and not X.buffering then X.preview_wait=nil;X.timeline_sheet_start() end
+        end)
+    end
 end
 
 function X.timeline_sheet_frame(abs_p,time)

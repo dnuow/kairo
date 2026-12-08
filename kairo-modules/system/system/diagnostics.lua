@@ -18,6 +18,10 @@ local function perf_finish()
     local sum=0;for _,v in ipairs(p.cost) do sum=sum+v end
     local avg=#p.cost>0 and sum/#p.cost or nil
     local report=string.format('KAIRO / UI diagnostic (%.1f s)\nOverlay updates: %d | Render calls: %d\nBuild + submit mean: %s | P95: %s\nActive update interval P95: %s (%d intervals)\nNot measured: presented FPS / GPU render time',elapsed,p.updates,#p.cost,perf_ms(avg),perf_ms(perf_percentile(p.cost,.95)),perf_ms(perf_percentile(p.intervals,.95)),#p.intervals)
+    report=report..string.format('\nLua heap: %.1f MiB | Catalog: %d records, last build %.1f ms | Buffer pauses: %d | Preview worker active: %s',
+        collectgarbage('count')/1024,#(X.records or {}),X.catalog_build_ms or 0,p.buffer_events or 0,tostring(X.timeline_sheet and X.timeline_sheet.id~=nil or false))
+    local memory=X.process_memory_report()
+    if memory then report=report..'\n'..memory end
     mp.msg.info(report)
     perf_report={elapsed=elapsed,updates=p.updates,calls=#p.cost,mean=perf_ms(avg),p95=perf_ms(perf_percentile(p.cost,.95)),interval=perf_ms(perf_percentile(p.intervals,.95)),samples=#p.intervals}
     dirty=true

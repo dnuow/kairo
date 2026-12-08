@@ -70,6 +70,7 @@ cats={
     ui('再生一覧の保持','Queue on close media','close_playlist',{'Keep','Clear'},'Keep'),
     ui('移動中シーク','Seek while dragging','seek_live',yn,'yes'),
     ui('プレビュー','Timeline previews','timeline_preview',yn,'yes'),
+    uin('プレビューのデコードスレッド数','Preview decoder threads','timeline_threads',1,2,1,2),
     uin('プレビュー間隔','Preview interval (s)','timeline_interval',5,60,5,10),
     ui('チャプター表示','Chapter markers','timeline_chapters',yn,'yes'),
     ui('ブックマーク表示','Bookmark markers','timeline_bookmarks',yn,'yes')}},
@@ -307,7 +308,7 @@ end
 arrange('Video',{'Video profiles','Shader manager','Hardware decoding','Upscaling','Downscaling','Chroma scaling','Debanding','Deinterlace','Video sync','Interpolation','Aspect ratio','Rotation','Zoom','Brightness','Contrast','Saturation','Gamma'})
 arrange('Audio',{'Volume','Mute','Audio device','Channels','Audio language preference','Audio tracks','Load audio file','Audio delay (s)','Pitch correction','Volume normalization','Ten-band equalizer','EQ preamp (dB)','EQ automatic headroom'})
 arrange('Subtitles',{'Visible','Language preference','Subtitle tracks','Secondary subtitles','External subtitle autoload','Load subtitle file','Font','Font size','Subtitle scale','Outline','Shadow','ASS style override','Position (%)','Bottom margin','Subtitle delay (s)'})
-arrange('Playback',{'Speed','Seek step (s)','Volume step','Seek while dragging','Timeline previews','Preview interval (s)','Chapter markers','Bookmark markers','Loop file','Loop playlist','Keep open','Save position','Resume from history','Close media destination','Queue on close media'})
+arrange('Playback',{'Speed','Seek step (s)','Volume step','Seek while dragging','Timeline previews','Preview interval (s)','Preview decoder threads','Chapter markers','Bookmark markers','Loop file','Loop playlist','Keep open','Save position','Resume from history','Close media destination','Queue on close media'})
 arrange('Interface',{'Interface language','Interface refresh rate','Animation (ms)','Reduce idle UI work','Header clock','24-hour clock','Show clock seconds','Hover controls','Auto-hide controls','Hide delay (ms)','Panel placement','Panel opacity (%)','Panel height (%)','Navigation sounds','Sound style','UI sound volume (%)','Always on top','Window border','Fullscreen'})
 arrange('Appearance',{'Color theme','Color presets','Surface material','Bevel intensity (%)','Gradient quality','Icon size','Icon coloration','Icon opacity (%)','Interface scale (%)','Density','Motion style','Timer visibility','Timer style','Live theme preview'})
 arrange('Library',{'Default view','Music browsing','Library layout','Preview size','Sort order','Media filter','Media library','Add library folder','Manage library','Rescan library','Track library progress','Resume library media','Completed at (%)','Include subfolders','Library file limit','Read music tags','Local cover art','Thumbnail engine','Preview cache limit (MB)','Preview maximum age (days)','Manage preview cache','Export library','Import library'})

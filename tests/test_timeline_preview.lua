@@ -230,4 +230,21 @@ for _,change in ipairs({function(f) f.path='https://example.invalid/video.mp4' e
     check(#f.jobs==1 and f.env.X.timeline_sheet==nil and old.canceled,'ineligible media stops the current pass without replacement')
 end
 
+do
+    local f=fixture()
+    local X=f.env.X
+    local resume
+    f.env.mp.add_timeout=function(_,cb) resume=cb end
+    X.media_loaded=true
+    f.env.prefs.timeline_threads=1
+    f.start()
+    check(table.concat(f.jobs[1].spec.args,' '):find('-threads 1 -filter_threads',1,true),'configured decoder threads')
+    X.preview_buffer_changed(true)
+    check(#f.aborts==1 and not X.timeline_sheet,'buffer pressure stops active pass')
+    f.start();check(#f.jobs==1,'buffer pressure defers generation')
+    X.preview_buffer_changed(false);resume()
+    check(#f.jobs==2,'one retry after recovery')
+    X.preview_buffer_changed(true);X.preview_buffer_changed(false);f.start()
+    check(#f.jobs==2,'repeated pressure does not restart a scan loop')
+end
 print('Timeline preview: '..checks..' checks passed')

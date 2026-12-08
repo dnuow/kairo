@@ -7,12 +7,41 @@ local kernel32
 if use_ffi then
     pcall(ffi.cdef,[[
         void* GetCurrentProcess(void);
+        typedef struct {
+            unsigned long size, faults;
+            size_t peak_rss,rss,peak_paged,paged,peak_nonpaged,nonpaged,pagefile,peak_pagefile,private_bytes;
+        } kairo_process_memory;
+        int __stdcall K32GetProcessMemoryInfo(void*,kairo_process_memory*,unsigned long);
         int SetProcessWorkingSetSize(void *hProcess, size_t dwMinimumWorkingSetSize, size_t dwMaximumWorkingSetSize);
     ]])
     local ok,lib=pcall(ffi.load,'kernel32')
     if ok then kernel32=lib else use_ffi=false end
 end
 
+function X.process_memory_report()
+    if use_ffi and kernel32 then
+        local ok,result=pcall(function()
+            local counters=ffi.new('kairo_process_memory[1]')
+            counters[0].size=ffi.sizeof(counters)
+            if kernel32.K32GetProcessMemoryInfo(kernel32.GetCurrentProcess(),counters,counters[0].size)~=0 then
+                return string.format('Working set %.1f MiB | Private commit %.1f MiB',
+                    tonumber(counters[0].rss)/1048576,tonumber(counters[0].private_bytes)/1048576)
+            end
+        end)
+        if ok then return result end
+    else
+        local f=io.open('/proc/self/smaps_rollup','r')
+        if f then
+            local raw=f:read('*a');f:close()
+            local rss=tonumber(raw:match('Rss:%s*(%d+)'))
+            local clean=tonumber(raw:match('Private_Clean:%s*(%d+)'))
+            local dirty_pages=tonumber(raw:match('Private_Dirty:%s*(%d+)'))
+            if rss and clean and dirty_pages then
+                return string.format('RSS %.1f MiB | Private resident %.1f MiB',rss/1024,(clean+dirty_pages)/1024)
+            end
+        end
+    end
+end
 function X.release_working_set()
     if use_ffi and kernel32 then
         pcall(function() kernel32.SetProcessWorkingSetSize(kernel32.GetCurrentProcess(),ffi.cast('size_t',-1),ffi.cast('size_t',-1)) end)
@@ -136,7 +165,7 @@ function X.trim_memory(deep)
     if not in_lib then
         X.cache=nil
         if deep or #X.library.files>20000 or mp.get_time()-(X.library_viewed_at or 0)>60 then
-            X.records=nil;X.records_by_key=nil;X.records_rev=nil;X.records_source=nil;X.video_index=nil
+            X.row_job=nil;X.records=nil;X.records_by_key=nil;X.records_rev=nil;X.records_source=nil;X.video_index=nil
             X.cover_results={};X.cover_cache={}
         end
     end
