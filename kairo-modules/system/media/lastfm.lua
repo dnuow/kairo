@@ -143,7 +143,17 @@ local auth_timer=nil
 local auth_token=nil
 local auth_attempts=0
 local track_state=nil
-local pending_queue={}
+local outbox=path('~~/')
+local pid=tostring(utils.getpid())
+local serial=0
+local submitting=false
+local retry_at=0
+local retry_delay=5
+local function account_prefix()
+    local user=(prefs.lastfm_user or ''):lower()
+    local owner=user~='' and user or ('session:'..prefs.lastfm_session)
+    return 'kairo-scrobble-'..md5(owner)..'-'
+end
 
 local function set_lfm_state(s)
     if lfm_state~=s then lfm_state=s;dirty=true end
@@ -243,27 +253,54 @@ function X.lastfm_toggle_account()
     end)
 end
 
+-- A play has its own file. Renaming claims it across player instances.
+-- Claims outlive curl's timeout and become retryable after a crashed player exits.
 local function flush_queue()
-    if #pending_queue==0 or not X.lastfm_connected() or prefs.lastfm_enabled~='yes' then return end
-    local item=table.remove(pending_queue,1)
-    local p={
-        method='track.scrobble',
-        sk=prefs.lastfm_session,
-        artist=item.artist,
-        track=item.track,
-        timestamp=tostring(item.timestamp),
-    }
-    if item.album and item.album~='' then p.album=item.album end
-    if item.duration and item.duration>=30 then p.duration=tostring(math.floor(item.duration)) end
-    lfm_call('POST',p,function(data,_,code)
-        if not data then
-            if code==9 then
-                prefs.lastfm_session='';save_prefs();set_lfm_state('Not connected')
-            elseif #pending_queue<50 then
-                table.insert(pending_queue,1,item)
+    if submitting or mp.get_time()<retry_at or not X.lastfm_connected() or prefs.lastfm_enabled~='yes' then return end
+    retry_at=mp.get_time()+60
+    local prefix=account_prefix()
+    local oldest,original
+    for _,name in ipairs(utils.readdir(outbox,'files') or {}) do
+        if name:sub(1,#prefix)==prefix then
+            local base,lease=name:match('^(.-%.json)%.sending%-(%d+)%-%d+$')
+            if name:match('%.json$') then base=name end
+            if base and (not lease or os.time()>=tonumber(lease)) and (not original or base<original) then
+                oldest,original=name,base
             end
-        elseif #pending_queue>0 then
-            flush_queue()
+        end
+    end
+    if not oldest then return end
+    local pending=utils.join_path(outbox,original)
+    local claim=pending..'.sending-'..(os.time()+120)..'-'..pid
+    if not os.rename(utils.join_path(outbox,oldest),claim) then retry_at=0;return end
+    local item=read(claim)
+    if type(item.artist)~='string' or type(item.track)~='string' or not tonumber(item.timestamp) then
+        os.rename(claim,pending..'.invalid');mp.msg.warn('Unreadable Last.fm queue entry retained');return
+    end
+    local session=prefs.lastfm_session
+    local p={method='track.scrobble',sk=session,artist=item.artist,track=item.track,timestamp=tostring(item.timestamp)}
+    if item.album and item.album~='' then p.album=item.album end
+    if tonumber(item.duration) then p.duration=tostring(math.floor(item.duration)) end
+    submitting=true
+    lfm_call('POST',p,function(data,_,code)
+        submitting=false
+        local counts=data and data.scrobbles and data.scrobbles['@attr']
+        if counts and tonumber(counts.accepted)==1 then
+            if not os.remove(claim) then mp.msg.warn('Could not remove acknowledged Last.fm play') end
+            retry_delay=5;retry_at=0
+            if session==prefs.lastfm_session then set_lfm_state('Scrobbled: '..item.track) end
+            mp.add_timeout(.2,flush_queue)
+        elseif (counts and tonumber(counts.ignored)==1) or code==6 then
+            os.rename(claim,pending..'.rejected')
+            mp.msg.warn('Last.fm declined this play; retained the rejected entry')
+            retry_at=0;mp.add_timeout(.2,flush_queue)
+        else
+            os.rename(claim,pending)
+            retry_at=mp.get_time()+retry_delay
+            retry_delay=math.min(300,retry_delay*2)
+            if code==9 and session==prefs.lastfm_session then
+                prefs.lastfm_session='';save_prefs();set_lfm_state('Not connected')
+            end
         end
     end)
 end
@@ -294,33 +331,26 @@ local function send_now_playing(tr)
     lfm_call('POST',p,function(data,_,code)
         if data then
             set_lfm_state('Now playing: '..tr.title)
-        elseif code==9 then
+        elseif code==9 and prefs.lastfm_session==p.sk then
             prefs.lastfm_session='';save_prefs();set_lfm_state('Not connected')
         end
     end)
 end
 
 local function send_scrobble(tr)
-    if not tr or not X.lastfm_connected() or prefs.lastfm_enabled~='yes' then return end
-    local p={
-        method='track.scrobble',
-        sk=prefs.lastfm_session,
-        artist=tr.artist,
-        track=tr.title,
-        timestamp=tostring(tr.started_epoch),
-    }
-    if tr.album~='' then p.album=tr.album end
-    if tr.duration>=30 then p.duration=tostring(math.floor(tr.duration)) end
-    lfm_call('POST',p,function(data,_,code)
-        if data then
-            set_lfm_state('Scrobbled: '..tr.title)
-            flush_queue()
-        elseif code==9 then
-            prefs.lastfm_session='';save_prefs();set_lfm_state('Not connected')
-        elseif #pending_queue<50 then
-            pending_queue[#pending_queue+1]={artist=tr.artist,track=tr.title,album=tr.album,duration=tr.duration,timestamp=tr.started_epoch}
-        end
-    end)
+    serial=serial+1
+    local name=string.format('%s%d-%s-%d-%d.json',account_prefix(),tr.started_epoch,pid,serial,math.random(100000,999999))
+    local file=utils.join_path(outbox,name)
+    local item={artist=tr.artist,track=tr.title,album=tr.album,duration=tr.duration,timestamp=tr.started_epoch}
+    local tmp=file..'.new'
+    local f=io.open(tmp,'wb')
+    if not f then return false end
+    local written=f:write(utils.format_json(item))
+    local closed=f:close()
+    if not written or not closed or not os.rename(tmp,file) then os.remove(tmp);return false end
+    if retry_delay==5 then retry_at=0 end
+    flush_queue()
+    return true
 end
 
 local function reset_track()
@@ -328,9 +358,10 @@ local function reset_track()
 end
 
 local function lfm_tick()
-    if prefs.lastfm_enabled~='yes' or not X.lastfm_connected() then return end
+    if prefs.lastfm_enabled~='yes' or not X.lastfm_connected() then reset_track();return end
+    flush_queue()
     if idle() then reset_track();return end
-    local paused=gb('pause',false)
+    local paused=gb('pause',false) or gb('paused-for-cache',false) or gb('seeking',false)
     local now=mp.get_time()
     local cur_path=gp('path','')
     if not track_state or track_state.path~=cur_path then
@@ -344,10 +375,11 @@ local function lfm_tick()
     end
     local dur=tonumber(mp.get_property_number('duration',0)) or 0
     if dur>0 then track_state.duration=dur end
-    if not paused then
+    if not paused and not track_state.blocked then
         local dt=now-(track_state.last_tick or now)
         if dt>0 and dt<5 then track_state.played=track_state.played+dt end
     end
+    track_state.blocked=paused
     track_state.last_tick=now
     if not track_state.np_sent and track_state.played>=3 then
         track_state.np_sent=true
@@ -356,8 +388,8 @@ local function lfm_tick()
     if not track_state.scrobbled and track_state.duration>=30 then
         local threshold=math.min(track_state.duration*0.5,240)
         if track_state.played>=threshold then
-            track_state.scrobbled=true
-            send_scrobble(track_state)
+            track_state.scrobbled=send_scrobble(track_state)
+            if not track_state.scrobbled then mp.msg.warn("Could not save the pending Last.fm play") end
         end
     end
 end
