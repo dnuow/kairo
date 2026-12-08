@@ -6,7 +6,7 @@ A keyboard and mouse interface for [mpv](https://mpv.io/) on Windows and Linux, 
 
 ![KAIRO playing Tsukihi Phoenix, Part 4, with both playback bars visible](docs/screenshots/playback.png)
 
-KAIRO’s title bar, timeline, and transport controls during video playback. [Screenshot credits](docs/screenshots/README.md).
+KAIRO’s title bar, timeline, and transport controls during video playback.
 
 ## Explore the interface
 
@@ -114,10 +114,10 @@ Playback cost depends on the file, mpv configuration, hardware decoding, shaders
 | `installer/` | Windows setup, Linux installation, and manual application-update helpers |
 | `tools/` | Reproducible helper build and release-packaging tools |
 | `tests/` | Focused locale, tray, and update regression checks |
-| `docs/screenshots/` | Genuine application captures and their attribution |
+| `docs/screenshots/` | Application screenshots |
 | `VERSION` | Release version |
 
-See [release notes](docs/releases/0.6.10.md) and [release packaging](docs/RELEASING.md) for source, patch, installer, and tag instructions. Release assets and their version tag should be built from the same commit.
+See the [0.6.10 release notes](docs/releases/0.6.10.md).
 
 ## License
 

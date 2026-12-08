@@ -10,7 +10,7 @@ from native_mpv import NativeMPV
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--source', required=True, type=Path, help='KAIRO source checkout')
 parser.add_argument('--assets', required=True, type=Path, help='Complete KAIRO config containing fonts and icon banks')
-parser.add_argument('--media', required=True, type=Path, help='Official Big Buck Bunny Sunflower MP4')
+parser.add_argument('--media', required=True, type=Path, help='MP4 video for playback and library captures')
 parser.add_argument('--libmpv', required=True, help='Path to libmpv.so.2')
 parser.add_argument('--workdir', required=True, type=Path, help='New directory for isolated state and captures')
 args = parser.parse_args()
@@ -32,7 +32,7 @@ for destination, target in (
         raise FileNotFoundError(target)
     destination.symlink_to(target, target_is_directory=True)
 shutil.copyfile(script_dir/'preferences.json', config/'kairo-preferences.json')
-movie = library/'Big Buck Bunny (2008).mp4'
+movie = library/media.name
 movie.symlink_to(media)
 os.environ.update(KAIRO_CAPTURE_SOURCE=str(source), KAIRO_CAPTURE_LIBRARY=str(library), KAIRO_CAPTURE_META=str(output))
 player = NativeMPV(args.libmpv, config, script_dir/'capture_driver.lua', renderer='gl', log=output/'mpv.log')

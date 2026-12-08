@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Build a code-only PC update, a legacy-compatible patch, and a GitHub handoff.
+"""Build a code-only PC update, a legacy-compatible patch, and a source archive.
 
 Fonts, icon banks, media, preferences, and helper runtimes are deliberately not
 read from an installed profile. Full installers require a separately staged,
-licensed asset/runtime bundle; see docs/RELEASING.md.
+licensed asset and runtime bundle.
 """
 
 from __future__ import annotations
@@ -194,41 +194,15 @@ administrator access is required by this update.
 
 
 def github_instructions(version: str, base: str, head: str) -> bytes:
-    return f"""# KAIRO {version}: GitHub handoff
+    return f"""# KAIRO {version} source and updates
 
-This ZIP contains the complete source snapshot in `source/`, a binary Git patch,
-release assets in `release-assets/`, and release notes. Nothing was pushed or
-published for you. The source patch is based on:
+The source snapshot in `source/` is commit `{head}`. The Git patch applies to
+commit `{base}`.
 
-`{base}`
-
-Prepared source revision: `{head}`.
-
-## Apply to an existing clone
-
-Keep the patch outside your clone. Commit or stash your own unfinished changes
-first. From the clone, inspect `git status`, update from origin, and create a
-release branch. These commands do not discard local work:
-
-```powershell
-git switch main
-git pull --ff-only origin main
-git switch -c release/{version}
-git apply --check "C:\\path\\KAIRO-{version}-changes.patch"
-git apply --index "C:\\path\\KAIRO-{version}-changes.patch"
-git diff --cached --stat
-git commit -m "Prepare KAIRO {version}"
-git push -u origin release/{version}
+```sh
+git apply --check KAIRO-{version}-changes.patch
+git apply --index KAIRO-{version}-changes.patch
 ```
-
-Replace `C:\\path` with the extracted ZIP's actual directory. If the check
-fails, stop and compare your current changes with `source/`; do not force the
-patch or replace your whole clone. The patch includes deletion of the old
-module directory, so a blind folder overlay is not equivalent.
-
-Review and merge the branch into main using your usual workflow. Create a new
-`v{version}` tag on the final merged source commit. Keep the published 0.6.9 tag
-unchanged. See `source/docs/RELEASING.md` for exact build/tag steps.
 
 ## Release assets
 
@@ -244,11 +218,7 @@ full installation packages need their external fonts/icon banks and, on
 Windows, runtime binaries and an Inno Setup build. Existing 0.6.9 installer
 binaries must not be relabeled as {version}.
 
-If you make further source edits, rebuild the assets with
-`python tools/build_release.py --output ../release-output` from the source
-checkout before creating the release. Upload assets from that final source.
-
-`MANIFEST.sha256` covers all other entries in this handoff ZIP.
+`MANIFEST.sha256` covers every other file in this archive.
 """.encode("utf-8")
 
 
