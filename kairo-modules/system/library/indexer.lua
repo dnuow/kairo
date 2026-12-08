@@ -5,13 +5,63 @@ local media_exts={
 }
 local audio_exts={mp3=true,flac=true,wav=true,m4a=true,ogg=true,opus=true,aac=true,wma=true,aiff=true,alac=true}
 
+local function read_posix_tags(slice,done)
+    local media,errors={},0
+    local cursor=1
+    local function step()
+        local start=mp.get_time()
+        while cursor<=#slice do
+            local entry=slice[cursor]
+            cursor=cursor+1
+            local info=utils.file_info(entry.path)
+            if not info then
+                errors=errors+1
+            else
+                local signature=table.concat({info.size,info.mtime,'ffprobe-posix-v1'},':')
+                if entry.fingerprint~=signature then
+                    local args={'ffprobe','-v','error','-show_entries','format_tags:stream=codec_type:stream_tags:stream_disposition=attached_pic','-of','json','--',entry.path}
+                    mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=true},function(ok,res)
+                        if not ok or not res or res.error_string=='init' or res.status==-3 or res.status==127 then
+                            done(nil,'ffprobe could not start',true)
+                            return
+                        end
+                        local details=res.status==0 and utils.parse_json(res.stdout)
+                        if type(details)=='table' then
+                            local fields={}
+                            local function merge(tags)
+                                for k,v in pairs(tags or {}) do fields[k:lower()]=v end
+                            end
+                            local art=false
+                            for _,stream in ipairs(details.streams or {}) do
+                                if stream.codec_type=='audio' then merge(stream.tags) end
+                                if stream.disposition and stream.disposition.attached_pic==1 then art=true end
+                            end
+                            merge(details.format and details.format.tags)
+                            media[entry.path]={title=fields.title,artist=fields.artist,album=fields.album,year=fields.date or fields.year,
+                                track=fields.track or fields.tracknumber,disc=fields.disc or fields.discnumber or fields.partofset,
+                                has_art=art,album_order_read=true,fingerprint=signature}
+                        else
+                            errors=errors+1
+                        end
+                        step()
+                    end)
+                    return
+                end
+            end
+            if mp.get_time()-start>=.004 then mp.add_timeout(0,step);return end
+        end
+        done({media=media,errors=errors})
+    end
+    step()
+end
+
 function X.scan_finish(message,problem)
     X.scan_busy=false;X.scan_stage=nil;X.scan_problem=problem
     X.scan_discovered=nil;X.scan_tag_done=nil;X.scan_tag_total=nil
     X.bump_index();X.invalidate();toast(message)
 end
 
-function X.scan_tags(files,cap,summary,upgrade_album_order)
+function X.scan_tags(files,cap,summary,upgrade_album_order,check_changes)
     if prefs.library_read_tags=='no' then return false end
     local paths={}
     local media_table=X.library.media or {}
@@ -20,7 +70,7 @@ function X.scan_tags(files,cap,summary,upgrade_album_order)
         if type(p)=='string' and audio_exts[p:lower():match('%.([^%.\\/]+)$') or ''] then
             local key=X.key(p)
             local cached=media_table[key]
-            if not (cached and cached.album_order_read and (cached.fingerprint or cached.fast_sig)) then
+            if check_changes or not (cached and cached.album_order_read and (cached.fingerprint or cached.fast_sig)) then
                 paths[#paths+1]=p
                 if #paths>=cap then break end
             end
@@ -31,6 +81,7 @@ function X.scan_tags(files,cap,summary,upgrade_album_order)
     local batch_size=250
     local batch_idx=0
     local failed=false
+    local unsaved_tags=false
     local cursor=1
     local function run_batch()
         if cursor>#paths then
@@ -45,9 +96,38 @@ function X.scan_tags(files,cap,summary,upgrade_album_order)
         end
         local stop_i=math.min(#paths,cursor+batch_size-1)
         local slice={}
-        for i=cursor,stop_i do slice[#slice+1]=paths[i] end
+        for i=cursor,stop_i do
+            local file=paths[i]
+            local cached=media_table[X.key(file)]
+            slice[#slice+1]={path=file,fingerprint=cached and cached.album_order_read and cached.fingerprint or nil}
+        end
         cursor=stop_i+1
         batch_idx=batch_idx+1
+        local function accept_batch(data,err,stop)
+            if type(data)=='table' and type(data.media)=='table' then
+                if (tonumber(data.errors) or 0)>0 then failed=true end
+                for file,tags in pairs(data.media) do
+                    local key=X.key(file)
+                    local record=media_table[key] or {}
+                    for _,field in ipairs({'title','artist','album','year','disc','track','has_art','fast_sig'}) do record[field]=nil end
+                    for field,value in pairs(tags) do
+                        if value~='' then record[field]=value end
+                    end
+                    media_table[key]=record
+                    unsaved_tags=true
+                end
+                if next(data.media) then X.bump_index() end
+            else
+                failed=true
+                mp.msg.warn('KAIRO music tag batch failed: '..tostring(err or 'invalid response'))
+                if stop then cursor=#paths+1 end
+            end
+            X.scan_tag_done=stop_i
+            if unsaved_tags and batch_idx%4==0 then unsaved_tags=not X.save_library(true) end
+            X.invalidate()
+            mp.add_timeout(.01,run_batch)
+        end
+        if package.config:sub(1,1)~='\\' then read_posix_tags(slice,accept_batch);return end
         local manifest=path('~~/kairo-scan-'..os.time()..'-'..math.floor(mp.get_time()*1000)..'-'..math.random(100000,999999)..'.json')
         local encoded=utils.format_json({files=slice})
         local f=encoded and io.open(manifest,'wb')
@@ -60,20 +140,24 @@ $ErrorActionPreference='Stop'
 $job=Get-Content -LiteralPath ]]..X.psquote(manifest)..[[ -Raw -Encoding UTF8 | ConvertFrom-Json
 $items=@($job.files)
 $tags=@{}
+$errors=0
 try {
     $shell=New-Object -ComObject Shell.Application
     $folders=@{}
     $probe=Get-Command ffprobe.exe -ErrorAction SilentlyContinue
     $reader=if($probe){'ffprobe-v4'}else{'windows-v3'}
-    foreach($file in $items){
+    foreach($entry in $items){
         try {
+            $file=$entry.path
             $info=Get-Item -LiteralPath $file -ErrorAction Stop
             $signature=([string]$info.Length)+':'+([string]$info.LastWriteTimeUtc.Ticks)+':'+$reader
+            if($entry.fingerprint -eq $signature){continue}
             $dir=[IO.Path]::GetDirectoryName($file)
             if(-not $folders.ContainsKey($dir)){$folders[$dir]=$shell.NameSpace($dir)}
             $folder=$folders[$dir]
             $item=if($folder){$folder.ParseName([IO.Path]::GetFileName($file))}else{$null}
             $tag=@{album_order_read=$true;track='0';disc='0'}
+            $read=$false
             if($item){
                 $artist=$item.ExtendedProperty('System.Music.Artist')
                 if($artist -is [Array]){$artist=$artist -join ', '}
@@ -85,12 +169,14 @@ try {
                 $disc=$item.ExtendedProperty('System.Music.PartOfSet')
                 if($track){$tag.track=[string]$track}
                 if($disc){$tag.disc=[string]$disc}
+                $read=$true
             }
-            if($probe -and ($tag.track -eq '0' -or $tag.disc -eq '0' -or (!$tag.title -and !$tag.artist))){
+            if($probe){
                 try {
                     $json=& $probe.Source -v quiet -show_entries 'format_tags:stream=codec_type:stream_disposition=attached_pic' -of json -- $file
                     if($LASTEXITCODE -eq 0){
                         $details=$json | ConvertFrom-Json
+                        $read=$true
                         $native=$details.format.tags
                         $tag.has_art=(@($details.streams | Where-Object {$_.codec_type -eq 'video' -and $_.disposition.attached_pic -eq 1}).Count -gt 0)
                         foreach($entry in @(@('title','title'),@('artist','artist'),@('album','album'),@('date','year'),@('track','track'),@('tracknumber','track'),@('disc','disc'),@('discnumber','disc'),@('partofset','disc'))){
@@ -99,32 +185,18 @@ try {
                     }
                 } catch {}
             }
+            if(!$read){$errors++;continue}
             $tags[$file]=$tag
             $tags[$file]['fingerprint']=$signature
-        } catch {}
+        } catch {$errors++}
     }
 } catch {throw}
-ConvertTo-Json -InputObject @{media=$tags} -Depth 6 -Compress
+ConvertTo-Json -InputObject @{media=$tags;errors=$errors} -Depth 6 -Compress
 ]]
         X.ps(code,function(ok2,out,err)
             os.remove(manifest);X.scan_manifest=nil
             local data=ok2 and utils.parse_json(out)
-            if type(data)=='table' and type(data.media)=='table' then
-                for p,tags in pairs(data.media) do
-                    if type(tags)=='table' then
-                        local key=X.key(p);local previous=X.library.media[key] or {}
-                        for k,v in pairs(tags) do if type(v)=='string' and v~='' or type(v)=='number' and v>0 or type(v)=='boolean' then previous[k]=v end end
-                        X.library.media[key]=previous
-                    end
-                end
-            else
-                failed=true
-                mp.msg.warn('KAIRO music tag batch failed: '..tostring(err or 'invalid response'))
-            end
-            X.scan_tag_done=stop_i
-            if batch_idx%4==0 then X.save_library() end
-            X.bump_index();X.invalidate()
-            mp.add_timeout(.01,run_batch)
+            accept_batch(data,err)
         end)
     end
     run_batch()
@@ -173,9 +245,11 @@ function X.scan(only_root)
             if #files>=cap then limited=true;break end
             append(p)
         end
+        local scanned_files={}
         local now=os.time()
         for _,p in ipairs(files) do
             local k=X.key(p)
+            if seen_disc[k] then scanned_files[#scanned_files+1]=p end
             if not X.library.added[k] then X.library.added[k]=now end
         end
         X.library.files=files
@@ -187,7 +261,7 @@ function X.scan(only_root)
         if not saved_ok then
             X.scan_finish('Index could not be saved','Library index could not be saved');return
         end
-        if not X.scan_tags(files,cap,summary) then
+        if not X.scan_tags(scanned_files,cap,summary,nil,true) then
             X.scan_finish(summary,nil)
         end
     end
