@@ -25,7 +25,9 @@ end
 function X.quit()
     X.begin_shutdown();mp.commandv('quit-watch-later')
 end
-mp.register_event('start-file',function() X.loading_media=mp.get_time();X.buffering=false;X.timeline_anchor=nil;X.timeline_visual=nil;X.music_visualizer_full=nil;X.music_tag_cache=nil; if X.integration_track_end then X.integration_track_end() end; X.osd_event=nil;X.osd_seek_pending=nil;X.osd_ready_at=math.huge; update_current();save_history();current=nil;dirty=true;if X.wake then X.wake('background') end end)
+mp.register_event('start-file',function()
+    if X.thumb_job and not X.thumb_job.item.discord_artwork then X.abort_thumbnail() end
+    X.loading_media=mp.get_time();X.buffering=false;X.timeline_anchor=nil;X.timeline_visual=nil;X.music_visualizer_full=nil;X.music_tag_cache=nil; if X.integration_track_end then X.integration_track_end() end; X.osd_event=nil;X.osd_seek_pending=nil;X.osd_ready_at=math.huge; update_current();save_history();current=nil;dirty=true;if X.wake then X.wake('background') end end)
 mp.register_event('file-loaded',function()
     X.loading_media=nil;X.buffering=false;X.music_tag_cache=nil;
     X.osd_ready_at=mp.get_time()+.5;X.media_loaded=true;X.osd_policy();X.music_session=false;X.idle_menu_dismissed=false;X.audio_only=X.audio_file();if X.timeline_sheet_start then mp.add_timeout(.4,X.timeline_sheet_start) end;X.apply_eq();X.playing=gp('path');X.play_pos=0;X.play_duration=gn('duration',0);X.remember_tags();X.normalize_apply();remember();if X.online_loaded then X.online_loaded() end;if X.integration_track_start then X.integration_track_start() end;if pending then local t=pending;pending=nil;local p=gp('path');if p and absolute(p):gsub('^ytdl://','')==t.path and t.pos>0 and gb('seekable',true) then mp.commandv('seek',tostring(t.pos),'absolute','exact') end end;X.ui_stack={};set_mode(X.audio_only and prefs.music_mode=='yes' and 'music' or 'clean',true)
@@ -34,7 +36,7 @@ mp.register_event('end-file',function(e) X.loading_media=nil;X.buffering=false;X
 mp.register_event('shutdown',function()
     if mode=='settings' then X.remember_settings_tab() end
     if X.integration_shutdown then X.integration_shutdown() end;X.begin_shutdown();X.sound_stop();if X.scan_manifest then os.remove(X.scan_manifest) end
-    X.abort_thumbnail();if X.timeline_sheet_stop then X.timeline_sheet_stop() end;write(path('~~/kairo-cache-index.json'),X.cache_index);update_current();if X.progress_dirty then X.save_progress() end;save_history();save_prefs()
+    X.abort_thumbnail();if X.timeline_sheet_stop then X.timeline_sheet_stop() end;write(path('~~/kairo-cache-index.json'),X.cache_index);X.flush_playback_tags();update_current();if X.progress_dirty then X.save_progress() end;save_history();save_prefs()
 end)
 mp.observe_property('time-pos','number',function(_,v) if v then X.play_pos=v;if current then current.pos=v end;X.timeline_changed() end end)
 mp.observe_property('duration','number',function(_,v) if v then X.play_duration=v;if current then current.duration=v end;dirty=true;X.wake('background') end end)

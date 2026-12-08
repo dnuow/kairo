@@ -42,7 +42,7 @@ function X.draw_inline_search_bar(id,x,y,w,h,tag_text,placeholder,is_global)
     local fx=x+icon_w
     local fw=math.max(24,w-icon_w-clear_w-(has_val and 4 or 0))
     if not X.inline_field(inline_search_row,fx,y+1,fw,h-2,true) then
-        X.label(fx+4,y+h/2,has_val and val or placeholder,11,has_val and C.pearl or C.mute,4,EN,{fx+2,y,fx+fw-4,y+h},false,true)
+        X.label(fx+4,y+h/2,has_val and val or placeholder,X.text_field_size(h-2),has_val and C.pearl or C.mute,4,EN,{fx+2,y,fx+fw-4,y+h},false,true)
     end
     rect(x,y,w,1,border)
     rect(x,y+h-1,w,1,active and C.jade or border)
@@ -124,7 +124,12 @@ function get_list()
     elseif mode=='library' or mode=='series' then return X.library_rows()
     elseif mode=='subtitle-tools' or mode=='secondary-tools' then return X.subtitle_rows(mode=='secondary-tools',true)
     elseif mode=='subtitles' or mode=='secondary' then return X.subtitle_rows(mode=='secondary')
-    elseif mode=='history' then for _,v in ipairs(history) do if X.match((v.title or '')..' '..v.path) then a[#a+1]={title=v.title or v.path,sub=(v.web or v.path:match('^https?://')) and (X.language_text('ウェブ','Web')..'  /  '..(v.date or '')) or (v.date or ''),value=clock(v.pos)..' / '..clock(v.duration),progress=clamp((tonumber(v.pos) or 0)/math.max(1,tonumber(v.duration) or 0),0,1),thumb=not (v.web or v.path:match('^https?://')) and v or nil,history_item=v,fn=function() recent(v) end} end end
+    elseif mode=='history' then
+        local entries=X.recent_entries(X.recent_filter,X.query)
+        for _,entry in ipairs(entries) do
+            local item=entry.item
+            a[#a+1]={title=entry.title,history_item=item,fn=function() recent(item) end}
+        end
     elseif mode=='playlist' then for i,v in ipairs(mp.get_property_native('playlist') or {}) do local title=X.queue_track_title(v);if X.match(title..' '..(v.filename or '')) then local n=i-1; a[#a+1]={title=title,sub=v.current and X.language_text('再生中','Now playing') or '',value=string.format('%02d',i),playlist_index=n,fn=function() mp.set_property_number('playlist-pos',n); close_ui() end} end end
     elseif mode=='chapters' then for i,v in ipairs(mp.get_property_native('chapter-list') or {}) do local n=i-1; a[#a+1]={title=v.title or X.language_text('チャプター '..i,'Chapter '..i),sub='',value=clock(v.time),chapter_index=n,raw_title=true,fn=function() mp.set_property_number('chapter',n);if not X.return_to_playback_panel() then close_ui() end end} end
     elseif mode=='devices' then for _,v in ipairs(mp.get_property_native('audio-device-list') or {}) do local n=v.name; a[#a+1]={title=X.ui_text(v.description or n),sub=n,value=gp('audio-device')==n and 'SELECTED' or '',fn=function() if setopt('audio-device',n) then stored['audio-device']=n;save_prefs() end;dirty=true end} end end
@@ -167,23 +172,32 @@ function X.draw_browser()
     local data=X.library_rows();local b=X.browser
     local w,h=math.min(1060,W-24),X.adaptive_height(508,770);local x,y=frame(w,h,'ライブラリ','MEDIA LIBRARY')
     local side=X.portrait_layout and math.min(148,math.floor(w*.26)) or 176;local rx=x+side+20;local rw=w-side-32
-    rect(x+9,y+51,side+2,1,C.black,'58');rect(x+9,y+h-11,side+2,1,C.black,'58');rect(x+9,y+52,1,h-63,C.black,'58');rect(x+10+side,y+52,1,h-63,C.black,'58')
-    rect(x+10,y+52,side,h-63,C.deep)
+    local footer_y=y+h-44
+    local side_bottom=footer_y+36
+    local side_height=side_bottom-(y+52)
+    rect(x+9,y+51,side+2,1,C.black,'58');rect(x+9,side_bottom,side+2,1,C.black,'58');rect(x+9,y+52,1,side_height,C.black,'58');rect(x+10+side,y+52,1,side_height,C.black,'58')
+    X.shadow(x+10,y+52,side,side_height,X.bevel_shadow_strength())
+    rect(x+10,y+52,side,side_height,C.deep)
     rect(x+10,y+52,side,1,C.edge)
-    X.library_nav_geometry={x=x+10,y=y+58,w=side,h=312}
+    local nav_top=y+58
+    local status_y=y+h-76
+    local nav_pitch=math.min(44,math.floor((status_y-nav_top)/7))
+    local nav_height=nav_pitch*7-6
+    X.library_nav_geometry={x=x+10,y=nav_top,w=side,h=nav_height}
     for i=X.nav_offset+1,math.min(#X.nav,X.nav_offset+7) do local v=X.nav[i]
-        local index=i;local by=y+58+(i-X.nav_offset-1)*44
+        local index=i;local by=nav_top+(i-X.nav_offset-1)*nav_pitch
+        local nav_row_h=nav_pitch-6
         local current_nav=(b.view==v[2] or (b.view=='remove' and v[2]=='manage') or (b.view=='root' and v[2]=='manage'))
         local hot=hover_id=='nav'..i or (b.focus=='nav' and b.nav==i)
         local a=tween('nav'..i,hot and 1 or 0)
-        rect(x+14,by,side-10,38,current_nav and mix(C.deep,C.chrome,.58) or C.deep)
-        if a>.01 then X.hover_coat(x+14,by,side-10,38,C.chrome,mix(C.panel,C.jade,.24),a*.82,C.jade) end
-        if current_nav then rect(x+14,by,3,38,C.jade) end
-        pair(x+24,by+4,X.translations[v[1]] or v[1],v[1],12,C.pearl,C.mute,7,{x+21,by,x+side+4,by+36})
-        hit('nav'..i,x+14,by,side-10,38,function() X.nav_to(index) end)
+        rect(x+14,by,side-10,nav_row_h,current_nav and mix(C.deep,C.chrome,.58) or C.deep)
+        if a>.01 then X.hover_coat(x+14,by,side-10,nav_row_h,C.chrome,mix(C.panel,C.jade,.24),a*.82,C.jade) end
+        if current_nav then rect(x+14,by,3,nav_row_h,C.jade) end
+        pair(x+24,by+4,X.translations[v[1]] or v[1],v[1],12,C.pearl,C.mute,7,{x+21,by,x+side+4,by+nav_row_h-2})
+        hit('nav'..i,x+14,by,side-10,nav_row_h,function() X.nav_to(index) end)
     end
-    X.scrollbar('scroll-library-nav',x+side+4,y+58,304,#X.nav,7,X.nav_offset,function(value) X.nav_offset=value end)
-    rect(x+16,y+h-76,side-12,1,C.line)
+    X.scrollbar('scroll-library-nav',x+side+4,nav_top,nav_height,#X.nav,7,X.nav_offset,function(value) X.nav_offset=value end,3)
+    rect(x+16,status_y,side-12,1,C.line)
     local status_str=X.scan_busy and (X.scan_stage=='tags' and X.scan_tag_total and ('TAGS '..tostring(X.scan_tag_done or 0)..' / '..tostring(X.scan_tag_total)) or X.scan_discovered and ('INDEXING '..tostring(X.scan_discovered)..'...') or 'INDEXING...') or (tostring(#X.library.files)..' '..X.language_text('件のメディア','media'))
     txt(x+20,y+h-66,status_str,11,C.jade,7,NUM)
 
@@ -323,7 +337,10 @@ function X.draw_browser()
     end)
     if #data==0 then
         local heading,detail='No media in this view',#X.library.roots==0 and 'Manage library → Add folder' or 'Try another view, clear search or rescan'
-        if X.scan_stage=='files' then heading,detail='Discovering media files','Files are being discovered. Please wait.'
+        if X.library_index_loading() then
+            heading=X.language_text('ライブラリを読み込み中…','Loading library…')
+            detail=''
+        elseif X.scan_stage=='files' then heading,detail='Discovering media files','Files are being discovered. Please wait.'
         elseif X.scan_stage=='tags' then heading,detail='No media matches the current view','Media will appear before music tag reading finishes.'
         elseif X.scan_problem then heading,detail=X.scan_problem,'Check the library roots and rescan.' end
         X.label(rx+rw/2,y+h*.44,heading,18,C.mute,5,EN,{rx+8,y+h*.44-16,rx+rw-8,y+h*.44+20})
@@ -347,7 +364,12 @@ function X.draw_browser()
             {'索引更新','Rescan',X.scan,false,'primary'}
         }
     end
-    X.role_soft(X.portrait_layout and x+10 or rx,y+h-44,X.portrait_layout and w-20 or rw,items,36)
+    local previous_screen=X.ui_stack[#X.ui_stack]
+    if previous_screen and previous_screen.mode=='music' then
+        local music={'音楽プレーヤー','Music player',X.ui_back,false,'nav'}
+        if items[5] then items[5]=music else items[#items+1]=music end
+    end
+    X.role_soft(X.portrait_layout and x+10 or rx,footer_y,X.portrait_layout and w-20 or rw,items,36)
     if X.library_popup then X.draw_library_popup() end
 end
 
@@ -417,6 +439,7 @@ local function draw_playlist_options()
 end
 
 function draw_list()
+    if mode=='online-clear' then X.draw_online_clear();return end
     if mode=='saved-options' then draw_playlist_options();return end
     if mode=='subtitle-tools' or mode=='secondary-tools' then draw_subtitle_tools();return end
     if mode=='file-browser' then X.draw_file_browser();return end

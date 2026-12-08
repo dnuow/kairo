@@ -2,11 +2,17 @@ local cover_cache_n,cover_res_n=0,0
 local function cover_source_uncached(item)
     if prefs.library_covers~='yes' or item.preview_time~=nil then return nil end
     local file=item.path;if not file or file:match('^%a[%w+.-]*://') then return nil end
-    local group,_,season=X.metadata(file);local tags=X.tags(file)
-    for _,key in ipairs({item.art_key or X.key(file),X.key(file),'season:'..group..':'..season,'series:'..group,'album:'..tags.artist..'\n'..tags.album,'artist:'..tags.artist,'folder:'..X.key(X.dirname(file))}) do
-        local selected=X.library.artwork[key];if selected and utils.file_info(selected) then return selected end
-    end
     local dir=X.dirname(file)
+    local artwork=X.library.artwork
+    if next(artwork) then
+        local group,_,season=X.metadata(file)
+        local tags=X.tags(file)
+        local key=X.key(file)
+        for _,k in ipairs({item.art_key or key,key,'season:'..group..':'..season,'series:'..group,'album:'..tags.artist..'\n'..tags.album,'artist:'..tags.artist,'folder:'..X.key(dir)}) do
+            local selected=artwork[k]
+            if selected and utils.file_info(selected) then return selected end
+        end
+    end
     if type(X.cover_cache[file])=='string' and utils.file_info(X.cover_cache[file]) then return X.cover_cache[file] end
     local dirs={dir,X.dirname(dir)}
     local stem=file:gsub('%.[^%.\\/]+$','')
@@ -51,14 +57,8 @@ function X.cover_source(item)
     X.cover_results=X.cover_results or {}
     local key=(item.path or '')..':'..(item.art_key or '')
     local now=mp.get_time();local cached=X.cover_results[key]
-    if cached and now-cached.time<2 then return cached.path end
+    if cached and now-cached.time<15 then return cached.path end
     if cover_res_n>=256 then X.cover_results={};cover_res_n=0 end
     if not cached then cover_res_n=cover_res_n+1 end
     local selected=cover_source_uncached(item);X.cover_results[key]={time=now,path=selected};return selected
-end
-function X.cover_convert(item,p,done)
-    if X.failed[p] then return end
-    local artwork=X.cover_source(item);if not artwork then if done then done(false,{status=1}) end;return end
-    X.busy=true
-    return X.thumbnail_process({path=artwork,preview_time=0,preview_shape=item.preview_shape},p,done)
 end

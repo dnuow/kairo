@@ -23,6 +23,7 @@ prefs.home_layout=nil
 if prefs.playback_dock_revision~=1 then if tonumber(prefs.panel_height)==24 then prefs.panel_height=18 end;prefs.playback_dock_revision=1 end
 prefs.timer_opacity_mode=nil;prefs.timer_opacity=nil
 function clean_appearance_preferences(p)
+    if p.library_view=='Continue watching' then p.library_view='Continue' end
     if p.icon_color=='Jade' or p.icon_color~=nil and p.icon_color~='Original' and p.icon_color~='Monochrome' then p.icon_color='Original' end
     if p.playback_layout=='Minimal' then p.timer_visible='no' end
     p.playback_layout=nil;p.timer_contrast=nil;p.lcd_gap=nil

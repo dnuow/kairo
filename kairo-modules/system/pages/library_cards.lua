@@ -4,6 +4,9 @@ function X.card_shape(v)
     if (key:match('^series:') or key:match('^season:') or v.kind=='Movies') and v.thumb and X.cover_source(v.thumb) then return 'poster' end
     return nil
 end
+local function show_card_image(v)
+    return prefs.thumbnails=='yes' and (not v.folder_card or (v.thumb and X.cover_source(v.thumb)~=nil))
+end
 function X.card_image(v,x,y,w,h)
     local shape=X.card_shape(v);local ratio=shape=='poster' and 2/3 or shape=='square' and 1 or 16/9
     local dw=math.min(w,h*ratio);local dh=dw/ratio
@@ -13,16 +16,34 @@ function X.card_image(v,x,y,w,h)
     if v.thumb and prefs.thumbnails=='yes' then X.thumb(v.thumb,dx,dy,dw,dh,shape and ('library-'..shape) or 'library-frame')
     else txt(x+w/2,y+h/2,v.path and 'MEDIA' or 'COLLECTION',10,C.mute,5,EN) end
 end
+local function preload_album_covers(data,first,last)
+    if prefs.thumbnails~='yes' or X.scan_stage=='files' or not idle() and not gb('pause',false) then return end
+    local function add_cover(row)
+        if row and row.thumb and row.art_key and row.art_key:match('^album:') then
+            local item={}
+            for k,v in pairs(row.thumb) do item[k]=v end
+            item.preview_shape='library-square'
+            X.prefetch_thumbs[#X.prefetch_thumbs+1]=item
+        end
+    end
+    for distance=1,4 do
+        add_cover(data[last+distance])
+        add_cover(data[first-distance])
+    end
+end
+
 function X.draw_cards(data,rx,y,rw,h,top_y)
     local cols,rows=X.library_grid()
     local cy0=top_y or (y+106)
     local avail=h-75-(cy0-y)
     local rh=avail/rows
     local gap=8
-    local cw=(rw-(cols-1)*gap)/cols
     for j=1,cols*rows do local i=offset+j;local v=data[i];if v then
-        local cx=rx+((j-1)%cols)*(cw+gap);local cy=cy0+math.floor((j-1)/cols)*rh
-        local ch=rh-7
+        local column=(j-1)%cols;local row=math.floor((j-1)/cols)
+        local cx=math.floor(rx+column*(rw+gap)/cols+.5)
+        local cw=math.floor(rx+(column+1)*(rw+gap)/cols+.5)-gap-cx
+        local cy=math.floor(cy0+row*rh+.5)
+        local ch=math.floor(cy0+(row+1)*rh+.5)-7-cy
         local sel_here=input_mode=='keyboard' and X.browser.focus=='content' and sel==i
         local hot=hover_id=='libcard'..i or hover_id=='cardact'..i
         local a=tween('libcard'..i,(sel_here or hot) and 1 or 0)
@@ -31,18 +52,27 @@ function X.draw_cards(data,rx,y,rw,h,top_y)
         grad(cx,cy,cw,ch,C.panel,C.deep)
         if a>.01 then X.hover_coat(cx,cy,cw,ch,mix(C.chrome,C.lcd,.56),mix(C.panel,C.jade,.28),a*.88,C.jade) end
         rect(cx,cy,cw,2,sel_here and C.pearl or (hot and C.lcd or C.jade))
-        local mid=mix(C.panel,C.lcd,a*.50)
-        local fg=X.legible(mid)
-        local subfg=fg=='000000' and mix(C.ink,'000000',.35) or C.mute
         local dense=rows>=3
         local pad=dense and 6 or 8
         local footer_h=dense and 40 or 58
-        local th=math.max(24,ch-footer_h)
-        X.card_image(v,cx+pad,cy+pad,cw-pad*2,th)
-        txt(cx+pad+2,cy+th+(dense and 9 or 14),v.title,dense and 11 or 13,fg,7,'KAIRO_MEDIA_EN',{cx+pad,cy+th+(dense and 6 or 10),cx+cw-(dense and 28 or 34),cy+th+(dense and 24 or 33)},sel_here,v.path or v.source)
-        txt(cx+pad+2,cy+ch-(dense and 17 or 22),v.value or '',dense and 9 or 10,subfg,7,NUM,{cx+pad,cy+ch-(dense and 20 or 26),cx+cw-(dense and 28 or 34),cy+ch-(dense and 5 or 8)})
+        local full_h=math.max(24,ch-footer_h)
+        local th=math.min(full_h,math.floor((cw-pad*2)*1.2))
+        local content_y=cy+math.floor((full_h-th)/2)
+        local title_y=content_y+th+(dense and 9 or 14)
+        local value_y=content_y+th+footer_h-(dense and 17 or 22)
+        local low=mix(C.deep,mix(C.panel,C.jade,.28),a*.82)
+        local fg=X.legible(low)
+        local subfg=mix(fg,low,.20)
+        if show_card_image(v) then
+            X.card_image(v,cx+pad,content_y+pad,cw-pad*2,th)
+        else
+            title_y=cy+math.floor((ch-footer_h)/2)+5
+            value_y=title_y+(dense and 17 or 23)
+        end
+        txt(cx+pad+2,title_y,v.title,dense and 11 or 13,fg,7,'KAIRO_MEDIA_EN',{cx+pad,title_y-4,cx+cw-(dense and 28 or 34),title_y+(dense and 15 or 19)},sel_here,v.path or v.source)
+        txt(cx+pad+2,value_y,v.value or '',dense and 9 or 10,subfg,7,NUM,{cx+pad,value_y-4,cx+cw-(dense and 28 or 34),value_y+(dense and 12 or 14)})
         if v.progress and v.progress>0 then rect(cx+pad+2,cy+ch-(dense and 6 or 8),cw-(pad+2)*2,3,C.line);rect(cx+pad+2,cy+ch-(dense and 6 or 8),(cw-(pad+2)*2)*v.progress,3,C.jade) end
-        local mx_btn,my_btn=cx+cw-(dense and 24 or 28),cy+th+(dense and 8 or 13)
+        local mx_btn,my_btn=cx+cw-(dense and 24 or 28),title_y-1
         local act_hot=hover_id=='cardact'..i
         if sel_here or hot then
             local dot_color=X.key_face(mx_btn,my_btn,20,20,act_hot and .85 or .12)
@@ -53,6 +83,7 @@ function X.draw_cards(data,rx,y,rw,h,top_y)
         end
         hit('libcard'..i,cx,cy,cw,ch,function() sel=i;X.browser.focus='content';v.fn() end,i);hits[#hits].library_row=v
     end end
+    preload_album_covers(data,offset+1,offset+cols*rows)
 end
 
 function X.draw_coverflow(data,rx,y,rw,h,top_y)
@@ -119,7 +150,12 @@ function X.draw_coverflow(data,rx,y,rw,h,top_y)
         end
         local pad=is_center and 8 or 5
         local img_h=math.max(24,ch-pad*2)
-        X.card_image(v,cx+pad,cy+pad,cw-pad*2,img_h)
+        if show_card_image(v) then
+            X.card_image(v,cx+pad,cy+pad,cw-pad*2,img_h)
+        else
+            X.label(cx+cw/2,cy+ch/2,v.title,is_center and 16 or 13,C.pearl,5,'KAIRO_MEDIA_EN',
+                {cx+pad,cy+pad,cx+cw-pad,cy+ch-pad},is_center,true)
+        end
         if is_center and (hot or input_mode=='keyboard') then
             local mx_btn,my_btn=cx+cw-28,cy+8
             local act_hot=hover_id=='flowact'..idx
@@ -134,16 +170,25 @@ function X.draw_coverflow(data,rx,y,rw,h,top_y)
         end,idx);hits[#hits].library_row=v
     end
 
-    for i=#slots,1,-1 do draw_slot(slots[i]) end
+    local first,last=center_idx,center_idx
+    for i=#slots,1,-1 do
+        draw_slot(slots[i])
+        first=math.min(first,slots[i].idx)
+        last=math.max(last,slots[i].idx)
+    end
+    preload_album_covers(data,first,last)
 
     if cv then
         local cap_y=top+stage_h+4
         local cap_w=math.min(rw-80,520)
         local cap_x=math.floor(mid_x-cap_w/2)
         rect(cap_x,cap_y,cap_w,1,C.line)
-        txt(mid_x,cap_y+14,cv.title,14,C.pearl,8,'KAIRO_MEDIA_EN',{cap_x,cap_y+4,cap_x+cap_w,cap_y+28},true,true)
+        local has_image=show_card_image(cv)
+        if has_image then
+            txt(mid_x,cap_y+14,cv.title,14,C.pearl,8,'KAIRO_MEDIA_EN',{cap_x,cap_y+4,cap_x+cap_w,cap_y+28},true,true)
+        end
         local meta=(cv.sub and cv.sub~='' and cv.sub or '')..(cv.value and cv.value~='' and ('   ·   '..cv.value) or '')
-        txt(mid_x,cap_y+34,meta,10,C.jade,8,NUM,{cap_x,cap_y+26,cap_x+cap_w,cap_y+48},false,true)
+        txt(mid_x,cap_y+(has_image and 34 or 21),meta,10,C.jade,8,NUM,{cap_x,cap_y+26,cap_x+cap_w,cap_y+48},false,true)
     end
 
     if center_idx>1 then

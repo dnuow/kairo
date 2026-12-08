@@ -10,7 +10,7 @@ for _,key in ipairs({'favorites','progress','media','added','artwork','overrides
     local values=X.library[key]
     X.library[key]=setmetatable(type(values)=='table' and values or {},map_meta)
 end
-X.nav={{'All media','all'},{'Series','series'},{'Folders','folders'},{'Favorites','favorites'},{'Continue watching','progress'},{'Search','search'},{'Manage library','manage'}}
+X.nav={{'All media','all'},{'Series','series'},{'Folders','folders'},{'Favorites','favorites'},{'Continue','progress'},{'Search','search'},{'Manage library','manage'}}
 X.browser={view='series',stack={},focus='content',nav=2}
 X.progress_dirty=false
 X.info_cache={}

@@ -70,15 +70,20 @@ local function draw_home_matrix()
     local left=portrait and w or math.floor(w*.615)
     local bx0=x+14;local by0=y+56
     local gap=8
-    local bw=(left-28-gap*2)/3
-    local bh=portrait and math.max(70,math.min(145,(h-344)/3)) or (h-152-gap*2)/3
+    local tile_w=(left-28-gap*2)/3
+    local tile_h=portrait and math.max(70,math.min(145,(h-344)/3)) or (h-152-gap*2)/3
+    local tile_bottom=math.floor(by0+3*(tile_h+gap)-gap+.5)
     for i,k in ipairs(menu) do
-        local bx=bx0+((i-1)%3)*(bw+gap)
-        local by=by0+math.floor((i-1)/3)*(bh+gap)
+        local column=(i-1)%3
+        local row=math.floor((i-1)/3)
+        local bx=math.floor(bx0+column*(tile_w+gap)+.5)
+        local by=math.floor(by0+row*(tile_h+gap)+.5)
+        local bw=math.floor(bx0+(column+1)*(tile_w+gap)-gap+.5)-bx
+        local bh=math.floor(by0+(row+1)*(tile_h+gap)-gap+.5)-by
         local a=tween('tile'..i,focused('tile'..i,sel==i) and 1 or 0)
         local press=X.press_feedback('tile'..i)
         local sink=press>.35 and 1 or 0
-        local fg,subfg=X.key_face(bx,by+sink,bw,bh,a)
+        local fg,subfg=X.key_face(bx,by,bw,bh,a)
         local idx_col=fg=='000000' and mix(C.ink,'000000',.25) or mix(C.mute,C.jade,.45)
         local etch=fg~='000000' and C.black or nil
         txt(bx+10,by+sink+7,string.format('%02d',i),11,idx_col,7,EN,nil,false,true,nil,true)
@@ -96,26 +101,17 @@ local function draw_home_matrix()
     end
     local rx=portrait and x+14 or x+left+6
     local rw=portrait and w-28 or w-left-20
-    local ry=portrait and by0+3*(bh+gap)+4 or y+56
-    local rh=portrait and y+h-82-ry or h-148
+    local ry=portrait and tile_bottom+gap+4 or by0
+    local rh=(portrait and y+h-82 or tile_bottom)-ry
     rect(rx-1,ry-1,rw+2,1,C.black,'58');rect(rx-1,ry+rh,rw+2,1,C.black,'58');rect(rx-1,ry,1,rh,C.black,'58');rect(rx+rw,ry,1,rh,C.black,'58')
+    X.shadow(rx,ry,rw,rh,X.bevel_shadow_strength())
     rect(rx,ry,rw,rh,C.deep)
     grad(rx,ry,rw,36,mix(C.chrome,C.panel,.45),C.deep)
     if X.optical_sheen then X.optical_sheen(rx+1,ry+1,rw-2,18,.32) end
     rect(rx,ry,rw,2,C.jade)
     rect(rx,ry+36,rw,1,C.line)
-    X.recent_filter=X.recent_filter or 'All'
-    local function recent_kind(it)
-        if it.web or tostring(it.path or ''):match('^https?://') then return 'Online' end
-        if X.media_kind and X.media_kind(it.path)=='Music' then return 'Music' end
-        return 'Videos'
-    end
-    X.recent_kind=recent_kind
-    local r_filtered={}
-    for _,it in ipairs(history) do
-        local k=recent_kind(it)
-        if X.recent_filter=='All' or X.recent_filter==k then r_filtered[#r_filtered+1]=it end
-    end
+    local recent_filter=X.recent_filter=='Online' and 'All' or X.recent_filter or 'All'
+    local r_filtered=X.recent_entries(recent_filter)
     pair(rx+12,ry+5,'再生履歴','RECENT MEDIA',13,C.pearl,C.mute)
     if #r_filtered>0 then txt(rx+rw-12,ry+12,tostring(#r_filtered),11,C.jade,9,NUM,nil,false,true) end
     local fy=ry+41;local fh=22
@@ -124,7 +120,7 @@ local function draw_home_matrix()
     for fi,ft in ipairs(ftabs) do
         local fk,fjp,fen=ft[1],ft[2],ft[3]
         local fx=rx+8+(fi-1)*(fgw+4)
-        local fact=X.recent_filter==fk;local fhot=hover_id=='recent-tab-'..fk
+        local fact=recent_filter==fk;local fhot=hover_id=='recent-tab-'..fk
         local ffg=X.key_face(fx,fy,fgw,fh,fhot and .88 or (fact and .46 or .12))
         if fact then rect(fx,fy+fh-1,fgw,1,C.jade) end
         X.label(fx+fgw/2,fy+fh/2,X.language_text(fjp,fen),9,fact and C.pearl or ffg,5,EN,{fx+4,fy,fx+fgw-4,fy+fh},false,true)
@@ -141,7 +137,8 @@ local function draw_home_matrix()
     X.recent_offset=clamp(X.recent_offset or 0,0,math.max(0,#r_filtered-max_cards))
     for slot=1,max_cards do
         local i=X.recent_offset+slot
-        local item=r_filtered[i]
+        local entry=r_filtered[i]
+        local item=entry.item
         local by=body_top+(slot-1)*card_step
         local ch=60
         local hot=hover_id=='recent'..i
@@ -149,11 +146,10 @@ local function draw_home_matrix()
         local fg,subfg=X.key_face(rx+8,by,rw-16,ch,a*.82)
         if hot then rect(rx+8,by,2,ch,C.jade) end
         local tx=rx+18
-        local kind=recent_kind(item)
-        local title,art=item.title or item.path,nil
-        if kind=='Online' then title,art=X.online_display(item.path,title,true) end
-        if prefs.thumbnails=='yes' and (kind~='Online' or art) then
-            local is_music=kind=='Music' or (art and art.preview_shape=='music-cover')
+        local title,art=entry.title,nil
+        if entry.is_web then title,art=X.online_display(item.path,title,true) end
+        if prefs.thumbnails=='yes' and (not entry.is_web or art) then
+            local is_music=entry.kind=='Music'
             local tw,th=is_music and 46 or 76,is_music and 46 or 43
             local ty=by+math.floor((ch-th)/2)
             local titem=art or (is_music and {path=item.path,duration=item.duration,preview_shape='music-cover'} or item)
@@ -163,10 +159,9 @@ local function draw_home_matrix()
             tx=rx+22+tw
         end
         txt(tx,by+7,title,portrait and 14 or 12,fg,7,'KAIRO_MEDIA_EN',{tx,by+2,rx+rw-14,by+26},false,true)
-        local tag=kind=='Online' and X.language_text('ウェブ','WEB') or (kind=='Music' and X.language_text('音楽','AUDIO') or X.language_text('動画','VIDEO'))
+        local tag=entry.is_web and X.language_text('ウェブ','WEB') or (entry.kind=='Music' and X.language_text('音楽','AUDIO') or X.language_text('動画','VIDEO'))
         txt(tx,by+27,tag..'  ·  '..clock(item.pos)..' / '..clock(item.duration),9,subfg,7,NUM,{tx,by+24,rx+rw-14,by+42},false,true)
-        local progress=clamp((tonumber(item.pos) or 0)/math.max(1,tonumber(item.duration) or 0),0,1)
-        X.recent_progress(tx,by+46,rx+rw-18-tx,progress)
+        X.recent_progress(tx,by+46,rx+rw-18-tx,entry.progress)
         hit('recent'..i,rx+8,by,rw-16,ch,function() recent(item) end)
     end
     button('library',rx+8,ry+rh-38,rw-16,31,'履歴一覧','View history',function() set_mode('history') end,false,nil,1)

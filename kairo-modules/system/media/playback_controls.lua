@@ -12,14 +12,17 @@ end
 function X.apply_video_margins(m)
     local bottom=X.panel_margin(m)
     local vis_active=prefs.visualizer~='Off' and X.visualizer_owned~=nil and X.audio_only
-    local music=m=='music' and vis_active
-    local tuck_vis=vis_active and m~='music' and not (m=='clean' and X.music_visualizer_full)
-    local margins={bottom=bottom,top=music and math.min(.39,math.max(.27,151/math.max(1,H))) or (m=='panel' and prefs.panel_mode~='Overlay' and X.playback_header_height()/H or 0),left=music and .46 or 0,right=music and .035 or 0}
-    if music and X.music_geometry then local g=X.music_geometry();margins={top=g.vy/H,bottom=1-(g.vy+g.vh)/H,left=g.vx/W,right=1-(g.vx+g.vw)/W}
-    elseif tuck_vis then margins={top=.995,bottom=0,left=.995,right=0} end
+    local viewport=m=='music' and vis_active and X.music_geometry and X.music_geometry().viewport
+    local full_visualizer=vis_active and m=='clean' and X.music_visualizer_full
+    local margins={bottom=bottom,top=m=='panel' and prefs.panel_mode~='Overlay' and X.playback_header_height()/H or 0,left=0,right=0}
+    if viewport then
+        margins={top=viewport.y/H,bottom=1-(viewport.y+viewport.h)/H,left=viewport.x/W,right=1-(viewport.x+viewport.w)/W}
+    elseif vis_active and not full_visualizer then
+        margins={top=.995,bottom=0,left=.995,right=0}
+    end
     for k,v in pairs(margins) do if not X.video_margins or X.video_margins[k]~=v then mp.set_property_number('video-margin-ratio-'..k,v) end end
     X.video_margins=margins
-    X.visualizer_uses_deep_background=music or (vis_active and m=='clean' and X.music_visualizer_full)
+    X.visualizer_uses_deep_background=not not (viewport or full_visualizer)
     X.apply_theme_background()
 end
 function X.close_media(destination)

@@ -56,6 +56,7 @@ function X.browser_back()
 end
 function X.open_library()
     if mode=='library' then return end
+    X.library_viewed_at=mp.get_time()
     local saved_view=X.browser.saved
     set_mode('library')
     X.browser.saved=saved_view
@@ -77,13 +78,14 @@ function X.open_library()
     elseif X.browser.saved then X.restore(X.browser.saved) end
 end
 function X.match(v) return X.query=='' or tostring(v):lower():find(X.query:lower(),1,true)~=nil end
-function X.play(p)
+function X.play(p,force_reload)
+    if not force_reload and X.return_if_current(p) then return end
     if mode=='library' then X.browser.saved=X.snapshot() end
     X.return_library=true
     local v=X.progress(p)
     if prefs.library_resume=='yes' and not v.completed and (tonumber(v.pos) or 0)>0 then
         update_current();save_history();pending={path=p,pos=v.pos};mp.commandv('loadfile',p,'replace')
-    else recent({path=p,pos=0});X.return_library=true end
+    else recent({path=p,pos=0},true);X.return_library=true end
 end
 function X.remove_root(root)
     if X.scan_busy then toast('Wait for indexing to finish');return end

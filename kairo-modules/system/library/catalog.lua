@@ -1,4 +1,4 @@
-X.nav={{'All media','all'},{'Series','series'},{'Movies','movies'},{'Music','music'},{'Favorites','favorites'},{'Continue watching','progress'},{'Folders','folders'},{'Artists','artists'},{'Albums','albums'},{'Recently added','added'},{'Search','search'},{'Manage library','manage'}}
+X.nav={{'All media','all'},{'Series','series'},{'Movies','movies'},{'Music','music'},{'Favorites','favorites'},{'Continue','progress'},{'Folders','folders'},{'Artists','artists'},{'Albums','albums'},{'Recently added','added'},{'Search','search'},{'Manage library','manage'}}
 X.nav_offset=0
 for _,key in ipairs({'added','overrides','artwork','media'}) do if type(X.library[key])~='table' then X.library[key]={} end end
 function X.ensure_library()
@@ -38,6 +38,19 @@ function X.queue_track_title(entry)
     return stripped or stem
 end
 
+local function episode_metadata(pathname, title, filename_title, folder)
+    local group,episode=X.series(pathname,filename_title)
+    local season=tonumber(filename_title:match('[Ss](%d+)[Ee]%d+'))
+    local folder_season=tonumber(folder:match('^[Ss]eason%s*(%d+)') or folder:match('^[Ss](%d+)$') or folder:match('シーズン%s*(%d+)'))
+    if folder_season then group=X.basename(X.dirname(X.dirname(pathname))) end
+    if not episode and title~=filename_title then
+        local tag_group,tag_episode=X.series(pathname,title)
+        episode=tag_episode
+        if not folder_season then group=tag_group end
+        season=season or tonumber(title:match('[Ss](%d+)[Ee]%d+'))
+    end
+    return group,episode,season or folder_season,folder_season
+end
 function X.media_kind(p,key)
     key=key or X.key(p)
     local o=X.library.overrides[key]
@@ -50,11 +63,9 @@ function X.media_kind(p,key)
 end
 function X.metadata(p,key)
     local o=X.library.overrides[key or X.key(p)]
-    local title=(o and o.title) or X.title(p);local group,ep=X.series(p,title)
-    local season=tonumber(title:match('[Ss](%d+)[Ee]%d+'))
-    local dir=X.dirname(p);local folder=X.basename(dir)
-    local ds=folder:match('^[Ss]eason%s*(%d+)') or folder:match('^[Ss](%d+)$') or folder:match('シーズン%s*(%d+)')
-    if ds then season=season or tonumber(ds);if not ep then group=X.basename(X.dirname(dir)) end end
+    local stem=X.title(p)
+    local title=(o and o.title) or stem
+    local group,ep,season=episode_metadata(p,title,stem,X.basename(X.dirname(p)))
     return (o and o.series and o.series~='') and o.series or group,tonumber(o and o.episode) or ep,tonumber(o and o.season) or season or 1
 end
 function X.album_number(value)
@@ -105,6 +116,12 @@ function X.tags(p,key)
         disc=X.album_number(o.disc) or X.album_number(m.disc) or disc_folder(X.basename(X.dirname(p)))
     }
 end
+local playback_tags_timer
+function X.flush_playback_tags()
+    if playback_tags_timer then playback_tags_timer:kill();playback_tags_timer=nil end
+    if X.playback_tags_dirty then X.save_library(true) end
+end
+
 function X.remember_tags()
     local p=gp('path');if not p or p:match('^%a[%w+.-]*://') then return end
     p=absolute(p)
@@ -114,11 +131,27 @@ function X.remember_tags()
     if type(artist)=='table' then artist=table.concat(artist,', ') end
     local key=X.key(p)
     local cached=X.library.media[key] or {}
-    for k,v in pairs({title=tags.title,artist=artist,album=tags.album,year=tags.date or tags.year,track=X.album_number(tags.track) or X.album_number(tags.tracknumber),disc=X.album_number(tags.disc) or X.album_number(tags.discnumber) or X.album_number(tags.partofset)}) do if v and v~='' then cached[k]=v end end
-    if X.audio_file() then local has_art=false;for _,track in ipairs(mp.get_property_native('track-list') or {}) do if track.type=='video' and (track.image or track.albumart) then has_art=true end end;cached.has_art=has_art end
+    local changed=false
+    local function remember_tag(k,v)
+        if v~=nil and v~='' and cached[k]~=v then cached[k]=v;changed=true end
+    end
+    for k,v in pairs({title=tags.title,artist=artist,album=tags.album,year=tags.date or tags.year,track=X.album_number(tags.track) or X.album_number(tags.tracknumber),disc=X.album_number(tags.disc) or X.album_number(tags.discnumber) or X.album_number(tags.partofset)}) do
+        remember_tag(k,v)
+    end
+    if X.audio_only then
+        local has_art=false
+        for _,track in ipairs(mp.get_property_native('track-list') or {}) do
+            if track.type=='video' and (track.image or track.albumart) then has_art=true;break end
+        end
+        remember_tag('has_art',has_art)
+    end
+    if not X.library.added[key] then X.library.added[key]=os.time();changed=true end
+    if not changed then return end
     X.library.media[key]=cached
-    if not X.library.added[key] then X.library.added[key]=os.time() end
-    X.save_library();X.invalidate()
+    X.bump_index();X.invalidate()
+    X.playback_tags_dirty=true
+    if playback_tags_timer then playback_tags_timer:kill() end
+    playback_tags_timer=mp.add_timeout(2,X.flush_playback_tags)
 end
 function X.filter_cycle()
     local values={'All','Video','Music','Unwatched','In progress','Watched'}
@@ -126,33 +159,30 @@ function X.filter_cycle()
     prefs.library_filter=values[index%#values+1];sel=1;offset=0;save_prefs();X.invalidate()
 end
 
-function X.index_records()
-    X.ensure_library()
-    local rev=X.index_rev or 0
-    local files=X.library.files
-    if X.records and X.records_rev==rev and X.records_count==#files then
-        return X.records
-    end
+local function build_records(files,rev,yield_work,video_only)
     local records,by_key,seen={},{},{}
     local media_map=X.library.media
     local over_map=X.library.overrides
     local added_map=X.library.added
     for i=1,#files do
+        if yield_work and i%64==0 then yield_work() end
         local p=files[i]
         if type(p)=='string' then
             local norm=p:gsub('\\','/'):gsub('/+$','')
             local key=norm:lower()
-            if not seen[key] then
+            local ext=key:match('%.([^%./]+)$') or ''
+            local o=over_map[key]
+            local is_audio=audio_extensions[ext]==true
+            local override_kind=o and o.kind
+            local is_video=override_kind=='Series' or override_kind=='Movies' or (override_kind~='Music' and not is_audio)
+            if not seen[key] and (not video_only or is_video) then
                 seen[key]=true
                 local dir=norm:match('^(.*)/[^/]+$') or ''
-                local dir_key=dir:lower()
+                local dir_key=key:match('^(.*)/[^/]+$') or ''
                 local base=norm:match('([^/]+)$') or norm
                 local stem=base:gsub('%.[^%.]+$','')
-                local ext=base:lower():match('%.([^%.]+)$') or ''
                 local folder=dir:match('([^/]+)$') or dir
-                local o=over_map[key]
                 local m=media_map[key]
-                local is_audio=audio_extensions[ext]==true
                 local raw_title=(o and o.title and o.title~='' and o.title) or (m and m.title and m.title~='' and m.title) or stem
                 local kind,series,ep,season
                 if o and o.kind and o.kind~='Auto' then
@@ -165,16 +195,7 @@ function X.index_records()
                     ep=tonumber(o and o.episode) or nil
                     season=tonumber(o and o.season) or 1
                 else
-                    local grp,ep_num=X.series(norm,raw_title)
-                    local s_num=tonumber(raw_title:match('[Ss](%d+)[Ee]%d+'))
-                    local ds=folder:match('^[Ss]eason%s*(%d+)') or folder:match('^[Ss](%d+)$') or folder:match('シーズン%s*(%d+)')
-                    if ds then
-                        s_num=s_num or tonumber(ds)
-                        if not ep_num then
-                            local parent=dir:match('^(.*)/[^/]+$') or ''
-                            grp=parent:match('([^/]+)$') or grp
-                        end
-                    end
+                    local grp,ep_num,s_num,ds=episode_metadata(norm,raw_title,stem,folder)
                     series=(o and o.series and o.series~='' and o.series) or grp
                     ep=tonumber(o and o.episode) or ep_num
                     season=tonumber(o and o.season) or s_num or 1
@@ -213,9 +234,67 @@ function X.index_records()
             end
         end
     end
-    X.records=records;X.records_by_key=by_key;X.records_rev=rev;X.records_count=#files
+    if not video_only then
+        X.video_index=nil
+        X.records=records;X.records_by_key=by_key;X.records_rev=rev;X.records_count=#files;X.records_source=files
+    end
     return records
 end
+
+local function indexed(files,rev)
+    return X.records and X.records_rev==rev and X.records_count==#files and X.records_source==files
+end
+
+local build
+local function resume_build(job,deadline)
+    job.deadline=deadline
+    local ok,records=coroutine.resume(job.worker)
+    if not ok then build=nil;error(records) end
+    if records then build=nil end
+    return records
+end
+
+function X.index_records()
+    X.ensure_library()
+    local files,rev=X.library.files,X.index_rev or 0
+    if indexed(files,rev) then return X.records end
+    if build and build.files==files and build.rev==rev and build.count==#files then
+        return resume_build(build,math.huge)
+    end
+    build=nil
+    return build_records(files,rev)
+end
+
+local function build_records_in_background(files,rev)
+    if build and build.files==files and build.rev==rev and build.count==#files then return end
+    local job={files=files,rev=rev,count=#files}
+    job.worker=coroutine.create(function()
+        return build_records(files,rev,function()
+            if mp.get_time()>=job.deadline then coroutine.yield() end
+        end)
+    end)
+    build=job
+    local function step()
+        if build~=job then return end
+        if files~=X.library.files or rev~=(X.index_rev or 0) or job.count~=#files or indexed(files,rev) then
+            build=nil;return
+        end
+        if X.loading_media then mp.add_timeout(.10,step);return end
+        if resume_build(job,mp.get_time()+.008) then
+            if mode=='library' and not X.cache then X.invalidate() end
+        else mp.add_timeout(.001,step) end
+    end
+    mp.add_timeout(.01,step)
+end
+
+local function warm_library_records()
+    local files,rev=X.library.files,X.index_rev or 0
+    if #files>=1000 and not indexed(files,rev) then build_records_in_background(files,rev) end
+end
+function X.library_index_loading()
+    return build~=nil and build.files==X.library.files and build.count==#X.library.files and build.rev==(X.index_rev or 0)
+end
+mp.add_timeout(.25,warm_library_records)
 
 local function record_to_row(rec,progress,fav,completed_pct,track_label)
     local pos=tonumber(progress and progress.pos) or 0
@@ -265,7 +344,24 @@ function X.library_rows()
     if X.cache then return X.cache end
     local b=X.browser;local rows,groups={},{}
     local function action(title,sub,fn,value) rows[#rows+1]={title=title,sub=sub,fn=fn,value=value or ''} end
-    local records=X.index_records()
+    local files,rev=X.library.files,X.index_rev or 0
+    local video_only=b.view=='series' or b.view=='movies'
+    if #files>=1000 and not video_only and not indexed(files,rev) and b.view~='manage' and b.view~='root' and b.view~='remove' and (b.view~='folders' or b.folder) then
+        build_records_in_background(files,rev)
+        return {}
+    end
+    local requires_records=b.view~='root' and b.view~='remove' and (b.view~='folders' or b.folder)
+    local records={}
+    if video_only and not indexed(files,rev) then
+        local video_index=X.video_index
+        if not video_index or video_index.rev~=rev or video_index.files~=files or video_index.count~=#files then
+            video_index={records=build_records(files,rev,nil,true),rev=rev,files=files,count=#files}
+            X.video_index=video_index
+        end
+        records=video_index.records
+    elseif requires_records then
+        records=X.index_records()
+    end
     if b.view=='manage' then
         action('Add folder','Choose a media root',X.add_folder,'+')
         action('Rescan all roots',X.scan_busy and 'Indexing in background...' or 'Refresh files and music tags',X.scan,X.scan_busy and 'BUSY' or #records..' files')
@@ -288,7 +384,11 @@ function X.library_rows()
         action('Keep folder',b.folder,X.browser_back,'Cancel')
         action('Remove from library',b.folder..' / '..X.ui_text('Media files will be kept'),function() X.remove_root(b.folder) end,'Confirm')
     elseif b.view=='folders' and not b.folder then
-        for _,root in ipairs(X.library.roots) do local r=root;action(X.basename(r),r,function() X.route('folders',r) end,'Folder >') end
+        for _,root in ipairs(X.library.roots) do
+            local r=root
+            action(X.basename(r),r,function() X.route('folders',r) end,'Folder >')
+            rows[#rows].folder_card=true
+        end
     else
         local function bucket(key,title,sub,fn,rec,dur,artkey,sort_str)
             local g=groups[key]
@@ -362,7 +462,10 @@ function X.library_rows()
                             local fk=X.key(sub_folder)
                             local g=groups[fk]
                             if g then g.members[#g.members+1]=rec.path;g.count=g.count+1;if rec.added>g.added then g.added=rec.added end
-                            else bucket(fk,child,sub_folder,function() X.route('folders',sub_folder) end,rec,dur,'folder:'..fk) end
+                            else
+                                bucket(fk,child,sub_folder,function() X.route('folders',sub_folder) end,rec,dur,'folder:'..fk)
+                                groups[fk].folder_card=true
+                            end
                         end
                     elseif view=='artists' and not b.group then
                         local artist=rec.artist

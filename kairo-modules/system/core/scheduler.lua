@@ -134,8 +134,11 @@ function X.trim_memory(deep)
     local in_set=mode=='settings' or mode=='setting-search' or mode=='setting-info' or mode=='setting-values' or mode=='font-presets' or mode=='font-preview'
     local in_guide=mode=='guide' or mode=='guide-detail'
     if not in_lib then
-        X.cache=nil;X.records=nil;X.records_by_key=nil;X.records_rev=nil
-        X.cover_results={};X.cover_cache={}
+        X.cache=nil
+        if deep or #X.library.files>20000 or mp.get_time()-(X.library_viewed_at or 0)>60 then
+            X.records=nil;X.records_by_key=nil;X.records_rev=nil;X.records_source=nil;X.video_index=nil
+            X.cover_results={};X.cover_cache={}
+        end
     end
     if not in_set then
         if X.unload_descriptions then X.unload_descriptions() end

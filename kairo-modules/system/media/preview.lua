@@ -111,20 +111,22 @@ function X.library_frame_percent(item)
     return 18+seed%65
 end
 function X.thumbnail_process(item,p,done,job)
-    local library_frame=item.library_preview and item.preview_time==nil and item.preview_shape~='music-cover'
+    local still=item.still_image or item.stream_art_key
+    local cover=still or item.preview_shape=='music-cover' or item.art_key and item.art_key:match('^album:')
+    local library_frame=item.library_preview and item.preview_time==nil and not cover
     local percent=library_frame and X.library_frame_percent(item)
     local unknown=library_frame and (tonumber(item.duration) or 0)<=0
-    local pos=item.preview_shape=='music-cover' and 0 or item.preview_time or math.max(0,(tonumber(item.duration) or 0)*(tonumber(prefs.thumbnail_position) or 20)/100)
+    local pos=cover and 0 or item.preview_time or math.max(0,(tonumber(item.duration) or 0)*(tonumber(prefs.thumbnail_position) or 20)/100)
     if percent then pos=(tonumber(item.duration) or 0)*percent/100 end
     local w,h=X.thumb_dims(item)
     local base_vf=string.format("scale=w='max(1,round(min(%d,%d*dar)))':h='max(1,round(min(%d,%d/dar)))',setsar=1,pad=%d:%d:(ow-iw)/2:(oh-ih)/2",w,h,h,w,w,h)
     local ff_vf=library_frame and ('thumbnail=n=16,'..base_vf) or base_vf
     local mpv_vf=library_frame and ('thumbnail=n=12,'..base_vf) or base_vf
-    local seek_preview=not item.stream_art_key and item.preview_time~=nil and item.preview_shape~='music-cover'
+    local seek_preview=item.preview_time~=nil and not cover
     local function ffmpeg(callback)
         local runtime=read(path('~~/kairo-runtime.json'));local binary=runtime.ffmpeg or 'ffmpeg';local args={binary,'-nostdin','-hide_banner','-loglevel','error','-y'}
         if seek_preview then args[#args+1]='-noaccurate_seek' end
-        if not item.stream_art_key and item.preview_shape~='music-cover' then args[#args+1]='-ss';args[#args+1]=tostring(pos) end
+        if not cover then args[#args+1]='-ss';args[#args+1]=tostring(pos) end
         if seek_preview then for _,v in ipairs({'-skip_frame','nokey'}) do args[#args+1]=v end end
         for _,v in ipairs({'-threads','2','-filter_threads','1','-i',item.path,'-map','0:v:0','-frames:v','1','-an','-sn','-vf',ff_vf}) do args[#args+1]=v end
         for _,v in ipairs({'-pix_fmt','bgra','-threads','1','-f','rawvideo',p..'.tmp'}) do args[#args+1]=v end
@@ -137,12 +139,13 @@ function X.thumbnail_process(item,p,done,job)
         local binary=runtime.mpv or (package.config:sub(1,1)=='\\' and 'mpv.exe' or 'mpv')
         local args={binary,'--no-config','--load-scripts=no','--scripts=','--osc=no','--force-window=no','--vo=lavc','--vd-lavc-threads=2','--ao=null','--audio=no','--sub=no','--idle=no','--keep-open=no','--frames=1'}
         if seek_preview then for _,v in ipairs({'--hr-seek=no','--vd-lavc-skiploopfilter=all','--vd-lavc-fast=yes'}) do args[#args+1]=v end end
-        for _,v in ipairs({'--start='..(unknown and (tostring(percent)..'%') or tostring(pos)),'--of=rawvideo','--ovc=rawvideo','--vf=lavfi=['..mpv_vf..'],format=bgra','--o='..p..'.tmp','--',item.path}) do args[#args+1]=v end
+        if not cover then args[#args+1]='--start='..(unknown and (tostring(percent)..'%') or tostring(pos)) end
+        for _,v in ipairs({'--of=rawvideo','--ovc=rawvideo','--vf=lavfi=['..mpv_vf..'],format=bgra','--o='..p..'.tmp','--',item.path}) do args[#args+1]=v end
         local id=mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=true,capture_stderr=true},callback)
         if job then job.id=id end;return id
     end
     if unknown then return bundled(done) end
-    if item.preview_shape=='music-cover' and prefs.thumbnail_engine=='Auto' then return ffmpeg(function(ok,res) if ok and res and res.status==0 then done(ok,res) else bundled(done) end end) end
+    if cover and prefs.thumbnail_engine=='Auto' then return ffmpeg(function(ok,res) if ok and res and res.status==0 and X.thumb_ok(p..'.tmp',w,h) then done(ok,res) else bundled(done) end end) end
     if prefs.thumbnail_engine=='Bundled mpv' or X.use_bundled_thumbs then return bundled(done)
     else return ffmpeg(function(ok,result)
         if prefs.thumbnail_engine=='Auto' and (not ok or result and (result.status==-1 or result.error_string=='init')) then
@@ -243,7 +246,7 @@ end
 
 function X.thumb(item,x,y,w,h,shape)
     if prefs.thumbnails~='yes' or not item or not item.path or item.path:match('^%a[%w+.-]*://') then return end
-    if item.preview_time==nil and X.media_kind(item.path)=='Music' then shape='music-cover' end
+    if not shape and not item.preview_shape and item.preview_time==nil and X.media_kind(item.path)=='Music' then shape='music-cover' end
     if shape then local copy={};for k,v in pairs(item) do copy[k]=v end;copy.preview_shape=shape;item=copy end
     local nw,nh=X.thumb_dims(item)
     local p=X.thumb_path(item)

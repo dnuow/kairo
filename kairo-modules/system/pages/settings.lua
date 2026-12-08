@@ -189,9 +189,9 @@ function X.inline_field(r,x,y,w,h,bare)
     local ph=e.placeholder or (mode=='online-input' and X.language_text('URL を貼り付け','Paste a URL') or nil)
     if q=='' then
         rect(x+8,y+5,1.5,math.max(8,h-10),C.jade)
-        if ph then txt(x+14,y+h/2,ph,11,C.mute,4,EN,{x+12,y,x+w-6,y+h},false,true) end
+        if ph then txt(x+14,y+h/2,ph,g.size,C.mute,4,EN,{x+12,y,x+w-6,y+h},false,true) end
     else
-        txt(x+8,y+h/2,g.value,11,C.pearl,4,EN,{x+6,y,x+w-6,y+h},false,true)
+        txt(x+8,y+h/2,g.value,g.size,C.pearl,4,EN,{x+6,y,x+w-6,y+h},false,true)
         rect(g.caret,y+5,1.5,math.max(8,h-10),C.pearl)
     end
     return true
@@ -228,13 +228,13 @@ function X.settings_search_field(x,y,w,h,active)
         X.search_geometry=g
         if q=='' then
             rect(fx+2,y+5,1.5,math.max(8,h-10),C.jade)
-            txt(fx+8,y+h/2,ph,11,C.mute,4,EN,{fx+6,y,fx+fw,y+h},false,true)
+            txt(fx+8,y+h/2,ph,g.size,C.mute,4,EN,{fx+6,y,fx+fw,y+h},false,true)
         else
-            txt(fx+2,y+h/2,g.value,11,C.pearl,4,EN,{fx,y,fx+fw,y+h},false,true)
+            txt(fx+2,y+h/2,g.value,g.size,C.pearl,4,EN,{fx,y,fx+fw,y+h},false,true)
             rect(g.caret,y+5,1.5,math.max(8,h-10),C.pearl)
         end
     else
-        txt(fx+2,y+h/2,has_val and q or ph,11,has_val and C.pearl or C.mute,4,EN,{fx,y,fx+fw,y+h},false,true)
+        txt(fx+2,y+h/2,has_val and q or ph,X.text_field_size(h),has_val and C.pearl or C.mute,4,EN,{fx,y,fx+fw,y+h},false,true)
     end
     if not active then txt(x+w-10,y+h/2,'Ctrl+F',9,C.mute,6,NUM) end
     rect(x,y,w,1,border)

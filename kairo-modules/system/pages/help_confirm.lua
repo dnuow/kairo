@@ -5,6 +5,18 @@ function clear_history()
     X.online_cleanup()
     os.remove(hp..'.bak');os.remove(hp..'.tmp');back();X.history_clear_origin=nil;toast(X.language_text('履歴を消去しました','History cleared'))
 end
+function X.draw_online_clear()
+    local rows=X.online_clear_rows()
+    local w,h=math.min(510,W-24),172
+    local x,y=frame(w,h,'URL 履歴の消去','CLEAR URL HISTORY')
+    local clip={x+18,y+51,x+w-18,y+h-48}
+    pair(x+20,y+57,'最近のストリームを消去しますか？','Clear recent streams?',16,C.pearl,C.mute,7,clip)
+    pair(x+20,y+96,'再生履歴とメディアファイルは保持されます','Playback history and media files are kept',12,C.mute,C.mute,7,clip)
+    X.role_soft(x+12,y+h-42,w-24,{
+        {'取消','Cancel',rows[1].fn,sel==1,'nav'},
+        {'URL 履歴の消去','Clear URL history',rows[2].fn,sel==2,'danger'}
+    },32)
+end
 function draw_confirm()
     local w,h=math.min(540,W-24),210;local x,y=frame(w,h,'履歴消去','CLEAR HISTORY')
     local clip={x+20,y+52,x+w-20,y+h-56}

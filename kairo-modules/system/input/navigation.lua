@@ -35,7 +35,7 @@ set_mode=function(m,restoring)
     if mode=='settings' then X.remember_settings_tab();X.settings_store();X.last_settings_focus=settings_focus end
     X.scroll_drag=nil;X.control_drag=nil
     if m~='panel' and m~='music' then X.control_geometry=nil;X.seek_geometry=nil end
-    if mode=='library' and m~='library' then X.browser.saved=X.snapshot() end
+    if mode=='library' and m~='library' then X.browser.saved=X.snapshot();X.library_viewed_at=mp.get_time() end
     if mode~=m then previous=mode;if not (mode=='library' and m=='series') and not (mode=='series' and m=='library') then X.query='' end end
     local keep_home_sel=(m=='home' and X.home_last_sel) or nil
     mode=m;if X.update_library_right_binding then X.update_library_right_binding() end;X.invalidate();sel=keep_home_sel or 1;offset=0;opened=mp.get_time();last_input=opened;anim={};hits={};hover_id=nil;dirty=true
@@ -150,7 +150,7 @@ function move(dir)
         elseif dir=='left' then b.focus='nav'
         elseif dir=='right' then activate()
         else local data=X.library_rows();sel=clamp(sel+(dir=='up' and -1 or 1),1,math.max(1,#data));X.scroll_selection(math.max(1,#get_list()),X.list_capacity(),X.list_step()) end
-    elseif mode=='confirm' then sel=3-sel
+    elseif mode=='confirm' or mode=='online-clear' then sel=3-sel
     elseif mode=='update-confirm' then sel=clamp((sel or 3)+(dir=='left' and -1 or dir=='right' and 1 or 0),1,3)
     elseif mode=='saved-options' then
         if dir=='left' and sel%2==0 then sel=sel-1

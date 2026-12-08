@@ -1,15 +1,17 @@
 function X.bump_index()
     X.index_rev=(X.index_rev or 0)+1
-    X.records=nil;X.records_rev=nil
+    X.records=nil;X.records_rev=nil;X.records_by_key=nil;X.records_source=nil;X.video_index=nil
+    X.cover_results={}
 end
 function X.invalidate()
-    X.cache=nil;X.cover_results={};dirty=true
+    X.cache=nil;dirty=true
     if X.wake then X.wake() end
 end
-function X.save_library()
-    X.bump_index()
+function X.save_library(tags_only)
+    if not tags_only then X.bump_index() end
     if not write(path('~~/kairo-library.json'),X.library) then toast('Library could not be saved');return false end
-    if X.save_progress then X.progress_dirty=true;return X.save_progress() end
+    X.playback_tags_dirty=false
+    if not tags_only and X.save_progress then X.progress_dirty=true;return X.save_progress() end
     return true
 end
 function X.basename(p) return (p:gsub('\\','/'):match('([^/]+)$') or p) end

@@ -135,7 +135,7 @@ cats={
     act('最近の再生','Recent media',function() set_mode('history') end),
     act('履歴を消去','Clear history',function() X.history_clear_origin='settings';set_mode('confirm') end)}},
  {j='ライブラリ',e='Library',rows={
-    ui('初期表示','Default view','library_view',{'All media','Series','Movies','Music','Artists','Albums','Recently added','Folders','Favorites','Continue watching'},'Series'),
+    ui('初期表示','Default view','library_view',{'All media','Series','Movies','Music','Artists','Albums','Recently added','Folders','Favorites','Continue'},'Series'),
     ui('音楽ライブラリ','Music browsing','music_library_view',{'Albums','Tracks'},'Albums'),
     ui('表示形式','Library layout','library_layout',{'Cards','List','Details','Cover flow'},'Cards'),
     ui('プレビューサイズ','Preview size','library_preview_size',{'Compact','Small','Medium','Large','Extra Large'},'Small'),

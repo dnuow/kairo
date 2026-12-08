@@ -287,10 +287,10 @@ function X.draw_language_priority_input()
     local e=X.language_priority_entry;if not e then return end
     local w,h=math.min(780,W-24),math.min(252,H-24);local x,y=frame(w,h,'言語コードを編集','EDIT LANGUAGE CODES')
     local bx,by,bw,bh=x+20,y+83,w-40,36
-    txt(bx,y+58,lp_label('優先順にカンマ区切りで入力','Enter codes in priority order, separated by commas'),12,C.mute,7,EN)
-    if not X.inline_field(e.row,bx,by,bw,bh) then rect(bx,by,bw,bh,C.deep);txt(bx+6,by+bh/2,e.text,12,C.pearl,4,EN,{bx+4,by,bx+bw-4,by+bh},false,true) end
+    txt(bx,y+58,lp_label('優先順にカンマ区切りで入力','Enter codes in priority order, separated by commas'),14,C.mute,7,EN)
+    if not X.inline_field(e.row,bx,by,bw,bh) then rect(bx,by,bw,bh,C.deep);txt(bx+6,by+bh/2,e.text,X.text_field_size(bh),C.pearl,4,EN,{bx+4,by,bx+bw-4,by+bh},false,true) end
     hit('language-priority-input',bx,by,bw,bh,function(px) if X.inline_setting then X.text_field_click(X.inline_setting.geometry,px) else X.language_priority_focus() end end)
-    txt(bx,by+bh+10,lp_label('例：eng, jpn, fra','Example: eng, jpn, fra'),10,C.mute,7,EN)
+    txt(bx,by+bh+10,lp_label('例：eng, jpn, fra','Example: eng, jpn, fra'),12,C.mute,7,EN)
     soft(x+8,y+h-43,w-16,{{'取消','Cancel',back},{'適用','Apply',function() X.language_priority_submit() end}})
 end
 

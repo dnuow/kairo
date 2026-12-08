@@ -152,9 +152,9 @@ local function grad_translucent_abs(px,py,iw,ih,a,b,steps,qop)
     band(start,bottom,last_color)
 end
 function grad(x,y,w,h,a,b,steps,opacity)
-    local iw,ih=math.floor(w+.5),math.floor(h+.5)
-    if iw<=0 or ih<=0 then return end
     local px,py=math.floor(x+.5),math.floor(y+shift+.5)
+    local iw,ih=math.floor(x+w+.5)-px,math.floor(y+shift+h+.5)-py
+    if iw<=0 or ih<=0 then return end
     local qop=opacity and opacity<100 and (math.floor(opacity/12.5+.5)*12) or nil
     if qop then grad_translucent_abs(px,py,iw,ih,a,b,steps,qop);return end
     local key='g2:'..iw..':'..ih..':'..a..':'..b..':'..tostring(steps)..':'..tostring(qop)..':'..prefs.gradient_quality..':'..prefs.color_theme
@@ -353,8 +353,10 @@ function X.label(x,y,value,size,color,align,face,clip,bold,plain,outline,no_wrap
     txt(x,y,value,size,color,align,face,clip,bold,plain,outline,true,outline_width,etch)
     return size
 end
+function X.text_field_size(h) return clamp(math.floor(h*.48+.5),13,18) end
 function X.text_field_layout(q,cursor,anchor,x,y,w,h,face)
-    local points=X.text_boundaries(q);local function width(s) return X.text_width(s,12,face,false) end
+    local size=X.text_field_size(h)
+    local points=X.text_boundaries(q);local function width(s) return X.text_width(s,size,face,false) end
     local total=math.max(8,w-7);local left=0
     if width(q:sub(1,cursor))>total then
         local lo,hi=1,#points
@@ -367,23 +369,22 @@ function X.text_field_layout(q,cursor,anchor,x,y,w,h,face)
     local from,to=width(q:sub(left+1,a)),math.min(total,width(q:sub(left+1,b)))
     if to>from then rect(x+from,y+3,to-from,h-6,C.chrome) end
     local caret=x+math.min(total,width(q:sub(left+1,cursor)))
-    return {q=q,left=left,x=x,y=y,w=w,h=h,face=face,caret=caret,value=q:sub(left+1)}
+    return {q=q,left=left,x=x,y=y,w=w,h=h,face=face,size=size,caret=caret,value=q:sub(left+1)}
 end
 function X.text_field_click(g,x)
     if not g or not x then return false end
     local points=X.text_boundaries(g.q);local target=clamp(x-g.x,0,g.w);local lo,hi=1,#points
+    local function width(at) return X.text_width(g.q:sub(g.left+1,at),g.size,g.face,false) end
     while lo<hi do
         local mid=math.floor((lo+hi)/2);local at=points[mid]
         if at<=g.left then lo=mid+1 else
             local prev=math.max(g.left,points[mid-1] or 0)
-            local w1=X.text_width(g.q:sub(g.left+1,prev),12,g.face,false)
-            local w2=X.text_width(g.q:sub(g.left+1,at),12,g.face,false)
+            local w1,w2=width(prev),width(at)
             if target<(w1+w2)/2 then hi=mid else lo=mid+1 end
         end
     end
     local at=points[lo];local prev=math.max(g.left,points[lo-1] or 0)
-    local w1=X.text_width(g.q:sub(g.left+1,prev),12,g.face,false)
-    local w2=X.text_width(g.q:sub(g.left+1,at),12,g.face,false)
+    local w1,w2=width(prev),width(at)
     local best=math.max(g.left,target<(w1+w2)/2 and prev or at)
     X.settings_search_cursor=best;X.settings_search_anchor=nil;dirty=true;X.wake();return true
 end

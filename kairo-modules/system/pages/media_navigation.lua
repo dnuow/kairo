@@ -393,6 +393,19 @@ local function run_online_request()
     end)
 end
 
+local function request_online_meta(url,art)
+    local pending=online_pending[url]
+    if pending then
+        if art then pending.art=true end
+        return
+    end
+    if #online_requests>=24 then return end
+    local request={url=url,art=art}
+    online_pending[url]=request
+    online_requests[#online_requests+1]=request
+    run_online_request()
+end
+
 function X.online_display(url,fallback,request)
     if not stream_url(url) then return fallback end
     local entry=online_meta(url)
@@ -411,13 +424,47 @@ function X.online_display(url,fallback,request)
     end
     local now=os.time()
     local fetch_art=wants_art and not art and (entry.cached_art or now-(tonumber(entry.art_checked) or 0)>86400)
-    local fetch_title=not entry.title and now-(tonumber(entry.checked) or 0)>86400
-    if request and (fetch_art or fetch_title) and not online_pending[url] and #online_requests<24 then
-        online_pending[url]=true
-        online_requests[#online_requests+1]={url=url,art=fetch_art}
-        run_online_request()
-    end
+    local fetch_info=(not entry.title or type(entry.audio)~='boolean') and now-(tonumber(entry.checked) or 0)>86400
+    if fetch_art or fetch_info then request_online_meta(url,fetch_art) end
     return title,art
+end
+
+function X.recent_entries(filter,query)
+    filter=filter or 'All'
+    query=tostring(query or ''):lower():match('^%s*(.-)%s*$')
+    local rows,counts={},{All=0,Music=0,Videos=0,Online=0}
+    local resolve=filter=='Music' or filter=='Videos'
+    local now=os.time()
+    for _,item in ipairs(history) do
+        local p=item.path or ''
+        local web=item.web or p:match('^https?://')~=nil
+        local kind
+        if web then
+            counts.Online=counts.Online+1
+            local audio=item.audio
+            if type(audio)~='boolean' and stream_url(p) then
+                local meta=online_meta(p)
+                audio=meta.audio
+                if resolve and type(audio)~='boolean' and now-(tonumber(meta.checked) or 0)>86400 then
+                    request_online_meta(p,false)
+                end
+            end
+            if type(audio)=='boolean' then kind=audio and 'Music' or 'Videos' end
+        else
+            kind=X.media_kind(p)=='Music' and 'Music' or 'Videos'
+        end
+        counts.All=counts.All+1
+        if kind then counts[kind]=counts[kind]+1 end
+        if filter=='All' or filter==kind or filter=='Online' and web then
+            local title=item.title or (web and p:match('^https?://([^/]+)')) or p
+            if web then title=X.online_display(p,title,false) end
+            if query=='' or (tostring(title)..' '..p):lower():find(query,1,true) then
+                local progress=clamp((tonumber(item.pos) or 0)/math.max(1,tonumber(item.duration) or 0),0,1)
+                rows[#rows+1]={item=item,is_web=web,kind=kind,title=title,progress=progress}
+            end
+        end
+    end
+    return rows,counts
 end
 
 function X.online_check()
@@ -523,10 +570,10 @@ function X.draw_url_entry()
     local e=X.url_entry;if not e then return end
     local w,h=math.min(780,W-24),math.min(252,H-24);local x,y=frame(w,h,e.append and 'URL を再生一覧に追加' or 'URL を開く',e.append and 'QUEUE URL' or 'OPEN URL')
     local bx,by,bw,bh=x+20,y+83,w-40,36
-    txt(bx,y+58,label('動画サイトまたはメディアの URL','Video site or direct media URL'),12,C.mute,7,EN)
-    if not X.inline_field(e.row,bx,by,bw,bh) then rect(bx,by,bw,bh,C.deep);txt(bx+6,by+bh/2,e.text~='' and e.text or label('URL を貼り付け','Paste a URL'),12,C.pearl,4,EN,{bx+4,by,bx+bw-4,by+bh},false,true) end
+    txt(bx,y+58,label('動画サイトまたはメディアの URL','Video site or direct media URL'),14,C.mute,7,EN)
+    if not X.inline_field(e.row,bx,by,bw,bh) then rect(bx,by,bw,bh,C.deep);txt(bx+6,by+bh/2,e.text~='' and e.text or label('URL を貼り付け','Paste a URL'),X.text_field_size(bh),C.pearl,4,EN,{bx+4,by,bx+bw-4,by+bh},false,true) end
     hit('url-entry',bx,by,bw,bh,function(px) if X.inline_setting then X.text_field_click(X.inline_setting.geometry,px) else X.url_focus() end end)
-    txt(bx,by+bh+10,label('Ctrl+V: 貼付け  /  Enter: 決定  /  Esc: 戻る','Ctrl+V: paste  /  Enter: confirm  /  Esc: back'),10,C.mute,7,EN,{bx,by+bh,bx+bw,y+h-48},false,true)
+    txt(bx,by+bh+10,label('Ctrl+V: 貼付け  /  Enter: 決定  /  Esc: 戻る','Ctrl+V: paste  /  Enter: confirm  /  Esc: back'),12,C.mute,7,EN,{bx,by+bh,bx+bw,y+h-48},false,true)
     soft(x+8,y+h-43,w-16,{{'取消','Cancel',X.url_cancel},{'消去','Clear',function() if not X.inline_setting then X.url_focus() end;if X.settings_clear_text then X.settings_clear_text() end end},{e.append and '追加' or '再生',e.append and 'Add to queue' or 'Play',function() X.url_submit() end}})
 end
 function X.online_loaded()

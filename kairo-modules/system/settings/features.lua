@@ -16,7 +16,7 @@ function X.feature_changed(key)
     if key=='visualizer' or key=='visualizer_quality' or key=='music_mode' then
         X.visualizer_apply();X.apply_video_margins(mode)
     end
-    if key=='library_covers' then X.cover_cache={} end
+    if key=='library_covers' then X.cover_cache={};X.cover_results={} end
     if key=='library_view' then X.browser.initialized=false end
     
 end

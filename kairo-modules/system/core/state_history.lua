@@ -29,6 +29,7 @@ function remember()
     local item
     for i=#history,1,-1 do if history[i].path==p then item=table.remove(history,i); break end end
     item=item or {pos=0}; item.path=p; item.web=web or nil; item.title=gp('media-title',p); item.duration=gn('duration',0); item.date=os.date('%Y.%m.%d  %H:%M'); item.pos=gn('time-pos',item.pos or 0)
+    if web then item.audio=X.audio_only==true end
     table.insert(history,1,item); current=item; trim_history(); save_history()
 end
 mode,previous='home','home'

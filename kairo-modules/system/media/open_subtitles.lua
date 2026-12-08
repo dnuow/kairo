@@ -18,8 +18,21 @@ open_media=function(kind)
         dirty=true
     end)
 end
-recent=function(item)
-    if not item then return end;X.return_library=false; update_current(); save_history()
+function X.return_if_current(p)
+    if not X.media_loaded or X.loading_media or idle() then return false end
+    local playing=gp('path','')
+    local function identity(value)
+        local resolved=absolute(value):gsub('^ytdl://','')
+        if resolved:match('^%a[%w+.-]*://') then return resolved end
+        return X.key(resolved)
+    end
+    if playing=='' or identity(playing)~=identity(p) then return false end
+    close_ui()
+    return true
+end
+recent=function(item,force_reload)
+    if not item or not force_reload and X.return_if_current(item.path) then return end
+    X.return_library=false;update_current();save_history()
     local resume={path=item.path,pos=prefs.resume=='yes' and (tonumber(item.pos) or 0) or 0}
     if item.path:match('^https?://') then if X.online_load(item.path,false) then pending=resume end else pending=resume;mp.commandv('loadfile',item.path,'replace') end
 end

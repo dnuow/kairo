@@ -13,14 +13,17 @@ function X.scroll_selection(total,count,step)
     if sel>offset+count then offset=math.ceil((sel-count)/step)*step end
     offset=clamp(offset,0,math.max(0,math.ceil((total-count)/step)*step))
 end
-function X.scrollbar(id,x,y,h,total,count,position,setter)
+function X.scrollbar(id,x,y,h,total,count,position,setter,idle_width)
     if total<=count then return end
     local thumb=math.max(22,h*count/total)
     local range=total-count
     local top=y+(h-thumb)*clamp(position/range,0,1)
-    rect(x,y,5,h,C.deep)
-    rect(x,top,5,thumb,hover_id==id and C.lcd or C.chrome)
-    X.scrollbars[id]={y=y+shift,h=h,thumb=thumb,total=total,count=count,position=position,setter=setter}
+    local hot=hover_id==id or X.scroll_drag and X.scroll_drag.id==id
+    local width=not hot and idle_width or 5
+    local left=x+5-width
+    rect(left,y,width,h,C.deep)
+    rect(left,top,width,thumb,hot and C.lcd or C.chrome)
+    X.scrollbars[id]={id=id,y=y+shift,h=h,thumb=thumb,total=total,count=count,position=position,setter=setter}
     hit(id,x-5,y,15,h,function(_,py)
         local g=X.scrollbars[id]
         setter(math.floor(clamp((py-g.y-g.thumb/2)/(g.h-g.thumb),0,1)*(g.total-g.count)+.5));dirty=true

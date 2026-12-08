@@ -110,7 +110,7 @@ function X.collection_queue(row,play)
         return a.path<b.path
     end)
     for i,item in ipairs(members) do
-        if play and i==1 then X.play(item.path) else mp.commandv('loadfile',item.path,'append') end
+        if play and i==1 then X.play(item.path,true) else mp.commandv('loadfile',item.path,'append') end
     end
     toast(play and (album and 'Playing album' or 'Playing collection') or (album and 'Album added to queue' or 'Collection added to queue'))
 end

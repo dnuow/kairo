@@ -50,9 +50,6 @@ local function online_recent_items()
     for _,v in ipairs((X.online and X.online.history) or {}) do
         if type(v)=='table' then push(v.url,v.title) elseif type(v)=='string' then push(v,nil) end
     end
-    for _,v in ipairs(history or {}) do
-        if type(v)=='table' and type(v.path)=='string' and v.path:match('^https?://') then push(v.path,v.title) end
-    end
     return out
 end
 function X.online_deck_focus()
@@ -61,7 +58,10 @@ function X.online_deck_focus()
     X.inline_begin(online_url_row,X.online_deck_text,function(v)
         local u=tostring(v or ''):match('^%s*(.-)%s*$')
         X.online_deck_text=u
-        if u~='' and X.online_load(u,false) then X.online_deck_text='';close_ui() end
+        if u~='' then
+            local ok=X.online_load(u,false)
+            if ok then X.online_deck_text='';close_ui() end
+        end
     end,4096,function(v)
         X.online_deck_text=tostring(v or '')
     end,X.language_text('YouTube・SoundCloud・Twitch・配信 URL を入力または貼付け…','Paste a YouTube, SoundCloud, Twitch, Bandcamp or stream URL…'),function()
@@ -78,7 +78,8 @@ local function online_deck_submit(append)
                 local cu=tostring(clip or ''):match('^%s*(.-)%s*$')
                 if cu:match('^https?://') then
                     X.online_deck_text=cu
-                    if X.online_load(cu,append) then X.online_deck_text='';if not append then close_ui() end end
+                    local ok=X.online_load(cu,append)
+                    if ok then X.online_deck_text='';if not append then close_ui() end end
                 else
                     X.online_deck_focus()
                     toast(X.language_text('URL を入力してください','Paste or type a URL first'))
@@ -90,7 +91,8 @@ local function online_deck_submit(append)
         return
     end
     X.settings_search_finish()
-    if X.online_load(u,append) then
+    local ok=X.online_load(u,append)
+    if ok then
         X.online_deck_text=''
         if not append then close_ui() end
     else
@@ -108,8 +110,7 @@ function X.draw_online_deck()
     txt(px+12,py+13,X.language_text('ストリーム URL','STREAM URL'),9,C.jade,4,EN,nil,false,true)
     local yt_ok=X.online and X.online.bin~=nil
     local yt_lbl=(X.online and X.online.status) or X.language_text('未確認','Not checked')
-    local dot_col=yt_ok and C.jade or C.amber
-    txt(px+pw-12,py+13,yt_lbl,9,yt_ok and C.mute or C.amber,6,NUM,{px+140,py+4,px+pw-10,py+22},false,true)
+    txt(px+pw-12,py+13,yt_lbl,9,yt_ok and C.mute or C.amber,6,NUM,{px+140,py+4,px+pw-12,py+22},false,true)
     local ix,iy,iw,ih=px+12,py+26,pw-24,30
     local active=X.inline_setting and X.inline_setting.row==online_url_row
     local val=active and (X.inline_setting.text or '') or (X.online_deck_text or '')
@@ -120,7 +121,7 @@ function X.draw_online_deck()
     grad(ix,iy,iw,ih,mix(C.deep,C.black,.28),mix(C.panel,C.deep,.74))
     local cw=has_val and 22 or 0
     if not X.inline_field(online_url_row,ix+2,iy+1,iw-4-cw,ih-2,true) then
-        txt(ix+10,iy+ih/2,has_val and val or X.language_text('YouTube・SoundCloud・Twitch・配信 URL を入力または貼付け…','Paste a YouTube, SoundCloud, Twitch, Bandcamp or stream URL…'),11,has_val and C.pearl or C.mute,4,EN,{ix+8,iy,ix+iw-8-cw,iy+ih},false,true)
+        txt(ix+10,iy+ih/2,has_val and val or X.language_text('YouTube・SoundCloud・Twitch・配信 URL を入力または貼付け…','Paste a YouTube, SoundCloud, Twitch, Bandcamp or stream URL…'),X.text_field_size(ih-2),has_val and C.pearl or C.mute,4,EN,{ix+8,iy,ix+iw-8-cw,iy+ih},false,true)
     end
     rect(ix,iy,iw,1,border);rect(ix,iy+ih-1,iw,1,active and C.jade or border);rect(ix,iy,1,ih,border);rect(ix+iw-1,iy,1,ih,border)
     hit('online-url-input',ix,iy,iw-cw,ih,function(mx_p)
@@ -558,19 +559,7 @@ function X.draw_history_deck()
     local w,h=math.min(920,W-24),X.adaptive_height(508,680)
     local x,y=frame(w,h,'再生履歴','RECENT MEDIA')
     X.recent_filter=X.recent_filter or 'All'
-    local counts={All=0,Music=0,Videos=0,Online=0}
-    local filtered={}
-    local q=tostring(X.query or ''):lower():match('^%s*(.-)%s*$')
-    for _,it in ipairs(history or {}) do
-        local is_web=it.web or tostring(it.path or ''):match('^https?://')~=nil
-        local kind=is_web and 'Online' or ((X.media_kind and X.media_kind(it.path)=='Music') and 'Music' or 'Videos')
-        counts.All=counts.All+1;counts[kind]=counts[kind]+1
-        local title=is_web and X.online_display(it.path,it.title or online_host(it.path),false) or (it.title or it.path)
-        local hay=(tostring(title)..' '..tostring(it.path or '')):lower()
-        if (X.recent_filter=='All' or X.recent_filter==kind) and (q=='' or hay:find(q,1,true)) then
-            filtered[#filtered+1]={item=it,kind=kind,is_web=is_web,title=title,progress=clamp((tonumber(it.pos) or 0)/math.max(1,tonumber(it.duration) or 0),0,1)}
-        end
-    end
+    local filtered,counts=X.recent_entries(X.recent_filter,X.query)
     local bar_y=y+52;local bar_h=28
     local tabs={{'All','すべて','All'},{'Music','音楽','Music'},{'Videos','動画','Videos'},{'Online','オンライン','Online'}}
     local clear_label=X.language_text('消去','Clear')
@@ -624,7 +613,7 @@ function X.draw_history_deck()
         local title,art=entry.title,nil
         if entry.is_web then title,art=X.online_display(it.path,title,true) end
         if (not entry.is_web or art) and prefs.thumbnails=='yes' then
-            local is_sq=entry.kind=='Music' or (art and art.preview_shape=='music-cover')
+            local is_sq=entry.kind=='Music'
             local th=math.min(44,ch-8);local tw=math.floor(th*(is_sq and 1 or 16/9))
             local ty=by+math.floor((ch-th)/2)
             local titem=art or (is_sq and {path=it.path,duration=it.duration,preview_shape='music-cover'} or it)
@@ -640,7 +629,7 @@ function X.draw_history_deck()
         end
         local right_pad=rm_on and 210 or 168
         txt(ix,by+7,title,13,fg,7,'KAIRO_MEDIA_EN',{ix,by+2,x+w-right_pad,by+26},sel_here and not rm_on,true)
-        local kind_lbl=entry.kind=='Online' and X.language_text('ウェブ','WEB') or (entry.kind=='Music' and X.language_text('音楽','AUDIO') or X.language_text('動画','VIDEO'))
+        local kind_lbl=not entry.kind and X.language_text('ウェブ','WEB') or (entry.kind=='Music' and X.language_text('音楽','AUDIO') or X.language_text('動画','VIDEO'))
         local sub_txt=kind_lbl..'   ·   '..(entry.is_web and online_host(it.path) or X.basename(X.dirname(it.path)))
         txt(ix,by+27,sub_txt,9,subfg,7,EN,{ix,by+24,x+w-right_pad,by+ch-4},false,true)
         local right_x=rm_on and (x+w-62) or (x+w-22)

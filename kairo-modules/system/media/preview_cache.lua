@@ -9,7 +9,11 @@ function X.thumb_path(item)
     local info=X.cached_info(media)
     local nw,nh=X.thumb_dims(item);local version=item.preview_shape=='music-cover' and 'cover5-320x320' or nw==160 and nh==90 and 'fit2' or 'fit4-'..nw..'x'..nh
     local position=music and 0 or item.preview_time or prefs.thumbnail_position
-    if item.library_preview and not artwork and not music and item.preview_time==nil then version=version..'-library-seek-v2';position=X.library_frame_percent(item) end
+    if not artwork and not music and item.art_key and item.art_key:match('^album:') then
+        version=version..'-album-art';position=0
+    elseif item.library_preview and not artwork and not music and item.preview_time==nil then
+        version=version..'-library-seek-v2';position=X.library_frame_percent(item)
+    end
     local token=table.concat({version,media,tostring(info and info.size or ''),tostring(info and info.mtime or ''),tostring(position)},':')
     if music and artwork then local ai=X.cached_info(artwork);token=token..':'..artwork..':'..tostring(ai and ai.size or '')..':'..tostring(ai and ai.mtime or '') end
     if X.thumb_paths[token] then return X.thumb_paths[token] end
@@ -111,6 +115,7 @@ function X.make_thumb(item,p)
         dirty=true;if X.wake then X.wake('background') end
     end
     local cover=X.cover_source(item)
+    local album=item.art_key and item.art_key:match('^album:')
     local function bad_frame(file)
         local f=io.open(file,'rb');if not f then return false end
         local count,dark,bright=0,0,0
@@ -171,7 +176,7 @@ function X.make_thumb(item,p)
     end
     local function finish_video(ok,res)
         if job.canceled or X.thumb_job~=job then return done(ok,res) end
-        if item.library_preview and item.preview_time==nil and ok and res and res.status==0 and X.thumb_ok(job.temp..'.tmp',nw,nh) and bad_frame(job.temp..'.tmp') then
+        if item.library_preview and item.preview_time==nil and not album and ok and res and res.status==0 and X.thumb_ok(job.temp..'.tmp',nw,nh) and bad_frame(job.temp..'.tmp') then
             return try_video_candidate(1,job.temp,ok,res)
         end
         done(ok,res)
@@ -180,7 +185,14 @@ function X.make_thumb(item,p)
         if job.canceled or X.thumb_job~=job then return done(false,nil) end
         if not cover then return done(false,nil) end
         os.remove(job.temp..'.tmp')
-        job.id=X.thumbnail_process({path=cover,preview_time=0,preview_shape=item.preview_shape},job.temp,done,job)
+        job.id=X.thumbnail_process({path=cover,still_image=true,preview_shape=item.preview_shape},job.temp,function(ok,res)
+            if job.canceled or X.thumb_job~=job or not album or
+                ok and res and res.status==0 and X.thumb_ok(job.temp..'.tmp',nw,nh) then
+                return done(ok,res)
+            end
+            os.remove(job.temp..'.tmp')
+            job.id=X.thumbnail_process(item,job.temp,done,job)
+        end,job)
     end
     if item.preview_shape=='music-cover' then
         job.id=X.thumbnail_process(item,job.temp,function(ok,res) if job.canceled or X.thumb_job~=job then return done(ok,res) end;if ok and res and res.status==0 and X.thumb_ok(job.temp..'.tmp',nw,nh) then return done(ok,res) end;folder_fallback() end,job)
@@ -210,15 +222,29 @@ function X.sync_thumbs(blocked)
     end
     -- Discord owns its background cover request and cancels it on track/policy
     -- changes; an unrelated page must not continually abort and restart it.
-    if X.thumb_job and not X.thumb_job.item.discord_artwork and not wanted[X.thumb_job.path] then
+    if X.thumb_job and X.thumb_job.prefetched and not wanted[X.thumb_job.path] and (#requests>0 or blocked or X.loading_media or not idle() and not gb('pause',false)) then
+        X.abort_thumbnail()
+    end
+    if X.thumb_job and not X.thumb_job.prefetched and not X.thumb_job.item.discord_artwork and not wanted[X.thumb_job.path] then
         local obsolete=X.thumb_job.item.preview_time~=nil
         local urgent=requests[1] and requests[1].item.preview_time~=nil
         if obsolete or urgent or mode=='clean' or mode=='library' or prefs.thumbnails~='yes' then X.abort_thumbnail() end
     end
     for id in pairs(X.shown) do if not wanted[id] then mp.commandv('overlay-remove',tostring(id));X.shown[id]=nil end end
-    if not X.opening and not X.pause_thumbs and not X.busy and #requests>0 then
+    if blocked or X.loading_media or X.opening or X.pause_thumbs or X.busy then return end
+    if #requests>0 then
         table.sort(requests,function(a,b) return a.priority>b.priority end)
         X.make_thumb(requests[1].item,requests[1].path)
+    elseif prefs.thumbnails=='yes' and X.scan_stage~='files' and (idle() or gb('pause',false)) then
+        for _,item in ipairs(X.prefetch_thumbs or {}) do
+            local p=X.thumb_path(item)
+            local nw,nh=X.thumb_dims(item)
+            if not wanted[p] and not X.failed[p] and not X.thumb_cached(p,nw,nh) then
+                X.make_thumb(item,p)
+                if X.thumb_job then X.thumb_job.prefetched=true end
+                break
+            end
+        end
     end
 end
 function X.clear_cache()

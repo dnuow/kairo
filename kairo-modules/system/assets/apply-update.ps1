@@ -145,10 +145,13 @@ function Invoke-KairoUpdate([string]$Payload, [string]$TarArchive, [string]$Conf
             Assert-KairoFile $TarArchive
             $archiveCopy = Join-Path $stage 'update.tar.gz'
             [IO.File]::Copy([IO.Path]::GetFullPath($TarArchive), $archiveCopy, $false)
-            $tarCommand = Get-Command 'tar.exe' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-            if (-not $tarCommand) { $tarCommand = Get-Command 'tar' -CommandType Application -ErrorAction Stop | Select-Object -First 1 }
-            Assert-KairoArchive $tarCommand.Source $archiveCopy
-            [void](Invoke-KairoTar $tarCommand.Source @('-xf', $archiveCopy, '-C', $stagedPayload, '--no-same-owner', '--no-same-permissions'))
+            # Windows tar accepts these native paths even when an MSYS tar is earlier on PATH.
+            $tar = Join-Path ([Environment]::SystemDirectory) 'tar.exe'
+            if (-not [IO.File]::Exists($tar)) {
+                $tar = (Get-Command 'tar' -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+            }
+            Assert-KairoArchive $tar $archiveCopy
+            [void](Invoke-KairoTar $tar @('-xf', $archiveCopy, '-C', $stagedPayload, '--no-same-owner', '--no-same-permissions'))
         } else {
             $incoming = Get-KairoPayload ([IO.Path]::GetFullPath($Payload)) $Expected
             [void][IO.Directory]::CreateDirectory((Join-Path $stagedPayload 'scripts'))

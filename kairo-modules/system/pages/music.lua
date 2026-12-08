@@ -4,16 +4,21 @@ function X.music_back()
     home()
 end
 function X.music_geometry()
-    local pad=12;local top=58;local dock=math.min(122,math.max(112,H*.18));local bottom=H-dock-10
+    local pad=12;local top=58;local dock=math.floor(math.min(122,math.max(112,H*.18))+.5);local bottom=H-dock-10
     local vertical=W/H<1.30;local body=math.max(80,bottom-top);local left=vertical and W-2*pad or math.floor((W-3*pad)*.49)
     local art=math.floor(math.min(vertical and left*.40 or left*.46,body*.52,260));local infoh=math.max(art,vertical and 112 or 126)
     local qx=vertical and pad or pad+left+pad;local qy=vertical and top+infoh+12 or top;local qw=vertical and left or W-qx-pad
-    local available=math.max(40,bottom-qy);local vh=math.min(180,math.floor(qw/4),math.floor(available*.38));local vis=prefs.visualizer~='Off' and X.visualizer_owned~=nil and not idle()
-    local lyricH=vertical and math.min(154,math.floor(available*.28)) or math.max(32,bottom-top-infoh-12)
+    local available=bottom-qy
+    local lyricH=vertical and clamp(math.floor(available*.28),60,154) or math.max(32,bottom-top-infoh-12)
     local ly=vertical and bottom-lyricH or top+infoh+12
-    local vy=vertical and ly-vh-10 or bottom-vh
-    local qe=vertical and (vis and vy-31 or ly-8) or (vis and vy-31 or bottom)
-    return {pad=pad,top=top,bottom=bottom,dock=dock,vertical=vertical,left=left,art=art,infoh=infoh,qx=qx,qy=qy,qw=qw,qe=math.max(qy+35,qe),ly=ly,lh=lyricH,vis=vis,vx=qx,vy=vy,vw=qw,vh=vh}
+    local visualizer_bottom=vertical and ly-10 or bottom
+    local vh=math.min(180,math.floor(qw/4),math.floor(available*.38),visualizer_bottom-qy-25-8-64)
+    local vis=vh>=32 and prefs.visualizer~='Off' and X.visualizer_owned~=nil and not idle()
+    local vy=visualizer_bottom-vh
+    local qe=vis and vy-25-8 or (vertical and ly-8 or bottom)
+    local viewport=vis and {x=qx+1,y=vy+1,w=qw-2,h=vh-2}
+    return {pad=pad,top=top,bottom=bottom,dock=dock,left=left,art=art,infoh=infoh,qx=qx,qy=qy,qw=qw,qe=qe,
+        ly=ly,lh=lyricH,viewport=viewport,vx=qx,vy=vy,vw=qw,vh=vh}
 end
 function X.music_tags()
     local now=mp.get_time();local p=gp('path','');local cache=X.music_tag_cache
@@ -139,10 +144,22 @@ function X.music_lyric_follow()
     X.lyric_manual=false;dirty=true
 end
 local function heading(x,y,w,j,e,detail)
-    bevel(x,y,w,25,C.chrome,C.deep,1)
+    bevel(x,y,w,25,C.chrome,C.deep,0)
     local reserve=detail and math.min(w*.4,X.text_width(tostring(detail),10,NUM,false)+20) or 8
     X.label(x+10,y+6,X.language_text(j,e),12,C.pearl,7,EN,{x+8,y,x+w-reserve,y+25},false,true)
     if detail then X.label(x+w-9,y+7,detail,10,C.mute,9,NUM,{x+w-reserve,y,x+w-7,y+25},false,true) end
+end
+local function pane_body(x,y,w,h,transparent)
+    if h<=2 then return end
+    X.shadow(x,y,w,h,X.bevel_shadow_strength())
+    if not transparent then
+        local top,bottom=X.material(mix(C.panel,C.deep,.22),C.deep)
+        grad(x+1,y+1,w-2,h-2,top,bottom)
+    end
+    rect(x,y,w,1,C.edge)
+    rect(x,y+h-1,w,1,C.line)
+    rect(x,y+1,1,h-2,C.line)
+    rect(x+w-1,y+1,1,h-2,C.line)
 end
 local function music_button(id,x,y,w,h,j,e,fn,selected)
     button(id,x,y,w,h,j,e,fn,selected)
@@ -187,8 +204,13 @@ function X.draw_music()
     local title=loaded and (tags.title or gp('media-title','')) or X.language_text('楽曲を選択','Choose a track')
     local artist=loaded and (tags.artist or X.language_text('不明なアーティスト','Unknown artist')) or ''
     local album=loaded and (tags.album or '') or '';local pos,dur=loaded and X.timeline_position() or 0,loaded and gn('duration',0) or 0;local paused=gb('pause',false)
-    if g.vis then
-        rect(0,0,W,g.vy,C.bg);rect(0,g.vy,g.vx,g.vh,C.bg);rect(g.vx+g.vw,g.vy,W-g.vx-g.vw,g.vh,C.bg);rect(0,g.vy+g.vh,W,H-g.vy-g.vh,C.bg)
+    local viewport=g.viewport
+    if viewport then
+        local x,y,w,h=viewport.x,viewport.y,viewport.w,viewport.h
+        rect(0,0,W,y,C.bg)
+        rect(0,y,x,h,C.bg)
+        rect(x+w,y,W-x-w,h,C.bg)
+        rect(0,y+h,W,H-y-h,C.bg)
     else rect(0,0,W,H,C.bg) end
     grad(0,0,W,48,C.chrome,C.deep)
     txt(16,5,'K A I R O',22,C.pearl,7,THIN,nil,false,false,C.pearl,nil,.35);txt(18,30,X.language_text('音楽','MUSIC SYSTEM'),9,C.mute,7,EN,nil,false,false,C.mute,nil,.20)
@@ -272,9 +294,9 @@ function X.draw_music()
         txt(qbx+qbw/2,qby+9,q_open and X.ui_text('Clear') or X.ui_text('Search'),9,qfg,5,EN,{qbx+3,qby,qbx+qbw-3,qby+19},false,true)
         hit('music-queue-search',qbx,qby,qbw,19,function() if q_open then X.settings_search_finish();X.query='';X.music_queue_searching=nil;X.music_queue_offset=0;X.music_queue_cache=nil;dirty=true else X.music_queue_search_begin() end end)
     end
-    bevel(g.qx,g.qy+25,g.qw,math.max(1,qh-25),mix(C.panel,C.deep,.22),C.deep,1)
+    pane_body(g.qx,g.qy+25,g.qw,qh-25)
     local q_top=g.qy+27
-    if q_open and qh>68 then
+    if q_open and qh>=92 then
         local sx0,sy0,sw0,sh0=g.qx+6,g.qy+29,g.qw-12,24
         local border=(q_editing or q_active) and mix(C.edge,C.jade,.40) or C.line
         rect(sx0-1,sy0-1,sw0+2,sh0+2,C.black,'44')
@@ -283,7 +305,7 @@ function X.draw_music()
         local cw=q_active and 20 or 0
         local fx,fw=sx0+25,math.max(24,sw0-25-cw-(cw>0 and 4 or 0))
         if not X.inline_field(queue_search_row,fx,sy0+1,fw,sh0-2,true) then
-            txt(fx+4,sy0+sh0/2,q_active and X.query or X.language_text('再生一覧を検索…','Search queue…'),11,q_active and C.pearl or C.mute,4,EN,{fx+2,sy0,fx+fw-4,sy0+sh0},false,true)
+            txt(fx+4,sy0+sh0/2,q_active and X.query or X.language_text('再生一覧を検索…','Search queue…'),X.text_field_size(sh0-2),q_active and C.pearl or C.mute,4,EN,{fx+2,sy0,fx+fw-4,sy0+sh0},false,true)
         end
         rect(sx0,sy0,sw0,1,border)
         rect(sx0,sy0+sh0-1,sw0,1,q_editing and C.jade or border)
@@ -300,7 +322,7 @@ function X.draw_music()
         q_top=sy0+sh0+5
     end
     local q_body_h=math.max(1,g.qe-q_top-3)
-    local rowh=math.max(24,math.floor(28*clamp(tonumber(prefs.text_scale) or 100,80,120)/100));local cap=math.max(1,math.floor(q_body_h/rowh));local actual=index+1
+    local rowh=math.max(24,math.floor(28*clamp(tonumber(prefs.text_scale) or 100,80,120)/100));local cap=math.max(0,math.floor(q_body_h/rowh));local actual=index+1
     if X.music_queue_last~=index then X.music_queue_offset=math.max(0,actual-cap+1);X.music_queue_last=index end
     local off=clamp(X.music_queue_offset or 0,0,math.max(0,#rows-cap));X.music_queue_offset=off
     X.music_queue_geometry={x=g.qx,y=g.qy,w=g.qw,h=qh,count=cap,total=#rows}
@@ -310,10 +332,10 @@ function X.draw_music()
         local duration=tonumber(v.duration);local endpad=duration and 54 or 17;txt(g.qx+34,y+6,name,12,ink,7,'KAIRO_MEDIA',{g.qx+32,y,g.qx+g.qw-endpad,y+rowh-2},false,true);if duration then txt(g.qx+g.qw-17,y+6,clock(duration),10,muted,9,NUM) end
         hit('music-track'..i,g.qx+2,y,g.qw-12,rowh-2,function() mp.set_property_number('playlist-pos',real_i);dirty=true end)
     end end
-    X.scrollbar('scroll-music-queue',g.qx+g.qw-6,q_top,q_body_h,#rows,cap,off,function(v) X.music_queue_offset=v end)
+    if cap>0 then X.scrollbar('scroll-music-queue',g.qx+g.qw-6,q_top,q_body_h,#rows,cap,off,function(v) X.music_queue_offset=v end) end
     if #rows==0 then txt(g.qx+g.qw/2,g.qy+25+math.max(1,qh-25)/2,X.language_text('再生一覧は空です','Queue is empty'),12,C.mute,5,EN) end
-    local lx,ly,lw,lh=p,g.ly,g.left,g.lh;heading(lx,ly,lw,'歌詞','LYRICS');bevel(lx,ly+25,lw,math.max(1,lh-25),mix(C.panel,C.deep,.22),C.deep,1)
-    local lines,timed=X.music_lyrics(file);local pitch=math.max(23,math.floor(27*clamp(tonumber(prefs.text_scale) or 100,80,120)/100));local n=math.max(1,math.floor((lh-30)/pitch));local active=0
+    local lx,ly,lw,lh=p,g.ly,g.left,g.lh;heading(lx,ly,lw,'歌詞','LYRICS');pane_body(lx,ly+25,lw,lh-25)
+    local lines,timed=X.music_lyrics(file);local pitch=math.max(23,math.floor(27*clamp(tonumber(prefs.text_scale) or 100,80,120)/100));local n=math.max(0,math.floor((lh-30)/pitch));local active=0
     if timed then local lo,hi=1,#lines;while lo<=hi do local mid=math.floor((lo+hi)/2);if lines[mid].time<=pos then active=mid;lo=mid+1 else hi=mid-1 end end end
     local first=timed and not X.lyric_manual and clamp(active-math.floor(n/2),1,math.max(1,#lines-n+1)) or clamp(1+(X.lyric_scroll or 0),1,math.max(1,#lines-n+1))
     X.music_lyric_geometry={x=lx,y=ly,w=lw,h=lh,total=#lines,count=n,timed=timed,first=first}
@@ -327,7 +349,10 @@ function X.draw_music()
         if timed then hit('music-lyric'..i,lx+5,y,lw-20,pitch,function() X.music_lyric_follow();mp.commandv('seek',tostring(v.time),'absolute','exact') end) end
     end end
     if lh>53 then X.scrollbar('scroll-music-lyrics',lx+lw-6,ly+28,lh-31,#lines,n,first-1,X.music_lyric_set) end
-    if g.vis then heading(g.vx,g.vy-25,g.vw,'ビジュアライザー','VISUALIZER',X.ui_text(prefs.visualizer));rect(g.vx,g.vy+g.vh,g.vw,1,C.edge) end
+    if viewport then
+        heading(g.vx,g.vy-25,g.vw,'ビジュアライザー','VISUALIZER',X.ui_text(prefs.visualizer))
+        pane_body(g.vx,g.vy,g.vw,g.vh,true)
+    end
     local bottom=H-g.dock;rect(0,bottom,W,g.dock,C.deep);grad(0,bottom,W,30,C.panel,C.deep)
     local sx,sw=p+72,W-p*2-144;local sy=bottom+15;local shown=X.drag and X.seek_preview or pos
     X.timer_text(p,sy+1,clock(shown),13,C.pearl,4);X.timer_text(W-p,sy+1,clock(dur),13,C.pearl,6)

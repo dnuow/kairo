@@ -6,13 +6,17 @@ local function lrect(x,y,w,h,c,a)
     add(string.format('{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\1a&H%s&\\p1}m %d %d l %d %d %d %d %d %d{\\p0}',rgb(c),a or '00',x1,y1,x2,y1,x2,y2,x1,y2))
 end
 
+function X.bevel_shadow_strength()
+    return math.min(1.25,clamp(tonumber(prefs.bevel_strength) or 50,0,100)*.0144)
+end
+
 local function bevel_render_local(w,h,top,bottom,depth)
     if w<=2 or h<=2 then lrect(0,0,w,h,top); return end
     local strength=clamp(tonumber(prefs.bevel_strength) or 50,0,100)/50
     if depth and depth>=1 and w>=10 and h>=14 then
         local oc=mix(C.black,C.deep,.28)
         lrect(-1,-1,w+2,1,oc,'48');lrect(-1,h,w+2,1,oc,'48');lrect(-1,0,1,h,oc,'48');lrect(w,0,1,h,oc,'48')
-        local s=math.min(1.25,strength*.72)
+        local s=X.bevel_shadow_strength()
         if s>0 then
             lrect(1,h,w-2,1,C.black,string.format('%02X',math.floor(clamp(255-96*s,0,255)+.5)))
             if h>=18 then lrect(2,h+1,w-4,1,C.black,string.format('%02X',math.floor(clamp(255-44*s,0,255)+.5))) end
@@ -52,7 +56,8 @@ local function bevel_render_local(w,h,top,bottom,depth)
 end
 
 function bevel(x,y,w,h,top,bottom,depth,opacity)
-    local iw,ih=math.floor(w+.5),math.floor(h+.5)
+    local px,py=math.floor(x+.5),math.floor(y+shift+.5)
+    local iw,ih=math.floor(x+w+.5)-px,math.floor(y+shift+h+.5)-py
     if iw<=0 or ih<=0 then return end
     top,bottom=X.material(top,bottom)
     if opacity and opacity<100 then
@@ -63,7 +68,6 @@ function bevel(x,y,w,h,top,bottom,depth,opacity)
         end
         return
     end
-    local px,py=math.floor(x+.5),math.floor(y+shift+.5)
     local key='b5:'..iw..':'..ih..':'..top..':'..bottom..':'..tostring(depth)..':'..tostring(prefs.bevel_strength)..':'..prefs.gradient_quality..':'..prefs.material..':'..prefs.color_theme
     local template=surface_cache[key]
     if template~=nil then X.surface_emit(template,px,py);return end
