@@ -37,9 +37,9 @@ mp=setmetatable({
         else cb(false,{status=1}) end
     end
 },{__index=real_mp})
-dofile(modules..'/core/storage.lua')
-dofile(modules..'/media/lastfm.lua')
 local function run()
+    dofile(modules..'/core/storage.lua')
+    dofile(modules..'/media/lastfm.lua')
     if phase=='offline' then
         blocked=true
         for i=0,25 do clock=i;tick() end
@@ -72,9 +72,12 @@ class OfflineScrobbles(unittest.TestCase):
             def run(phase, account):
                 env = dict(os.environ, PHASE=phase, ACCOUNT=account, OUTBOX=tmp,
                            MODULES=str(ROOT / "kairo-modules/system"))
-                subprocess.run([MPV, "--no-config", "--idle=yes", "--vo=null", "--ao=null",
-                                "--script=" + str(script)], env=env, check=True, timeout=10)
-                return (folder / "observed").read_text()
+                observed = folder / "observed"
+                observed.unlink(missing_ok=True)
+                subprocess.run([MPV, "--no-config", "--vo=null", "--ao=null",
+                                "--script=" + str(script), "av://lavfi:anullsrc=d=2"],
+                               env=env, check=True, timeout=15)
+                return observed.read_text()
 
             run("reconnect", "listener")
             self.assertFalse(list(folder.glob("kairo-scrobble-*")))

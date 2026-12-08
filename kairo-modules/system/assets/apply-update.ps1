@@ -150,8 +150,12 @@ function Invoke-KairoUpdate([string]$Payload, [string]$TarArchive, [string]$Conf
             if (-not [IO.File]::Exists($tar)) {
                 $tar = (Get-Command 'tar' -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
             }
-            Assert-KairoArchive $tar $archiveCopy
-            [void](Invoke-KairoTar $tar @('-xf', $archiveCopy, '-C', $stagedPayload, '--no-same-owner', '--no-same-permissions'))
+            # Some Windows tar builds cannot open non-ASCII paths passed on the command line.
+            Push-Location -LiteralPath $stage
+            try {
+                Assert-KairoArchive $tar 'update.tar.gz'
+                [void](Invoke-KairoTar $tar @('-xf', 'update.tar.gz', '-C', 'payload', '--no-same-owner', '--no-same-permissions'))
+            } finally { Pop-Location }
         } else {
             $incoming = Get-KairoPayload ([IO.Path]::GetFullPath($Payload)) $Expected
             [void][IO.Directory]::CreateDirectory((Join-Path $stagedPayload 'scripts'))
