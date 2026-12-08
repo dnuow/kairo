@@ -187,7 +187,7 @@ and/or `system`, whichever that backup contains, to their original names under
 backed-up `kairo-runtime.json` if one is present. Do not combine a new loader
 with old modules. Your settings and media do not need to be moved.
 
-See `CHANGES.md` for the release notes.
+[Release notes](https://github.com/dnuow/kairo/releases/tag/v{version})
 `APP-MANIFEST.sha256` records the included file hashes. No setup EXE or
 administrator access is required by this update.
 """.encode("utf-8")
@@ -248,7 +248,6 @@ def main() -> None:
         "VERSION": read_file("VERSION"),
         "LICENSE": read_file("LICENSE"),
         "README-PC.md": pc_instructions(version),
-        "CHANGES.md": read_file(f"docs/releases/{version}.md"),
     })
     pc["APP-MANIFEST.sha256"] = manifest(pc)
     pc_data = make_zip(pc, epoch)
@@ -259,7 +258,6 @@ def main() -> None:
         f"KAIRO-{version}-changes.patch": diff,
         "release-assets/KAIRO-Patch.tar.gz": patch,
         "release-assets/" + pc_name: pc_data,
-        "RELEASE-NOTES.md": read_file(f"docs/releases/{version}.md"),
     })
     gh["MANIFEST.sha256"] = manifest(gh)
     artifacts = {

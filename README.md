@@ -117,7 +117,7 @@ Playback cost depends on the file, mpv configuration, hardware decoding, shaders
 | `docs/screenshots/` | Application screenshots |
 | `VERSION` | Release version |
 
-See the [0.6.10 release notes](docs/releases/0.6.10.md).
+See the [0.6.10 release notes](https://github.com/dnuow/kairo/releases/tag/v0.6.10).
 
 ## License
 
