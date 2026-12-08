@@ -521,7 +521,8 @@ X.translations_pt={
     ["Typography presets"]="Predefinições de tipografia",
     ["Enter font family…"]="Digitar nome da fonte…",
     ["Enter font family"]="Digitar nome da fonte",
-    ["Music mode"]="Modo música",
+    ["Open music player automatically"]="Abrir o player de música automaticamente",
+    ["Open music player"]="Abrir player de música",
     ["Music layout"]="Layout de música",
     ["Music player"]="Reprodutor de música",
     ["Visualizer"]="Visualizador",
@@ -960,4 +961,51 @@ local orig_ui_text=X.ui_text
 function X.ui_text(value)
     if prefs.language=='Português' then return X.pt_text(value) end
     return orig_ui_text(value)
+end
+
+for key,value in pairs({
+    ['Playlists']='Playlists',
+    ['Create playlist']='Criar playlist',
+    ['Import playlist']='Importar playlist',
+    ['Export playlist']='Exportar playlist',
+    ['Delete playlist']='Excluir playlist',
+    ['Playlist options']='Opções da playlist',
+    ['Save as playlist']='Salvar como playlist',
+    ['Playlist name']='Nome da playlist',
+    ['Add to playlist']='Adicionar à playlist',
+    ['Add to playlist…']='Adicionar à playlist…',
+    ['Remove from playlist']='Remover da playlist',
+    ['Move up']='Mover para cima',
+    ['Move down']='Mover para baixo',
+    ['Play all']='Reproduzir tudo',
+}) do
+    X.translations_pt[key]=value
+end
+
+for key,value in pairs({
+    ['Open setting']='Abrir configuração',
+    ['Subtitle Tools']='Ferramentas de legendas',
+    ['Secondary Subtitle Tools']='Ferramentas de legendas secundárias',
+    ['Playlist export paths']='Caminhos na exportação de playlists',
+    ['Portable']='Portátil',
+    ['Absolute']='Absoluto',
+    ['No saved playlists']='Nenhuma playlist salva',
+    ['Saved playlists']='Playlists salvas',
+    ['Playlist tracks']='Faixas da playlist',
+    ['Playlist is empty']='A playlist está vazia',
+    ['Playlist exported']='Playlist exportada',
+    ['Could not save playlists']='Não foi possível salvar as playlists',
+    ['Cannot read playlist']='Não foi possível ler a playlist',
+    ['Export failed']='A exportação falhou',
+    ['Play order']='Ordem de reprodução',
+    ['Track selection']='Seleção de faixas',
+    ['Active track']='Faixa ativa',
+    ['Earlier']='Adiantar',
+    ['Later']='Atrasar',
+    ['Reload selected subtitle']='Recarregar legenda selecionada',
+    ['Choose a second track for bilingual playback']='Escolher uma segunda faixa para reprodução bilíngue',
+    ['Font, scale, position and language preferences']='Preferências de fonte, tamanho, posição e idioma',
+}) do
+    X.translations_pt[key]=value
+    X.translations_pt_caps[key:upper()]=value
 end

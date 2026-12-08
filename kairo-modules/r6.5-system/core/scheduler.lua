@@ -72,18 +72,29 @@ function X.timeline_position(now)
 end
 function X.timeline_frame(now,sw)
     if (mode~='panel' and mode~='music') or idle() or gb('pause',false) or X.drag then X.timeline_visual=nil;return end
-    local g=X.seek_geometry;if not g or not g.duration or g.duration<=0 then return end
-    local pos=X.timeline_position(now);local mark=math.floor(pos/g.duration*g.w*sw/math.max(1,W)*2+.5);local sec=math.floor(pos)
+    local g=X.seek_geometry
+    if not g then return end
+    local pos=X.timeline_position(now)
+    local mark=g.duration and g.duration>0 and math.floor(pos/g.duration*g.w*sw/math.max(1,W)*2+.5) or 0
+    local sec=math.floor(pos)
     local v=X.timeline_visual
     if not v or v.mark~=mark or v.sec~=sec then X.timeline_visual={mark=mark,sec=sec};dirty=true end
 end
 function X.timeline_changed()
-    X.timeline_anchor={pos=X.play_pos or gn('time-pos',0),at=mp.get_time()}
-    if X.tray_hidden or (mode~='panel' and mode~='music') then return end
-    local now=mp.get_time()
-    if gb('pause',false) or now-(X.last_timeline_update or 0)>=X.refresh_interval() then
-        X.last_timeline_update=now;dirty=true;X.wake('timeline')
+    if X.tray_hidden or (mode~='panel' and mode~='music') then
+        X.timeline_anchor=nil
+        return
     end
+    local now=mp.get_time()
+    local anchor=X.timeline_anchor
+    if anchor then
+        anchor.pos=X.play_pos
+        anchor.at=now
+    else
+        X.timeline_anchor={pos=X.play_pos,at=now}
+    end
+    if gb('pause',false) or gb('seeking',false) or not X.seek_geometry then dirty=true end
+    X.wake('timeline')
 end
 
 ui_timer=mp.add_periodic_timer(X.refresh_interval(),tick)

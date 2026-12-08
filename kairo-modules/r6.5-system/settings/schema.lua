@@ -64,6 +64,9 @@ cats={
     uin('早送り間隔','Seek step (s)','seek',1,30,1,5),
     uin('音量調整幅','Volume step','volume_step',1,10,1,2),
     ui('終了後の画面','Close media destination','close_return',{'Context','Home','Library'},'Context'),
+    ui('プレイリスト書き出しパス','Playlist export paths','playlist_export_paths',{'Portable','Absolute'},'Portable'),
+    act('プレイリスト','Playlists',function() set_mode('saved-playlists') end),
+    act('キュー','Queue',function() set_mode('playlist') end),
     ui('再生一覧の保持','Queue on close media','close_playlist',{'Keep','Clear'},'Keep'),
     ui('移動中シーク','Seek while dragging','seek_live',yn,'yes'),
     ui('プレビュー','Timeline previews','timeline_preview',yn,'yes'),
@@ -156,7 +159,8 @@ cats={
     act('索引の書出','Export library',function() X.transfer('library','export') end),
     act('索引の読込','Import library',function() X.transfer('library','import') end)}},
  {j='音楽',e='Music',rows={
-    ui('音楽モード','Music mode','music_mode',{'Auto','Manual','no'},'Auto'),
+    ui('音楽画面を自動で開く','Open music player automatically','music_mode',yn,'yes'),
+    act('音楽プレーヤー','Open music player',function() set_mode('music') end),
     ui('可視化','Visualizer','visualizer',{'Off','Spectrum','Waveform','Spectrogram'},'Off'),
     ui('描画品質','Visualizer quality','visualizer_quality',{'Balanced','High'},'Balanced'),
     act('イコライザー','Equalizer',function() set_mode('equalizer') end),
@@ -216,7 +220,7 @@ X.keybind_specs={
  {'Media library','ライブラリ','Ctrl+L','library','Open the indexed library.'},
  {'Global search','検索','Ctrl+K','global-search','Search indexed media, bookmarks, favorites, history, playlist and settings.'},
  {'Recent media','最近の再生','F3 / Ctrl+H','history','Open recently played media.'},
- {'Playlist','再生一覧','Ctrl+P','playlist','Open the current playback queue.'},
+ {'Queue','キュー','Ctrl+P','playlist','Open the current playback queue.'},
  {'Music player','音楽','Ctrl+M','music','Open the dedicated music interface.'},
  {'Audio tracks','音声トラック','Ctrl+A','audio','Choose an audio track.'},
  {'Subtitle tracks','字幕トラック','Ctrl+J','subtitles','Choose a subtitle track.'},
@@ -288,8 +292,10 @@ local music=byname.Music.rows
 local function take(rows,name) for i,r in ipairs(rows) do if r.e==name then return table.remove(rows,i) end end end
 local function move_row(src,dst,name) local r=take(src,name);if r then dst[#dst+1]=r end end
 local audio=byname.Audio.rows
-move_row(music,audio,'EQ automatic headroom');move_row(music,audio,'EQ preamp (dB)');take(music,'Equalizer')
-local music_order={'Music mode','Visualizer','Visualizer quality'}
+move_row(music,audio,'EQ automatic headroom');move_row(music,audio,'EQ preamp (dB)')
+move_row(byname.Library.rows,music,'Music browsing')
+move_row(integration_rows,music,'LRCLIB lyrics')
+local music_order={'Open music player','Open music player automatically','Music browsing','LRCLIB lyrics','Equalizer','Visualizer','Visualizer quality'}
 local organized={};for _,name in ipairs(music_order) do local r=take(music,name);if r then organized[#organized+1]=r end end
 for _,r in ipairs(music) do organized[#organized+1]=r end;byname.Music.rows=organized
 local function arrange(name,names)
@@ -339,13 +345,15 @@ local function getval(r)
     return gp(r.k,tostring(r.default))
 end
 local value_labels={yes='ON',no='OFF',inf='INFINITE',['-1']='Original',jpg='JPEG',subtitles='With subtitles',video='Video only',window='Window + UI'}
-function displayval(r)
-    if r.k=='language' then return prefs.language=='Japanese only' and '日本語のみ' or prefs.language end
-    local v=getval(r);if r.k=='hwdec' then return X.hwdec_label(v) end; if type(v)=='number' then return string.format('%.2f',v):gsub('0+$',''):gsub('%.$','') end
+function X.setting_value_label(r,v)
+    if r.k=='language' then return v=='Japanese only' and '日本語のみ' or tostring(v) end
+    if r.k=='hwdec' then return X.hwdec_label(v) end
+    if type(v)=='number' then return string.format('%.2f',v):gsub('0+$',''):gsub('%.$','') end
     local lbl=value_labels[v] or tostring(v)
     if r.font or r.k=='color_theme' then return lbl end
     return X.ui_text(lbl)
 end
+function displayval(r) return X.setting_value_label(r,getval(r)) end
 function X.setting_value(r) return getval(r) end
 function X.setting_choose(r,v)
     if r.language_priority then local a=X.language_priority_parse(v);if not a then return false end;return X.setting_apply(r,table.concat(a,',')) end

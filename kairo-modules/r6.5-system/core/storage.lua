@@ -7,7 +7,8 @@ end
 function write(p,d,encoded)
     local s=encoded or utils.format_json(d); if not s then return false end
     local f=io.open(p..'.tmp','wb'); if not f then return false end
-    f:write(s); f:close()
+    local written=f:write(s);local closed=f:close()
+    if not written or not closed then os.remove(p..'.tmp');return false end
     os.remove(p..'.bak'); os.rename(p,p..'.bak')
     if not os.rename(p..'.tmp',p) then os.rename(p..'.bak',p); return false end
     return true

@@ -38,16 +38,6 @@ function X.setting_info(r)
     if r.system_only then return end
     X.setting_detail=r;X.info_page=1;set_mode('setting-info')
 end
-function X.setting_info_rows()
-    local r=X.setting_detail;if not r then return {} end
-    local rows={{title=r.e,sub=X.descriptions[r.e] or 'Open this action or adjust the associated property.',fn=function() end}}
-    if r.k then
-        rows[#rows+1]={title='Current value',sub=displayval(r),fn=function() end}
-        rows[#rows+1]={title='Default value',sub=tostring(r.default),fn=function() end}
-        rows[#rows+1]={title='Allowed values',sub=r.language_priority and X.language_text('言語コードを優先順に指定','Language codes in priority order') or r.values and table.concat(r.values,' / ') or string.format('%s to %s (step %s)',r.min,r.max,r.step),fn=function() end}
-    end
-    return rows
-end
 function X.setting_kind(r)
     if r.read_only then return 'readonly' end
     if r.action then return 'action' end
@@ -71,7 +61,7 @@ end
 function X.setting_value_rows()
     local r=X.setting_detail;local rows={};if not r then return rows end
     if r.font then rows[#rows+1]={title=X.language_text('書体名を入力','Enter font family'),sub=X.language_text('インストール済みの書体名','Installed family name'),fn=function() X.text_input(r.e,tostring(X.setting_value(r)),function(v) if X.valid_font(v) then X.setting_apply(r,v);X.update_font_options();back() else toast('Invalid font family') end end) end} end
-    for _,v in ipairs(r.values or {}) do local value=v;rows[#rows+1]={title=r.k=='hwdec' and X.hwdec_label(v) or tostring(v),font_sample=r.font and value~='Original' and value or nil,sub=tostring(X.setting_value(r))==tostring(v) and 'Selected' or '',palette=r.k=='color_theme' and value or nil,fn=function() X.setting_choose(r,value);back() end} end
+    for _,v in ipairs(r.values or {}) do local value=v;rows[#rows+1]={title=X.setting_value_label(r,v),raw_title=true,font_sample=r.font and value~='Original' and value or nil,sub=tostring(X.setting_value(r))==tostring(v) and 'Selected' or '',palette=r.k=='color_theme' and value or nil,fn=function() X.setting_choose(r,value);back() end} end
     return rows
 end
 function X.info_circle(id,x,y,fn)
@@ -83,7 +73,7 @@ end
 function X.info_sections(r)
     local function l(j,e) return X.language_text(j,e) end
     local function section(j,e,t) return {label=l(j,e),text=t} end
-    local function val(v) return X.ui_text(tostring(v)) end
+    local function val(v) return X.setting_value_label(r,v) end
     if r.keybind and r.key_help then return {section('操作','Action',l(X.japanese_key_help[r.keybind] or r.j,r.key_help)),section('現在のショートカット','Active shortcut',displayval(r)),section('初期ショートカット','Default shortcut',r.default_key),section('適用範囲','Scope',l('選択してキーを入力します。空欄で解除します。input.conf に保存され、基本操作は保護されます。競合時は確認が必要です。初期化するとエディターによる変更を解除します。','Select to enter a shortcut; empty unbinds. Changes are written to input.conf. Core navigation is protected. Conflicts require confirmation. Reset removes editor overrides.'))} end
     local ja=X.japanese_help[r.e]
     local purpose=X.descriptions[r.e] or 'Open or inspect this item.'
@@ -96,7 +86,7 @@ function X.info_sections(r)
         elseif r.font then vals=l('インストール済みの書体名または Original。手入力もできます。','Installed family name or Original. Manual entry is also available.')
         elseif r.values then local a={};for _,v in ipairs(r.values) do a[#a+1]=val(v) end;vals=table.concat(a,' / ')
         else vals=l(string.format('%s ～ %s（刻み幅 %s）',r.min,r.max,r.step),string.format('%s to %s (step %s)',r.min,r.max,r.step)) end
-        data[#data+1]=section('現在値 / 初期値','Current / Default',val(displayval(r))..'  /  '..val(r.default))
+        data[#data+1]=section('現在値 / 初期値','Current / Default',displayval(r)..'  /  '..val(r.default))
         data[#data+1]=section('選択可能な値','Available values',vals)
         data[#data+1]=section('適用範囲','Scope',l((r.ui and 'KAIRO の画面設定です。' or 'mpv の再生設定です。')..(r.persist and '設定に保存されます。' or '現在のセッションのみ適用されます。'),(r.ui and 'KAIRO interface preference.' or 'mpv playback property.')..' '..(r.persist and 'Saved with preferences.' or 'Current session only.')))
     else
@@ -110,28 +100,60 @@ function X.info_turn(delta)
 end
 function X.draw_setting_info()
     local r=X.setting_detail;if not r then return end
-    local w,h=W-24,X.adaptive_height(478,760)
+    local w=math.min(790,W-24)
+    local scale=clamp(tonumber(prefs.text_scale) or 100,80,120)/100
+    local size=12
+    local pitch=math.ceil(size*scale+4)
+    local label_w=math.min(154,math.floor(w*.30))
+    local lines={}
+    for _,section in ipairs(X.info_sections(r)) do
+        for i,line in ipairs(X.wrap_readable(section.text,w-label_w-53,size,EN,false)) do
+            lines[#lines+1]={label=i==1 and section.label or nil,text=line}
+        end
+    end
+    local h=math.min(H-24,169+#lines*pitch)
     local x,y=frame(w,h,'設定情報','SETTING INFORMATION')
-    local cat
-    for _,c in ipairs(cats) do for _,row in ipairs(c.rows) do if row==r then cat=c;break end end;if cat then break end end
+    local cat,cat_index,row_index
+    for ci,c in ipairs(cats) do
+        for ri,row in ipairs(c.rows) do
+            if row==r then cat,cat_index,row_index=c,ci,ri;break end
+        end
+        if cat then break end
+    end
     txt(x+22,y+53,cat and X.language_text(cat.j,cat.e) or '',10,C.jade,7,EN)
     pair(x+22,y+70,r.j,r.e,18,C.pearl,C.mute,7,{x+18,y+66,x+w-18,y+109})
-    rect(x+20,y+110,w-40,1,C.line)
-    local scale=clamp(tonumber(prefs.text_scale) or 100,80,120)/100
-    local size=12;local pitch=math.ceil(size*scale+6);
-    local capacity=math.max(1,math.floor((h-183)/pitch));local lines={}
-    for _,section in ipairs(X.info_sections(r)) do
-        lines[#lines+1]={text=section.label,heading=true}
-        for _,line in ipairs(X.wrap_readable(section.text,w-54,size,EN,false)) do lines[#lines+1]={text=line} end
-        lines[#lines+1]={text=''}
+    local top=109
+    bevel(x+12,y+top,w-24,h-top-51,mix(C.panel,C.deep,.28),C.deep,1)
+    local capacity=math.max(1,math.floor((h-top-60)/pitch))
+    X.info_page_count=math.max(1,math.ceil(#lines/capacity))
+    X.info_page=clamp(X.info_page or 1,1,X.info_page_count)
+    local from=(X.info_page-1)*capacity+1
+    local yy=y+top+4
+    local split=x+23+label_w
+    for i=from,math.min(#lines,from+capacity-1) do
+        local line=lines[i]
+        if line.label then
+            rect(x+20,yy,w-40,1,C.line)
+            txt(x+23,yy+pitch/2,line.label,10,C.jade,4,EN,{x+22,yy,split-6,yy+pitch},false,true)
+        end
+        txt(split,yy+pitch/2,line.text,size,C.pearl,4,EN,{split,yy,x+w-21,yy+pitch},false,true,nil,true)
+        yy=yy+pitch
     end
-    X.info_page_count=math.max(1,math.ceil(#lines/capacity));X.info_page=clamp(X.info_page or 1,1,X.info_page_count)
-    local from=(X.info_page-1)*capacity+1;local yy=y+120
-    for i=from,math.min(#lines,from+capacity-1) do local line=lines[i]
-        txt(x+24,yy,line.text,line.heading and 10 or size,line.heading and C.jade or C.pearl,7,EN,{x+20,y+115,x+w-20,y+h-63},line.heading,true,nil,true);yy=yy+pitch
+    local buttons={{'戻る','Back',back,false,'nav'}}
+    if X.info_page>1 then buttons[#buttons+1]={'前へ','Previous',function() X.info_turn(-1) end,false,'nav'} end
+    if X.info_page<X.info_page_count then buttons[#buttons+1]={'次へ','Next',function() X.info_turn(1) end,false,'primary'} end
+    if X.info_page_count>1 then
+        txt(x+w-20,y+h-48,string.format('%02d / %02d',X.info_page,X.info_page_count),10,C.mute,9,NUM)
     end
-    txt(x+w-20,y+h-58,string.format('%02d / %02d',X.info_page,X.info_page_count),10,C.mute,9,NUM)
-    soft(x+8,y+h-43,w-16,{{'前へ','Previous',function() X.info_turn(-1) end},{'次へ','Next',function() X.info_turn(1) end},{'戻る','Back',back}})
+    if cat_index and not r.read_only then
+        buttons[#buttons+1]={'設定を開く','Open setting',function()
+            back()
+            if mode~='settings' then set_mode('settings') end
+            X.settings_category(cat_index,'rows')
+            settings_row=row_index;rowpage(cat.rows);input_mode='keyboard';dirty=true
+        end,false,'primary'}
+    end
+    X.role_soft(x+12,y+h-43,math.min(w-24,#buttons*145),buttons)
 end
 
 function X.resettable(cat)

@@ -296,7 +296,8 @@ X.translations={
     ["Movies"]="映画",
     ["Music"]="音楽",
     ["Music layout"]="音楽画面",
-    ["Music mode"]="音楽モード",
+    ["Open music player automatically"]="音楽画面を自動で開く",
+    ["Open music player"]="音楽プレーヤーを開く",
     ["Music player"]="音楽プレーヤー",
     ["Music view is available for audio-only media"]="音楽画面は音声のみのメディアで利用できます",
     ["Mute"]="消音",
@@ -650,3 +651,51 @@ for e,j in pairs({
     ['Intel QuickSync']='Intel QuickSync',
     ['Software (CPU)']='ソフトウェア (CPU)'
 }) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+
+for key,value in pairs({
+    ['Playlists']='プレイリスト',
+    ['Create playlist']='プレイリストを作成',
+    ['Import playlist']='プレイリストを読み込む',
+    ['Export playlist']='プレイリストを書き出す',
+    ['Delete playlist']='プレイリストを削除',
+    ['Playlist options']='プレイリスト設定',
+    ['Save as playlist']='プレイリストとして保存',
+    ['Playlist name']='プレイリスト名',
+    ['Add to playlist']='プレイリストに追加',
+    ['Add to playlist…']='プレイリストに追加…',
+    ['Remove from playlist']='プレイリストから外す',
+    ['Move up']='上に移動',
+    ['Move down']='下に移動',
+    ['Play all']='すべて再生',
+}) do
+    X.translations[key]=value
+    X.translation_caps[key:upper()]={key,value}
+end
+
+for key,value in pairs({
+    ['Open setting']='設定を開く',
+    ['Subtitle Tools']='字幕ツール',
+    ['Secondary Subtitle Tools']='第二字幕ツール',
+    ['Playlist export paths']='プレイリスト書き出しパス',
+    ['Portable']='相対パス優先',
+    ['Absolute']='絶対パス',
+    ['No saved playlists']='保存済みプレイリストがありません',
+    ['Saved playlists']='保存済みプレイリスト',
+    ['Playlist tracks']='プレイリストの項目',
+    ['Playlist is empty']='プレイリストは空です',
+    ['Playlist exported']='プレイリストを書き出しました',
+    ['Could not save playlists']='プレイリストを保存できませんでした',
+    ['Cannot read playlist']='プレイリストを読み込めません',
+    ['Export failed']='書き出しに失敗しました',
+    ['Play order']='再生順',
+    ['Track selection']='トラックの選択',
+    ['Active track']='使用中のトラック',
+    ['Earlier']='早める',
+    ['Later']='遅らせる',
+    ['Reload selected subtitle']='選択した字幕を再読み込み',
+    ['Choose a second track for bilingual playback']='二言語再生用の第二字幕を選択',
+    ['Font, scale, position and language preferences']='フォント、サイズ、位置、言語の設定',
+}) do
+    X.translations[key]=value
+    X.translation_caps[key:upper()]={key,value}
+end

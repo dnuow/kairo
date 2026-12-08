@@ -12,6 +12,7 @@ open_media=function(kind)
         if p and p~='' then
             if sub then local loaded=mp.commandv('sub-add',p,'select');if loaded then mp.set_property('sub-visibility','yes') end
             elseif aud then mp.commandv('audio-add',p,'select')
+            elseif kind=='queue' then mp.commandv('loadfile',p,'append-play')
             else X.return_library=false;update_current();save_history();pending=nil;mp.commandv('loadfile',p,'replace') end
         end
         dirty=true
@@ -22,7 +23,7 @@ recent=function(item)
     local resume={path=item.path,pos=prefs.resume=='yes' and (tonumber(item.pos) or 0) or 0}
     if item.path:match('^https?://') then if X.online_load(item.path,false) then pending=resume end else pending=resume;mp.commandv('loadfile',item.path,'replace') end
 end
-function X.subtitle_rows(secondary)
+function X.subtitle_rows(secondary,utilities)
     local rows={};local key=secondary and 'secondary-sid' or 'sid'
     local function row(title,sub,fn,value) rows[#rows+1]={title=title,sub=sub,fn=fn,value=value or ''} end
     local tracks={}
@@ -39,26 +40,38 @@ function X.subtitle_rows(secondary)
             if secondary and tostring(id)==gp('sid') then toast('Choose a different track for secondary subtitles');return end
             if not secondary and tostring(id)==gp('secondary-sid') then setopt('secondary-sid','no') end
             if setopt(key,id) then setopt('sub-visibility','yes');if not secondary then X.return_to_playback_panel() end end;dirty=true
-        end,gp(key)==tostring(id) and 'SELECTED' or tostring(id));rows[#rows].raw_title=v.title~=nil or v['external-filename']~=nil
+        end,(gp(key)==tostring(id) or (not secondary and gp(key)=='auto' and v.selected)) and 'SELECTED' or tostring(id));rows[#rows].raw_title=true
     end
     if #tracks==0 then row('No subtitle tracks detected',idle() and 'Open media, or load an external subtitle while playing' or 'This file has no detected subtitle tracks',function() toast('Use Load external subtitle to add a track') end) end
-    row('Load external subtitle','ASS, SRT, VTT, SSA, SUB, SUP and other mpv formats',function()
-        if idle() then toast('Open media before adding a subtitle');return end;open_media('sub')
-    end,'+')
-    row('Reload selected subtitle','Reload a selected external subtitle from disk',function()
-        local selected=gp(key)
-        for _,v in ipairs(tracks) do if tostring(v.id)==selected and v.external then
-            if secondary then toast('Select it as primary before reloading');return end
-            mp.commandv('sub-reload',tostring(v.id));dirty=true;return
-        end end
-        toast('Select an external subtitle first')
-    end)
+    if not utilities then return rows end
+    rows={}
+    local delay=secondary and 'secondary-sub-delay' or 'sub-delay'
+    for _,control in ipairs({
+        {'字幕を早める','Earlier','−0.1 s',-.1},
+        {'リセット','Reset','0.00 s',0},
+        {'字幕を遅らせる','Later','+0.1 s',.1}
+    }) do
+        local delta=control[4]
+        row(control[2],control[3],function()
+            if delta==0 then mp.set_property_number(delay,0)
+            else mp.commandv('add',delay,tostring(delta)) end
+            dirty=true
+        end)
+        rows[#rows].jp=control[1]
+    end
+    local selected=gp(key)
     if not secondary then
-        row('Secondary subtitles','Choose a second track for bilingual playback',function() set_mode('secondary') end,'>')
-        row('Delay −0.1 s','Current: '..string.format('%.2f s',gn('sub-delay',0)),function() mp.commandv('add','sub-delay','-0.1');dirty=true end)
-        row('Delay +0.1 s','Current: '..string.format('%.2f s',gn('sub-delay',0)),function() mp.commandv('add','sub-delay','0.1');dirty=true end)
-        row('Reset subtitle delay','Restore synchronization to 0.00 s',function() setopt('sub-delay',0);dirty=true end)
-        row('Subtitle settings','Font, scale, position, languages and ASS styling',function() X.open_settings('Subtitles') end,'>')
+        row('Secondary subtitles','Choose a second track for bilingual playback',function() set_mode('secondary') end,'›')
+        row('Subtitle settings','Font, scale, position and language preferences',function() X.open_settings('Subtitles') end,'›')
+        for _,v in ipairs(tracks) do
+            if (tostring(v.id)==selected or (selected=='auto' and v.selected)) and v.external then
+                local id=v.id
+                row('Reload selected subtitle',v.title or X.basename(v['external-filename'] or ''),function()
+                    mp.commandv('sub-reload',tostring(id));dirty=true
+                end)
+                break
+            end
+        end
     end
     return rows
 end

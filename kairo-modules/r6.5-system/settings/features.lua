@@ -11,7 +11,6 @@ function X.feature_changed(key)
     if key=='cache_limit_mb' or key=='cache_max_days' then X.cache_prune(true) end
     if key=='panel_mode' or key=='panel_height' then X.apply_video_margins(mode) end
     if key=='visualizer' or key=='visualizer_quality' or key=='music_mode' then
-        if key=='music_mode' and prefs.music_mode=='no' then X.music_session=false end
         X.visualizer_apply();X.apply_video_margins(mode)
     end
     if key=='library_covers' then X.cover_cache={} end

@@ -1,7 +1,7 @@
 menu={
  {'library','ライブラリ','Library','Browse indexed media.',function() X.open_library() end},
  {'bookmark','ブックマーク','Bookmarks','Saved playback positions.',function() X.bookmark_open() end},
- {'playlist','再生一覧','Playlist','Browse your current queue.',function() set_mode('playlist') end},
+ {'playlist','プレイリスト','Playlists','Browse saved playlists.',function() set_mode('saved-playlists') end},
  {'browser','ファイルブラウザー','File browser','Browse drives and folders without indexing.',function() X.file_browser_open() end},
  {'online','オンラインメディア','Online media','Open streams and supported video sites.',function() X.online_open() end},
  {'music','音楽プレーヤー','Music player','Open the dedicated music interface.',function() X.music_open() end},
@@ -41,7 +41,7 @@ function home() X.idle_menu_dismissed=false;set_mode('home') end
 function close_ui()
     X.ui_stack={};notice=nil
     if mode=='home' and idle() then X.idle_menu_dismissed=true;set_mode('clean');return end
-    if not idle() and X.audio_only and (prefs.music_mode=='Auto' or X.music_session) and mode~='music' then set_mode('music');return end
+    if not idle() and X.audio_only and (prefs.music_mode=='yes' or X.music_session) and mode~='music' then set_mode('music');return end
     set_mode(idle() and 'home' or 'clean')
 end
 

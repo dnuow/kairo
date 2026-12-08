@@ -34,9 +34,32 @@ function surface_store(key,first)
     surface_next=surface_next%surface_slots+1
     for _=1,surface_slots do if surface_bytes<=surface_limit then break end;surface_evict(surface_next);surface_next=surface_next%surface_slots+1 end
 end
+local positioned_templates={}
+local positioned_bytes=0
+local positioned_budget=128*1024
 function X.surface_emit(template,px,py)
     if not template or template=='' then return end
-    add((template:gsub('\\pos%(0,0%)','\\pos('..px..','..py..')')))
+    local position=px..','..py
+    local variants=positioned_templates[template]
+    local payload=variants and variants[position]
+    if not payload then
+        payload=template:gsub('\\pos%(0,0%)','\\pos('..position..')')
+        local size=#payload+#position+64+(variants and 0 or #template)
+        if size<=positioned_budget then
+            if positioned_bytes+size>positioned_budget then
+                positioned_templates={}
+                positioned_bytes=0
+                variants=nil
+                size=#payload+#position+64+#template
+            end
+            if size<=positioned_budget then
+                if not variants then variants={};positioned_templates[template]=variants end
+                variants[position]=payload
+                positioned_bytes=positioned_bytes+size
+            end
+        end
+    end
+    add(payload)
 end
 function X.surface_store_template(key,first,px,py)
     local last=#layers
@@ -51,6 +74,7 @@ function X.surface_store_template(key,first,px,py)
     for _=1,surface_slots do if surface_bytes<=surface_limit then break end;surface_evict(surface_next);surface_next=surface_next%surface_slots+1 end
 end
 function X.clear_surface_cache()
+    positioned_templates={};positioned_bytes=0
     surface_cache={};surface_order={};surface_next=1;surface_count=0;surface_bytes=0
 end
 function X.surface_cache_stats()

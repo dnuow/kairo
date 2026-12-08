@@ -84,12 +84,12 @@ function X.draw_profiles()
         local is_active=prefs.av_profile==insp.name
         grad(rx+1,ry+1,right_w-2,42,mix(C.chrome,C.panel,.45),C.deep)
         rect(rx+1,ry+43,right_w-2,1,C.line)
-        txt(rx+12,ry+8,label('プロファイル詳細','PIPELINE INSPECTOR'),9,C.jade,7,NUM)
+        txt(rx+12,ry+8,label('プロファイル詳細','PIPELINE INSPECTOR'),9,C.jade,7,EN)
         txt(rx+12,ry+22,insp.name,14,C.pearl,7,EN,{rx+10,ry+20,rx+right_w-74,ry+42},true,true)
         if is_active then
-            txt(rx+right_w-12,ry+24,X.ui_text('ACTIVE'),9,C.jade,9,NUM)
+            txt(rx+right_w-12,ry+24,X.ui_text('ACTIVE'),9,C.jade,9,EN)
         elseif X.ab_saved then
-            txt(rx+right_w-12,ry+24,X.ui_text('A/B OFF'),9,C.amber,9,NUM)
+            txt(rx+right_w-12,ry+24,X.ui_text('A/B OFF'),9,C.amber,9,EN)
         end
 
         local desc_t=X.ui_text(insp.description or '')
@@ -120,7 +120,7 @@ function X.draw_profiles()
         rect(rx+12,sy,right_w-24,1,C.line)
         sy=sy+10
         local chain=insp.pipeline and X.shader_models and X.shader_models[insp.pipeline] or nil
-        txt(rx+12,sy,label('シェーダー構成','SHADER CHAIN')..(chain and (' ('..#chain..')') or ''),9,C.jade,7,NUM)
+        txt(rx+12,sy,label('シェーダー構成','SHADER CHAIN')..(chain and (' ('..#chain..')') or ''),9,C.jade,7,EN)
         sy=sy+18
         if not chain or #chain==0 then
             txt(rx+12,sy,label('なし（mpv 標準描画）','None (native mpv renderer)'),10,C.mute,7,EN)

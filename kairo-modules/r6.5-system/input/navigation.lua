@@ -11,10 +11,11 @@ end
 set_mode=function(m,restoring)
     if X.quitting then return end
     if (m~='setting-search' or X.inline_setting) and X.settings_search_finish then X.settings_search_finish() end
-    if m=='panel' and not idle() and X.audio_only and (prefs.music_mode=='Auto' or X.music_session) then m='music' end
+    if m=='panel' and not idle() and X.audio_only and (prefs.music_mode=='yes' or X.music_session) then m='music' end
     if m==mode and X.mode_initialized and not restoring then dirty=true;return end
     X.mode_initialized=true
     if m~=mode then
+        if X.release_playlist_rows then X.release_playlist_rows() end
         X.exit_scene=nil
         local scene=X.last_scene;local ms=X.motion_ms()
         if m=='clean' and ms>0 and scene and scene.mode==mode and not X.resize_until and not perf_report then
@@ -83,6 +84,10 @@ activate=function()
     elseif mode=='library' and X.browser.focus=='nav' then X.nav_to(X.browser.nav)
     elseif mode=='online-input' then X.url_focus()
     elseif mode=='guide-detail' then X.guide_turn(1)
+    elseif (mode=='history' and X.history_remove_mode) or (mode=='playlist' and X.playlist_remove_mode) then
+        for _,target in ipairs(hits) do
+            if target.id=='del'..sel then target.fn();break end
+        end
     elseif list_names[mode] then local r=get_list()[sel];if r then r.fn() end
     elseif mode=='confirm' then if sel==2 then clear_history() else back() end
     elseif mode=='update-confirm' then if sel==3 then X.update_install() elseif sel==2 and X.open_release_page then X.open_release_page() else back() end
@@ -147,6 +152,11 @@ function move(dir)
         else local data=X.library_rows();sel=clamp(sel+(dir=='up' and -1 or 1),1,math.max(1,#data));X.scroll_selection(math.max(1,#get_list()),X.list_capacity(),X.list_step()) end
     elseif mode=='confirm' then sel=3-sel
     elseif mode=='update-confirm' then sel=clamp((sel or 3)+(dir=='left' and -1 or dir=='right' and 1 or 0),1,3)
+    elseif mode=='saved-options' then
+        if dir=='left' and sel%2==0 then sel=sel-1
+        elseif dir=='right' and sel%2==1 then sel=sel+1
+        elseif dir=='up' and sel>2 then sel=sel-2
+        elseif dir=='down' and sel<=2 then sel=sel+2 end
     elseif list_names[mode] then local a=get_list();local count=X.list_capacity();local d=({left=-count,right=count,up=-1,down=1})[dir];sel=clamp(sel+d,1,math.max(1,#a));X.scroll_selection(math.max(1,#get_list()),X.list_capacity(),X.list_step())
     elseif mode=='music' and X.music_queue_focus and (dir=='up' or dir=='down') then X.music_queue_key(dir=='up' and -1 or 1)
     elseif mode=='clean' or mode=='panel' or mode=='music' then if dir=='left' or dir=='right' then mp.commandv('seek',tostring((dir=='left' and -1 or 1)*(tonumber(prefs.seek) or 5))) else mp.commandv('add','volume',tostring((dir=='down' and -1 or 1)*(tonumber(prefs.volume_step) or 2))) end end

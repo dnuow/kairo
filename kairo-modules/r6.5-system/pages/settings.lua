@@ -298,8 +298,7 @@ function X.dropdown_open(r,x,y,w,h)
     for _,v in ipairs(r.values or {}) do
         local val=v
         local is_cur=tostring(val)==cur
-        local raw_lbl=r.k=='hwdec' and X.hwdec_label(val) or tostring(val)
-        local lbl=(r.font or r.k=='color_theme' or r.k=='language') and raw_lbl or X.ui_text(raw_lbl)
+        local lbl=X.setting_value_label(r,val)
         items[#items+1]={label=lbl,value=val,selected=is_cur,palette=r.k=='color_theme' and val or nil,fn=function() X.dropdown=nil;X.setting_choose(r,val) end}
         if is_cur then cur_idx=#items end
     end

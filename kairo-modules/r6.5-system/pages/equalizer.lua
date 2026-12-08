@@ -9,7 +9,7 @@ end
 function X.draw_equalizer()
     local w,h=math.min(900,W-24),math.min(472,H-24);local x,y=frame(w,h,'イコライザー','TEN-BAND EQUALIZER')
     local enabled=prefs.eq_enabled=='yes'
-    txt(x+20,y+58,enabled and 'ON' or 'BYPASS',14,enabled and C.jade or C.mute,7,NUM)
+    txt(x+20,y+58,enabled and 'ON' or 'BYPASS',14,enabled and C.jade or C.mute,7,EN)
     txt(x+w-20,y+58,X.ui_text(prefs.eq_preset or 'Custom')..'  /  '..X.language_text('ヘッドルーム','Headroom')..' '..X.ui_text(prefs.eq_headroom=='yes' and 'Auto' or 'Manual'),12,C.mute,9,EN)
     local top,bottom=y+110,y+h-138
     local mid=(top+bottom)/2

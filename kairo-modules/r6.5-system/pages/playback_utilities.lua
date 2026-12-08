@@ -32,16 +32,57 @@ function X.media_info_rows()
     return r
 end
 function X.draw_media_info()
-    local data=X.media_info_rows();local w,h=math.min(780,W-24),math.min(454,H-24);local x,y=frame(w,h,'メディア情報','MEDIA INFORMATION');local top=68;local rh=(h-top-61)/6
-    sel=clamp(sel,1,math.max(1,#data));offset=clamp(offset,0,math.max(0,#data-6));X.list_geometry={x=x+9,y=y+top,w=w-18,h=h-top-61}
-    txt(x+16,y+50,(data[offset+1] and data[offset+1].section or '')..'   /   '..label('ライブ情報','Live properties'),11,C.jade,7,EN,nil,false,true)
-    for j=1,6 do local i=offset+j;local v=data[i];if v then local by=y+top+(j-1)*rh;local a=tween('info-row'..i,focused('info-row'..i,sel==i) and 1 or 0);rect(x+10,by,w-20,rh-2,mix(C.panel,C.chrome,a*.4));rect(x+10,by+rh-2,w-20,1,C.line);if a>.05 then rect(x+10,by,2,rh-2,C.jade) end
-        txt(x+18,by+4,label(v.j,v.title),12,C.pearl,7,EN,{x+15,by,x+w-120,by+21},false,true);txt(x+w-18,by+5,v.section,9,C.mute,9,EN,{x+w-110,by,x+w-12,by+21},false,true)
-        txt(x+18,by+24,v.sub,13,C.pearl,7,'KAIRO_MEDIA_EN',{x+15,by+22,x+w-14,by+rh-2},false,true);hit('info-row'..i,x+10,by,w-20,rh-2,function() sel=i;dirty=true end,i)
-    end end
-    X.scrollbar('scroll-list',x+w-7,y+top,h-top-65,#data,6,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.min(#data,offset+6)) end)
-    txt(x+16,y+h-56,string.format('%02d / %02d',sel,#data)..'   /   '..label('読み取り専用','Read-only'),10,C.mute,7,NUM,nil,false,true)
-    soft(x+8,y+h-43,w-16,{{'戻る','Back',back},{'閉じる','Close',close_ui}})
+    local data=X.media_info_rows()
+    local count=X.list_capacity()
+    local w,h=math.min(1060,W-24),math.min(126+math.min(count,#data)*24,H-24)
+    local x,y=frame(w,h,'メディア情報','MEDIA INFORMATION')
+    local top=76
+    local visible=math.max(1,math.min(count,#data))
+    local rh=(h-top-50)/visible
+    local capacity=count
+    local first={}
+    local buttons={{'戻る','Back',back,false,'nav'}}
+    local sections={{'ファイル','File'},{'映像','Video'},{'音声','Audio'},{'描画','Rendering'},{'処理','Processing'},{'トラック','Tracks'}}
+    for i,row in ipairs(data) do first[row.section]=first[row.section] or i end
+    for _,section in ipairs(sections) do
+        local index=first[label(section[1],section[2])]
+        if index and not idle() then
+            buttons[#buttons+1]={section[1],section[2],function()
+                sel=index;offset=math.min(index-1,math.max(0,#data-capacity));dirty=true
+            end,false,'nav'}
+        end
+    end
+    sel=clamp(sel,1,math.max(1,#data))
+    offset=clamp(offset,0,math.max(0,#data-capacity))
+    if input_mode=='keyboard' then X.scroll_selection(#data,capacity) end
+    X.list_geometry={x=x+10,y=y+top,w=w-20,h=h-top-50}
+    local cw=w-32
+    local previous
+    for j=1,capacity do
+        local i=offset+j
+        local row=data[i]
+        if row then
+            local bx=x+12
+            local by=y+top+(j-1)*rh
+            local center=by+rh/2
+            local split=bx+cw*.34
+            local active=focused('info-row'..i,sel==i)
+            if j==1 then
+                txt(bx+5,y+62,row.section,11,C.jade,4,EN)
+                rect(bx,y+73,cw,1,C.line)
+            end
+            rect(bx,by,cw,rh-1,active and mix(C.deep,C.chrome,.55) or mix(C.deep,C.panel,j%2*.25))
+            if row.section~=previous then rect(bx,by,cw,1,C.line) end
+            previous=row.section
+            txt(bx+5,center,label(row.j,row.title),11,C.mute,4,EN,{bx+4,by,split-5,by+rh},false,true)
+            txt(split,center,row.sub,12,C.pearl,4,'KAIRO_MEDIA_EN',{split,by,bx+cw-5,by+rh},false,true)
+            hit('info-row'..i,bx,by,cw,rh,function() sel=i;dirty=true end,i)
+        end
+    end
+    X.scrollbar('scroll-list',x+w-10,y+top,h-top-50,#data,capacity,offset,function(v)
+        offset=v;sel=clamp(sel,offset+1,math.min(#data,offset+capacity))
+    end)
+    X.role_soft(x+10,y+h-42,math.min(w-20,#buttons*145),buttons)
 end
 -- Event-based OSD, independent of the playback dock. Do not announce initial observer values.
 X.osd_seen={};X.osd_event=nil

@@ -124,7 +124,7 @@ draw_panel=function()
     rect(0,header_h-1,W,1,C.edge,X.alpha(opacity))
     local bw=math.min(78,math.max(52,math.floor((W-110)/4)));local bx=W-8-4*bw-18
     txt(14,header_h/2,gp('media-title','KAIRO'),15,C.pearl,4,'KAIRO_MEDIA',{12,0,bx-8,header_h},false,true,opacity<60 and C.black or nil)
-    header_button('panel-playlist',bx,4,bw,header_h-8,'再生一覧','Playlist',function() set_mode('playlist') end)
+    header_button('panel-playlist',bx,4,bw,header_h-8,'キュー','Queue',function() set_mode('playlist') end)
     header_button('panel-bookmarks',bx+bw+6,4,bw,header_h-8,'しおり','Bookmarks',X.bookmark_open)
     header_button('panel-settings',bx+2*(bw+6),4,bw,header_h-8,'設定','Settings',function() set_mode('settings') end)
     header_button('panel-top-menu',bx+3*(bw+6),4,bw,header_h-8,'メニュー','Menu',home)
@@ -135,7 +135,7 @@ draw_panel=function()
         X.playback_surface(9,y+8,lw,lh,a,b,ta);rect(9,y+8,lw,1,C.pearl,X.alpha(ta))
         if ta<65 then fg=C.pearl end
         local outline=ta<65 and C.black or nil
-        txt(17,y+12,paused and 'PAUSE' or 'PLAY',10,fg,7,NUM,nil,false,false,outline)
+        txt(17,y+12,paused and 'PAUSE' or 'PLAY',10,fg,7,EN,nil,false,false,outline)
         X.timer_text(9+lw/2,y+8+lh*.49,clock(X.drag and X.seek_preview or pos),25,fg,5,{9,y+8,9+lw,y+8+lh},outline,lw-12)
         X.timer_text(9+lw-7,y+8+lh-5,'/ '..clock(duration),10,fg,3,nil,outline)
     else panel_part(0,y,W,h) end

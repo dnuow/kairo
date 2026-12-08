@@ -59,6 +59,15 @@ function X.open_library()
     local saved_view=X.browser.saved
     set_mode('library')
     X.browser.saved=saved_view
+    if X.library.tag_repair_pending and not X.scan_busy and not X.tag_repair_attempted and prefs.library_read_tags~='no' then
+        X.tag_repair_attempted=true
+        X.scan_busy=true
+        if not X.scan_tags(X.library.files,#X.library.files,'Music tags restored') then
+            X.scan_busy=false
+            X.library.tag_repair_pending=nil
+            X.save_library()
+        end
+    end
     if not X.browser.initialized then
         X.browser.initialized=true
         local desired=2;for i,v in ipairs(X.nav) do if v[1]==prefs.library_view then desired=i end end

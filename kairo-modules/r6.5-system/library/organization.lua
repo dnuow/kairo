@@ -17,6 +17,9 @@ function X.context_rows(popup_mode)
     local r=X.context;if not r then return {} end
     local rows={}
     local function action(title,sub,fn,value) rows[#rows+1]={title=title,sub=sub,fn=fn,value=value or ''} end
+    if r.path or r.members then
+        action('Add to playlist…','',function() X.pick_playlist(r.members or {r.path}) end)
+    end
     if r.path then
         action('Play',r.path,function() X.play(r.path) end)
         action('Add to queue','Append without replacing the current playlist',function() mp.commandv('loadfile',r.path,'append');toast('Added to queue') end)

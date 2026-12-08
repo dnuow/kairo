@@ -132,7 +132,7 @@ function X.visualizer_restore()
     end
 end
 function X.visualizer_apply()
-    if not X.audio_only or prefs.music_mode=='no' or prefs.music_mode=='Manual' and mode~='music' or prefs.visualizer=='Off' then X.visualizer_restore();dirty=true;return end
+    if not X.audio_only or prefs.music_mode=='no' and not X.music_session and mode~='music' or prefs.visualizer=='Off' then X.visualizer_restore();dirty=true;return end
     local aid=gn('aid')
     if not aid then for _,t in ipairs(mp.get_property_native('track-list') or {}) do if t.type=='audio' then aid=t.id;break end end end
     if not aid then return end

@@ -30,12 +30,14 @@ function X.scan_tags(files,cap,summary)
     X.scan_stage='tags';X.scan_tag_done=0;X.scan_tag_total=#paths;X.invalidate()
     local batch_size=250
     local batch_idx=0
+    local failed=false
     local cursor=1
     local function run_batch()
         if cursor>#paths then
             X.cover_cache={};X.thumb_paths={}
+            if not failed then X.library.tag_repair_pending=nil end
             local saved_ok=X.save_library()
-            X.scan_finish(saved_ok and summary or 'Files indexed; index could not be saved',not saved_ok and 'Library index could not be saved' or nil)
+            X.scan_finish(not saved_ok and 'Library index could not be saved' or failed and 'Some music tags could not be read' or summary,failed and 'Music tag scan incomplete' or nil)
             return
         end
         local stop_i=math.min(#paths,cursor+batch_size-1)
@@ -103,10 +105,11 @@ ConvertTo-Json -InputObject @{media=$tags} -Depth 6 -Compress
                     end
                 end
             else
+                failed=true
                 mp.msg.warn('KAIRO music tag batch failed: '..tostring(err or 'invalid response'))
             end
             X.scan_tag_done=stop_i
-            if batch_idx%4==0 then X.save_library();X.bump_index() end
+            if batch_idx%4==0 then X.save_library() end
             X.invalidate()
             mp.add_timeout(.01,run_batch)
         end)

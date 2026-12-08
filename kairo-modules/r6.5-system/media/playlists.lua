@@ -1,0 +1,181 @@
+local is_windows=package.config:sub(1,1)=='\\'
+local file=path('~~/kairo-playlists.json')
+local playlists=read(file)
+local selected,track,pending
+local filter='M3U playlists|*.m3u8;*.m3u'
+local function save(change)
+    local next_lists={}
+    for i,list in ipairs(playlists) do next_lists[i]=list end
+    change(next_lists)
+    if not write(file,next_lists) then toast('Could not save playlists');return false end
+    playlists=next_lists;dirty=true
+    return true
+end
+local function update(name,items)
+    return save(function(lists) lists[selected]={name=name,items=items} end)
+end
+local function copy(items)
+    local result={}
+    for i,v in ipairs(items) do result[i]=v end
+    return result
+end
+local function create(items,suggestion)
+    X.text_input('Playlist name',suggestion or '',function(name)
+        name=name:match('^%s*(.-)%s*$')
+        if name=='' then return end
+        if save(function(lists) lists[#lists+1]={name=name,items=items} end) then
+            selected=#playlists;set_mode('saved-tracks');sel=1;offset=0
+        end
+    end)
+end
+local function queue_items()
+    local items={}
+    for _,v in ipairs(mp.get_property_native('playlist') or {}) do
+        if v.filename then items[#items+1]={path=absolute(v.filename),title=v.title or X.basename(v.filename)} end
+    end
+    return items
+end
+function X.save_queue_as_playlist()
+    local items=queue_items()
+    if #items==0 then toast('Queue is empty');return end
+    create(items)
+end
+function X.pick_playlist(paths)
+    pending={}
+    for _,p in ipairs(paths) do pending[#pending+1]={path=absolute(p),title=X.basename(p)} end
+    if #pending>0 then set_mode('playlist-picker') end
+end
+local function load_tracks(items,replace)
+    if #items==0 then toast('Playlist is empty');return end
+    for i,v in ipairs(items) do
+        if not mp.commandv('loadfile',v.path,i==1 and replace and 'replace' or 'append') then toast('Could not load '..v.title);return end
+    end
+    toast(replace and 'Playing playlist' or 'Added to queue')
+end
+local function export_path(media, destination)
+    local folder = X.dirname(destination):gsub('/+$','') .. '/'
+    local normalized = media:gsub('\\','/')
+    local prefix = normalized:sub(1,#folder)
+    if (is_windows and prefix:lower()==folder:lower()) or prefix==folder then
+        return './' .. normalized:sub(#folder+1)
+    end
+    return media
+end
+
+local function export_list(list)
+    X.file_dialog('Export playlist','M3U8 playlist|*.m3u8',true,function(dest)
+        if not dest then return end
+        if not dest:lower():match('%.m3u8?$') then dest=dest..'.m3u8' end
+        local lines={'#EXTM3U'}
+        for _,v in ipairs(list.items) do
+            if v.path:find('[\r\n]') then toast('Path contains a line break');return end
+            lines[#lines+1]='#EXTINF:-1,'..v.title:gsub('[\r\n]',' ')
+            lines[#lines+1]=prefs.playlist_export_paths=='Absolute' and v.path or export_path(v.path,dest)
+        end
+        toast(write(dest,nil,table.concat(lines,'\n')..'\n') and 'Playlist exported' or 'Export failed')
+    end)
+end
+local function import_list()
+    X.file_dialog('Import playlist',filter,false,function(src)
+        if not src then return end
+        local f=io.open(src,'rb')
+        if not f then toast('Cannot read playlist');return end
+        local items,title={},nil
+        for line in f:lines() do
+            line=line:gsub('^\239\187\191',''):gsub('\r$','')
+            if line:match('^#EXT%-X%-') then f:close();toast('Open HLS streams with Online Media');return end
+            if line:match('^#EXTINF:') then title=line:match('^[^,]*,(.*)')
+            elseif line~='' and line:sub(1,1)~='#' then
+                if not line:match('^%a[%w+.-]*:') and not line:match('^[/\\]') then line=utils.join_path(X.dirname(src),line) end
+                items[#items+1]={path=line,title=title or X.basename(line)};title=nil
+            end
+        end
+        f:close();create(items,X.title(src))
+    end)
+end
+function X.playlist_heading()
+    if mode=='saved-playlists' or mode=='playlist-picker' then
+        return X.language_text('保存済みプレイリスト','Saved playlists'),#playlists
+    end
+    local list=playlists[selected]
+    return list and list.name or '',list and #list.items or 0
+end
+local function build_rows()
+    local rows={}
+    local function add(title,sub,fn,kind) rows[#rows+1]={title=title,sub=sub or '',fn=fn,kind=kind} end
+    if mode=='saved-playlists' or mode=='playlist-picker' then
+        local picking=mode=='playlist-picker'
+        add('Create playlist','',function() create(picking and copy(pending or {}) or {}) end)
+        if not picking then
+            add('Import playlist','M3U / M3U8',import_list)
+            add('Queue','',function() set_mode('playlist') end)
+        end
+        for i,list in ipairs(playlists) do
+            add(list.name,tostring(#list.items),function()
+                selected=i
+                if picking then
+                    local items=copy(list.items)
+                    for _,v in ipairs(pending or {}) do items[#items+1]=v end
+                    if update(list.name,items) then back();toast('Added to playlist') end
+                else set_mode('saved-tracks') end
+            end,'collection')
+        end
+    else
+        local list=playlists[selected];if not list then return rows end
+        if mode=='saved-tracks' then
+            add('Play all',list.name,function() load_tracks(list.items,true) end)
+            add('Add to queue',list.name,function() load_tracks(list.items,false) end)
+            add('Playlist options',list.name,function() set_mode('saved-options') end)
+            for i,v in ipairs(list.items) do add(v.title,v.path,function() track=i;set_mode('saved-track-actions') end,'track') end
+        elseif mode=='saved-options' then
+            add('Add file','',function()
+                X.file_dialog('Add file','Media files|*.*',false,function(p)
+                    if p then local items=copy(list.items);items[#items+1]={path=p,title=X.basename(p)};update(list.name,items) end
+                end)
+            end)
+            add('Rename',list.name,function() X.text_input('Playlist name',list.name,function(n)
+                n=n:match('^%s*(.-)%s*$');if n~='' then update(n,list.items) end
+            end) end)
+            add('Export playlist','M3U8',function() export_list(list) end)
+            add('Delete playlist',list.name,function() set_mode('saved-delete') end)
+        elseif mode=='saved-delete' then
+            add('Cancel','',back)
+            add('Delete playlist',list.name,function()
+                if save(function(lists) table.remove(lists,selected) end) then
+                    back();back();back()
+                end
+            end)
+        elseif track and list.items[track] then
+            local v=list.items[track]
+            add('Play',v.title,function() load_tracks({v},true) end)
+            add('Add to queue',v.title,function() load_tracks({v},false) end)
+            local function move(to)
+                local items=copy(list.items);table.remove(items,track);table.insert(items,to,v)
+                if update(list.name,items) then back();sel=to+3 end
+            end
+            if track>1 then add('Move up',v.title,function() move(track-1) end) end
+            if track<#list.items then add('Move down',v.title,function() move(track+1) end) end
+            add('Remove from playlist',v.title,function()
+                local items=copy(list.items);table.remove(items,track)
+                if update(list.name,items) then back() end
+            end)
+        end
+    end
+    return rows
+end
+
+local row_cache
+function X.release_playlist_rows()
+    row_cache=nil
+end
+
+function X.saved_playlist_rows()
+    if mode=='saved-options' or mode=='saved-track-actions' or mode=='saved-delete' then
+        return build_rows()
+    end
+    if not row_cache or row_cache.mode~=mode or row_cache.playlists~=playlists
+        or row_cache.selected~=selected or row_cache.pending~=pending then
+        row_cache={mode=mode,playlists=playlists,selected=selected,pending=pending,rows=build_rows()}
+    end
+    return row_cache.rows
+end

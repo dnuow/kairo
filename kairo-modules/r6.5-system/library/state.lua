@@ -2,8 +2,14 @@ X={library=read(path('~~/kairo-library.json')),query='',group=nil,thumbs={},show
 X.clean_appearance_preferences=clean_appearance_preferences
 if type(X.library.roots)~='table' then X.library.roots={} end
 if type(X.library.files)~='table' then X.library.files={} end
-if type(X.library.favorites)~='table' then X.library.favorites={} end
-if type(X.library.progress)~='table' then X.library.progress={} end
+local map_meta=getmetatable(utils.parse_json('{}'))
+if #X.library.files>0 and type(X.library.media)=='table' and next(X.library.media)==nil and getmetatable(X.library.media)==getmetatable(utils.parse_json('[]')) then
+    X.library.tag_repair_pending=true
+end
+for _,key in ipairs({'favorites','progress','media','added','artwork','overrides','favorite_paths','favorite_metadata'}) do
+    local values=X.library[key]
+    X.library[key]=setmetatable(type(values)=='table' and values or {},map_meta)
+end
 X.nav={{'All media','all'},{'Series','series'},{'Folders','folders'},{'Favorites','favorites'},{'Continue watching','progress'},{'Search','search'},{'Manage library','manage'}}
 X.browser={view='series',stack={},focus='content',nav=2}
 X.progress_dirty=false

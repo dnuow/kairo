@@ -64,6 +64,10 @@ function X.key_face(x,y,w,h,amount,opacity)
     if opacity and opacity<80 and q<.65 then return C.pearl,C.pearl end
     return fg,sub
 end
+function X.draw_remove_button(x,y,w,hot)
+    local fg=X.key_face(x,y,w,20,hot and .8 or .12)
+    txt(x+w/2,y+10,X.language_text('削除','Del'),11,fg,5,EN,nil,false,true)
+end
 function button(id,x,y,w,h,j,e,fn,focus,index,depth,opacity)
     local a=tween(id,focused(id,focus) and 1 or 0)
     local press=X.settings_search_edit and 0 or X.press_feedback(id)
