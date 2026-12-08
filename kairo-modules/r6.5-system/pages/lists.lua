@@ -200,7 +200,8 @@ function X.draw_browser()
     if #b.stack>0 then txt(rx+crumb_w-10,y+64,'‹ '..X.language_text('上へ','Back'),10,C.jade,6,EN) end
     hit('crumb',rx,y+51,crumb_w,26,function() if #b.stack>0 then X.browser_back() end end)
     if show_lib_search then
-        X.draw_inline_search_bar('lib-search',rx+rw-sw,y+51,sw,26,'',X.language_text('ライブラリを検索…','Search library…'),false)
+        local ph=sw<190 and X.language_text('検索…','Search…') or X.language_text('ライブラリを検索…','Search library…')
+        X.draw_inline_search_bar('lib-search',rx+rw-sw,y+51,sw,26,'',ph,false)
     end
 
     if b.view=='manage' or b.view=='remove' or b.view=='root' then
@@ -324,8 +325,8 @@ function X.draw_browser()
         if X.scan_stage=='files' then heading,detail='Discovering media files','Files are being discovered. Please wait.'
         elseif X.scan_stage=='tags' then heading,detail='No media matches the current view','Media will appear before music tag reading finishes.'
         elseif X.scan_problem then heading,detail=X.scan_problem,'Check the library roots and rescan.' end
-        txt(rx+rw/2,y+h*.44,heading,18,C.mute,5,EN)
-        txt(rx+rw/2,y+h*.44+28,detail,12,C.mute,5,EN)
+        txt(rx+rw/2,y+h*.44,X.ui_text(heading),17,C.mute,5,EN,{rx+12,y+h*.44-16,rx+rw-12,y+h*.44+16},false,true)
+        txt(rx+rw/2,y+h*.44+28,X.ui_text(detail),12,C.mute,5,EN,{rx+12,y+h*.44+14,rx+rw-12,y+h*.44+44},false,true)
     end
     local show_actions=b.view~='manage' and b.view~='remove' and b.view~='root' and #data>0
     txt(rx+2,y+h-68,list_position(#data,count)..(show_actions and ('   ·   '..X.language_text('⋯: メニュー','⋯: actions')) or ''),10,C.mute,7,EN,{rx,y+h-72,rx+rw,y+h-48})

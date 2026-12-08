@@ -32,31 +32,30 @@ end
 function draw_perf_report()
     local r=perf_report
     if not r then return end
-    -- Last events in the same ASS overlay, above the menu.
-    hits={}
+    hits={};X.icons={};X.thumbs={}
     local w,h=math.min(W-24,620),math.min(H-24,340)
     local x,y=(W-w)/2,(H-h)/2
     rect(0,0,W,H,C.black,'50',true)
     rect(x-1,y-1,w+2,h+2,C.edge)
     rect(x,y,w,h,C.panel)
     grad(x,y,w,42,C.chrome,C.deep)
-    txt(x+14,y+6,'性能診断 / UI DIAGNOSTIC',17,C.pearl,7,JP)
+    txt(x+14,y+6,X.language_text('性能診断 / UI 診断','UI DIAGNOSTIC'),17,C.pearl,7,JP)
     txt(x+w-14,y+13,string.format('%.1f s',r.elapsed),13,C.mute,9,NUM)
     local data={
-        {'Overlay updates',tostring(r.updates)},
-        {'Render calls',tostring(r.calls)},
-        {'Build + submit mean',r.mean},
-        {'Build + submit P95',r.p95},
-        {'Active update interval P95',r.interval},
-        {'Active intervals sampled',tostring(r.samples)}
+        {X.ui_text('Overlay updates'),tostring(r.updates)},
+        {X.ui_text('Render calls'),tostring(r.calls)},
+        {X.ui_text('Build + submit mean'),r.mean},
+        {X.ui_text('Build + submit P95'),r.p95},
+        {X.ui_text('Active update interval P95'),r.interval},
+        {X.ui_text('Active intervals sampled'),tostring(r.samples)}
     }
     for i,v in ipairs(data) do
         local ry=y+49+(i-1)*31
         rect(x+12,ry,w-24,28,C.deep)
-        txt(x+22,ry+6,v[1],14,C.pearl,7,EN)
+        txt(x+22,ry+6,v[1],14,C.pearl,7,EN,{x+20,ry,x+w-140,ry+28},false,true)
         txt(x+w-22,ry+6,v[2],14,C.lcd,9,NUM)
     end
-    txt(x+14,y+h-89,'Not measured: presented FPS / GPU render time',12,C.mute,7,EN)
-    txt(x+14,y+h-70,'F9 / Esc: Close',11,C.mute,7,EN)
+    txt(x+14,y+h-89,X.ui_text('Not measured: presented FPS / GPU render time'),12,C.mute,7,EN,{x+12,y+h-92,x+w-14,y+h-70},false,true)
+    txt(x+14,y+h-70,X.ui_text('F9 / Esc: Close'),11,C.mute,7,EN)
     button('perf-close',x+12,y+h-43,w-24,34,'閉じる','Close',function() perf_report=nil;dirty=true end,false)
 end

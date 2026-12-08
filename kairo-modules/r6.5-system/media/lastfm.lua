@@ -1,4 +1,34 @@
-local bit=require('bit')
+local ok_bit,bit=pcall(require,'bit')
+if not ok_bit or type(bit)~='table' then
+    local ok_b32,b32=pcall(require,'bit32')
+    if ok_b32 and type(b32)=='table' then
+        bit={
+            band=b32.band,bor=b32.bor,bxor=b32.bxor,bnot=b32.bnot,
+            rol=b32.lrotate,
+            tobit=function(n) n=n%4294967296;return n>=2147483648 and n-4294967296 or n end,
+        }
+    else
+        local function u32(n) return n%4294967296 end
+        local function bitop(a,b,fn)
+            local r,p=0,1
+            a,b=u32(a),u32(b)
+            for _=1,32 do
+                local da,db=a%2,b%2
+                if fn(da,db) then r=r+p end
+                a=(a-da)/2;b=(b-db)/2;p=p*2
+            end
+            return r
+        end
+        bit={
+            band=function(a,b) return bitop(a,b,function(x,y) return x==1 and y==1 end) end,
+            bor=function(a,b) return bitop(a,b,function(x,y) return x==1 or y==1 end) end,
+            bxor=function(a,b) return bitop(a,b,function(x,y) return x~=y end) end,
+            bnot=function(a) return 4294967295-u32(a) end,
+            rol=function(a,n) a=u32(a);n=n%32;local hi=math.floor(a*(2^n));return (hi%4294967296)+math.floor(hi/4294967296) end,
+            tobit=function(n) n=u32(n);return n>=2147483648 and n-4294967296 or n end,
+        }
+    end
+end
 local API_KEY='ff0bff28803dac21d09fe1fca416c098'
 local API_SECRET='8b158eb397d274ea6ec6b1598772b21b'
 local API_URL='https://ws.audioscrobbler.com/2.0/'
@@ -40,7 +70,7 @@ local function md5(msg)
             elseif i<32 then
                 f=bor(band(d,b),band(bnot(d),c));g=(5*i+1)%16
             elseif i<48 then
-                f=bxor(b,c,d);g=(3*i+5)%16
+                f=bxor(bxor(b,c),d);g=(3*i+5)%16
             else
                 f=bxor(c,bor(b,bnot(d)));g=(7*i)%16
             end

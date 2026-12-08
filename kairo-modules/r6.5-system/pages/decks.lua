@@ -250,7 +250,7 @@ function X.draw_playlist_deck()
     bevel(x+12,y+heading_y,w-24,h-63-heading_y,mix(C.panel,C.deep,.28),C.deep,1)
     X.deck_heading(x+12,y+heading_y,w-24,'再生順','PLAY ORDER',tostring(#data))
     if show_s and #pl>0 then X.draw_inline_search_bar('list-search',x+12,y+140,w-24,28,'',X.language_text('絞り込み検索…','Type to filter…'),false) end
-    local count=7;local rh=(h-66-top)/count
+    local count=math.max(1,math.min(7,math.floor((h-66-top)/44)));local rh=(h-66-top)/count
     sel=clamp(sel,1,math.max(1,#data));offset=clamp(offset,0,math.max(0,#data-count))
     if input_mode=='keyboard' then X.scroll_selection(#data,count) end
     X.list_geometry={x=x+12,y=y+top,w=w-24,h=h-66-top}
@@ -276,7 +276,7 @@ function X.draw_playlist_deck()
             X.thumb(v.thumb,tx,by+math.floor((ch-th)/2),tw,th,is_sq and 'music-cover' or nil)
             tx=tx+tw+10
         end
-        X.row_text(tx,by,v,is_cur and C.pearl or fg,subfg,x+w-(X.playlist_remove_mode and 80 or 110),by+ch,true)
+        X.row_text(tx,by,v,fg,subfg,x+w-(X.playlist_remove_mode and 80 or 110),by+ch,true)
         if X.playlist_remove_mode and v.playlist_index~=nil then
             local rx_del=x+w-54;local ry_del=by+math.floor((ch-20)/2);local bw_del=34
             X.draw_remove_button(rx_del,ry_del,bw_del,hot or sel_here)
@@ -318,20 +318,22 @@ function X.draw_favorites_deck()
     local bar_y=y+52;local bar_h=28
     local tabs={{'All','すべて','All'},{'Music','音楽','Music'},{'Videos','動画','Videos'},{'Online','オンライン','Online'}}
     local tx=x+12
+    local compact_tabs=w<760
     for _,t in ipairs(tabs) do
         local key,jp,en=t[1],t[2],t[3]
         local lbl=X.language_text(jp,en)..'  '..tostring(counts[key])
-        local tw=math.max(66,#lbl*6+20)
+        local tw=math.max(compact_tabs and 54 or 66,#lbl*(compact_tabs and 5 or 6)+(compact_tabs and 14 or 20))
         local act=X.fav_filter==key;local hot=hover_id=='fav-tab-'..key
         local fg=X.key_face(tx,bar_y,tw,bar_h,hot and .88 or (act and .45 or .14))
         if act then rect(tx,bar_y+bar_h-1,tw,1,C.jade) end
-        txt(tx+tw/2,bar_y+bar_h/2,lbl,9,act and C.pearl or fg,5,EN,nil,false,true)
+        txt(tx+tw/2,bar_y+bar_h/2,lbl,9,act and C.pearl or fg,5,EN,{tx+2,bar_y,tx+tw-2,bar_y+bar_h},false,true)
         hit('fav-tab-'..key,tx,bar_y,tw,bar_h,function() X.fav_filter=key;sel=1;offset=0;dirty=true end)
-        tx=tx+tw+6
+        tx=tx+tw+4
     end
     local rx_r=x+w-12
-    local sw=math.min(180,math.max(110,rx_r-tx-180))
-    if sw>=110 then
+    local min_actions_w=#filtered>0 and 156 or 0
+    local sw=math.min(180,rx_r-tx-min_actions_w-10)
+    if sw>=88 then
         rx_r=rx_r-sw
         X.draw_inline_search_bar('fav-search',rx_r,bar_y,sw,bar_h,'',X.language_text('絞り込み…','Filter…'),false)
         rx_r=rx_r-8
@@ -526,16 +528,17 @@ function X.draw_history_deck()
     local bar_y=y+52;local bar_h=28
     local tabs={{'All','すべて','All'},{'Music','音楽','Music'},{'Videos','動画','Videos'},{'Online','オンライン','Online'}}
     local tx=x+12
+    local compact_htabs=w<760
     for _,t in ipairs(tabs) do
         local key,jp,en=t[1],t[2],t[3]
         local lbl=X.language_text(jp,en)..'  '..tostring(counts[key])
-        local tw=math.max(66,#lbl*6+20)
+        local tw=math.max(compact_htabs and 54 or 66,#lbl*(compact_htabs and 5 or 6)+(compact_htabs and 14 or 20))
         local act=X.recent_filter==key;local hot=hover_id=='hist-tab-'..key
         local fg=X.key_face(tx,bar_y,tw,bar_h,hot and .88 or (act and .45 or .14))
         if act then rect(tx,bar_y+bar_h-1,tw,1,C.jade) end
-        txt(tx+tw/2,bar_y+bar_h/2,lbl,9,act and C.pearl or fg,5,EN,nil,false,true)
+        txt(tx+tw/2,bar_y+bar_h/2,lbl,9,act and C.pearl or fg,5,EN,{tx+2,bar_y,tx+tw-2,bar_y+bar_h},false,true)
         hit('hist-tab-'..key,tx,bar_y,tw,bar_h,function() X.recent_filter=key;sel=1;offset=0;dirty=true end)
-        tx=tx+tw+6
+        tx=tx+tw+4
     end
     local rx_r=x+w-12
     local clw=54;rx_r=rx_r-clw
@@ -549,8 +552,8 @@ function X.draw_history_deck()
     txt(rx_r+rmw/2,bar_y+bar_h/2,rm_on and X.language_text('完了','Done') or X.language_text('削除','Remove'),9,rfg,5,EN,nil,false,true)
     hit('hist-rm',rx_r,bar_y,rmw,bar_h,function() X.history_remove_mode=not X.history_remove_mode;dirty=true end)
     rx_r=rx_r-8
-    local sw=math.min(184,math.max(106,rx_r-tx-6))
-    if sw>=106 then
+    local sw=math.min(184,rx_r-tx-6)
+    if sw>=88 then
         rx_r=rx_r-sw
         X.draw_inline_search_bar('hist-search',rx_r,bar_y,sw,bar_h,'',X.language_text('絞り込み…','Filter…'),false)
     end
