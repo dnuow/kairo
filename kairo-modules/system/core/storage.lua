@@ -1,15 +1,135 @@
-function read(p)
-    for _,file in ipairs({p,p..'.bak'}) do
-        local f=io.open(file,'rb'); if f then local s=f:read('*a'); f:close(); local d=utils.parse_json(s); if type(d)=='table' then return d end end
-    end
-    return {}
+-- Keep the generation loaded by this player so a stale instance cannot replace
+-- a newer save. false represents a missing primary file.
+local generation,verified={},{}
+local function contents(p)
+    local f=io.open(p,'rb')
+    if not f then return false end
+    local raw=f:read('*a');f:close()
+    return raw
 end
+local function valid(raw)
+    if raw then
+        local value=utils.parse_json(raw)
+        if type(value)=='table' then return value end
+    end
+end
+function read(p)
+    local raw=contents(p)
+    local value=valid(raw)
+    if generation[p]==nil and not p:find('%.sending%-') then generation[p]=raw;verified[p]=value~=nil end
+    return value or valid(contents(p..'.bak')) or {}
+end
+
+local is_win=package.config:sub(1,1)=='\\'
+local has_ffi,ffi=pcall(require,'ffi')
+local acquire,atomic_move
+if has_ffi and is_win then
+    ffi.cdef[[
+        int __stdcall MultiByteToWideChar(unsigned int,unsigned long,const char*,int,unsigned short*,int);
+        int __stdcall MoveFileExW(const unsigned short*,const unsigned short*,unsigned long);
+        void* __stdcall CreateMutexA(void*,int,const char*);
+        unsigned long __stdcall WaitForSingleObject(void*,unsigned long);
+        int __stdcall ReleaseMutex(void*);
+    ]]
+    local kernel=ffi.load('kernel32')
+    ffi.cdef[[int __stdcall CloseHandle(void*);]]
+    local function wide(s)
+        local count=kernel.MultiByteToWideChar(65001,0,s,-1,nil,0)
+        if count<=0 then return end
+        local buf=ffi.new('unsigned short[?]',count)
+        if kernel.MultiByteToWideChar(65001,0,s,-1,buf,count)>0 then return buf end
+    end
+    atomic_move=function(source,dest)
+        local from,to=wide(source),wide(dest)
+        return from and to and kernel.MoveFileExW(from,to,9)~=0
+    end
+    acquire=function()
+        local h=kernel.CreateMutexA(nil,0,'Local\\KAIRO-JSON-write-v1')
+        if h==nil then return end
+        local result=kernel.WaitForSingleObject(h,0)
+        if result~=0 and result~=128 then kernel.CloseHandle(h);return end
+        return function() kernel.ReleaseMutex(h);kernel.CloseHandle(h) end
+    end
+end
+
+local function stage(file,bytes)
+    local f=io.open(file,'wb')
+    if not f then return false end
+    local written=f:write(bytes)
+    local closed=f:close()
+    return written and closed
+end
+
+local function replace(p,tmp,raw,backup_current)
+    if backup_current then
+        local backup=tmp..'.backup'
+        local saved=stage(backup,raw) and atomic_move(backup,p..'.bak')
+        os.remove(backup)
+        if not saved then return false end
+    end
+    return atomic_move(tmp,p)
+end
+
 function write(p,d,encoded)
-    local s=encoded or utils.format_json(d); if not s then return false end
-    local f=io.open(p..'.tmp','wb'); if not f then return false end
-    local written=f:write(s);local closed=f:close()
-    if not written or not closed then os.remove(p..'.tmp');return false end
-    os.remove(p..'.bak'); os.rename(p,p..'.bak')
-    if not os.rename(p..'.tmp',p) then os.rename(p..'.bak',p); return false end
-    return true
+    local bytes=encoded or utils.format_json(d)
+    if not bytes then return false end
+    local tmp=p..'.tmp.'..utils.getpid()
+    if not stage(tmp,bytes) then os.remove(tmp);return false end
+    local raw=contents(p)
+    local ok=false
+    if generation[p]==nil or generation[p]==raw then
+        local backup_current=raw and (verified[p] or valid(raw)~=nil)
+        if raw and not backup_current and not valid(contents(p..'.bak')) then
+            os.remove(tmp);mp.msg.warn('Cannot recover either stored generation: '..p);return false
+        end
+        if acquire then
+            local release=acquire()
+            if release then
+                local ran,result=pcall(function()
+                    if contents(p)~=raw then return false end
+                    return replace(p,tmp,raw,backup_current)
+                end)
+                release();ok=ran and result
+            end
+        elseif not is_win then
+            -- flock releases on process exit, including after an interrupted save.
+            -- POSIX rename replaces an existing destination atomically.
+            local expected=tmp..'.expected'
+            if not raw or stage(expected,raw) then
+                local script=[[
+                    set -eu
+                    exec 9>"$1.lock"
+                    flock -n 9
+                    if [ "$4" = yes ]; then cmp -s "$1" "$3"; else test ! -e "$1"; fi
+                    if [ "$5" = yes ]; then
+                        cp -- "$1" "$2.backup"
+                        mv -f -- "$2.backup" "$1.bak"
+                    fi
+                    mv -f -- "$2" "$1"
+                ]]
+                local res=mp.command_native({name='subprocess',playback_only=false,
+                    args={'sh','-c',script,'kairo',p,tmp,expected,raw and 'yes' or 'no',backup_current and 'yes' or 'no'}})
+                ok=res and res.status==0
+            end
+            os.remove(expected);os.remove(tmp..'.backup')
+        else
+            -- Standard Lua Windows builds use the same named mutex as LuaJIT.
+            local expected=tmp..'.expected'
+            if not raw or stage(expected,raw) then
+                local function literal(v) return "'"..v:gsub("'","''").."'" end
+                local script="$ErrorActionPreference='Stop';$p="..literal(p)..";$t="..literal(tmp)..";$e="..literal(expected)..";"..
+                    "$m=New-Object Threading.Mutex($false,'Local\\KAIRO-JSON-write-v1');try{try{$got=$m.WaitOne(0)}catch [Threading.AbandonedMutexException]{$got=$true};if(!$got){exit 1};"..
+                    (raw and "if(![IO.File]::Exists($p) -or (Get-FileHash -LiteralPath $p).Hash -ne (Get-FileHash -LiteralPath $e).Hash){exit 1};" or "if([IO.File]::Exists($p)){exit 1};")..
+                    (raw and ("[IO.File]::Replace($t,$p,"..(backup_current and "($p+'.bak')" or "$null")..")") or "[IO.File]::Move($t,$p)")..
+                    "}finally{if($got){$m.ReleaseMutex()};$m.Dispose()}"
+                local res=mp.command_native({name='subprocess',playback_only=false,args={'powershell.exe','-NoProfile','-NonInteractive','-Command',script}})
+                ok=res and res.status==0
+            end
+            os.remove(expected)
+        end
+    end
+    os.remove(tmp)
+    if ok then generation[p]=bytes;verified[p]=true
+    else mp.msg.warn('Could not commit state (write failure or concurrent change): '..p) end
+    return ok
 end
