@@ -1,6 +1,6 @@
 # Gallery captures
 
-Capture the native KAIRO window with its title bar, installed fonts and icon banks. Use a separate mpv configuration with copies of preferences, catalog, history and cache. Keep custom palette overrides in that copy. Disable automatic updates, Discord, Last.fm and tray actions there. Select the **interface language** for each shot.
+Capture the native KAIRO window with its installed fonts and icon banks. Use the client area for mpv captures and retain the established crop for each gallery image. Use a separate mpv configuration with copies of preferences, catalog, history and cache. Keep custom palette overrides in that copy. Disable automatic updates, Discord, Last.fm and tray actions there. Select the **interface language** for each shot.
 
 | Image | Theme | Language | State | Window pixels |
 | --- | --- | --- | --- | --- |

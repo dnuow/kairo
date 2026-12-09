@@ -182,7 +182,7 @@ draw_panel=function()
         X.panel_controls(tx,y+43,math.min(190,W-tx-20),true)
     else X.panel_controls(tx,bottom_y,left_w,true) end
     local step=tonumber(prefs.seek) or 5
-    local buttons={{'prev','prev',function() mp.commandv('add','chapter',-1) end},{'rew','rew',function() mp.commandv('seek',tostring(-step),'relative','exact') end},{'play',paused and 'play' or 'pause',function() mp.commandv('cycle','pause') end},{'ff','ff',function() mp.commandv('seek',tostring(step),'relative','exact') end},{'next','next',function() mp.commandv('add','chapter',1) end}}
+    local buttons={{'prev','prev',function() mp.commandv('add','chapter',-1) end},{'rew','rew',function() mp.commandv('seek',tostring(-step),'relative','exact') end},{'play',paused and 'play' or 'pause',function() X.transport_command('cycle pause') end},{'ff','ff',function() mp.commandv('seek',tostring(step),'relative','exact') end},{'next','next',function() mp.commandv('add','chapter',1) end}}
     for i,b in ipairs(buttons) do X.transport_button('transport-'..b[1],cluster_x+(i-1)*(btn_w+space),bottom_y,btn_w,bh,b[2],b[3]) end
     local actions={{'audio','audio',function() set_mode('audio') end},{'subtitles','subtitle',function() set_mode('subtitles') end},{'chapters','chapters',function() set_mode('chapters') end},{'fullscreen',gb('fullscreen',false) and 'windowed' or 'fullscreen',function() X.toggle_fullscreen() end},{'info','info',function() set_mode('media-info') end},{'bookmark-add','bookmark-add',X.bookmark_quick},{'favorite','favorite',X.favorite_current},{'close','close',X.close_media}}
     for i,b in ipairs(actions) do X.transport_button('panel-'..b[1],action_x+(i-1)*(btn_w+space),bottom_y,btn_w,bh,b[2],b[3]) end

@@ -13,7 +13,7 @@ function X.toggle_fullscreen()
 end
 function X.remember_settings_tab()
     local tab=cats[category] and cats[category].e
-    if tab and prefs.last_settings_tab~=tab then prefs.last_settings_tab=tab;save_prefs() end
+    if tab and prefs.last_settings_tab~=tab then X.commit_preference_values({last_settings_tab=tab}) end
 end
 function X.begin_shutdown()
     if X.quitting then return end

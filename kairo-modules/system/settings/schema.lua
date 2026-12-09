@@ -218,7 +218,7 @@ X.keybind_specs={
  {'Next audio track','音声切替','A','@cycle audio','Cycle through available audio tracks.'},
  {'Screenshot','画面保存','F12 / S','capture','Capture the current media.'},
  {'Record clip','録画開始／停止','Ctrl+R','record-clip','Start or stop lossless recording of the active media or stream.'},
- {'Main menu','メニュー','F2','menu','Open the main menu; press again to return to playback.'},
+ {'Main menu','メニュー','F2','menu','Open or dismiss Matrix. In Library, open item actions.'},
  {'Open media','ファイル','Ctrl+O','open','Open a local media file.'},
  {'Open URL','URL','Ctrl+U','url','Open media from a URL.'},
  {'Media library','ライブラリ','Ctrl+L','library','Open the indexed library.'},
@@ -371,10 +371,10 @@ function X.setting_choose(r,v)
     if r.step then
         local n=tonumber(v);if not n then toast('Enter a valid number');return end
         local cur=tonumber(getval(r)) or r.default
-        change(r,(clamp(n,r.min,r.max)-cur)/r.step)
+        return change(r,(clamp(n,r.min,r.max)-cur)/r.step)
     elseif r.values then
         for _,a in ipairs(r.values) do if tostring(a)==tostring(v) then
-            X.setting_apply(r,a);return
+            return X.setting_apply(r,a)
         end end
     end
 end
@@ -387,7 +387,7 @@ function change(r,delta,reset)
         if r.step then new=clamp((tonumber(v) or r.default)+delta*r.step,r.min,r.max); new=math.floor(new*100+.5)/100
         else local i=0; for n,a in ipairs(r.values) do if tostring(a)==tostring(v) then i=n; break end end; new=r.values[(i-1+delta)%#r.values+1] end
     end
-    X.setting_apply(r,new)
+    return X.setting_apply(r,new)
 end
 X.setting_undo_stack={};X.setting_redo_stack={}
 function X.setting_record(entries)
@@ -396,32 +396,98 @@ function X.setting_record(entries)
     if #X.setting_undo_stack>100 then table.remove(X.setting_undo_stack,1) end
     X.setting_redo_stack={}
 end
+-- All staged runtime and preference changes share the same save outcome.
+function X.commit_preference_values(ui_values,options,volatile,allow_unavailable)
+    local previous_ui,previous_options,previous_live={},{},{}
+    local failed,changed_disk=0,false
+    local function apply(values,persist)
+        for key,value in pairs(values or {}) do
+            local old=gp(key)
+            if old==nil or not setopt(key,value) then
+                failed=failed+1
+                if not allow_unavailable then return false end
+            else
+                previous_live[key]=old
+                if persist then
+                    previous_options[#previous_options+1]={key,stored[key]}
+                    stored[key]=value
+                    changed_disk=true
+                end
+            end
+        end
+        return true
+    end
+    local applied=apply(options,true) and apply(volatile,false)
+    if applied then
+        for key,value in pairs(ui_values) do
+            previous_ui[#previous_ui+1]={key,prefs[key]}
+            prefs[key]=value
+            changed_disk=true
+        end
+        if not changed_disk or save_prefs() then return true,failed end
+    end
+    for _,entry in ipairs(previous_ui) do prefs[entry[1]]=entry[2] end
+    for _,entry in ipairs(previous_options) do stored[entry[1]]=entry[2] end
+    for key,value in pairs(previous_live) do
+        if not mp.set_property(key,value) then mp.msg.warn('Could not restore option: '..key) end
+    end
+    return false,failed
+end
+local function apply_settings(entries,forward,reset,allow_unavailable)
+    local ui_values,options,volatile={},{},{}
+    for _,entry in ipairs(entries) do
+        local r=entry.row
+        local values=r.ui and ui_values or r.persist and options or volatile
+        if forward then values[r.k]=entry.after else values[r.k]=entry.before end
+    end
+    local ok,failed=X.commit_preference_values(ui_values,options,volatile,allow_unavailable)
+    if not ok then return false,failed end
+    for key in pairs(ui_values) do
+        if not reset or (key~='cache_limit_mb' and key~='cache_max_days') then X.feature_changed(key) end
+        if key=='history_limit' and not reset then trim_history();save_history() end
+        if key=='history' and prefs[key]=='no' then current=nil end
+    end
+    if X.search_index_reset then X.search_index_reset() end
+    if #entries~=1 or entries[1].row.k~='library_preview_size' then X.invalidate() end
+    dirty=true
+    return true,failed
+end
 function X.setting_undo(redo)
     local from=redo and X.setting_redo_stack or X.setting_undo_stack
     local to=redo and X.setting_undo_stack or X.setting_redo_stack
-    local entries=from[#from];if not entries then toast(redo and 'Nothing to redo' or 'Nothing to undo');return false end
-    X.setting_replaying=true;local done={}
-    local function restore(e,forward)
-        if e.restore then return e.restore(forward) end
-        return X.setting_apply(e.row,forward and e.after or e.before)
-    end
-    for _,e in ipairs(entries) do
-        if restore(e,redo) then done[#done+1]=e
-        else
-            for i=#done,1,-1 do restore(done[i],not redo) end
-            X.setting_replaying=false;toast('Could not restore setting');return false
-        end
-    end
-    X.setting_replaying=false;table.remove(from);to[#to+1]=entries;toast(redo and 'Setting redone' or 'Setting undone');return true
+    local entries=from[#from]
+    if not entries then toast(redo and 'Nothing to redo' or 'Nothing to undo');return false end
+    X.setting_replaying=true
+    -- Dedicated editors record a single custom operation. Category edits are
+    -- committed as one transaction, even when they include native properties.
+    local ok
+    if entries[1].restore then ok=entries[1].restore(redo)
+    else ok=apply_settings(entries,redo,entries.category_reset) end
+    X.setting_replaying=false
+    if not ok then return false end
+    table.remove(from);to[#to+1]=entries
+    toast(redo and 'Setting redone' or 'Setting undone')
+    return true
 end
 function X.setting_apply(r,new)
-    local old=getval(r);if tostring(old)==tostring(new) then return true end
-    if r.ui then prefs[r.k]=new;X.feature_changed(r.k); if r.k=='history_limit' then trim_history(); save_history() elseif r.k=='history' and new=='no' then current=nil end; save_prefs()
-    else if not setopt(r.k,new) then return false end;if r.persist then stored[r.k]=new;save_prefs() end end
-    X.setting_record({{row=r,before=old,after=new}})
-    if X.search_index_reset then X.search_index_reset() end
-    if r.k~='library_preview_size' then X.invalidate() end
-    dirty=true;return true
+    local old=getval(r)
+    if tostring(old)==tostring(new) then return true end
+    local entries={{row=r,before=old,after=new}}
+    if not apply_settings(entries,true) then return false end
+    X.setting_record(entries)
+    return true
+end
+function X.setting_reset_group(entries)
+    if #entries==0 then return true,0 end
+    local ok,failed=apply_settings(entries,true,true,true)
+    if not ok then return false end
+    for i=#entries,1,-1 do
+        local entry=entries[i]
+        if tostring(getval(entry.row))==tostring(entry.before) then table.remove(entries,i) end
+    end
+    entries.category_reset=true
+    X.setting_record(entries)
+    return failed==0,failed
 end
 
 function X.hwdec_label(v)

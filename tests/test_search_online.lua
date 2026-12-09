@@ -48,6 +48,7 @@ dofile(root..'pages/lists.lua')
 mode='global-search';prefs={language='English only'}
 X.library={files={},favorite_metadata={}}
 X.index_records=function() return {} end
+local favorite_paths=X.favorite_paths
 X.favorite_paths=function() return {} end
 X.search_text_key=function(v) return v:lower() end
 X.sort_catalog_rows=function(rows,cmp) table.sort(rows,cmp);return rows end
@@ -71,4 +72,33 @@ keys.DOWN()
 assert(not X.inline_setting and sel==1 and input_mode=='keyboard')
 X.global_search_prompt();keys.TAB()
 assert(not X.inline_setting and X.global_query=='abcd')
-print('Recent stream persistence/rollback and live search editing passed')
+-- The indexed fast path keeps original filenames and still includes favorites
+-- outside the catalog (for example, online streams).
+X.library.files={'/Media/Title.mp4','/not-a-favorite.mp4'}
+X.library.favorites={['/media/title.mp4']=true,['https://example.org/stream']=true}
+X.library.favorite_paths={['/media/title.mp4']='/media/title.mp4'}
+X.records_source=X.library.files
+X.records_rev=0
+X.records_by_key={['/media/title.mp4']={path='/Media/Title.mp4'}}
+local favorites=favorite_paths()
+assert(#favorites==2 and favorites[1]=='/Media/Title.mp4' and favorites[2]=='https://example.org/stream')
+
+-- Cross two retention passes before encountering the best hit.
+local records={}
+for i=1,2200 do
+    local title=string.format('Signal %04d',i)
+    records[i]={title=title,hay=title,key=tostring(i),path='/'..i}
+end
+records[2201]={title='Signal',hay='Signal',key='exact',path='/exact'}
+X.library.files=records
+X.index_records=function(done) done(records) end
+X.schedule_catalog_work=function(work,valid,done)
+    assert(valid())
+    done(work(noop))
+end
+X.global_query='signal'
+X.global_search_build(X.global_query)
+assert(#X.global_results==1000)
+assert(X.global_results[1].title=='Signal')
+assert(X.global_results[1000].title=='Signal 0999')
+print('Recent stream persistence/rollback, live search editing and capped ranking passed')

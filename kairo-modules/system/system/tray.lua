@@ -9,7 +9,7 @@ local function poll(s)
             X.tray_hidden=true;X.abort_thumbnail();X.clear_images();overlay.data='';overlay:update();last_payload=nil
             X.exit_scene=nil;hits={};anim={}
             if X.trim_memory then X.trim_memory(true) else X.cache=nil;X.cover_cache={};X.cover_results={};X.clear_surface_cache();X.clear_measure_cache();layers={};collectgarbage('collect') end
-        elseif c=='p' then mp.commandv('cycle','pause')
+        elseif c=='p' then X.transport_command('cycle pause')
         elseif c=='b' then mp.commandv('playlist-prev','weak')
         elseif c=='n' then mp.commandv('playlist-next','weak')
         elseif c=='q' then X.quitting=true;mp.commandv('quit-watch-later') end

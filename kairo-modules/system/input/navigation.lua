@@ -12,13 +12,26 @@ local function playback_mode(m)
     return m=='clean' or m=='panel' or m=='music'
 end
 
-local function menu_pause_observed(_,paused)
-    if paused==false then X.cancel_menu_pause() end
+local function menu_pause_observed()
+    -- Watch invalidations, including an explicit set to the same pause value.
+    -- A typed observer can hide play-then-pause commands coalesced by mpv.
+    if X.menu_pause_ready or not gb('pause',false) then X.cancel_menu_pause()
+    else X.menu_pause_ready=true end
 end
 
+function X.transport_command(command)
+    if command~='cycle pause' and command~='set pause yes' and command~='set pause no'
+        and command~='frame-step' and command~='frame-back-step' then return false end
+    X.cancel_menu_pause()
+    mp.command(command)
+    return true
+end
+mp.register_script_message('kairo-transport',X.transport_command)
+
 function X.cancel_menu_pause()
+    if X.menu_pause_timer then X.menu_pause_timer:kill();X.menu_pause_timer=nil end
     if X.menu_paused_path then
-        X.menu_paused_path=nil
+        X.menu_paused_path=nil;X.menu_pause_ready=nil
         mp.unobserve_property(menu_pause_observed)
     end
 end
@@ -35,12 +48,18 @@ function X.menu_pause_transition(from,to)
     if playback_mode(to) then
         if owner==file and gb('pause',false) and X.playing_video_track() then mp.set_property_bool('pause',false) end
     elseif not gb('pause',false) and X.playing_video_track() then
-        if mp.set_property_bool('pause',true) then
-            X.menu_paused_path=file
-            -- Request a fresh initial notification for this pause. mpv may
-            -- coalesce a quick user play with the pre-menu playing state.
-            mp.observe_property('pause','bool',menu_pause_observed)
-        end
+        -- Let the menu-opening input finish before claiming the pause. A macro
+        -- can open Matrix and issue its own pause within the same command batch.
+        X.menu_pause_timer=mp.add_timeout(0,function()
+            X.menu_pause_timer=nil
+            if playback_mode(mode) or X.quitting or prefs.pause_video_in_menus~='yes'
+                or not X.media_loaded or idle() or gb('eof-reached',false) or gp('path')~=file
+                or gb('pause',false) or not X.playing_video_track() then return end
+            if mp.set_property_bool('pause',true) then
+                X.menu_paused_path=file
+                mp.observe_property('pause','none',menu_pause_observed)
+            end
+        end)
     end
 end
 
@@ -128,7 +147,7 @@ activate=function()
     elseif list_names[mode] then local r=get_list()[sel];if r then r.fn() end
     elseif mode=='confirm' then if sel==2 then clear_history() else back() end
     elseif mode=='update-confirm' then if sel==3 then X.update_install() elseif sel==2 and X.open_release_page then X.open_release_page() else back() end
-    else mp.commandv('cycle','pause') end
+    else X.transport_command('cycle pause') end
 end
 function move(dir)
     input_mode='keyboard';hover_id=nil
@@ -189,6 +208,7 @@ function move(dir)
         elseif dir=='right' then activate()
         else local data=X.library_rows();sel=clamp(sel+(dir=='up' and -1 or 1),1,math.max(1,#data));X.scroll_selection(math.max(1,#get_list()),X.list_capacity(),X.list_step()) end
     elseif mode=='confirm' or mode=='online-clear' then sel=3-sel
+    elseif mode=='sync-confirm' and (dir=='left' or dir=='right') then sel=dir=='left' and 1 or 2
     elseif mode=='update-confirm' then sel=clamp((sel or 3)+(dir=='left' and -1 or dir=='right' and 1 or 0),1,3)
     elseif mode=='saved-options' then
         if dir=='left' and sel%2==0 then sel=sel-1

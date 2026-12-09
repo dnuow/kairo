@@ -267,7 +267,7 @@ function X.settings_search_field(x,y,w,h,active)
         txt(bx+bw/2,by_c+bh/2,'×',11,chot and C.amber or cfg,5,EN,nil,false,true)
         hit('settings-search-clear',bx,by_c,bw,bh,function() if X.settings_clear_text and not X.inline_setting then X.settings_clear_text() else X.settings_search_finish();X.settings_search_update('');X.settings_search_focus() end end)
     end
-    hit('settings-search-field',x,y,w-clear_w,h,function(px)
+    hit('settings-search-field',x,y,w-clear_w-(has_val and 3 or 0),h,function(px)
         if active and X.settings_search_edit and not X.inline_setting and px and px>=fx then X.text_field_click(X.search_geometry,px) else X.begin_settings_search() end
     end)
 end
@@ -444,15 +444,21 @@ draw_settings=function()
         local hot=hover_id=='setting'..i or hover_id=='value'..i or hover_id=='off'..i or hover_id=='on'..i or hover_id=='minus'..i or hover_id=='plus'..i or hover_id=='action'..i or hover_id=='info'..i
         if hot and input_mode=='mouse' then hovered_setting=i end
         local a=tween('setting'..i,(focus or hot) and 1 or 0)
-        local control=math.min(192,math.max(112,rw*.43));local pad=prefs.density=='Compact' and 2 or 4
-        local cy=by+(sh-pad)/2;local cx=rx+rw-control;local ch=math.min(28,sh-pad-6)
+        local stacked=X.portrait_layout
+        local control=stacked and math.min(250,rw*.72) or math.min(192,math.max(112,rw*.43))
+        local pad=prefs.density=='Compact' and 2 or 4
+        local ch=math.min(28,sh-pad-6)
+        local cx=stacked and rx+10 or rx+rw-control
+        local cy=stacked and by+sh-pad-3-ch/2 or by+(sh-pad)/2
+        local info_x,info_y=stacked and rx+rw-17 or cx-19,stacked and by+16 or cy
+        local label_right=info_x-17
         if a>.01 then X.hover_coat(rx,by,rw,sh-pad,C.chrome,mix(C.panel,C.deep,.4),a*.52,C.jade) end
         rect(rx+4,by+sh-pad,rw-8,1,C.line)
         if focus then X.focus_ring(rx,by,rw,sh-pad) elseif hot then rect(rx,by,2,sh-pad,C.jade) end
-        pair(rx+10,by+(prefs.density=='Compact' and 3 or 7),r.j,r.e,prefs.density=='Compact' and 13 or 14,C.pearl,mix(C.mute,C.pearl,.35),7,{rx+7,by,cx-36,by+sh-3})
-        if filtering and (prefs.language=='English only' or prefs.language=='Japanese only' or prefs.language=='Português') then txt(rx+10,by+(prefs.density=='Compact' and 19 or 24),X.ui_text(results[i].sub),9,C.mute,7,EN,{rx+7,by+17,cx-36,by+sh-3}) end
+        pair(rx+10,by+(prefs.density=='Compact' and 3 or 7),r.j,r.e,prefs.density=='Compact' and 13 or 14,C.pearl,mix(C.mute,C.pearl,.35),7,{rx+7,by,label_right,by+sh-3})
+        if filtering and (prefs.language=='English only' or prefs.language=='Japanese only' or prefs.language=='Português') then txt(rx+10,by+(prefs.density=='Compact' and 19 or 24),X.ui_text(results[i].sub),9,C.mute,7,EN,{rx+7,by+17,label_right,by+sh-3}) end
         local function select() if X.inline_setting and X.inline_setting.row~=r then X.settings_search_finish() end;if filtering then if not X.inline_setting then X.settings_search_finish() end;sel=i else settings_focus='rows';settings_row=i;X.settings_store() end end
-        if not r.system_only then X.info_circle('info'..i,cx-19,cy,function() select();X.setting_info(r) end) end
+        if not r.system_only then X.info_circle('info'..i,info_x,info_y,function() select();X.setting_info(r) end) end
         local kind=X.setting_kind(r)
         local function adjust(d) select();change(r,d) end
         local function choose(v) select();X.setting_choose(r,v) end
@@ -511,7 +517,8 @@ draw_settings=function()
         else
             txt(rx+rw-12,cy,displayval(r),11,r.system_only and C.jade or C.mute,6,r.system_only and EN or NUM,{cx,by,rx+rw-8,by+sh-pad},false,true)
         end
-        hit('setting'..i,rx,by,r.system_only and rw or math.max(1,cx-31-rx),sh-4,function() select();if r.read_only then return end;if r.step or r.keybind or X.inline_setting and X.inline_setting.row==r then return end;if filtering and r.action then results[i].fn() end;X.setting_select(r) end,i)
+        local label_w=stacked and rw or (r.system_only and rw or math.max(1,cx-31-rx))
+        hit('setting'..i,rx,by,label_w,sh-4,function() select();if r.read_only then return end;if r.step or r.keybind or X.inline_setting and X.inline_setting.row==r then return end;if filtering and r.action then results[i].fn() end;X.setting_select(r) end,i)
     end end
     X.scrollbar('scroll-settings',rx+rw+4,ry,h-154,#rows,count,offset,function(value) offset=value;if filtering then sel=clamp(sel,offset+1,math.max(offset+1,math.min(#rows,offset+count))) else settings_row=clamp(settings_row,offset+1,math.min(#rows,offset+count));X.settings_store() end end)
     X.scrollbar('scroll-categories',x+cw+15,ry,h-154,#cats,count,X.category_offset,function(value) X.category_offset=value end)

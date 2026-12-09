@@ -127,8 +127,9 @@ for _,case in ipairs({{current='Off',incoming='Follow RPC'},{current='Follow RPC
     load_module('settings/schema',env)
     X.clean_appearance_preferences=function(value) return value end
     X.eq_freqs={};X.eq_names={}
-    X.palette_refresh=noop;X.palette_apply=noop;X.apply_eq=noop;X.normalize_apply=noop;X.visualizer_apply=noop;X.profile=noop
-    env.save_prefs=function() f.saved=clone(env.prefs) end
+    X.palette_refresh=noop;X.palette_apply=noop;X.apply_eq=noop;X.normalize_apply=noop;X.visualizer_apply=noop;X.profile=function() return true end
+    X.feature_changed=noop;X.update_font_options=noop;X.search_index_reset=noop
+    env.save_prefs=function() f.saved=clone(env.prefs);return true end
     env.set_mode=noop;env.toast=noop
     load_module('core/transfer',env)
     local data,err=X.preference_data({kind='kairo-preferences',ui={discord_music_cover_upload=case.incoming,discord_video_thumbnail_upload=case.incoming,

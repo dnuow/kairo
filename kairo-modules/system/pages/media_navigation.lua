@@ -50,17 +50,35 @@ function X.favorite(p)
     if not X.save_library() then X.library.favorites[k]=old;X.library.favorite_paths[k]=oldp;X.library.favorite_metadata[k]=oldmeta;return false end
     X.invalidate();toast(old and label('お気に入りから削除','Removed from favorites') or label('お気に入りに追加','Added to favorites'));return true
 end
-function X.favorite_paths()
+function X.favorite_paths(checkpoint)
     local paths,seen={},{}
-    local function add(p)
-        if type(p)~='string' or p=='' then return end
-        local k=favorite_key(p);if X.library.favorites[k] and not seen[k] then paths[#paths+1]=p;seen[k]=true end
+    local favorites=X.library.favorites
+    if not next(favorites) then return paths end
+    local visited=0
+    local function tick()
+        visited=visited+1
+        if checkpoint and visited%64==0 then checkpoint() end
     end
-    for _,p in ipairs(X.library.files) do add(p) end
+    local function add(p,key)
+        tick()
+        if type(p)~='string' or p=='' then return end
+        key=key or favorite_key(p)
+        if favorites[key] and not seen[key] then paths[#paths+1]=p;seen[key]=true end
+    end
+    -- Reuse catalog paths (including original casing) when the current index
+    -- is available. Global Search already waits for this index before ranking.
+    if X.records_by_key and X.records_source==X.library.files and X.records_rev==(X.index_rev or 0) then
+        for key in pairs(favorites) do
+            local rec=X.records_by_key[key]
+            add(rec and rec.path,key)
+        end
+    else
+        for _,p in ipairs(X.library.files) do add(p) end
+    end
     for _,p in ipairs(history) do add(p.path) end
     for _,p in pairs(X.library.favorite_paths or {}) do add(p) end
-    for k,v in pairs(X.library.favorites) do if v and not seen[k] and type(k)=='string' then paths[#paths+1]=k;seen[k]=true end end
-    table.sort(paths,function(a,b)return a:lower()<b:lower() end);return paths
+    for key in pairs(favorites) do if type(key)=='string' then add(key,key) end end
+    return X.sort_catalog_rows(paths,function(a,b) return a:lower()<b:lower() end,checkpoint)
 end
 function X.favorites_open() set_mode('favorites') end
 function X.favorite_current()
@@ -619,16 +637,44 @@ end
 
 local function search_results(q,records,checkpoint)
     if prefs.language=='Português' then X.load_portuguese_help() end
-    q=X.search_text_key(q):match('^%s*(.-)%s*$');local a,seen={},{};local terms={};for t in q:gmatch('%S+') do terms[#terms+1]=t end
-    if #terms==0 then return a end
-    local function match_hay(s) for _,t in ipairs(terms) do if not s:find(t,1,true) then return false end end;return true end
-    local function put(title,sub,fn,kind,key,hay)
-        if #a>=1000 or seen[key] then return end
-        local full=X.search_text_key(hay or (tostring(title)..' '..tostring(sub)))
-        if not match_hay(full) then return end
-        seen[key]=true;a[#a+1]=row(title,sub,fn,kind,true)
+    q=X.search_text_key(q):match('^%s*(.-)%s*$')
+    local results,seen,terms={},{},{}
+    for term in q:gmatch('%S+') do terms[#terms+1]=term end
+    if #terms==0 then return results end
+    local limit,visited,sequence=1000,0,0
+    local function tick()
+        visited=visited+1
+        if checkpoint and visited%64==0 then checkpoint() end
     end
-    for _,v in ipairs(X.favorite_paths()) do local p=v;local meta=(X.library.favorite_metadata or {})[favorite_key(p)] or {};put(meta.title or X.title(p),p,function() X.favorite_selected=p;set_mode('favorite-actions') end,'Favorite','fav:'..favorite_key(p)) end
+    local function matches(text)
+        for _,term in ipairs(terms) do if not text:find(term,1,true) then return false end end
+        return true
+    end
+    local function better(a,b)
+        if a.search_rank~=b.search_rank then return a.search_rank<b.search_rank end
+        if a.search_title~=b.search_title then return a.search_title<b.search_title end
+        return a.search_sequence<b.search_sequence
+    end
+    local function trim()
+        results=X.sort_catalog_rows(results,better,checkpoint)
+        for i=#results,limit+1,-1 do results[i]=nil end
+        return results[limit]
+    end
+    local cutoff
+    local function put(title,sub,fn,kind,key,hay,normalized)
+        tick()
+        if seen[key] or (not normalized and not matches(X.search_text_key(hay or (tostring(title)..' '..tostring(sub))))) then return end
+        seen[key]=true
+        local name=X.search_text_key(title)
+        local rank=name==q and 0 or name:sub(1,#q)==q and 1 or name:find(q,1,true) and 2 or 3
+        if cutoff and (rank>cutoff.search_rank or (rank==cutoff.search_rank and name>=cutoff.search_title)) then return end
+        sequence=sequence+1
+        local result=row(title,sub,fn,kind,true)
+        result.search_title=name;result.search_rank=rank;result.search_sequence=sequence
+        results[#results+1]=result
+        if #results>=limit*2 then cutoff=trim() end
+    end
+    for _,v in ipairs(X.favorite_paths(checkpoint)) do local p=v;local meta=(X.library.favorite_metadata or {})[favorite_key(p)] or {};put(meta.title or X.title(p),p,function() X.favorite_selected=p;set_mode('favorite-actions') end,'Favorite','fav:'..favorite_key(p)) end
     for _,v in ipairs(history) do local item=v;put(item.title or item.path,item.path,function() recent(item) end,'History','history:'..favorite_key(item.path)) end
     for i,v in ipairs(mp.get_property_native('playlist') or {}) do local id=v.id;local p=v.filename or '';put(v.title or p,p,function()
         for n,item in ipairs(mp.get_property_native('playlist') or {}) do
@@ -640,22 +686,16 @@ local function search_results(q,records,checkpoint)
     end,'Queue','queue:'..i) end
     for p,items in pairs(X.bookmarks or {}) do if type(items)=='table' then for i,v in ipairs(items) do if type(v)=='table' and type(v.name)=='string' and type(v.time)=='number' then local file,item,idx=p,v,i;put(item.name,file..' · '..clock(item.time),function() X.bookmark_selected={path=file,index=idx,item=item};set_mode('bookmark-actions') end,'Bookmark','mark:'..p..':'..i) end end end end
     for ci,cat in ipairs(cats) do for ri,s in ipairs(cat.rows) do if not s.system_only then local c,n=ci,ri;put(X.language_text(s.j,s.e),X.language_text(cat.j,cat.e),function() set_mode('settings');X.settings_category(c,'rows');settings_row=n;rowpage(cats[c].rows);dirty=true end,'Setting','setting:'..ci..':'..ri,table.concat({s.e,cat.e,cat.j,s.j,X.ui_text(s.e),X.ui_text(cat.e),X.descriptions[s.e] or '',X.ui_text(X.descriptions[s.e] or '')},' ')) end end end
-    for i,rec in ipairs(records) do
-        if checkpoint and i%64==0 then checkpoint() end
-        local p=rec.path
-        put(rec.title,rec.kind=='Music' and (rec.artist..' / '..rec.album) or p,function() X.play(p) end,'Library','file:'..rec.key,rec.hay)
-        if #a>=1000 then break end
+    for _,rec in ipairs(records) do
+        tick()
+        if not rec.global_search_hay then rec.global_search_hay=X.search_text_key(rec.hay) end
+        if matches(rec.global_search_hay) then
+            local p=rec.path
+            put(rec.title,rec.kind=='Music' and (rec.artist..' / '..rec.album) or p,function() X.play(p) end,'Library','file:'..rec.key,nil,true)
+        end
     end
-    for i,v in ipairs(a) do
-        v.search_title=X.search_text_key(v.title)
-        local title=v.search_title
-        v.search_rank=title==q and 0 or title:sub(1,#q)==q and 1 or title:find(q,1,true) and 2 or 3
-        if checkpoint and i%64==0 then checkpoint() end
-    end
-    return X.sort_catalog_rows(a,function(l,r)
-        if l.search_rank~=r.search_rank then return l.search_rank<r.search_rank end
-        return l.search_title<r.search_title
-    end,checkpoint)
+    trim()
+    return results
 end
 function X.global_search_build(q)
     X.search_request=nil
@@ -695,7 +735,7 @@ function X.global_search_rows()
 end
 
 local guide={
- {'start','Introduction & Main Menu','KAIRO の概要とメニュー',{{'What is KAIRO','KAIRO とは','KAIRO is a lightweight, keyboard- and mouse-driven studio interface for mpv inspired by early-2000s Japanese AV and mobile hardware. It runs natively inside mpv with minimal memory usage, combining an indexed media library, dedicated music system, two-pane file browser, online stream launcher, and customizable color/icon themes without modifying your media files.','KAIRO は 2000 年代の日本の AV 機器や携帯端末の操作思想を取り入れた、軽量で高速な mpv 用インターフェースです。元のメディアファイルを一切変更せず、ライブラリ管理・専用音楽プレーヤー・2ペインのファイルブラウザー・ストリーム再生・細かな外観設定を少ないメモリ消費で提供します。'},{'Matrix Main Menu','Matrix メインメニュー','Press F2 (or Home) to open Matrix at any time: a 3×3 ketai tile launcher for Library, Bookmarks, Playlists, File browser, Online media, Music player, Settings, Video profiles, and Favorites, paired with your Recent Media deck.','F2（または Home）でいつでも Matrix メインメニューを開けます。ライブラリ・ブックマーク・プレイリスト・ファイルブラウザー・オンラインメディア・音楽プレーヤー・設定・映像プロファイル・お気に入りの 3×3 タイルと再生履歴を備えたランチャーです。'},{'Navigation & System Tray','基本操作とシステムトレイ','Use arrow keys + Enter or point and click. Esc or right-click steps back one screen; Close dismisses menus without stopping playback; Ctrl+W stops media; Q saves position and exits. In Settings > System, you can enable Minimize to tray or Close to tray so KAIRO runs quietly in the Windows notification area with zero UI rendering overhead while hidden.','矢印キーと Enter、またはマウスで操作します。Esc や右クリックで1つ戻り、Close は再生を止めずに画面を閉じ、Ctrl+W は再生終了、Q は位置を保存して終了します。「設定 > 情報」でトレイ格納を有効にすると、非表示中は描画負荷ゼロでバックグラウンド再生やトレイ操作が可能です。'}}},
+ {'start','Introduction & Main Menu','KAIRO の概要とメニュー',{{'What is KAIRO','KAIRO とは','KAIRO is a lightweight, keyboard- and mouse-driven studio interface for mpv inspired by early-2000s Japanese AV and mobile hardware. It runs natively inside mpv with minimal memory usage, combining an indexed media library, dedicated music system, two-pane file browser, online stream launcher, and customizable color/icon themes without modifying your media files.','KAIRO は 2000 年代の日本の AV 機器や携帯端末の操作思想を取り入れた、軽量で高速な mpv 用インターフェースです。元のメディアファイルを一切変更せず、ライブラリ管理・専用音楽プレーヤー・2ペインのファイルブラウザー・ストリーム再生・細かな外観設定を少ないメモリ消費で提供します。'},{'Matrix Main Menu','Matrix メインメニュー','Home opens Matrix. F2 opens Matrix from playback, dismisses Matrix when it is open, and opens item actions inside Library. Matrix includes nine launch tiles and a Recent Media deck.','Home で Matrix を開きます。F2 は再生画面から Matrix を開き、Matrix ではメニューを閉じ、ライブラリでは項目の操作メニューを開きます。Matrix には 9 つのタイルと最近のメディアが表示されます。'},{'Navigation & System Tray','基本操作とシステムトレイ','Use the arrow keys and Enter or point and click. Esc and right-click go back. Library’s Close goes to Matrix. Return to playback dismisses the menu. Ctrl+W stops the media. Exit to desktop (Q) saves your position and quits. Tray options are in Settings > System on Windows.','矢印キーと Enter、またはマウスで操作します。Esc と右クリックは前の画面に戻ります。ライブラリの「閉じる」は Matrix に戻り、「再生に戻る」はメニューを閉じます。Ctrl+W は再生を停止し、「アプリケーションを終了」（Q）は位置を保存して終了します。Windows のトレイ設定は「設定 > システム」にあります。'}}},
  {'playback','Playback & Hardware Decoding','再生操作と映像復号',{{'Timeline & Previews','シークバーとプレビュー','Click or drag the timeline to seek, or hover to inspect timestamps, chapters, bookmarks, and cached frame thumbnails. Playback bars appear automatically when hovering the top/bottom edges and auto-hide during video playback.','シークバーをクリック・ドラッグして移動し、マウスを重ねると時刻・チャプター・しおり・サムネイルを表示します。再生バーは画面上下にカーソルを近づけると現れ、一定時間後に自動で隠れます。'},{'Tracks, Profiles & Hardware Decoding','トラック・映像処理・GPU復号','Switch audio and subtitle tracks from the playback dock, or open Settings > Video to configure Video profiles, GLSL shaders, and Hardware decoding (Auto-safe, D3D11VA, NVDEC, Vulkan, QuickSync, or copy-back modes for shader compatibility). Check Settings > System > Active decoder to verify which GPU decoder is active.','下部ドックから音声・字幕を切り替えられます。映像設定ではプロファイル、GLSL シェーダー、ハードウェア復号（D3D11VA / NVDEC / Vulkan やシェーダー互換の copy 方式）を選択でき、システム画面で実際の動作デコーダーを確認できます。'},{'Bookmarks','ブックマーク','Click Bookmark+ on the dock (or press Ctrl+Alt+B) to save a named timestamp for the current video or track. Open Bookmarks to jump directly to saved scenes.','ドックのブックマーク追加（または Ctrl+Alt+B）で現在の再生位置に名前を付けて保存し、一覧からいつでもその場面へ移動できます。'}}},
  {'library','Library, Albums & File Browser','ライブラリ・アルバム・ファイル参照',{{'Large Libraries & Album-First Music','大規模ライブラリとアルバム表示','Add media folders in Library > Manage; KAIRO pre-indexes metadata in memory so browsing thousands of albums or episodes stays responsive. Music defaults to Album-first view (toggleable between Albums and Tracks right in the Music header).','「管理 → フォルダ追加」で登録するとメモリ上で高速索引化され、数千枚のアルバムや大量の動画も軽快に閲覧できます。音楽は初期状態でアルバム単位に整理され、ヘッダーの「Albums / Tracks」で曲一覧と即座に切り替えられます。'},{'Item actions','項目の ⋯ メニュー','Inside the Library, clicking the ⋯ button on a card or row opens a contextual dropdown menu right in place: Play album, Queue album, Favorite, Edit grouping, Choose cover, or Regenerate preview (which selects a fresh non-black scene frame from the video).','ライブラリ内ではカードや行の「⋯」をクリックすると、その場でドロップダウンメニューが開きます。アルバム全体の再生・キュー追加、お気に入り、グループ編集、カバー指定、黒画面を避けたプレビュー再生成が可能です。'},{'Two-Pane File Browser','2ペイン・ファイルブラウザー','File Browser explores drives, Windows user folders, and your Pinned folders without adding them to the Library index. Click breadcrumbs to jump up directories, sort by Name/Type/Size, use Path… to paste any directory, or click Pin folder to keep favorite folders in the sidebar.','ファイルブラウザーは索引登録なしでドライブやフォルダを直接参照します。左ペインの場所・ピン留めフォルダ、クリック可能なパンくずバー、パス直接入力、名前・種類・サイズ順の並び替えに対応しています。'},{'Global Search','全体検索','Press Ctrl+K from anywhere to search across your entire Library, Recent Media, Playlist, Bookmarks, Favorites, and Settings simultaneously.','どの画面からでも Ctrl+K で全体検索を開き、ライブラリ・履歴・再生一覧・ブックマーク・お気に入り・設定を横断検索できます。'}}},
  {'online','Online Media, yt-dlp & Deno','オンライン再生と外部ツール',{{'Streaming URLs','URL ストリーム再生','Open Online Media (or press Ctrl+U) and paste any HTTP/HTTPS video or stream URL. Select Streaming quality beforehand to cap resolution at 1080p/720p or play audio only.','オンラインメディア（または Ctrl+U）から URL を貼り付けて再生・キュー追加できます。事前に画質上限（最高・1080p・720p・音声のみ）も指定できます。'},{'yt-dlp & Deno Runtime','yt-dlp と Deno の連携','mpv relies on yt-dlp for supported video sites, and modern extractors use Deno as a fast JavaScript runtime for signature challenges. When installed via the KAIRO Installer (or placed on your Windows PATH), both work automatically. Use yt-dlp status to verify detection.','対応サイトの抽出には yt-dlp が使われ、最新のサイト仕様では高速な JavaScript 実行環境として Deno が活用されます。KAIRO インストーラーで導入するか PATH に配置すれば自動で認識されます。'}}},

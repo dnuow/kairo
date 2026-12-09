@@ -41,7 +41,7 @@ function X.draw_inline_search_bar(id,x,y,w,h,tag_text,placeholder,is_global)
     rect(x,y+h-1,w,1,active and C.jade or border)
     rect(x,y,1,h,border)
     rect(x+w-1,y,1,h,border)
-    hit(id..'-input',x,y,w-clear_w,h,function(px)
+    hit(id..'-input',x,y,w-clear_w-(has_val and 3 or 0),h,function(px)
         if X.inline_setting and X.inline_setting.row==inline_search_row then
             X.text_field_click(X.inline_setting.geometry,px)
         else
@@ -164,6 +164,7 @@ function get_list()
     elseif mode=='palette-presets' then return X.palette_manage_rows()
     elseif mode=='palette-delete' then return X.palette_delete_rows()
     elseif mode=='import-confirm' then return X.import_rows()
+    elseif mode=='sync-confirm' then return X.github_sync_rows()
     elseif mode=='music-media-options' then return X.music_option_rows or {}
     elseif mode=='music-details' then return X.music_details_rows()
     elseif mode=='profiles' then return X.profile_rows()
@@ -190,7 +191,7 @@ function get_list()
 end
 allowed['audio-device']=true
 if stored['audio-device'] then setopt('audio-device',stored['audio-device']) end
-list_names={['saved-delete']={'削除','DELETE PLAYLIST'},['saved-playlists']={'プレイリスト','PLAYLISTS'},['playlist-picker']={'追加先','ADD TO PLAYLIST'},['saved-tracks']={'曲一覧','PLAYLIST TRACKS'},['saved-options']={'プレイリスト設定','PLAYLIST OPTIONS'},['saved-track-actions']={'楽曲操作','TRACK ACTIONS'},['category-reset']={'カテゴリ初期化','RESET CATEGORY'},['font-presets']={'書体組合せ','TYPOGRAPHY PRESETS'},['palette-color']={'色の編集','EDIT COLOR'},['setting-search']={'設定検索','SETTINGS SEARCH'},['setting-info']={'設定情報','SETTING INFORMATION'},['setting-values']={'値の選択','SELECT VALUE'},['library-actions']={'操作','MEDIA ACTIONS'},['metadata-edit']={'整理','EDIT ORGANIZATION'},cleanup={'索引整理','CLEAN INDEX'},cache={'キャッシュ','PREVIEW CACHE'},palette={'色の編集','CUSTOM PALETTE'},['import-confirm']={'設定読込','CONFIRM IMPORT'},['music-details']={'楽曲情報','MUSIC DETAILS'},profiles={'映像プロファイル','VIDEO PROFILES'},shaders={'シェーダー','SHADER MANAGER'},library={'ライブラリ','MEDIA LIBRARY'},series={'シリーズ','EPISODES'},folders={'フォルダ','LIBRARY FOLDERS'},history={'最近の再生','RECENT MEDIA'},playlist={'再生一覧','PLAYLIST'},chapters={'チャプター','CHAPTERS'},audio={'音声トラック','AUDIO TRACKS'},subtitles={'字幕トラック','SUBTITLE TRACKS'},secondary={'第二字幕','SECONDARY SUBTITLES'},devices={'出力機器','AUDIO DEVICES'}}
+list_names={['sync-confirm']={'GitHub 同期','GITHUB SYNC'},['saved-delete']={'削除','DELETE PLAYLIST'},['saved-playlists']={'プレイリスト','PLAYLISTS'},['playlist-picker']={'追加先','ADD TO PLAYLIST'},['saved-tracks']={'曲一覧','PLAYLIST TRACKS'},['saved-options']={'プレイリスト設定','PLAYLIST OPTIONS'},['saved-track-actions']={'楽曲操作','TRACK ACTIONS'},['category-reset']={'カテゴリ初期化','RESET CATEGORY'},['font-presets']={'書体組合せ','TYPOGRAPHY PRESETS'},['palette-color']={'色の編集','EDIT COLOR'},['setting-search']={'設定検索','SETTINGS SEARCH'},['setting-info']={'設定情報','SETTING INFORMATION'},['setting-values']={'値の選択','SELECT VALUE'},['library-actions']={'操作','MEDIA ACTIONS'},['metadata-edit']={'整理','EDIT ORGANIZATION'},cleanup={'索引整理','CLEAN INDEX'},cache={'キャッシュ','PREVIEW CACHE'},palette={'色の編集','CUSTOM PALETTE'},['import-confirm']={'設定読込','CONFIRM IMPORT'},['music-details']={'楽曲情報','MUSIC DETAILS'},profiles={'映像プロファイル','VIDEO PROFILES'},shaders={'シェーダー','SHADER MANAGER'},library={'ライブラリ','MEDIA LIBRARY'},series={'シリーズ','EPISODES'},folders={'フォルダ','LIBRARY FOLDERS'},history={'最近の再生','RECENT MEDIA'},playlist={'再生一覧','PLAYLIST'},chapters={'チャプター','CHAPTERS'},audio={'音声トラック','AUDIO TRACKS'},subtitles={'字幕トラック','SUBTITLE TRACKS'},secondary={'第二字幕','SECONDARY SUBTITLES'},devices={'出力機器','AUDIO DEVICES'}}
 list_names['subtitle-tools']={'字幕設定','SUBTITLE TOOLS'}
 list_names['secondary-tools']={'第二字幕設定','SECONDARY SUBTITLE TOOLS'}
 list_names['music-media-options']={'メディア操作','MEDIA OPTIONS'}
@@ -262,16 +263,20 @@ function X.draw_browser()
     if b.season then label=label..' / '..X.ui_text('Season')..' '..b.season end
     if b.album then label=label..' / '..(data[1] and data[1].album or b.album:match('\n(.*)$') or b.album) end
     local show_lib_search=(b.view~='manage' and b.view~='remove' and b.view~='root')
-    local sw=show_lib_search and math.min(270,math.max(150,math.floor(rw*.34))) or 0
-    local crumb_w=show_lib_search and (rw-sw-8) or rw
+    local split=X.library_split_header()
+    local extra=split and 30 or 0
+    local controls=y+80+extra
+    local sw=split and rw or (show_lib_search and math.min(270,math.max(150,math.floor(rw*.34))) or 0)
+    local crumb_w=(show_lib_search and not split) and (rw-sw-8) or rw
     rect(rx,y+51,crumb_w,26,C.deep);rect(rx,y+51,crumb_w,1,C.line)
     local crumb_label=X.ui_text('Library')..'  /  '..X.ui_text(label)
-    local back_pad=#b.stack>0 and 58 or 10
+    local up_label='‹ '..X.language_text('上へ','Up')
+    local back_pad=#b.stack>0 and math.ceil(X.text_width(up_label,10,EN,false))+22 or 10
     X.label(rx+10,y+64,crumb_label,12,C.pearl,4,'KAIRO_MEDIA_EN',{rx+8,y+51,rx+crumb_w-back_pad,y+77},false,true)
-    if #b.stack>0 then txt(rx+crumb_w-10,y+64,'‹ '..X.language_text('上へ','Back'),10,C.jade,6,EN) end
-    hit('crumb',rx,y+51,crumb_w,26,function() if #b.stack>0 then X.browser_back() end end)
+    if #b.stack>0 then txt(rx+crumb_w-10,y+64,up_label,10,C.jade,6,EN) end
+    if #b.stack>0 then hit('crumb',rx,y+51,crumb_w,26,X.browser_back) end
     if show_lib_search then
-        X.draw_inline_search_bar('lib-search',rx+rw-sw,y+51,sw,26,'',X.language_text('ライブラリを検索…','Search library…'),false)
+        X.draw_inline_search_bar('lib-search',rx+rw-sw,y+51+extra,sw,26,'',X.language_text('ライブラリを検索…','Search library…'),false)
     end
 
     if b.view=='manage' or b.view=='remove' or b.view=='root' then
@@ -280,7 +285,7 @@ function X.draw_browser()
         end
     elseif X.mark_count>0 then
         local bw=math.min(100,rw*.24)
-        local by=y+79
+        local by=controls-1
         local bx=rx+rw-2*bw-5
         X.label(rx+5,by+11,X.mark_count..' '..X.ui_text('selected'),12,C.pearl,4,EN,{rx,by,bx-4,by+24})
         for i,key in ipairs({'Reload','Clear'}) do
@@ -309,7 +314,7 @@ function X.draw_browser()
                 X.collection_queue({art_key=b.album and 'album:'..b.album or nil,members=paths},play)
             end
             local qw,pw=74,66
-            local qx=dens_x-8-qw;local px=qx-4-pw;local py=y+80
+            local qx=dens_x-8-qw;local px=qx-4-pw;local py=controls
             info_right=px-12
             local phot=hover_id=='lib-play-all'
             local pfg=X.key_face(px,py,pw,21,phot and .88 or .36)
@@ -322,7 +327,7 @@ function X.draw_browser()
             hit('lib-queue-all',qx,py,qw,21,function() queue_collection(false) end)
         elseif b.view=='music' and not b.album then
             local albums_on=prefs.music_library_view~='Tracks'
-            local pill_x=dens_x-122;local pill_y=y+80
+            local pill_x=dens_x-122;local pill_y=controls
             info_right=pill_x-12
             rect(pill_x,pill_y,56,21,albums_on and C.chrome or C.deep);rect(pill_x,pill_y+20,56,1,albums_on and C.jade or C.line)
             txt(pill_x+28,pill_y+10,X.language_text('アルバム','Albums'),9,albums_on and C.pearl or C.mute,5,EN)
@@ -332,16 +337,16 @@ function X.draw_browser()
             hit('music-view-tracks',pill_x+58,pill_y,54,21,function() if prefs.music_library_view~='Tracks' then prefs.music_library_view='Tracks';sel=1;offset=0;save_prefs();X.invalidate() end end)
         end
         local filter_str=X.query~='' and X.ui_text('Search: '..X.query) or X.ui_text('Filter: '..(prefs.library_filter or 'All'))
-        txt(rx+2,y+84,filter_str..(X.scan_busy and ('   ·   '..X.ui_text(X.scan_stage=='tags' and 'Reading music tags' or 'Discovering media files')) or ''),11,C.mute,7,EN,{rx,y+79,info_right,y+102})
+        if info_right>rx+35 then txt(rx+2,controls+4,filter_str..(X.scan_busy and ('   ·   '..X.ui_text(X.scan_stage=='tags' and 'Reading music tags' or 'Discovering media files')) or ''),11,C.mute,7,EN,{rx,controls-1,info_right,controls+22}) end
         local dens_label=X.library_density_label()
-        rect(dens_x,y+80,76,21,hover_id=='density' and C.chrome or C.deep);rect(dens_x,y+100,76,1,hover_id=='density' and C.jade or C.line)
-        txt(dens_x+38,y+90,dens_label..'  ▾',10,C.jade,5,NUM,{dens_x+2,y+80,dens_x+74,y+101})
-        hit('density',dens_x,y+80,76,21,function()
-            X.dropdown_open(X.library_preview_setting,dens_x,y+80,76,21)
+        rect(dens_x,controls,76,21,hover_id=='density' and C.chrome or C.deep);rect(dens_x,controls+20,76,1,hover_id=='density' and C.jade or C.line)
+        txt(dens_x+38,controls+10,dens_label..'  ▾',10,C.jade,5,NUM,{dens_x+2,controls,dens_x+74,controls+21})
+        hit('density',dens_x,controls,76,21,function()
+            X.dropdown_open(X.library_preview_setting,dens_x,controls,76,21)
         end)
         local picker=X.dropdown
         if picker and picker.row==X.library_preview_setting then
-            picker.x,picker.y=dens_x,y+80
+            picker.x,picker.y=dens_x,controls
             if picker.sw~=X.osd_w or picker.sh~=X.osd_h then
                 for _,item in ipairs(picker.items) do
                     item.label=X.setting_value_label(picker.row,item.value)..'   ·   '..X.library_density_label(item.value)
@@ -350,16 +355,16 @@ function X.draw_browser()
                 picker.width_sig=nil
             end
         end
-        rect(rx+rw-sort_w,y+80,sort_w,21,hover_id=='sort' and C.chrome or C.deep);rect(rx+rw-sort_w,y+100,sort_w,1,C.line)
-        txt(rx+rw-10,y+90,b.album and X.language_text('ディスク・曲順','Disc / track') or X.ui_text(prefs.library_sort)..'  ▾',10,C.jade,6,EN,{rx+rw-sort_w+4,y+80,rx+rw-6,y+101})
-        if not b.album then hit('sort',rx+rw-sort_w,y+80,sort_w,21,X.sort) end
+        rect(rx+rw-sort_w,controls,sort_w,21,hover_id=='sort' and C.chrome or C.deep);rect(rx+rw-sort_w,controls+20,sort_w,1,C.line)
+        txt(rx+rw-10,controls+10,b.album and X.language_text('ディスク・曲順','Disc / track') or X.ui_text(prefs.library_sort)..'  ▾',10,C.jade,6,EN,{rx+rw-sort_w+4,controls,rx+rw-6,controls+21})
+        if not b.album then hit('sort',rx+rw-sort_w,controls,sort_w,21,X.sort) end
     end
 
     local loading=X.library_index_loading()
     if not loading then sel=clamp(sel,1,math.max(1,#data)) end
     X.priority_path=data[sel] and (data[sel].path or data[sel].source)
-    local content_top=y+107
-    local content_h=h-182
+    local content_top=y+107+extra
+    local content_h=h-182-extra
     local cards=X.card_view()
     local step,count=X.library_step(),X.library_capacity()
     local rh=content_h/math.max(1,count)
@@ -585,6 +590,7 @@ function draw_list()
     if mode=='bookmarks' and X.draw_bookmarks_deck then X.draw_bookmarks_deck();return end
     if mode=='history' and X.draw_history_deck then X.draw_history_deck();return end
     if mode=='language-priority-input' then X.draw_language_priority_input();return end
+    if mode=='sync-confirm' then X.draw_sync_confirm();return end
     local data=get_list()
     local saved=mode=='saved-playlists' or mode=='playlist-picker' or mode:match('^saved%-')
     local wide=(saved or mode=='history' or mode=='favorites' or mode=='bookmarks')
@@ -656,7 +662,8 @@ function draw_list()
         local title,total=X.playlist_heading()
         local bx,bw=x+12,w-24
         top=toolbar and 119 or 81
-        bevel(bx,y+top-24,bw,h-top-42,mix(C.panel,C.deep,.28),C.deep,1)
+        local deck_height=toolbar and #data==actions and math.min(h-top-42,74) or h-top-42
+        bevel(bx,y+top-24,bw,deck_height,mix(C.panel,C.deep,.28),C.deep,1)
         X.deck_heading(bx,y+top-24,bw,title,title,tostring(total))
     end
     local rh=(h-68-top)/((chapters or tracks or search_view or item_actions or playlist_actions) and math.max(1,math.min(#data,count)) or count)

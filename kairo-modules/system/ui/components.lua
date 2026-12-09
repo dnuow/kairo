@@ -64,11 +64,11 @@ function X.draw_remove_button(x,y,w,hot)
     local fg=X.key_face(x,y,w,20,hot and .8 or .12)
     X.label(x+w/2,y+10,X.language_text('削除','Del'),11,fg,5,EN,{x+2,y,x+w-2,y+20},false,true)
 end
-function button(id,x,y,w,h,j,e,fn,focus,index,depth,opacity)
+function button(id,x,y,w,h,j,e,fn,focus,index,depth,opacity,minimum_highlight)
     local a=tween(id,focused(id,focus) and 1 or 0)
     local press=X.settings_search_edit and 0 or X.press_feedback(id)
     local sink=press>.35 and 1 or 0
-    local fg,sub=X.key_face(x,y+sink,w,h,a,opacity)
+    local fg,sub=X.key_face(x,y+sink,w,h,math.max(minimum_highlight or 0,a),opacity)
     button_labels(x,y,w,h,j,e,fg,sub,sink,opacity)
     hit(id,x,y,w,h,fn,index)
 end
@@ -101,11 +101,11 @@ end
 function soft(x,y,w,items,opacity)
     X.role_soft(x,y,w,items,36,opacity)
 end
-function X.role_soft(x,y,w,items,height,opacity)
+function X.role_soft(x,y,w,items,height,opacity,emphasize_primary)
     local gap=6
     for i,v in ipairs(items) do
         local left=math.floor(x+(i-1)*(w+gap)/#items+.5)
         local right=math.floor(x+i*(w+gap)/#items+.5)-gap
-        button('soft'..i,left,y,right-left,height or 36,v[1],v[2],v[3],v[4],nil,1,opacity)
+        button('soft'..i,left,y,right-left,height or 36,v[1],v[2],v[3],v[4],nil,1,opacity,emphasize_primary and v[5]=='primary' and .25 or nil)
     end
 end

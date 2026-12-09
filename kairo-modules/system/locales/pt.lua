@@ -1532,3 +1532,14 @@ end
 
 X.translations_pt['Stop']='Parar'
 X.translations_pt_caps['STOP']='Parar'
+
+for e,p in pairs({
+    ['Preferences could not be saved']='Não foi possível salvar as configurações',
+    ['Library import could not be saved']='Não foi possível salvar a biblioteca importada',
+    ['Preferences imported; video profile unavailable']='Configurações importadas. Perfil de vídeo indisponível',
+    ['Sync and restart']='Sincronizar e reiniciar',
+    ['GITHUB SYNC']='SINCRONIZAÇÃO GITHUB',
+    ['Up']='Subir',
+    ['Play a track to see its lyrics']='Reproduza uma faixa para ver a letra',
+    ['Restart ends playback and clears the unsaved queue.']='Ao reiniciar, a reprodução termina e a fila não salva é apagada.',
+}) do X.translations_pt[e]=p;X.translations_pt_caps[e:upper()]=p end

@@ -70,8 +70,8 @@ function X.setting_select(r)
 end
 function X.setting_value_rows()
     local r=X.setting_detail;local rows={};if not r then return rows end
-    if r.font then rows[#rows+1]={title=X.language_text('書体名を入力','Enter font family'),sub=X.language_text('インストール済みの書体名','Installed family name'),fn=function() X.text_input(r.e,tostring(X.setting_value(r)),function(v) if X.valid_font(v) then X.setting_apply(r,v);X.update_font_options();back() else toast('Invalid font family') end end) end} end
-    for _,v in ipairs(r.values or {}) do local value=v;rows[#rows+1]={title=X.setting_value_label(r,v),raw_title=true,font_sample=r.font and value~='Original' and value or nil,sub=tostring(X.setting_value(r))==tostring(v) and X.ui_text('Selected') or '',palette=r.k=='color_theme' and value or nil,fn=function() X.setting_choose(r,value);back() end} end
+    if r.font then rows[#rows+1]={title=X.language_text('書体名を入力','Enter font family'),sub=X.language_text('インストール済みの書体名','Installed family name'),fn=function() X.text_input(r.e,tostring(X.setting_value(r)),function(v) if not X.valid_font(v) then toast('Invalid font family') elseif X.setting_apply(r,v) then X.update_font_options();back() end end) end} end
+    for _,v in ipairs(r.values or {}) do local value=v;rows[#rows+1]={title=X.setting_value_label(r,v),raw_title=true,font_sample=r.font and value~='Original' and value or nil,sub=tostring(X.setting_value(r))==tostring(v) and X.ui_text('Selected') or '',palette=r.k=='color_theme' and value or nil,fn=function() if X.setting_choose(r,value) then back() end end} end
     return rows
 end
 function X.info_circle(id,x,y,fn)
@@ -178,21 +178,16 @@ end
 function X.reset_category(index)
     local cat=cats[index];if not cat then return false end
     if cat.e=="Keybinds" then return X.keybind_reset() end
-    local changed,failed,entries={},0,{}
-    for _,r in ipairs(cat.rows) do if r.k then
-        local before=X.setting_value(r)
-        if r.ui then prefs[r.k]=r.default;changed[r.k]=true
-        elseif setopt(r.k,r.default) then if r.persist then stored[r.k]=r.default end
-        else failed=failed+1 end
-        local after=X.setting_value(r);if tostring(before)~=tostring(after) then entries[#entries+1]={row=r,before=before,after=after} end
-    end end
-    X.setting_record(entries);X.search_index_reset()
-    -- Defaults are committed together before dependent runtime effects.
-    for key in pairs(changed) do if key~='cache_limit_mb' and key~='cache_max_days' then X.feature_changed(key) end end
-    -- Do not trim history, delete media, invoke actions or remove custom palettes.
-    if changed.history and prefs.history=='no' then current=nil end
-    X.update_font_options();save_prefs();X.invalidate();dirty=true
-    return failed==0,failed
+    local entries={}
+    for _,r in ipairs(cat.rows) do
+        if r.k and r.default~=nil then
+            local before=X.setting_value(r)
+            if tostring(before)~=tostring(r.default) then entries[#entries+1]={row=r,before=before,after=r.default} end
+        end
+    end
+    local ok,failed=X.setting_reset_group(entries)
+    if failed~=nil then X.update_font_options() end
+    return ok,failed
 end
 function X.resolve_family(names)
     local function norm(v) return v:lower():gsub('[%s%p]','') end
@@ -222,7 +217,9 @@ function X.font_preset_rows()
         local label=p[1];local description='UI: '..actual[1]..'  |  Timer: '..actual[2]..'  |  Tech: '..actual[3]..'  |  Media: '..actual[4]
         if missing>0 then description=description..'  |  '..missing..' original fallback' end
         rows[#rows+1]={title=label,sub=description,font_sample=chosen.font_ui~='Original' and chosen.font_ui or nil,fn=function()
-            for k,v in pairs(chosen) do prefs[k]=v end;prefs.font_weight='Original';X.update_font_options();save_prefs();X.invalidate();back()
+            chosen.font_weight='Original'
+            if not X.commit_preference_values(chosen) then return end
+            X.update_font_options();X.invalidate();back()
         end}
     end
     return rows
@@ -299,41 +296,50 @@ function X.request_all_reset()
     set_mode('category-reset')
 end
 local function reset_all()
-    local changed,seen,failed={}, {},0
-    -- Remove KAIRO's processing first. Applying Original after the option
-    -- resets would restore the settings captured under the old profile.
+    local changed,seen,ui_values,options,volatile={},{},{},{},{}
+    local failed=0
+    local profile_before,processing_before,owned_before,ab_before,profile_name
+    -- Clear the profile before resetting its native options. Keep the old
+    -- profile and shader chain available if the preference write is rejected.
     if prefs.av_profile~='Original' or X.ab_saved then
-        X.profile('Original')
-        if prefs.av_profile~='Original' then failed=failed+1 end
+        profile_before=X.processing_snapshot()
+        processing_before,owned_before,ab_before,profile_name=X.processing_base,X.processing_owned,X.ab_saved,prefs.av_profile
+        if not X.profile('Original',true) then failed=failed+1 end
+        ui_values.av_profile=prefs.av_profile
+        prefs.av_profile=profile_name
     end
     local previous_shaders=prefs.kairo_shaders
-    prefs.kairo_shaders={}
-    X.apply_shader_choices(previous_shaders)
     for _,cat in ipairs(cats) do
         for _,r in ipairs(cat.rows) do
-            if r.k and not seen[(r.ui and 'ui:' or 'mp:')..r.k] then
-                seen[(r.ui and 'ui:' or 'mp:')..r.k]=true
-                local value=r.default
-                if value~=nil then
-                    if r.ui then
-                        if prefs[r.k]~=value then prefs[r.k]=value;changed[r.k]=true end
-                    elseif setopt(r.k,value) then
-                        if r.persist then stored[r.k]=value end
-                    else failed=failed+1 end
-                end
+            local id=r.k and (r.ui and 'ui:' or 'mp:')..r.k
+            if id and not seen[id] and r.default~=nil then
+                seen[id]=true
+                local values=r.ui and ui_values or r.persist and options or volatile
+                values[r.k]=r.default
+                if r.ui and prefs[r.k]~=r.default then changed[r.k]=true end
             end
         end
     end
+    options['audio-device']='auto'
+    ui_values.kairo_shaders={}
+    ui_values.eq_enabled=release_ui_defaults.eq_enabled
+    ui_values.eq_preset=release_ui_defaults.eq_preset
+    for _,freq in ipairs(X.eq_freqs) do ui_values['eq_'..freq]=0 end
+    ui_values.screenshot_dir=release_ui_defaults.screenshot_dir
+    ui_values.record_dir=release_ui_defaults.record_dir
+    local saved,unavailable=X.commit_preference_values(ui_values,options,volatile,true)
+    if not saved then
+        if profile_before then
+            if not X.processing_restore(profile_before) then mp.msg.warn('Could not restore processing after reset') end
+            X.processing_base,X.processing_owned,X.ab_saved=processing_before,owned_before,ab_before
+        end
+        return failed+unavailable,false
+    end
+    failed=failed+unavailable
+    X.apply_shader_choices(previous_shaders)
     -- Later A/B and Original returns should use the newly restored settings.
     X.processing_base=nil
     for _,key in ipairs(X.profile_keys) do X.profile_original[key]=gp(key) end
-    if setopt('audio-device','auto') then stored['audio-device']='auto' else failed=failed+1 end
-    -- These values are edited on dedicated pages or through a folder picker.
-    prefs.eq_enabled=release_ui_defaults.eq_enabled
-    prefs.eq_preset=release_ui_defaults.eq_preset
-    for _,freq in ipairs(X.eq_freqs) do prefs['eq_'..freq]=0 end
-    prefs.screenshot_dir=release_ui_defaults.screenshot_dir
-    prefs.record_dir=release_ui_defaults.record_dir
     X.apply_eq()
     for key in pairs(changed) do
         if key~='cache_limit_mb' and key~='cache_max_days' then X.feature_changed(key) end
@@ -342,16 +348,16 @@ local function reset_all()
     local ok=X.keybind_reset()
     if not ok then failed=failed+1 end
     X.setting_undo_stack={};X.setting_redo_stack={}
-    X.search_index_reset();X.update_font_options();save_prefs();X.invalidate()
-    return failed
+    X.search_index_reset();X.update_font_options();X.invalidate()
+    return failed,true
 end
 function X.category_reset_rows()
     if X.reset_all_pending then
         return {
             {title=X.language_text('取消','Cancel'),sub=X.language_text('設定を保持','Keep your settings'),fn=back},
             {title=X.language_text('全設定初期化','Restore all defaults'),sub=X.language_text('設定とキー割当を初期化。メディアと履歴は保持。','Reset settings and shortcuts; preserve media, library, history and account data.'),fn=function()
-                X.reset_all_pending=nil
-                local failed=reset_all()
+                local failed,saved=reset_all()
+                if not saved then return end
                 back()
                 toast(failed==0 and 'Settings restored to defaults' or 'Some properties could not be restored')
             end}
@@ -360,6 +366,6 @@ function X.category_reset_rows()
     local index=X.reset_category_index;local cat=cats[index];if not cat then return {} end
     return {
         {title=X.language_text('取消','Cancel'),sub=X.language_text(cat.j,cat.e),fn=back},
-        {title=X.language_text('初期化する','Restore category defaults'),sub=X.language_text('現在のカテゴリの設定のみ初期化します。','Reset only settings listed in '..cat.e..'. Shared options also change wherever shown.'),fn=function() local ok=X.reset_category(index);back();toast(ok and X.language_text('初期値に戻しました','Category defaults restored') or X.language_text('一部の設定は変更できませんでした','Some properties could not be reset')) end}
+        {title=X.language_text('初期化する','Restore category defaults'),sub=X.language_text('現在のカテゴリの設定のみ初期化します。','Reset only settings listed in '..cat.e..'. Shared options also change wherever shown.'),fn=function() local ok,failed=X.reset_category(index);if failed==nil and not ok and cat.e~='Keybinds' then return end;back();toast(ok and X.language_text('初期値に戻しました','Category defaults restored') or X.language_text('一部の設定は変更できませんでした','Some properties could not be reset')) end}
     }
 end

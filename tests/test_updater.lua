@@ -14,6 +14,8 @@ local function fixture(windows,variant,config)
     local response
     local env=setmetatable({
         X={},prefs={auto_update_check='no'},KAIRO_VERSION='0.6.10',
+        idle=function() return true end,gn=function(_,default) return default end,
+        set_mode=function() end,back=function() end,
         package={config=windows and '\\\n;\n?\n!\n-' or '/\n;\n?\n!\n-'},
         clamp=function(n,a,b) return math.max(a,math.min(n,b)) end,
         path=function(s) return s:gsub('^~~/',cfg) end,
@@ -157,6 +159,21 @@ do
     f.env.X.update_install();f.file_info.size=99
     local command_count=#f.commands;f.commands[#f.commands].callback(true,{status=0})
     check(#f.commands==command_count and f.env.X.updater.state=='available','Truncated Windows installer is never launched')
+end
+
+do
+    local f=fixture(true)
+    local mode
+    f.env.idle=function() return false end
+    f.env.set_mode=function(v) mode=v end
+    f.env.back=function() mode='settings' end
+    f.env.X.github_sync()
+    check(mode=='sync-confirm' and #f.commands==0,'Sync protects a current playback session')
+    f.env.X.github_sync_rows()[1].fn()
+    check(mode=='settings' and #f.commands==0,'Cancel leaves the session and update untouched')
+    f.env.X.github_sync()
+    f.env.X.github_sync_rows()[2].fn()
+    check(mode=='settings' and #f.commands==1,'Confirmation starts Sync')
 end
 
 print(string.format('Updater: %d checks passed across Linux, Full, Lite and UI-only variants',checks))

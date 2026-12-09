@@ -380,7 +380,11 @@ function X.draw_music()
             local fw=math.min(115,lw*.36)
             music_button('music-lyric-follow',lx+lw-fw-5,ly+3,fw,19,'同期に戻る','Follow',X.music_lyric_follow)
         end
-        if #lines==0 then txt(lx+lw/2,body_y+body_h/2,X.language_text('歌詞がありません','No lyrics available'),11,C.mute,5,EN,{lx+4,body_y,lx+lw-4,ly+lh}) end
+        if #lines==0 then
+            local message=file and file~='' and X.language_text('歌詞がありません','No lyrics available')
+                or X.language_text('曲を再生すると歌詞が表示されます','Play a track to see its lyrics')
+            X.label(lx+12,body_y+math.min(18,body_h/2),message,12,C.mute,4,EN,{lx+10,body_y,lx+lw-12,ly+lh},false,true)
+        end
         for j=1,n do local i=first+j-1;local v=lines[i];if v then local y=body_y+3+(j-1)*pitch;local fg=i==active and C.pearl or C.mute;if i==active then fg=X.key_face(lx+4,y,lw-16,pitch-2,.52) end
             txt(lx+lw/2,y+pitch/2,v.text,i==active and 16 or 13,fg,5,'KAIRO_MEDIA',{lx+7,y,lx+lw-16,y+pitch},i==active,true)
             if timed then hit('music-lyric'..i,lx+5,y,lw-20,pitch,function() X.music_lyric_follow();mp.commandv('seek',tostring(v.time),'absolute','exact') end) end
@@ -402,7 +406,7 @@ function X.draw_music()
     local transport_step=size+gap
     icon_button('music-prev',transport_left,cy,size,size,'transport-prev','前へ','Prev',function() mp.commandv('playlist-prev','weak') end)
     icon_button('music-play',transport_left+transport_step,cy,size,size,loaded and not paused and 'transport-pause' or 'transport-play','再生','Play',function()
-        if not idle() then mp.commandv('cycle','pause')
+        if not idle() then X.transport_command('cycle pause')
         elseif gn('playlist-count',0)>0 then mp.commandv('playlist-play-index',tostring(math.max(0,gn('playlist-pos',-1)))) end
     end)
     X.transport_button('music-stop',transport_left+2*transport_step,cy,size,size,'close',function()

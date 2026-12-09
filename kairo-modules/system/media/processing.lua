@@ -40,7 +40,7 @@ function X.processing_restore(state)
     end
     dirty=true;return true
 end
-function X.profile(name)
+function X.profile(name,already_saved)
     local def
     for _,p in ipairs(X.profile_defs) do if p.name==name then def=p end end
     if not def then toast('Unknown video profile');return end
@@ -59,8 +59,10 @@ function X.profile(name)
         if not seen[X.key(full)] then target.shaders[#target.shaders+1]=full;new_owned[#new_owned+1]=full end
     end
     if not X.processing_restore(target) then toast('Profile unavailable; previous settings restored');return end
-    X.processing_owned=new_owned;X.ab_saved=nil;prefs.av_profile=name;save_prefs()
+    X.processing_owned=new_owned;X.ab_saved=nil;prefs.av_profile=name
+    if not already_saved and not save_prefs() then return false end
     toast('Video profile: '..name)
+    return true
 end
 function X.compare_toggle()
     if X.ab_saved then

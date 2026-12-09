@@ -23,6 +23,29 @@ local function pause() return mp.get_property_bool('pause') end
 local function change(key,value) X.setting_choose(X.setting_specs[key],value) end
 local function run()
     until_true(function() return X.media_loaded end)
+    if os.getenv('KAIRO_PHASE')=='conflict' then
+        local presentation=X.setting_specs.matrix_presentation
+        assert(X.setting_apply(presentation,'Hanging panel'))
+        local undo=#X.setting_undo_stack
+        local volume=mp.get_property('volume')
+        local prefs_file=assert(io.open(c.pp,'wb'))
+        assert(prefs_file:write('{"ui":{"language":"Português","matrix_presentation":"Hanging panel"},"options":{}}'))
+        assert(prefs_file:close())
+        assert(not X.setting_apply(presentation,'Full window'))
+        assert(c.prefs.matrix_presentation=='Hanging panel' and #X.setting_undo_stack==undo)
+        assert(not X.setting_undo(false) and #X.setting_undo_stack==undo and #X.setting_redo_stack==0)
+        local ok=X.commit_preference_values({matrix_presentation='Full window'},{volume=53})
+        assert(not ok and mp.get_property('volume')==volume and c.prefs.matrix_presentation=='Hanging panel')
+        X.request_all_reset();X.category_reset_rows()[2].fn()
+        assert(c.mode=='category-reset' and X.reset_all_pending and #X.setting_undo_stack==undo)
+        assert(c.prefs.pause_video_in_menus=='yes' and mp.get_property('volume')==volume)
+        X.import_pending={kind='preferences',data={ui={matrix_presentation='Full window'},options={volume=78}}}
+        c.set_mode('import-confirm');X.import_rows()[2].fn()
+        assert(c.mode=='import-confirm' and X.import_pending and #X.setting_undo_stack==undo)
+        assert(c.prefs.matrix_presentation=='Hanging panel' and mp.get_property('volume')==volume)
+        assert(c.read(c.pp).ui.language=='Português')
+        return
+    end
     if os.getenv('KAIRO_PHASE')=='restart' then
         assert(c.prefs.matrix_presentation=='Full window' and c.prefs.pause_video_in_menus=='yes')
         return
@@ -36,8 +59,8 @@ local function run()
     assert(X.setting_undo(true) and c.prefs.pause_video_in_menus=='yes')
     assert(X.preference_data({ui={matrix_presentation='Full window',pause_video_in_menus='yes'},options={}}).ui.pause_video_in_menus=='yes')
     assert(not X.preference_data({ui={matrix_presentation='MAXIMIZED'},options={}}))
-    c.home();assert(pause() and X.full_app_presentation())
-    c.set_mode('settings');assert(pause() and X.full_app_presentation())
+    c.home();until_true(function() return X.menu_paused_path end);assert(pause() and X.full_app_presentation())
+    c.set_mode('settings');until_true(function() return X.menu_paused_path end);assert(pause() and X.full_app_presentation())
     c.W,c.H=960,540
     local w,h=X.menu_size(780,450,590)
     assert(w==c.W and h==c.H)
@@ -55,16 +78,37 @@ local function run()
     c.home();c.close_ui();assert(pause(),'preserve existing pause')
     mp.set_property_bool('pause',false);wait()
     c.set_mode('panel');assert(not pause() and not X.full_app_presentation())
-    c.set_mode('settings');assert(pause() and X.full_app_presentation())
+    c.set_mode('settings');until_true(function() return X.menu_paused_path end);assert(pause() and X.full_app_presentation())
     mp.set_property_bool('pause',false);wait()
     mp.set_property_bool('pause',true);wait()
     assert(not X.menu_paused_path,'missed a manual play')
     c.back();assert(c.mode=='panel','back went to '..c.mode);assert(pause(),'later user pause wins')
     mp.set_property_bool('pause',false);wait()
-    c.home();assert(pause());change('pause_video_in_menus','no')
+    c.home();wait()
+    -- Raw mpv writes can arrive in one observer update. Watch invalidations
+    -- after the initial notification to detect this unchanged final value.
+    mp.set_property_bool('pause',false)
+    mp.set_property_bool('pause',true)
+    wait()
+    assert(not X.menu_paused_path,'missed coalesced pause changes')
+    c.close_ui();assert(pause())
+    mp.set_property_bool('pause',false);wait()
+    c.home()
+    mp.set_property_bool('pause',false)
+    mp.set_property_bool('pause',true)
+    wait()
+    assert(not X.menu_paused_path,'a pause issued in the menu-opening batch wins')
+    c.close_ui();assert(pause())
+    mp.set_property_bool('pause',false);wait()
+    c.home()
+    X.transport_command('set pause no')
+    X.transport_command('set pause yes')
+    c.close_ui();assert(pause(),'explicit transport before initial observer must win')
+    mp.set_property_bool('pause',false);wait()
+    c.home();until_true(function() return X.menu_paused_path end);change('pause_video_in_menus','no')
     change('pause_video_in_menus','yes');c.close_ui();assert(pause(),'re-enabling must not reacquire')
     mp.set_property_bool('pause',false);wait()
-    c.home();assert(X.menu_paused_path)
+    c.home();until_true(function() return X.menu_paused_path end)
     if os.getenv('KAIRO_SEEKABLE_FIXTURE') then
         mp.commandv('seek','24','absolute+exact')
         mp.set_property_bool('pause',false)
@@ -73,12 +117,12 @@ local function run()
         mp.commandv('seek','1','absolute+exact')
         until_true(function() return not mp.get_property_bool('eof-reached') end)
         mp.set_property_bool('pause',false);wait()
-        c.home();assert(X.menu_paused_path)
+        c.home();until_true(function() return X.menu_paused_path end)
     end
     mp.commandv('loadfile',mp.get_property('path'),'replace')
     until_true(function() return c.mode=='clean' and not X.menu_paused_path end)
     mp.set_property_bool('pause',false);wait()
-    c.home();assert(X.menu_paused_path)
+    c.home();until_true(function() return X.menu_paused_path end)
     mp.commandv('stop')
     until_true(function() return mp.get_property_bool('idle-active') and not X.menu_paused_path end)
     local audio=os.getenv('KAIRO_COVER_AUDIO')
@@ -145,7 +189,7 @@ class MenuSession(unittest.TestCase):
                                 "-id3v2_version", "3", "-disposition:v", "attached_pic",
                                 str(audio)], check=True, timeout=30)
                 env["KAIRO_COVER_AUDIO"] = str(audio)
-            for phase in ("exercise", "restart"):
+            for phase in ("exercise", "restart", "conflict"):
                 env["KAIRO_PHASE"] = phase
                 result = subprocess.run(
                     [MPV, "--config-dir=" + tmp, "--load-scripts=no", "--no-osc",

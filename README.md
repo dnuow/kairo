@@ -10,7 +10,7 @@ Obsidian playback controls over *Tsukihi Phoenix, Part 4*.
 
 ## Explore the interface
 
-| Matrix over video · Indigo | Media library · Emerald |
+| Matrix over video | Media library |
 | :---: | :---: |
 | ![Bilingual Matrix panel over a paused video](docs/screenshots/home.png) | ![Six columns of albums with cover art in Dense view](docs/screenshots/library.png) |
 | **Video profiles** | **10-band equalizer** |
@@ -72,7 +72,7 @@ For a manual Windows update, close mpv, extract the PC update ZIP, and run Updat
 
 | Area | Controls and behavior |
 | :--- | :--- |
-| Matrix launcher | `F2` / `Home`; launch library, music, settings, and other screens from a tile menu |
+| Matrix launcher | `Home` opens Matrix. `F2` toggles Matrix during playback and opens item actions in Library. |
 | Media library | `Ctrl+L`; indexed browsing, albums and tracks, favorites, folders, previews, and search |
 | Global search | `Ctrl+K`; search media, bookmarks, favorites, history, the queue, and settings |
 | Music player | `Ctrl+M`; album art, lyrics, queue controls, and audio visualizers |

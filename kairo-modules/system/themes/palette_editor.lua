@@ -50,7 +50,8 @@ end
 function X.palette_commit()
     local e=X.palette_edit;if not e or not e.value:match('^%x%x%x%x%x%x$') then return end
     local name=e.target or 'Custom';local before=X.palette_snapshot(name);local colors=X.palette_colors(name);colors[e.key]=e.value
-    prefs.palette_presets[name]=colors;if name=='Custom' then prefs.custom_palette=colors end;prefs.color_theme=name;X.palette_apply();save_prefs();X.palette_record(before);X.palette_edit=nil;back()
+    if not X.palette_save({name=name,colors=colors,custom=colors,active=name}) then return end
+    X.palette_record(before);X.palette_edit=nil;back()
 end
 function X.palette_hex_input()
     local e=X.palette_edit;if not e then return end

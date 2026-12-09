@@ -603,6 +603,9 @@ function X.library_area()
     local side=math.min(X.portrait_layout and 148 or 176,math.floor(w*.22))
     return w,h,side,w-side-32
 end
+function X.library_split_header()
+    return X.portrait_layout and X.browser.view~='manage' and X.browser.view~='remove' and X.browser.view~='root'
+end
 function X.library_grid(size)
     size=size or prefs.library_preview_size
     if size=='Dense' or size=='Extra Dense' then
@@ -612,7 +615,7 @@ function X.library_grid(size)
         local cols=X.portrait_layout and (extra and 4 or 3) or (extra and 7 or 6)
         local rows=X.portrait_layout and (extra and 6 or 5) or 4
         local min_width=math.max(86*scale,78*W/(X.osd_w or W))
-        return clamp(math.floor(width/min_width),1,cols),clamp(math.floor((h-182)/(60*scale)),1,rows)
+        return clamp(math.floor(width/min_width),1,cols),clamp(math.floor((h-182-(X.library_split_header() and 30 or 0))/(60*scale)),1,rows)
     end
     if X.portrait_layout then
         if size=='Compact' then return 3,3 elseif size=='Small' then return 3,2 elseif size=='Medium' then return 2,2 elseif size=='Extra Large' then return 1,1 end
@@ -630,7 +633,7 @@ function X.library_capacity(size)
         return 1+2*math.min(sides,math.floor((width-76)/152))
     end
     local count=({['Extra Dense']=15,Dense=12,Compact=10,Small=8,Medium=7,Large=6,['Extra Large']=5})[size] or 8
-    local body=h-182
+    local body=h-182-(X.library_split_header() and 30 or 0)
     local pitch=math.max(21*(tonumber(prefs.text_scale) or 100)/100,22*H/(X.osd_h or H))
     if X.browser.album then
         -- Reserve the album cover and a disc heading before budgeting track rows.

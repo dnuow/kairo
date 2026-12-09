@@ -6,6 +6,12 @@ local function label(j,e)
     return X.language_text and X.language_text(j,e) or e
 end
 
+local restart_warning_j='再起動すると再生が終了し、未保存のキューは消去されます。'
+local restart_warning_e='Restart ends playback and clears the unsaved queue.'
+local function has_session()
+    return not idle() or gn('playlist-count',0)>0
+end
+
 local function parse_ver(s)
     local t={}
     for n in tostring(s or ''):gmatch('%d+') do t[#t+1]=tonumber(n) or 0 end
@@ -315,6 +321,14 @@ function X.draw_update_confirm()
     rect(x+20,y+106,w-40,1,C.line)
     local body_bottom=(u.state=='downloading' or u.state=='installing' or u.state=='updated') and (y+h-92) or (y+h-56)
     local ly=y+116
+    if u.state=='available' and has_session() then
+        local warning=label(restart_warning_j,restart_warning_e)
+        for _,line in ipairs(X.wrap_readable(warning,w-44,11,EN,false)) do
+            txt(x+20,ly,line,11,C.jade,7,EN,{x+20,ly,x+w-20,ly+16},false,true)
+            ly=ly+17
+        end
+        ly=ly+7
+    end
     local notes=u.notes or {}
     if #notes==0 then
         txt(x+20,ly,label('新しいリリースをインストールしますか？','Download and install this release?'),12,C.mute,7,EN,clip)
@@ -360,7 +374,7 @@ function X.github_sync_status()
     return label('今すぐ同期','Sync now')
 end
 
-function X.github_sync()
+local function start_github_sync()
     if sync_busy or X.updater.state=='downloading' or X.updater.state=='installing' then return end
     sync_busy=true;dirty=true
     toast(label('GitHub から最新を取得しています…','Syncing latest from GitHub…'))
@@ -384,6 +398,42 @@ function X.github_sync()
             mp.add_timeout(0.8,relaunch_kairo)
         end)
     end)
+end
+
+function X.github_sync()
+    if sync_busy or X.updater.state=='downloading' or X.updater.state=='installing' then return end
+    if has_session() then set_mode('sync-confirm')
+    else start_github_sync() end
+end
+
+function X.github_sync_rows()
+    return {
+        {title='Later',fn=back},
+        {title='Sync and restart',fn=function()
+            back()
+            start_github_sync()
+        end}
+    }
+end
+
+function X.draw_sync_confirm()
+    local w,h=math.min(600,W-24),math.min(192,H-24)
+    local x,y=frame(w,h,'GitHub 同期','GITHUB SYNC')
+    local main,sub,face,sub_face=names(restart_warning_j,restart_warning_e)
+    local ty=y+57
+    local function warning(text,ink,font,size)
+        for _,line in ipairs(X.wrap_readable(text,w-40,size,font,false)) do
+            txt(x+20,ty,line,size,ink,7,font,{x+18,ty,x+w-18,y+h-50},false,true)
+            ty=ty+size+3
+        end
+    end
+    warning(main,C.pearl,face,13)
+    if sub then ty=ty+5;warning(sub,C.mute,sub_face,11) end
+    local rows=X.github_sync_rows()
+    soft(x+10,y+h-44,w-20,{
+        {'あとで','Later',rows[1].fn,sel==1},
+        {'同期して再起動','Sync and restart',rows[2].fn,sel==2}
+    })
 end
 
 mp.add_timeout(6,function()

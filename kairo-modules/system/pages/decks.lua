@@ -302,12 +302,13 @@ function X.draw_playlist_deck()
     local show_s=X.inline_search_open or (X.query or '')~='' or (X.inline_setting and X.inline_setting.row==X.inline_search_row)
     local heading_y=#pl==0 and 111 or (show_s and 174 or 141)
     local top=heading_y+28
-    bevel(x+12,y+heading_y,w-24,h-63-heading_y,mix(C.panel,C.deep,.28),C.deep,1)
+    local body_bottom=#pl==0 and math.min(h-63,194) or h-63
+    bevel(x+12,y+heading_y,w-24,body_bottom-heading_y,mix(C.panel,C.deep,.28),C.deep,1)
     X.deck_heading(x+12,y+heading_y,w-24,'再生順','PLAY ORDER',tostring(#data))
     if show_s and #pl>0 then X.draw_inline_search_bar('list-search',x+12,y+140,w-24,28,'',X.language_text('絞り込み検索…','Type to filter…'),false) end
     local text_scale=clamp(tonumber(prefs.text_scale) or 100,80,120)/100
     local count=math.max(1,math.min(7,math.floor((h-66-top)/(46*math.max(1,text_scale)))))
-    local rh=(h-66-top)/count
+    local rh=math.min(72,(h-66-top)/count)
     sel=clamp(sel,1,math.max(1,#data));offset=clamp(offset,0,math.max(0,#data-count))
     if input_mode=='keyboard' then X.scroll_selection(#data,count) end
     X.list_geometry={x=x+12,y=y+top,w=w-24,h=h-66-top,mode=mode,count=count}
@@ -345,7 +346,7 @@ function X.draw_playlist_deck()
     end end
     X.scrollbar('scroll-list',x+w-9,y+top,h-66-top,#data,count,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.max(offset+1,math.min(#data,offset+count))) end)
     if #pl==0 then
-        X.role_soft(x+10,y+h-44,math.min(w-20,440),{{'戻る','Back',back,false,'nav'},{'プレイリスト','Playlists',function() set_mode('saved-playlists') end,false,'nav'},{'ファイル追加','Add to queue',function() open_media('queue') end,false,'primary'}})
+        X.role_soft(x+10,y+math.min(h-44,207),math.min(w-20,440),{{'戻る','Back',back,false,'nav'},{'プレイリスト','Playlists',function() set_mode('saved-playlists') end,false,'nav'},{'ファイル追加','Add to queue',function() open_media('queue') end,false,'primary'}})
         return
     end
     X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',function() if X.playlist_remove_mode then X.playlist_remove_mode=nil;dirty=true else back() end end,false,'nav'},{'保存','Save as playlist',X.save_queue_as_playlist,false,'mode'},{'プレイリスト','Playlists',function() set_mode('saved-playlists') end,false,'nav'},{'ファイル追加','Add to queue',function() open_media('queue') end,false,'primary'}})
@@ -425,7 +426,7 @@ function X.draw_favorites_deck()
     sel=clamp(sel,1,math.max(1,#filtered));offset=clamp(offset,0,math.max(0,#filtered-cap))
     X.list_geometry={x=x+12,y=y+top,w=w-24,h=avail_h,mode=mode,count=cap,columns=cols}
     if #filtered==0 then
-        pair(x+w/2,y+h*.46,'お気に入りがありません',counts.All==0 and 'Save favorite tracks, movies, or streams to build your shelf' or 'No favorites match this filter',15,C.mute,C.mute,8,{x+20,y+70,x+w-20,y+h-70})
+        pair(x+w/2,y+top+30,'お気に入りがありません',counts.All==0 and 'Save favorite tracks, movies, or streams to build your shelf' or 'No favorites match this filter',15,C.mute,C.mute,8,{x+20,y+70,x+w-20,y+h-70})
     end
     for j=1,cap do local idx=offset+j;local it=filtered[idx];if it then
         local cx=x+12+((j-1)%cols)*(cw+gap);local cy=y+top+math.floor((j-1)/cols)*rh;local ch=rh-8
@@ -469,7 +470,7 @@ function X.draw_favorites_deck()
         local is_f=X.favorite_current_active and X.favorite_current_active()
         soft_items[#soft_items+1]={'現在メディア',is_f and '★ Unfavorite current' or '☆ Favorite current',function() X.favorite(cur_p);dirty=true end,is_f,'primary'}
     end
-    X.role_soft(x+10,y+h-44,w-20,soft_items)
+    X.role_soft(x+10,y+(#filtered==0 and math.min(h-44,top+68) or h-44),w-20,soft_items)
 end
 
 function X.draw_bookmarks_deck()
@@ -477,7 +478,8 @@ function X.draw_bookmarks_deck()
     local x,y=frame(w,h,'しおり','BOOKMARKS')
     local items,cur_p,scope=X.bookmark_rows()
     local bar_y=y+52;local bar_h=30
-    bevel(x+12,bar_y,w-24,bar_h,mix(C.panel,C.deep,.30),C.deep,1)
+    local wrapped=cur_p~='' and w<470
+    bevel(x+12,bar_y,w-24,wrapped and bar_h*2 or bar_h,mix(C.panel,C.deep,.30),C.deep,1)
     if cur_p~='' then
         local pos_s=clock(gn('time-pos',0))
         local add_lbl='+  '..X.language_text('しおり追加','Add bookmark at')..' '..pos_s
@@ -486,6 +488,7 @@ function X.draw_bookmarks_deck()
         rect(x+18,bar_y+bar_h-4,aw,1,C.jade)
         X.label(x+18+aw/2,bar_y+bar_h/2,add_lbl,10,afg,5,EN,{x+21,bar_y,x+18+aw-3,bar_y+bar_h},false,true)
         hit('bm-add-now',x+18,bar_y+3,aw,bar_h-6,function() X.bookmark_prompt() end)
+        if wrapped then bar_y=bar_y+bar_h end
         local sw1,sw2=106,86
         local sx2=x+w-18-sw2;local sx1=sx2-sw1-6
         local h1=hover_id=='bm-scope-cur';local f1=X.key_face(sx1,bar_y+4,sw1,bar_h-8,h1 and .86 or (scope=='current' and .45 or .14))
@@ -499,12 +502,12 @@ function X.draw_bookmarks_deck()
     else
         txt(x+22,bar_y+bar_h/2,tostring(#items)..' '..X.language_text('件のしおり','saved bookmarks')..'   ·   '..X.language_text('再生中にしおりを追加できます','Play media to add new bookmarks'),10,C.mute,4,EN,{x+20,bar_y,x+w-20,bar_y+bar_h},false,true)
     end
-    local top=90;local count=6;local rh=(h-66-top)/count
+    local top=wrapped and 120 or 90;local count=6;local rh=math.min(72,(h-66-top)/count)
     sel=clamp(sel,1,math.max(1,#items));offset=clamp(offset,0,math.max(0,#items-count))
     if input_mode=='keyboard' then X.scroll_selection(#items,count) end
     X.list_geometry={x=x+12,y=y+top,w=w-24,h=h-66-top}
     if #items==0 then
-        pair(x+w/2,y+h*.46,'しおりがありません',cur_p~='' and 'Click "Add bookmark" above to save a timestamp in this media' or 'No saved bookmarks yet',15,C.mute,C.mute,8,{x+20,y+70,x+w-20,y+h-70})
+        pair(x+w/2,y+top+30,'しおりがありません',cur_p~='' and 'Click "Add bookmark" above to save a timestamp in this media' or 'No saved bookmarks yet',15,C.mute,C.mute,8,{x+20,y+70,x+w-20,y+h-70})
     end
     local cur_dur=cur_p~='' and gn('duration',0) or 0
     for j=1,count do local idx=offset+j;local it=items[idx];if it then
@@ -555,7 +558,9 @@ function X.draw_bookmarks_deck()
         end,idx)
     end end
     X.scrollbar('scroll-bm',x+w-9,y+top,h-66-top,#items,count,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.min(#items,offset+count)) end)
-    X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',back,false,'nav'},{'クイック追加','Quick bookmark',function() X.bookmark_quick() end,false,'primary'}})
+    local action=cur_p~='' and {'クイック追加','Quick bookmark',X.bookmark_quick,false,'primary'}
+        or {'ファイル','Open media',function() open_media() end,false,'primary'}
+    X.role_soft(x+10,y+(#items==0 and math.min(h-44,top+68) or h-44),w-20,{{'戻る','Back',back,false,'nav'},action})
 end
 
 function X.draw_history_deck()

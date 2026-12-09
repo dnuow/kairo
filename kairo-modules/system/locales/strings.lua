@@ -1246,3 +1246,11 @@ X.rebuild_translation_caps()
 for e,j in pairs({['Media options']='メディア操作',['Open containing folder']='保存先フォルダーを開く'}) do
     X.translations[e]=j;X.translation_caps[e:upper()]={e,j}
 end
+
+for e,j in pairs({
+    ['Preferences could not be saved']='設定を保存できませんでした',
+    ['Library import could not be saved']='ライブラリの読み込み結果を保存できませんでした',
+    ['Preferences imported; video profile unavailable']='設定を読み込みました。映像プロファイルは利用できません',
+    ['Sync and restart']='同期して再起動',
+    ['Restart ends playback and clears the unsaved queue.']='再起動すると再生が終了し、未保存のキューは消去されます。',
+}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end

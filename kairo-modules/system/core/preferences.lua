@@ -96,7 +96,12 @@ local valid_theme=false
 for _,v in ipairs(theme_names) do if prefs.color_theme==v then valid_theme=true end end
 if not valid_theme then prefs.color_theme='Emerald' end
 prefs.icon_pack=nil;prefs.detailed_icons=nil;prefs.icon_theme=nil
-function save_prefs() write(pp,{ui=prefs,options=stored}) end
+function save_prefs()
+    local ok=write(pp,{ui=prefs,options=stored})
+    if not ok then toast('Preferences could not be saved') end
+    return ok
+end
+
 function gp(k,d) return mp.get_property(k,d) end
 function gn(k,d) return mp.get_property_number(k,d) end
 function gb(k,d) return mp.get_property_bool(k,d) end

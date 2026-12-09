@@ -62,7 +62,7 @@ local function apply_key(k,cmd)
     mp.remove_key_binding(id);live_commands[k]=cmd
     if cmd and cmd~='' then mp.add_forced_key_binding(k,id,function()
         if X.editing or X.dialog or X.settings_search_edit then return end
-        if cmd=='ignore' then return end
+        if cmd=='ignore' or (X.transport_command and X.transport_command(cmd)) then return end
         if mp.command then mp.command(cmd) else local args={};for a in cmd:gmatch('%S+') do args[#args+1]=a end;mp.commandv((table.unpack or unpack)(args)) end
     end,{repeatable=false});live[k]=id else live[k]=nil end
 end

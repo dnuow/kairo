@@ -47,12 +47,13 @@ function close_ui()
 end
 
 local function home_footer(x,y,w)
+    local playing=not idle()
     X.role_soft(x,y,w,{
-        {'ファイル','Open media',function() open_media() end,false,'primary'},
+        {'ファイル','Open media',function() open_media() end,false,playing and 'nav' or 'primary'},
         {'検索','Search',X.global_search_open,false,'mode'},
-        {idle() and 'メニューを閉じる' or '再生に戻る',idle() and 'Dismiss menu' or 'Return to playback',close_ui,false,'nav'},
+        {idle() and 'メニューを閉じる' or '再生に戻る',idle() and 'Dismiss menu' or 'Return to playback',close_ui,false,playing and 'primary' or 'nav'},
         {'アプリケーションを終了','Exit to desktop',X.quit,false,'utility'}
-    },36)
+    },36,nil,true)
 end
 
 function X.recent_progress(x,y,width,progress)

@@ -138,19 +138,44 @@ function X.import_rows()
                 if not write(path('~~/kairo-library-pre-import.json'),X.library) then toast('Backup failed; import canceled');return end
                 local data=pending.data
                 X.migrate_path_keys(data)
-                for _,k in ipairs({'roots','files'}) do
-                    local seen={};for _,p in ipairs(X.library[k]) do seen[X.key(p)]=true end
-                    for _,p in ipairs(data[k]) do if not seen[X.key(p)] then X.library[k][#X.library[k]+1]=p;seen[X.key(p)]=true end end
+                local function copy(src)
+                    local out=setmetatable({},getmetatable(src))
+                    for k,v in pairs(src) do out[k]=v end
+                    return out
                 end
-                for _,k in ipairs({'added','overrides','artwork','media','favorites','favorite_paths','favorite_metadata','progress'}) do X.library[k]=X.library[k] or {};for key,v in pairs(data[k]) do if X.library[k][key]==nil then X.library[k][key]=v end end end
-                X.save_library();X.open_library();X.invalidate()
+                local merged=copy(X.library)
+                for _,k in ipairs({'roots','files'}) do
+                    local values,seen=copy(X.library[k]),{}
+                    for _,p in ipairs(values) do seen[X.key(p)]=true end
+                    for _,p in ipairs(data[k]) do if not seen[X.key(p)] then values[#values+1]=p;seen[X.key(p)]=true end end
+                    merged[k]=values
+                end
+                for _,k in ipairs({'added','overrides','artwork','media','favorites','favorite_paths','favorite_metadata','progress'}) do
+                    local values=copy(X.library[k] or {})
+                    for key,v in pairs(data[k]) do if values[key]==nil then values[key]=v end end
+                    merged[k]=values
+                end
+                -- Progress is already in the merged index. The live progress
+                -- store is merged by timestamp at startup and retains its own save lifecycle.
+                if not write(path('~~/kairo-library.json'),merged) then toast('Library import could not be saved');return end
+                X.library=merged;X.playback_tags_dirty=false;X.bump_index()
+                X.open_library();X.invalidate()
             else
                 if not write(path('~~/kairo-preferences-pre-import.json'),{ui=safe_export_prefs(prefs),options=stored}) then toast('Backup failed; import canceled');return end
                 local previous_shaders=type(prefs.kairo_shaders)=='table' and prefs.kairo_shaders or {}
-                for k,v in pairs(pending.data.ui) do if k~='lastfm_session' and k~='lastfm_user' then prefs[k]=v end end
-                if pending.data.ui.pause_video_in_menus then X.feature_changed('pause_video_in_menus') end
-                for k,v in pairs(pending.data.options) do if mp.set_property(k,tostring(v)) then stored[k]=v end end
-                X.setting_undo_stack={};X.setting_redo_stack={};X.palette_refresh();X.palette_apply();X.apply_eq();X.normalize_apply();X.visualizer_apply();X.profile(prefs.av_profile);X.apply_shader_choices(previous_shaders);save_prefs();set_mode('settings')
+                if not X.commit_preference_values(pending.data.ui,pending.data.options) then return end
+                X.setting_undo_stack={};X.setting_redo_stack={}
+                for key in pairs(pending.data.ui) do
+                    if key~='cache_limit_mb' and key~='cache_max_days' then X.feature_changed(key) end
+                end
+                if prefs.history=='no' then current=nil end
+                X.palette_refresh();X.palette_apply();X.apply_eq();X.normalize_apply();X.visualizer_apply()
+                local profile_ok=X.profile(prefs.av_profile,true)
+                X.apply_shader_choices(previous_shaders);X.update_font_options();X.search_index_reset()
+                set_mode('settings')
+                if not profile_ok then
+                    X.import_pending=nil;toast('Preferences imported; video profile unavailable');return
+                end
             end
             X.import_pending=nil;toast('Import complete')
         end}
