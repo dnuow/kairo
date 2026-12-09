@@ -29,7 +29,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           foreach ($test in Get-ChildItem tests/test_*.lua) {
             if ($IsWindows) {
-              python -c "from lupa.lua54 import LuaRuntime; import sys; LuaRuntime().execute('dofile(...)', sys.argv[1])" $test.FullName
+              Write-Host "Running $($test.Name)"
+              python -c "from lupa.lua54 import LuaRuntime; import sys; LuaRuntime(encoding=None).execute(b'os.setlocale([[C]]); dofile(...)', sys.argv[1].encode())" ("tests/" + $test.Name)
             } else {
               lua5.4 $test.FullName
             }
