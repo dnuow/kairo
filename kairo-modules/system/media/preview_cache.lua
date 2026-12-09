@@ -227,21 +227,29 @@ function X.sync_thumbs(blocked)
         for i,t in ipairs(X.thumbs) do
             local x,y,dw,dh=X.fit_preview(t,sw,sh);local id=20+i;local off=t.offset or 0;local key=table.concat({t.path,off,x,y,dw,dh},':')
             wanted[t.path]=true
-            local nw,nh=t.nw or select(1,X.thumb_dims(t.item)),t.nh or select(2,X.thumb_dims(t.item))
-            if t.direct or X.thumb_cached(t.path,nw,nh) then
-                wanted[id]=key;if not t.direct then X.cache_touch(t.path,nw,nh) end
-                if X.shown[id]~=key then
-                    local stride=t.stride or (nw*4)
-                    local args={'overlay-add',tostring(id),tostring(x),tostring(y),t.path,tostring(off),'bgra',tostring(nw),tostring(nh),tostring(stride),tostring(dw),tostring(dh)}
-                    if mode=='library' or uploads[id] then upload_library_bitmap(id,key,args)
-                    else
-                        local ok,ret=pcall(mp.commandv,unpack_args(args))
-                        if ok and ret then X.shown[id]=key else wanted[id]=nil end
+            -- mpv composites bitmaps above ASS. Suppress only the tiles
+            -- intersecting the popup, using the same rounded pixel geometry
+            -- as overlay-add and including the popup's border and shadow.
+            local popup=X.popup_image_bounds
+            local covered=popup and x<math.ceil(popup[3]*sw/W) and x+dw>math.floor(popup[1]*sw/W)
+                and y<math.ceil(popup[4]*sh/H) and y+dh>math.floor(popup[2]*sh/H)
+            if not covered then
+                local nw,nh=t.nw or select(1,X.thumb_dims(t.item)),t.nh or select(2,X.thumb_dims(t.item))
+                if t.direct or X.thumb_cached(t.path,nw,nh) then
+                    wanted[id]=key;if not t.direct then X.cache_touch(t.path,nw,nh) end
+                    if X.shown[id]~=key then
+                        local stride=t.stride or (nw*4)
+                        local args={'overlay-add',tostring(id),tostring(x),tostring(y),t.path,tostring(off),'bgra',tostring(nw),tostring(nh),tostring(stride),tostring(dw),tostring(dh)}
+                        if mode=='library' or uploads[id] then upload_library_bitmap(id,key,args)
+                        else
+                            local ok,ret=pcall(mp.commandv,unpack_args(args))
+                            if ok and ret then X.shown[id]=key else wanted[id]=nil end
+                        end
                     end
+                elseif not X.failed[t.path] or t.item.preview_shape=='music-cover' and X.cover_retry and type(X.cover_retry[t.path])=='number' and mp.get_time()>=X.cover_retry[t.path] then
+                    if X.failed[t.path] then X.failed[t.path]=nil;X.cover_retry[t.path]=true end
+                    requests[#requests+1]={item=t.item,path=t.path,priority=t.item.preview_time~=nil and 300 or t.item.path==X.priority_path and 200 or 100-i}
                 end
-            elseif not X.failed[t.path] or t.item.preview_shape=='music-cover' and X.cover_retry and type(X.cover_retry[t.path])=='number' and mp.get_time()>=X.cover_retry[t.path] then
-                if X.failed[t.path] then X.failed[t.path]=nil;X.cover_retry[t.path]=true end
-                requests[#requests+1]={item=t.item,path=t.path,priority=t.item.preview_time~=nil and 300 or t.item.path==X.priority_path and 200 or 100-i}
             end
         end
     end

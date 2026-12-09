@@ -205,6 +205,7 @@ function X.draw_library_popup()
     local x=clamp(popup.x-16,min_x,math.max(min_x,W-w-14))
     local py=popup.y-shift
     local y=(py+6+h<=H-14) and (py+6) or clamp(py-h-6,14,math.max(14,H-h-14))
+    X.popup_image_bounds={x-1,y-1+shift,x+w+3,y+h+4+shift}
     rect(x+3,y+4,w,h,C.black,'38')
     rect(x-1,y-1,w+2,h+2,C.black,'24')
     rect(x,y,w,h,C.edge)

@@ -355,6 +355,7 @@ function X.draw_choice_dropdown(fx,fy,fw,fh)
     local px=clamp(d.x,fx+8,fx+fw-pw-8)
     local below_y=d.y+d.h+2
     local py=(below_y+ph<=fy+fh-48) and below_y or math.max(fy+48,d.y-ph-2)
+    X.popup_image_bounds={px-3,py-2+shift,px+pw+3,py+ph+3+shift}
     rect(px-3,py-2,pw+6,ph+5,C.black,'64')
     rect(px-1,py-1,pw+2,ph+2,C.jade)
     rect(px,py,pw,ph,C.deep)
