@@ -66,17 +66,6 @@ function X.favorites_open() set_mode('favorites') end
 function X.favorite_current()
     local p=current_path();if not p then toast(label('再生中のメディアがありません','No media loaded'));return end;X.favorite(p)
 end
-function X.favorites_rows()
-    local a={row(X.favorite_current_active() and 'Remove current favorite' or 'Add current favorite',label('現在のメディアを登録・解除','Add or remove the currently loaded media'),X.favorite_current,X.favorite_current_active() and 'ON' or 'OFF')}
-    for _,v in ipairs(X.favorite_paths()) do local p=v
-        local meta=(X.library.favorite_metadata or {})[favorite_key(p)] or {};local tags=not is_url(p) and X.tags(p) or {};local kind=meta.kind or (not is_url(p) and (X.media_kind(p)=='Music' and 'music' or 'video') or 'online');local title=meta.title or tags.title or p
-        if X.match(title..' '..p..' '..(meta.artist or tags.artist or '')..' '..(meta.album or tags.album or '')) then
-            local sub=kind=='music' and table.concat({meta.artist or tags.artist or '',meta.album or tags.album or ''},' / ') or p;local r=row(title,sub,function() X.favorite_selected=p;set_mode('favorite-actions') end,'★',true)
-            r.value=kind=='music' and label('音楽','Music') or kind=='video' and label('動画','Video') or label('オンライン','Online');if not is_url(p) then r.thumb={path=p,duration=(X.progress(p) or {}).duration,preview_shape=kind=='music' and 'music-cover' or nil} end;a[#a+1]=r
-        end
-    end
-    return a
-end
 function X.favorite_actions()
     local p=X.favorite_selected;if not p then return {} end
     return {row('Play',p,function() open_path(p,false) end),row('Add to queue',p,function() open_path(p,true) end),row('Add to playlist',p,function() X.pick_playlist({p}) end),row('Remove favorite',label('ファイルは削除されません','Media files are not deleted'),function() set_mode('favorite-remove') end)}
@@ -510,14 +499,14 @@ local function ensure_flat_playlist()
     if cur['ignore-errors']==nil then
         mp.commandv('change-list','ytdl-raw-options','append','ignore-errors=')
     end
-    local lo=gp('stream-lavf-o','')
-    if lo=='' or not lo:find('reconnect=1',1,true) then
-        mp.set_property('stream-lavf-o','reconnect=1,reconnect_streamed=1,reconnect_delay_max=5')
+    local stream_options=mp.get_property_native('stream-lavf-o') or {}
+    for _,option in ipairs({{'reconnect','1'},{'reconnect_streamed','1'},{'reconnect_delay_max','5'}}) do
+        if stream_options[option[1]]==nil then
+            mp.commandv('change-list','stream-lavf-o','append',option[1]..'='..option[2])
+        end
     end
-    if (tonumber(mp.get_property_number('demuxer-max-bytes',0)) or 0)<67108864 then
-        mp.set_property('demuxer-max-bytes','64MiB')
-        mp.set_property('demuxer-max-back-bytes','16MiB')
-    end
+    -- The shipped configurations supply buffer budgets. Keep the user's
+    -- specific memory limits when configuring the stream helper.
     local is_win=package.config:sub(1,1)=='\\'
     local rt=read(path('~~/kairo-runtime.json'))
     if type(rt)=='table' and type(rt.mpv)=='string' and rt.mpv~='' then
@@ -525,7 +514,7 @@ local function ensure_flat_playlist()
         local yt=utils.join_path(dir,is_win and 'yt-dlp.exe' or 'yt-dlp');if is_win then yt=yt:gsub('/','\\') end
         if utils.file_info(yt) then
             local opts=mp.get_property_native('script-opts') or {}
-            if opts['ytdl_hook-ytdl_path']~=yt then
+            if not opts['ytdl_hook-ytdl_path'] then
                 mp.commandv('change-list','script-opts','append','ytdl_hook-ytdl_path='..yt)
             end
         end
@@ -595,20 +584,38 @@ function X.online_failed(e)
     if not X.online_pending then return end;X.online_pending=nil
     X.online.last_error=tostring(e.error or 'Could not open URL');X.online.last_error=X.online.last_error:gsub('[\r\n]',' '):sub(1,240);X.invalidate()
 end
-function X.online_rows()
-    local a={row('Open URL',label('動画サイト・直接配信 URL','Streaming site or direct media URL'),function() X.online_prompt(false) end,'>'),row('Queue URL',label('再生一覧に追加','Append without interrupting playback'),function() X.online_prompt(true) end,'+'),row('Streaming quality',label('次の URL に適用','Applies to the next URL'),function() set_mode('online-format') end,format_choice()[1]),row('yt-dlp status',X.online.status or label('未確認','Not checked'),X.online_check,'↻'),row('Update yt-dlp',label('yt-dlp を最新版に更新','Self-update yt-dlp binary'),X.online_update,'↑'),row('Installation guide',label('yt-dlp の導入とトラブル対策','Install and troubleshoot yt-dlp'),function() X.guide_open('online') end,'>')}
-    if X.online.last_error then a[#a+1]=row('Last online error',X.online.last_error) end
-    return a
-end
 function X.online_formats()
     local a={};for _,f in ipairs(formats) do local n=f[1];a[#a+1]=row(n,label('次回の URL 再生に適用','Used for subsequent URL playback'),function() X.online.format=n;online_save();back() end,format_choice()[1]==n and 'SELECTED' or '') end;return a
 end
-function X.online_clear_rows() return {row('Cancel','',back),row('Clear URL history',label('メディアファイルは変更しません','Media files are not changed'),function()
+-- Commit the replacement before releasing artwork references. Legacy strings
+-- and richer records can refer to the same URL; the deck shows them once.
+local function replace_recent_streams(kept)
     local old=X.online.history
-    X.online.history={}
-    if not online_save() then X.online.history=old;return end
-    X.online_cleanup();back()
-end)} end
+    X.online.history=kept
+    if not online_save() then X.online.history=old;return false end
+    X.online_cleanup()
+    X.invalidate()
+    return true
+end
+
+function X.online_remove(url)
+    if not url then return false end
+    local kept={}
+    for _,entry in ipairs(X.online.history) do
+        if (type(entry)=='table' and entry.url or entry)~=url then kept[#kept+1]=entry end
+    end
+    if #kept==#X.online.history or not replace_recent_streams(kept) then return false end
+    local total=#X.online_rows()
+    sel=clamp(sel,1,math.max(1,total))
+    offset=clamp(offset,0,math.max(0,total-X.list_capacity()))
+    return true
+end
+
+function X.online_clear_rows()
+    return {row('Cancel','',back),row('Clear URL history',label('メディアファイルは変更しません','Media files are not changed'),function()
+        if replace_recent_streams({}) then back() end
+    end)}
+end
 
 local function search_results(q,records,checkpoint)
     if prefs.language=='Português' then X.load_portuguese_help() end
@@ -621,17 +628,24 @@ local function search_results(q,records,checkpoint)
         if not match_hay(full) then return end
         seen[key]=true;a[#a+1]=row(title,sub,fn,kind,true)
     end
+    for _,v in ipairs(X.favorite_paths()) do local p=v;local meta=(X.library.favorite_metadata or {})[favorite_key(p)] or {};put(meta.title or X.title(p),p,function() X.favorite_selected=p;set_mode('favorite-actions') end,'Favorite','fav:'..favorite_key(p)) end
+    for _,v in ipairs(history) do local item=v;put(item.title or item.path,item.path,function() recent(item) end,'History','history:'..favorite_key(item.path)) end
+    for i,v in ipairs(mp.get_property_native('playlist') or {}) do local id=v.id;local p=v.filename or '';put(v.title or p,p,function()
+        for n,item in ipairs(mp.get_property_native('playlist') or {}) do
+            if (id and item.id==id) or (not id and item.filename==p) then
+                mp.set_property_number('playlist-pos',n-1);close_ui();return
+            end
+        end
+        X.global_results=X.global_search_build(X.global_query or '');X.invalidate()
+    end,'Queue','queue:'..i) end
+    for p,items in pairs(X.bookmarks or {}) do if type(items)=='table' then for i,v in ipairs(items) do if type(v)=='table' and type(v.name)=='string' and type(v.time)=='number' then local file,item,idx=p,v,i;put(item.name,file..' · '..clock(item.time),function() X.bookmark_selected={path=file,index=idx,item=item};set_mode('bookmark-actions') end,'Bookmark','mark:'..p..':'..i) end end end end
+    for ci,cat in ipairs(cats) do for ri,s in ipairs(cat.rows) do if not s.system_only then local c,n=ci,ri;put(X.language_text(s.j,s.e),X.language_text(cat.j,cat.e),function() set_mode('settings');X.settings_category(c,'rows');settings_row=n;rowpage(cats[c].rows);dirty=true end,'Setting','setting:'..ci..':'..ri,table.concat({s.e,cat.e,cat.j,s.j,X.ui_text(s.e),X.ui_text(cat.e),X.descriptions[s.e] or '',X.ui_text(X.descriptions[s.e] or '')},' ')) end end end
     for i,rec in ipairs(records) do
         if checkpoint and i%64==0 then checkpoint() end
         local p=rec.path
         put(rec.title,rec.kind=='Music' and (rec.artist..' / '..rec.album) or p,function() X.play(p) end,'Library','file:'..rec.key,rec.hay)
         if #a>=1000 then break end
     end
-    for _,v in ipairs(X.favorite_paths()) do local p=v;local meta=(X.library.favorite_metadata or {})[favorite_key(p)] or {};put(meta.title or X.title(p),p,function() X.favorite_selected=p;set_mode('favorite-actions') end,'Favorite','fav:'..favorite_key(p)) end
-    for _,v in ipairs(history) do local item=v;put(item.title or item.path,item.path,function() recent(item) end,'History','history:'..favorite_key(item.path)) end
-    for i,v in ipairs(mp.get_property_native('playlist') or {}) do local n=i-1;local p=v.filename or '';put(v.title or p,p,function() mp.set_property_number('playlist-pos',n);close_ui() end,'Queue','queue:'..i) end
-    for p,items in pairs(X.bookmarks or {}) do if type(items)=='table' then for i,v in ipairs(items) do if type(v)=='table' and type(v.name)=='string' and type(v.time)=='number' then local file,item,idx=p,v,i;put(item.name,file..' · '..clock(item.time),function() X.bookmark_selected={path=file,index=idx,item=item};set_mode('bookmark-actions') end,'Bookmark','mark:'..p..':'..i) end end end end
-    for ci,cat in ipairs(cats) do for ri,s in ipairs(cat.rows) do if not s.system_only then local c,n=ci,ri;put(X.language_text(s.j,s.e),X.language_text(cat.j,cat.e),function() set_mode('settings');X.settings_category(c,'rows');settings_row=n;rowpage(cats[c].rows);dirty=true end,'Setting','setting:'..ci..':'..ri,table.concat({s.e,cat.e,cat.j,s.j,X.ui_text(s.e),X.ui_text(cat.e),X.descriptions[s.e] or '',X.ui_text(X.descriptions[s.e] or '')},' ')) end end end
     for i,v in ipairs(a) do
         v.search_title=X.search_text_key(v.title)
         local title=v.search_title
@@ -644,15 +658,16 @@ local function search_results(q,records,checkpoint)
     end,checkpoint)
 end
 function X.global_search_build(q)
-    if q=='' then return {} end
+    X.search_request=nil
+    if q:match('^%s*$') then return {} end
     if #X.library.files<1000 then return search_results(q,X.index_records()) end
     local request={}
     X.search_request=request
-    local function current() return X.search_request==request and X.global_query==q end
+    local function current() return mode=='global-search' and X.search_request==request and X.global_query==q end
     X.index_records(function(records)
         if not current() then return end
         X.schedule_catalog_work(function(checkpoint) return search_results(q,records,checkpoint) end,current,function(rows)
-            X.global_results=rows;dirty=true
+            X.search_request=nil;X.global_results=rows;dirty=true
             if X.wake then X.wake() end
         end)
     end)
@@ -661,11 +676,22 @@ end
 function X.global_search_prompt()
     if X.inline_search_begin then X.inline_search_begin(true);return end
 end
-function X.global_search_open() set_mode('global-search');X.global_search_prompt() end
+function X.global_search_open()
+    set_mode('global-search')
+    X.global_results=X.global_search_build(X.global_query or '')
+    X.global_search_prompt()
+end
+
 function X.global_search_rows()
-    local a={}
-    for _,r in ipairs(X.global_results or {}) do a[#a+1]=r end
-    return a
+    if (X.global_query or ''):find('%S') then return X.global_results or {} end
+    return {
+        row(label('ライブラリ','Library'),'',X.open_library,'›',true),
+        row(label('お気に入り','Favorites'),'',X.favorites_open,'›',true),
+        row(label('履歴','History'),'',function() set_mode('history') end,'›',true),
+        row(label('キュー','Queue'),'',function() set_mode('playlist') end,'›',true),
+        row(label('ブックマーク','Bookmarks'),'',X.bookmark_open,'›',true),
+        row(label('設定','Settings'),'',function() set_mode('settings') end,'›',true)
+    }
 end
 
 local guide={

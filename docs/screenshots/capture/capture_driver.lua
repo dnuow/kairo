@@ -11,6 +11,10 @@ local function snapshot(name)
     f:close()
 end
 mp.register_script_message('capture-scene',function(name)
+    local themes={playback='Obsidian',home='Indigo',library='Emerald',settings='Olive',profiles='Sakura',equalizer='Glacier'}
+    c.prefs.color_theme=assert(themes[name])
+    c.prefs.language=({home='EN / JP',equalizer='Português'})[name] or 'English only'
+    c.X.palette_apply()
     c.input_mode='keyboard';c.hover_id=nil;c.sel=1;c.offset=0
     if name=='playback' then
         c.panel_pinned=true;c.set_mode('panel')
@@ -22,7 +26,7 @@ mp.register_script_message('capture-scene',function(name)
         c.X.open_library()
     elseif name=='settings' then
         c.set_mode('settings')
-        for i,cat in ipairs(c.cats)do if cat.e=='Appearance' then c.X.settings_category(i,'rows');c.settings_row=1;break end end
+        for i,cat in ipairs(c.cats)do if cat.e=='Interface' then c.X.settings_category(i,'rows');c.settings_row=1;break end end
     elseif name=='profiles' then
         c.set_mode('profiles');c.sel=6
     elseif name=='equalizer' then

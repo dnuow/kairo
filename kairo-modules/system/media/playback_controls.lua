@@ -26,6 +26,7 @@ function X.apply_video_margins(m)
     X.apply_theme_background()
 end
 function X.close_media(destination)
+    X.cancel_menu_pause()
     update_current();save_history()
     if X.progress_dirty then X.save_progress() end
     X.abort_thumbnail();pending=nil;X.drag=nil;X.control_drag=nil

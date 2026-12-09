@@ -427,8 +427,10 @@ function X.draw_music()
         {'再生一覧','Queue',function() set_mode('playlist') end},
         {'可視化','Visualizer',function() set_mode('music-visualizer') end}
     }
-    if has_media_options and not wide_actions then
-        footer[#footer+1]={'メディア操作','Media options',media_options}
+    if not wide_actions then
+        footer[#footer+1]={'アルバム','Albums',function() X.open_library();X.nav_to(X.nav_index('albums')) end}
+        footer[#footer+1]={'楽曲情報','Details',function() set_mode('music-details') end}
+        if has_media_options then footer[#footer+1]={'メディア操作','Media options',media_options} end
     end
     local bw2=(W-2*p-4*(#footer-1))/#footer
     local hint=hover_id=='music-stop' and X.language_text('停止','Stop') or hover_id=='music-repeat' and X.ui_text(repeatlabel) or hover_id=='music-shuffle' and X.language_text('再生一覧をシャッフル','Shuffle queue') or hover_id=='music-favorite' and X.language_text(favorite and 'お気に入りを解除' or 'お気に入りに追加',favorite and 'Remove from favorites' or 'Add to favorites')

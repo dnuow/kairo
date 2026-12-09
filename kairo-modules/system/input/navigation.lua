@@ -8,6 +8,42 @@ function X.clear_images()
     end
     X.icons={};X.thumbs={}
 end
+local function playback_mode(m)
+    return m=='clean' or m=='panel' or m=='music'
+end
+
+local function menu_pause_observed(_,paused)
+    if paused==false then X.cancel_menu_pause() end
+end
+
+function X.cancel_menu_pause()
+    if X.menu_paused_path then
+        X.menu_paused_path=nil
+        mp.unobserve_property(menu_pause_observed)
+    end
+end
+
+-- Only a crossing between playback and menus may acquire or release a pause.
+-- start-file and end-file discard ownership even when the same path is reloaded.
+function X.menu_pause_transition(from,to)
+    if playback_mode(from)==playback_mode(to) then return end
+    local owner=X.menu_paused_path
+    X.cancel_menu_pause()
+    if prefs.pause_video_in_menus~='yes' or not X.media_loaded or idle() or gb('eof-reached',false) then return end
+    local file=gp('path')
+    if not file then return end
+    if playback_mode(to) then
+        if owner==file and gb('pause',false) and X.playing_video_track() then mp.set_property_bool('pause',false) end
+    elseif not gb('pause',false) and X.playing_video_track() then
+        if mp.set_property_bool('pause',true) then
+            X.menu_paused_path=file
+            -- Request a fresh initial notification for this pause. mpv may
+            -- coalesce a quick user play with the pre-menu playing state.
+            mp.observe_property('pause','bool',menu_pause_observed)
+        end
+    end
+end
+
 set_mode=function(m,restoring)
     if X.quitting then return end
     if (m~='setting-search' or X.inline_setting) and X.settings_search_finish then X.settings_search_finish() end
@@ -31,9 +67,10 @@ set_mode=function(m,restoring)
     elseif m=='clean' and X.window_drag_original~=nil then
         mp.set_property_bool('window-dragging',X.window_drag_original);X.window_drag_original=nil
     end
+    X.menu_pause_transition(mode,m)
     X.ui_transition(m,restoring)
     if mode=='settings' then X.remember_settings_tab();X.settings_store();X.last_settings_focus=settings_focus end
-    X.scroll_drag=nil;X.control_drag=nil
+    X.scroll_drag=nil;X.control_drag=nil;X.list_geometry=nil
     if m~='panel' and m~='music' then X.control_geometry=nil;X.seek_geometry=nil end
     if mode=='library' and m~='library' then X.browser.saved=X.snapshot();X.library_viewed_at=mp.get_time() end
     if mode~=m then previous=mode;if not (mode=='library' and m=='series') and not (mode=='series' and m=='library') then X.query='' end end
@@ -94,6 +131,7 @@ activate=function()
     else mp.commandv('cycle','pause') end
 end
 function move(dir)
+    input_mode='keyboard';hover_id=nil
     if X.dropdown then
         local d=X.dropdown;local items=d.items or {};local vis=d.vis or math.min(#items,8)
         if #items>0 and (dir=='up' or dir=='down') then
@@ -116,7 +154,6 @@ function move(dir)
         return
     end
     if mode~='clean' and mode~='panel' then X.sound() end
-    input_mode='keyboard';hover_id=nil
     last_input=mp.get_time();dirty=true
     if mode=='equalizer' then
         if dir=='left' or dir=='right' then X.eq_band=clamp(X.eq_band+(dir=='left' and -1 or 1),1,10)
@@ -128,6 +165,7 @@ function move(dir)
     elseif mode=='home' then
         local d=({left=-1,right=1,up=-3,down=3})[dir];sel=(sel-1+d)%#menu+1
         X.home_last_sel=sel
+    elseif mode=='global-search' and dir=='up' and sel==1 then X.global_search_prompt()
     elseif mode=='setting-search' then local rows=X.setting_search_rows();local count=X.settings_capacity();local d=({left=-count,right=count,up=-1,down=1})[dir];sel=clamp(sel+d,1,math.max(1,#rows));X.scroll_selection(#rows,count)
     elseif mode=='setting-info' then X.info_turn((dir=='left' or dir=='up') and -1 or 1)
     elseif mode=='settings' then local rows=cats[category].rows
@@ -157,6 +195,12 @@ function move(dir)
         elseif dir=='right' and sel%2==1 then sel=sel+1
         elseif dir=='up' and sel>2 then sel=sel-2
         elseif dir=='down' and sel<=2 then sel=sel+2 end
+    elseif mode=='favorites' and X.list_geometry and X.list_geometry.columns then
+        local data=X.favorites_rows()
+        local cols=X.list_geometry.columns
+        local delta=({left=-1,right=1,up=-cols,down=cols})[dir]
+        sel=clamp(sel+delta,1,math.max(1,#data))
+        X.scroll_selection(#data,X.list_geometry.count)
     elseif list_names[mode] then local a=get_list();local count=X.list_capacity();local d=({left=-count,right=count,up=-1,down=1})[dir];sel=clamp(sel+d,1,math.max(1,#a));X.scroll_selection(math.max(1,#get_list()),X.list_capacity(),X.list_step())
     elseif mode=='music' and X.music_geometry().tabs_y and X.music_pane=='lyrics' and (dir=='up' or dir=='down') then
         X.music_lyric_scroll(dir=='up' and -1 or 1)

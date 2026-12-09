@@ -215,11 +215,3 @@ local function trim_tick()
     end
 end
 mp.add_periodic_timer(2,trim_tick)
-
-local function lower_default_buffer(name,old_value,new_value)
-    local option='options/'..name
-    local ok,value=pcall(mp.get_property_native,option)
-    if ok and value==old_value then pcall(mp.set_property_native,option,new_value) end
-end
-lower_default_buffer('demuxer-max-bytes',32*1024*1024,16*1024*1024)
-lower_default_buffer('demuxer-max-back-bytes',8*1024*1024,4*1024*1024)

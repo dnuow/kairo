@@ -1,0 +1,115 @@
+"""Exercise first launch, persisted choices and reset on the host mpv runtime."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+MPV = shutil.which("mpv.exe") if os.name == "nt" else shutil.which("mpv")
+CONFIG = ROOT / "config" / ("mpv.conf" if os.name == "nt" else "mpv-linux.conf")
+
+DRIVER = r"""
+local c=dofile(os.getenv('KAIRO_ROOT')..'/scripts/kairo.lua')
+local X=c.X
+local function run()
+    local phase=os.getenv('KAIRO_DEFAULTS_PHASE')
+    local function prop(k) return mp.get_property(k) end
+    local function check(k,v)
+        local actual=prop(k)
+        assert(actual==v or tonumber(v) and tonumber(actual)==tonumber(v),
+               k..': expected '..tostring(v)..', got '..tostring(actual))
+    end
+    local function check_ui()
+        for _,cat in ipairs(c.cats) do
+            for _,r in ipairs(cat.rows) do
+                if r.ui then
+                    assert(c.prefs[r.k]==r.default, r.k..' first-launch/reset mismatch')
+                end
+            end
+        end
+    end
+    if phase=='fresh' or phase=='reopen' or phase=='reset' then
+        if phase=='reset' then
+            assert(c.prefs.eq_enabled=='yes' and c.prefs.visualizer=='Waveform')
+            X.profile('Efficient')
+            assert(c.prefs.av_profile=='Efficient')
+            X.request_all_reset()
+            X.category_reset_rows()[2].fn()
+        end
+        check_ui()
+        assert(c.prefs.visualizer=='Off' and c.prefs.eq_enabled=='no' and c.prefs.eq_preset=='Flat')
+        assert(c.prefs.eq_125==0 and c.prefs.av_profile=='Original')
+        assert(c.prefs.lrclib_enabled=='no' and c.prefs.clock_seconds=='no' and c.prefs.sounds=='no')
+        assert(c.prefs.discord_enabled=='no' and c.prefs.lastfm_enabled=='no' and c.prefs.library_view=='All media')
+        assert(c.prefs.screenshot_dir=='' and c.prefs.record_dir=='')
+        check('scale','spline36');check('cscale','spline36');check('deband','no')
+        check('volume','70');check('sub-font','M PLUS 1p');check('sub-auto','exact')
+        check('slang','eng,en,por,pt,jpn,ja');check('alang','jpn,ja,eng,en,por,pt')
+        if phase=='reset' then
+            assert(c.prefs.lastfm_session=='offline-fixture-account')
+            assert(c.prefs.pinned_folders[1]=='fixture-library')
+            assert(c.prefs.palette_presets['Fixture palette'].bg=='123456')
+            assert(#X.library.files==1)
+            check('audio-device','auto')
+            X.profile('Efficient');X.profile('Original')
+            check('scale','spline36')
+        end
+    elseif phase=='custom-config' then
+        check('scale','bilinear');check('volume','43');check('sub-auto','no')
+        check('slang','');check('options/demuxer-max-bytes','33554432')
+    elseif phase=='existing' then
+        assert(c.prefs.library_view=='Albums' and c.prefs.lrclib_enabled=='yes')
+        assert(c.prefs.sounds=='yes' and c.prefs.clock_seconds=='yes')
+        assert(c.prefs.gradient_quality=='Balanced' and c.prefs.library_limit==10000)
+        assert(c.prefs.font_timer=='Arial' and c.prefs.panel_height==24 and c.prefs.timer_visible=='yes')
+        assert(c.prefs.eq_enabled=='yes' and c.prefs.visualizer=='Waveform')
+        check('deband','yes');check('volume','36')
+    end
+    c.save_prefs()
+end
+mp.add_timeout(.45,function()
+    local ok,err=xpcall(run,debug.traceback)
+    if not ok then mp.msg.error(err) end
+    mp.commandv('quit',ok and '0' or '1')
+end)
+"""
+
+
+@unittest.skipUnless(MPV, "mpv required")
+class PlayerDefaults(unittest.TestCase):
+    def test_fresh_existing_and_reset(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp)
+            shutil.copytree(ROOT / "kairo-modules", cfg / "kairo-modules")
+            shutil.copyfile(ROOT / "config/input.conf", cfg / "input.conf")
+            driver = cfg / "defaults.lua"
+            driver.write_text(DRIVER, encoding="utf-8")
+            prefs = cfg / "kairo-preferences.json"
+            for phase in ("fresh", "reopen", "custom-config", "existing", "reset"):
+                conf = CONFIG.read_text(encoding="utf-8")
+                if phase == "custom-config":
+                    prefs.unlink()
+                    conf += "\nscale=bilinear\nslang=\nvolume=43\nsub-auto=no\ndemuxer-max-bytes=32MiB\n"
+                if phase == "existing":
+                    ui = {"sounds": "yes", "clock_seconds": "yes", "lrclib_enabled": "yes",
+                          "library_view": "Albums", "library_limit": 10000, "panel_height": 24,
+                          "gradient_quality": "Balanced", "font_timer": "Arial",
+                          "playback_layout": "Minimal", "timer_visible": "yes",
+                          "eq_enabled": "yes", "eq_125": 4, "eq_preset": "Custom",
+                          "visualizer": "Waveform", "screenshot_dir": "fixture-shots",
+                          "record_dir": "fixture-recordings", "pinned_folders": ["fixture-library"],
+                          "lastfm_session": "offline-fixture-account",
+                          "palette_presets": {"Fixture palette": {"bg": "123456"}}}
+                    prefs.write_text(json.dumps({"ui": ui, "options": {"volume": 36, "deband": "yes"}}))
+                    (cfg / "kairo-library.json").write_text(json.dumps({"files": ["fixture-track.flac"]}))
+                (cfg / "mpv.conf").write_text(conf, encoding="utf-8")
+                result = subprocess.run(
+                    [MPV, "--config-dir=" + str(cfg), "--load-scripts=no", "--script=" + str(driver),
+                     "--idle=yes", "--no-resume-playback", "--pause", "--vo=null", "--ao=null", "--no-osc",
+                     "av://lavfi:testsrc2=s=64x64:r=1:d=30"],
+                    env=dict(os.environ, KAIRO_ROOT=str(ROOT), KAIRO_DEFAULTS_PHASE=phase),
+                    capture_output=True, timeout=20)
+                self.assertEqual(result.returncode, 0, (phase, result.stdout + result.stderr))

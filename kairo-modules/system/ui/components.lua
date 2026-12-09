@@ -74,10 +74,13 @@ function button(id,x,y,w,h,j,e,fn,focus,index,depth,opacity)
 end
 function frame(w,h,j,e)
     local x,y=math.floor((W-w)/2+.5),math.floor((H-h)/2+.5)
-    if not idle() then rect(0,0,W,H,C.black,'44',true) end
-    rect(x-4,y-3,w+8,2,C.black,'68');rect(x-4,y+h+2,w+8,3,C.black,'68');rect(x-4,y-1,2,h+3,C.black,'68');rect(x+w+2,y-1,2,h+3,C.black,'68')
-    rect(x-2,y-2,w+4,1,C.black,'24');rect(x-2,y+h+1,w+4,2,C.black,'24');rect(x-2,y-1,1,h+2,C.black,'24');rect(x+w+1,y-1,1,h+2,C.black,'24')
-    rect(x-1,y-1,w+2,1,C.edge);rect(x-1,y+h,w+2,1,C.edge);rect(x-1,y,1,h,C.edge);rect(x+w,y,1,h,C.edge)
+    local flush=w==W and h==H
+    if not flush then
+        if not idle() and not X.full_matrix_backdrop() then rect(0,0,W,H,C.black,'44',true) end
+        rect(x-4,y-3,w+8,2,C.black,'68');rect(x-4,y+h+2,w+8,3,C.black,'68');rect(x-4,y-1,2,h+3,C.black,'68');rect(x+w+2,y-1,2,h+3,C.black,'68')
+        rect(x-2,y-2,w+4,1,C.black,'24');rect(x-2,y+h+1,w+4,2,C.black,'24');rect(x-2,y-1,1,h+2,C.black,'24');rect(x+w+1,y-1,1,h+2,C.black,'24')
+        rect(x-1,y-1,w+2,1,C.edge);rect(x-1,y+h,w+2,1,C.edge);rect(x-1,y,1,h,C.edge);rect(x+w,y,1,h,C.edge)
+    end
     rect(x,y,w,h,C.panel)
     grad(x,y,w,44,C.chrome,C.deep)
     X.optical_sheen(x,y,w,44,.95)

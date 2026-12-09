@@ -1,6 +1,27 @@
-# Screenshots
+# Gallery captures
 
-The Matrix, Media Library, Settings, Playback, Equalizer, Video Profiles, Online Media, Music System, and File Browser images are original KAIRO window captures supplied by the maintainer. The Media Library shows the Albums view, and Playback shows *Tsukihi Phoenix, Part 4*.
+Capture the native KAIRO window with its title bar, installed fonts and icon banks. Use a separate mpv configuration with copies of preferences, catalog, history and cache. Keep custom palette overrides in that copy. Disable automatic updates, Discord, Last.fm and tray actions there. Select the **interface language** for each shot.
+
+| Image | Theme | Language | State | Window pixels |
+| --- | --- | --- | --- | --- |
+| Playback | Obsidian | English only | *Tsukihi Phoenix, Part 4*, around 16:40, both playback bars | 1920 × 1079 |
+| Matrix | Indigo | EN / JP | Hanging panel over video, populated Recent Media | 1908 × 1060 |
+| Library | Emerald | English only | Albums, Dense cards, real covers | 1920 × 1080 |
+| Video profiles | Sakura | English only | Profile chooser | 1920 × 1079 |
+| Equalizer | Glacier | Português | Warm preset | 1920 × 1080 |
+| Settings | Olive | English only | Interface, Matrix presentation and pause setting visible | 1920 × 1080 |
+| Online media | Amethyst | English only | Populated Recent Streams with Queue, Remove and Clear all | 1920 × 1080 |
+| Music | Teal | JP / EN | advantage Lucy, メトロ, from ファンファーレ. Show cover, lyrics, queue and waveform | 1920 × 1080 |
+| File browser | Amber | Japanese only | Music collection, folder listings | 1920 × 1080 |
+| Search | Burgundy | English only | Live results for “preview” | 1920 × 1080 |
+| Album tracks | Copper | English only | Nujabes feat. Shing02, *Luv(sic) Hexalogy* | 1920 × 1080 |
+| Full-window Matrix | Marine | EN / JP | Full window, Recent Media visible | 1920 × 1080 |
+
+Check the entire frame for personal paths, account information and unrelated windows before replacing an image.
+
+## Linux renderer smoke captures
+
+The six-scene EGL harness exercises the renderer at 1280 × 720 with a sample library. Use the window recipes above for the README gallery.
 
 On Linux with libmpv, Mesa EGL/OpenGL, FFmpeg, Python, and Pillow available:
 

@@ -34,14 +34,9 @@ tick=function()
         if mode=='clean' and not X.exit_scene and not idle() and prefs.auto_panel=='yes' and not (X.audio_only and (prefs.music_mode=='yes' or X.music_session)) and X.playback_pointer_zone(mx,my) then set_mode('panel') end
     end
     if input_mode=='mouse' then
-        local next_hover=nil
-        for _,b in ipairs(hits) do
-            if contains(b,mx,my) then
-                next_hover=b.id
-                break
-            end
-        end
-        if captured then next_hover=X.drag and 'seek' or (X.eq_drag and ('eq'..X.eq_drag)) or X.palette_drag or X.control_drag or nil end
+        local target=X.pointer_target(mx,my)
+        local next_hover=target and target.id
+        if captured then next_hover=X.drag and 'seek' or (X.eq_drag and ('eq'..X.eq_drag)) or X.palette_drag or X.control_drag or (X.scroll_drag and X.scroll_drag.id) end
         if next_hover~=hover_id then hover_id=next_hover;dirty=true end
     end
     if mode=='panel' then

@@ -29,6 +29,9 @@ function X.scrollbar(id,x,y,h,total,count,position,setter,idle_width)
         local g=X.scrollbars[id]
         setter(math.floor(clamp((py-g.y-g.thumb/2)/(g.h-g.thumb),0,1)*(g.total-g.count)+.5));dirty=true
     end)
+    -- A scrollbar can share padding with the row beside it. Give its grab
+    -- area precedence. A subsequently drawn modal still owns its backdrop.
+    table.insert(hits,1,table.remove(hits))
 end
 function X.scroll_drag_to(y)
     local g=X.scroll_drag
@@ -59,13 +62,18 @@ function X.wheel(direction)
         d.offset=clamp((d.offset or 0)+direction*step,0,math.max(0,#items-vis))
         last_input=mp.get_time();input_mode='mouse';dirty=true;X.wake();return
     end
-    if X.library_popup then X.library_popup=nil;dirty=true;return end
+    if X.library_popup then
+        local p=X.library_popup
+        p.sel=clamp((p.sel or 1)+direction,1,math.max(1,#(p.rows or {})))
+        input_mode='keyboard';hover_id=nil;dirty=true;return
+    end
     local sw,sh=mp.get_osd_size();local mouse=mp.get_property_native('mouse-pos')
     if not mouse or not mouse.x or not sw or sw<=0 or not sh or sh<=0 then return end
     local px,py=mouse.x*W/sw,mouse.y*H/sh
     last_input=mp.get_time();input_mode='mouse'
     if mode=='settings' or mode=='setting-search' then
         local g=X.settings_geometry;if not g then return end
+        if py<g.y or py>=g.y+g.h then return end
         if px<g.catx-10 or px>g.rowx+g.roww+12 then return end
         if px>=g.catx-4 and px<g.rowx-8 then
             X.category_offset=clamp(X.category_offset+direction,0,math.max(0,#cats-X.settings_capacity()))
@@ -77,8 +85,8 @@ function X.wheel(direction)
         dirty=true
     elseif mode=='library' then
         local nav=X.library_nav_geometry
-        if nav and px>=nav.x-4 and px<=nav.x+nav.w+8 then X.nav_offset=clamp(X.nav_offset+direction,0,math.max(0,#X.nav-7));dirty=true;return end
-        local g=X.library_geometry;if not g then return end
+        if nav and py>=nav.y and py<nav.y+nav.h and px>=nav.x-4 and px<nav.x+nav.w+8 then X.nav_offset=clamp(X.nav_offset+direction,0,math.max(0,#X.nav-7));dirty=true;return end
+        local g=X.library_geometry;if not g or not contains(g,px,py) then return end
         local total=#X.library_rows()
         if X.coverflow_view() then
             if total>0 and px>=g.x and px<=g.x+g.w and py>=g.y and py<=g.y+g.h then
@@ -105,12 +113,14 @@ function X.wheel(direction)
             end
             return
         end
+        local target=X.pointer_target(px,py)
+        if not target or not target.id:match('^tile%d+$') then return end
         input_mode='keyboard';hover_id=nil;sel=clamp(sel+direction,1,#menu)
         X.home_last_sel=sel;dirty=true
     elseif mode=='guide-detail' then X.guide_turn(direction)
     elseif list_names[mode] then
-        if mode=='file-browser' then local b=X.file_browser;if b.nav_x and px>=b.nav_x and px<=b.nav_x+b.nav_w+5 then b.nav_offset=clamp((b.nav_offset or 0)+direction,0,math.max(0,(b.nav_total or 0)-(b.nav_count or 0)));dirty=true;return end end
-        local g=X.list_geometry;if not g then return end
+        if mode=='file-browser' then local b=X.file_browser;if b.nav_x and py>=b.nav_y and py<b.nav_y+b.nav_h and px>=b.nav_x and px<=b.nav_x+b.nav_w+5 then b.nav_offset=clamp((b.nav_offset or 0)+direction,0,math.max(0,(b.nav_total or 0)-(b.nav_count or 0)));dirty=true;return end end
+        local g=X.list_geometry;if not g or not contains(g,px,py) then return end
         if g.scroll then g.scroll(direction);dirty=true;return end
         local total=#get_list()
         local count=X.list_capacity();offset=clamp(offset+direction,0,math.max(0,total-count))

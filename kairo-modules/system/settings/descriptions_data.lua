@@ -1,5 +1,5 @@
 X.descriptions = {
-    ["Preview size"]="Change the displayed size of library cards and cover flow. Larger sizes show fewer items per page; List and Details stay compact.",
+    ["Preview size"]="Choose how many cards, covers or rows fit in the Library. The density picker shows the capacity of the current layout.",
     ["Video profiles"]="Choose a coordinated video processing preset. Profiles can change scaling, debanding and shaders; demanding presets may increase GPU load.",
     ["Shader manager"]="Enable or disable available GLSL shaders. Multiple shaders can increase GPU cost and change image detail.",
     ["Hardware decoding"]="Select how compressed video is decoded. Auto-safe prefers supported hardware paths; Off uses the CPU. Compatibility varies by codec and device.",
@@ -666,8 +666,8 @@ X.descriptions["Interface refresh rate"]="Set the target refresh rate for KAIRO 
 X.setting_guidance["Interface refresh rate"]="Adaptive automatically matches your monitor refresh rate (60–360 Hz) during active motion and idles when static. Never alters video playback FPS."
 X.japanese_help["Interface refresh rate"]={"KAIRO のアニメーションと操作パネルの描画更新頻度を設定します。","自動追従（Adaptive）はモニターのリフレッシュレートに合わせ、静止時は省電力待機します。動画自体の FPS は変わりません。"}
 
-X.setting_guidance["Preview size"]="Large shows a 2-column grid in landscape; Medium and Small increase card density; Extra Large highlights a single artwork card at a time."
-X.japanese_help["Preview size"]={"ライブラリのカード表示とカバーフローの表示サイズを変更します。","Large は見やすい標準サイズ、Medium / Small は一覧性を高め、Extra Large は1作品を大きく表示します。リスト表示と詳細表示には影響しません。"}
+X.setting_guidance["Preview size"]="Dense and Extra Dense fit more titles on each page. Album tracks keep their cover and disc headings."
+X.japanese_help["Preview size"]={"ライブラリのカード、カバー、行の表示件数を選びます。","密集と最密では多くの項目を一覧できます。アルバムの曲一覧ではジャケットとディスク見出しを保持します。"}
 
 X.descriptions["Music browsing"]="Choose whether Music in the Library groups tracks into Albums first or lists individual Tracks."
 X.setting_guidance["Music browsing"]="Albums is recommended for large collections: click ⋯ on an album to Play album or Queue album, or click it to view tracks. You can also toggle Albums / Tracks directly from the Library Music header."
@@ -675,6 +675,8 @@ X.japanese_help["Music browsing"]={"ライブラリの「音楽」で最初に�
 
 -- Reference pages for current playlist, subtitle, capture and update controls.
 for name,help in pairs({
+    ["Matrix presentation"]={"Choose a floating Matrix panel or fill the player window.","In Full window, pages opened from Matrix keep a solid backdrop. The music player and playback controls use their own layouts.","マトリクスをパネル表示にするか、ウィンドウ全体に広げるかを選びます。","ウィンドウ全体では、マトリクスから開くページも背景色を維持します。音楽プレーヤーと再生パネルには個別の表示を使います。"},
+    ["Pause video in menus"]={"Pause a playing video when you enter a menu.","Leaving the last menu resumes the same video. Changing playback or switching this option off cancels automatic resume.","メニューを開くと、再生中の動画を一時停止します。","最後のメニューを閉じると同じ動画を再開します。再生状態を変更したり、この設定を無効にしたりすると、自動再開を取り消します。"},
     ["Audio language preference"]={"Set the preferred language order for automatic audio-track selection.","Reorder language codes such as jpn and eng. The preference applies when opening media; select Audio tracks to change the current file directly.","音声トラックの自動選択に使う言語の優先順位を設定します。","jpnやengなどの言語コードを並べ替えます。次回メディアを開く際に適用し、現在のファイルは音声トラックから直接変更できます。"},
     ["Auto-check updates"]={"Check GitHub release information automatically when KAIRO starts.","This checks for a published release. Review the offered update before choosing to install it.","KAIRO起動時にGitHubのリリース情報を自動確認します。","公開されたリリースの有無を確認します。提示された更新内容を確認してからインストールを選択してください。"},
     ["Check for updates"]={"Check for a published KAIRO release and review the available update.","The status identifies an available update or the current result. Installation follows the supported update path for your platform and installation variant.","公開済みのKAIROリリースを確認し、利用可能な更新を表示します。","状態表示で更新の有無や確認結果を確認できます。OSとインストール形態に対応する方法で更新します。"},

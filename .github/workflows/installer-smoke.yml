@@ -1,0 +1,82 @@
+name: Verify staged Windows installers
+on:
+  workflow_dispatch:
+    inputs:
+      checksums:
+        description: SHA-256 of the staged SHA256SUMS.txt
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        installer: [KAIRO-Setup.exe, KAIRO-Setup-Lite.exe, KAIRO-Setup-UI-Only.exe]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Compare packaged Lua with exact repository bytes, including line endings.
+          fetch-depth: 1
+      - name: Obtain external player for UI Only
+        if: matrix.installer == 'KAIRO-Setup-UI-Only.exe'
+        run: choco install mpvio -y --no-progress
+      - name: Verify, install, launch and reinstall
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE: ${{ matrix.installer }}
+          EXPECTED_SUMS: ${{ inputs.checksums }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:EXPECTED_SUMS -notmatch '^[0-9a-fA-F]{64}$') { throw 'Invalid checksum' }
+          $version = (Get-Content VERSION -Raw).Trim()
+          $prefix = "candidate-$env:GITHUB_SHA-"
+          $temp = $env:RUNNER_TEMP
+          foreach ($name in @('SHA256SUMS.txt', $env:PACKAGE)) {
+            gh release download "v$version" --repo $env:GITHUB_REPOSITORY --dir $temp --pattern "$prefix$name"
+            if ($LASTEXITCODE) { throw "Download failed for $name" }
+          }
+          $sums = Join-Path $temp ($prefix + 'SHA256SUMS.txt')
+          if ((Get-FileHash $sums).Hash -ne $env:EXPECTED_SUMS) { throw 'Checksum manifest mismatch' }
+          $exe = Join-Path $temp ($prefix + $env:PACKAGE)
+          $expected = Get-Content $sums | Where-Object { ($_ -split '\s+',2)[1] -ceq $env:PACKAGE }
+          if (-not $expected -or (Get-FileHash $exe).Hash -ne ($expected -split '\s+',2)[0]) { throw 'Installer mismatch' }
+          $installArgs = '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES /TASKS="keepconf"'
+          $result = Start-Process $exe -ArgumentList $installArgs -Wait -PassThru
+          if ($result.ExitCode) { throw "Fresh setup failed ($($result.ExitCode))" }
+          $cfg = Join-Path $env:APPDATA 'mpv'
+          python -c "from pathlib import Path; import subprocess as s,hashlib as h,sys; cfg=Path(sys.argv[1]); files=s.check_output(['git','ls-files','scripts/kairo.lua','kairo-modules/system']).decode().splitlines(); assert all(h.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()==s.check_output(['git','rev-parse','HEAD:'+f]).decode().strip() for f in files for b in [(cfg/f).read_bytes()]); print(len(files),'installed application files match Git')" $cfg
+          if ($LASTEXITCODE) { throw 'Application tree mismatch' }
+          $mpv = Join-Path $env:LOCALAPPDATA 'Programs/KAIRO/bin/mpv.exe'
+          if ($env:PACKAGE -eq 'KAIRO-Setup-UI-Only.exe') {
+            $mpv = (Get-ChildItem "$env:ChocolateyInstall/lib/mpvio*" -Recurse -Filter mpv.exe | Select-Object -First 1).FullName
+          }
+          if (-not $mpv -or -not (Test-Path -LiteralPath $mpv)) { throw 'Player unavailable' }
+          $log = Join-Path $temp 'kairo-start.log'
+          $smoke = Join-Path $temp 'kairo-start.lua'
+          @'
+          local c=dofile(mp.command_native({'expand-path','~~/scripts/kairo.lua'}))
+          mp.add_timeout(1,function()
+              assert(c.KAIRO_VERSION=='0.6.10' and c.prefs.visualizer=='Off' and c.X.open_library)
+              mp.msg.info('KAIRO fresh launch verified')
+              mp.commandv('quit',0)
+          end)
+          '@ | Set-Content $smoke -Encoding utf8NoBOM
+          $result = Start-Process $mpv -ArgumentList "--config-dir=`"$cfg`" --load-scripts=no --script=`"$smoke`" --log-file=`"$log`" --idle=yes --vo=null --ao=null --force-window=no" -PassThru
+          if (-not $result.WaitForExit(45000) -or $result.ExitCode -ne 0 -or -not (Select-String -Path $log -SimpleMatch 'KAIRO fresh launch verified')) { throw 'Startup smoke failed' }
+          Add-Content "$cfg/mpv.conf" '# existing user configuration'
+          $saved = @{}
+          foreach ($name in @('mpv.conf','input.conf','kairo-preferences.json','kairo-library.json','kairo-playlists.json','kairo-history.json','kairo-bookmarks.json')) {
+            $p = Join-Path $cfg $name
+            if (-not (Test-Path $p)) { '{"test":"preserve"}' | Set-Content $p }
+            $saved[$name] = (Get-FileHash $p).Hash
+          }
+          $result = Start-Process $exe -ArgumentList $installArgs -Wait -PassThru
+          if ($result.ExitCode) { throw 'Reinstallation failed' }
+          foreach ($name in $saved.Keys) {
+            if ((Get-FileHash (Join-Path $cfg $name)).Hash -ne $saved[$name]) { throw "Changed user file $name" }
+          }

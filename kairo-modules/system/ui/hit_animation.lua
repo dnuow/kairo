@@ -1,5 +1,8 @@
 function hit(id,x,y,w,h,fn,index) hits[#hits+1]={id=id,x=x,y=y+shift,w=w,h=h,fn=fn,index=index} end
-function contains(b,x,y) return x>=b.x and x<=b.x+b.w and y>=b.y and y<=b.y+b.h end
+function contains(b,x,y) return x>=b.x and x<b.x+b.w and y>=b.y and y<b.y+b.h end
+function X.pointer_target(x,y)
+    for _,target in ipairs(hits) do if contains(target,x,y) then return target end end
+end
 function tween(id,target,rate)
     if X.anim_seen then X.anim_seen[id]=true end
     local old=anim[id]; if old==nil then old=target end

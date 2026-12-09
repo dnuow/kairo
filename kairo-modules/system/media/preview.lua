@@ -178,7 +178,7 @@ function X.timeline_sheet_stop()
 end
 
 function X.timeline_sheet_start()
-    if prefs.timeline_preview~='yes' or prefs.thumbnails~='yes' then X.timeline_sheet_stop();return end
+    if X.audio_only or prefs.timeline_preview~='yes' or prefs.thumbnails~='yes' then X.timeline_sheet_stop();return end
     if X.buffering or X.preview_wait then return end
     if X.loading_media or X.media_loaded==false then X.timeline_sheet_stop();return end
     local p=gp('path');if not p or p:match('^%a[%w+.-]*://') then X.timeline_sheet_stop();return end

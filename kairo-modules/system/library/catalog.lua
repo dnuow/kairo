@@ -597,8 +597,23 @@ function X.library_rows()
     return {}
 end
 
-function X.library_grid()
-    local size=prefs.library_preview_size or 'Small'
+-- Keep drawing, focus movement and page reload on the same viewport geometry.
+function X.library_area()
+    local w=math.min(1060,W-24)
+    local side=math.min(X.portrait_layout and 148 or 176,math.floor(w*.22))
+    return w,X.adaptive_height(508,770),side,w-side-32
+end
+function X.library_grid(size)
+    size=size or prefs.library_preview_size
+    if size=='Dense' or size=='Extra Dense' then
+        local _,h,_,width=X.library_area()
+        local scale=math.max(1,(tonumber(prefs.text_scale) or 100)/100)
+        local extra=size=='Extra Dense'
+        local cols=X.portrait_layout and (extra and 4 or 3) or (extra and 7 or 6)
+        local rows=X.portrait_layout and (extra and 6 or 5) or 4
+        local min_width=math.max(86*scale,78*W/(X.osd_w or W))
+        return clamp(math.floor(width/min_width),1,cols),clamp(math.floor((h-182)/(60*scale)),1,rows)
+    end
     if X.portrait_layout then
         if size=='Compact' then return 3,3 elseif size=='Small' then return 3,2 elseif size=='Medium' then return 2,2 elseif size=='Extra Large' then return 1,1 end
         return 2,1
@@ -606,19 +621,32 @@ function X.library_grid()
     if size=='Compact' then return 5,3 elseif size=='Small' then return 4,2 elseif size=='Medium' then return 3,2 elseif size=='Extra Large' then return 1,1 end
     return 2,1
 end
-function X.cycle_library_density()
-    local order={'Compact','Small','Medium','Large','Extra Large'}
-    local cur=prefs.library_preview_size or 'Small'
-    local next_v=order[1]
-    for i,v in ipairs(order) do if v==cur then next_v=order[(i%#order)+1];break end end
-    prefs.library_preview_size=next_v
-    offset=0;save_prefs();X.invalidate()
-    toast(X.language_text('表示サイズ: ','Grid size: ')..next_v)
+function X.library_capacity(size)
+    size=size or prefs.library_preview_size
+    if X.card_view() then local cols,rows=X.library_grid(size);return cols*rows end
+    local _,h,_,width=X.library_area()
+    if X.coverflow_view() then
+        local sides=({['Extra Dense']=4,Dense=3,Compact=2,Small=2,Medium=1,Large=1,['Extra Large']=0})[size] or 2
+        return 1+2*math.min(sides,math.floor((width-76)/152))
+    end
+    local count=({['Extra Dense']=15,Dense=12,Compact=10,Small=8,Medium=7,Large=6,['Extra Large']=5})[size] or 8
+    local body=h-182
+    local pitch=math.max(21*(tonumber(prefs.text_scale) or 100)/100,22*H/(X.osd_h or H))
+    if X.browser.album then
+        -- Reserve the album cover and a disc heading before budgeting track rows.
+        body=body-math.min(72,math.floor(body*.23))-23
+        count=math.min(count,10)
+    elseif X.browser.view=='manage' or X.browser.view=='remove' or X.browser.view=='root' then
+        count=math.min(count,7)
+    end
+    return clamp(math.floor(body/pitch),1,count)
 end
-function X.library_capacity()
-    if X.card_view() then local cols,rows=X.library_grid();return cols*rows end
-    if X.coverflow_view() then return ({Compact=8,Small=6,Medium=4,Large=3,['Extra Large']=2})[prefs.library_preview_size] or 4 end
-    return ({Compact=10,Small=8,Medium=7,Large=6,['Extra Large']=5})[prefs.library_preview_size] or 6
+function X.library_density_label(size)
+    if X.card_view() then
+        local cols,rows=X.library_grid(size)
+        return cols..'×'..rows
+    end
+    return X.ui_text(X.library_capacity(size)..(X.coverflow_view() and ' items' or ' rows'))
 end
 function X.library_step()
     if X.card_view() then local cols=X.library_grid();return cols end

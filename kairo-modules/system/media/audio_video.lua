@@ -105,11 +105,20 @@ function X.shader_rows()
     rows[#rows+1]={title='Refresh shader list',sub='Read files from kairo-shaders and shaders',value='↻',fn=function() X.shader_files=nil;dirty=true end}
     return rows
 end
+local function moving_video(track)
+    return track.type=='video' and not track.image and not track.albumart
+end
+function X.playing_video_track()
+    for _,track in ipairs(mp.get_property_native('track-list') or {}) do
+        if track.selected and moving_video(track) then return true end
+    end
+    return false
+end
 function X.audio_file()
     local audio,video=false,false
     for _,t in ipairs(mp.get_property_native('track-list') or {}) do
         if t.type=='audio' then audio=true end
-        if t.type=='video' and not t.image and not t.albumart then video=true end
+        if moving_video(t) then video=true end
     end
     return audio and not video
 end

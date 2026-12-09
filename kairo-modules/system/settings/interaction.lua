@@ -300,13 +300,20 @@ function X.request_all_reset()
 end
 local function reset_all()
     local changed,seen,failed={}, {},0
+    -- Remove KAIRO's processing first. Applying Original after the option
+    -- resets would restore the settings captured under the old profile.
+    if prefs.av_profile~='Original' or X.ab_saved then
+        X.profile('Original')
+        if prefs.av_profile~='Original' then failed=failed+1 end
+    end
+    local previous_shaders=prefs.kairo_shaders
+    prefs.kairo_shaders={}
+    X.apply_shader_choices(previous_shaders)
     for _,cat in ipairs(cats) do
         for _,r in ipairs(cat.rows) do
             if r.k and not seen[(r.ui and 'ui:' or 'mp:')..r.k] then
                 seen[(r.ui and 'ui:' or 'mp:')..r.k]=true
-                local defaults=r.ui and release_ui_defaults or release_option_defaults
-                local value=defaults[r.k]
-                if value==nil then value=r.default end
+                local value=r.default
                 if value~=nil then
                     if r.ui then
                         if prefs[r.k]~=value then prefs[r.k]=value;changed[r.k]=true end
@@ -317,6 +324,17 @@ local function reset_all()
             end
         end
     end
+    -- Later A/B and Original returns should use the newly restored settings.
+    X.processing_base=nil
+    for _,key in ipairs(X.profile_keys) do X.profile_original[key]=gp(key) end
+    if setopt('audio-device','auto') then stored['audio-device']='auto' else failed=failed+1 end
+    -- These values are edited on dedicated pages or through a folder picker.
+    prefs.eq_enabled=release_ui_defaults.eq_enabled
+    prefs.eq_preset=release_ui_defaults.eq_preset
+    for _,freq in ipairs(X.eq_freqs) do prefs['eq_'..freq]=0 end
+    prefs.screenshot_dir=release_ui_defaults.screenshot_dir
+    prefs.record_dir=release_ui_defaults.record_dir
+    X.apply_eq()
     for key in pairs(changed) do
         if key~='cache_limit_mb' and key~='cache_max_days' then X.feature_changed(key) end
     end

@@ -28,16 +28,27 @@ function X.bookmark_quick()
 end
 function X.bookmark_open() set_mode('bookmarks') end
 function X.bookmark_rows()
-    local p=media();if not p then
-        local rows={};local paths={};for path in pairs(X.bookmarks) do paths[#paths+1]=path end;table.sort(paths)
-        for _,path in ipairs(paths) do for _,item in ipairs(entries(path)) do local file,b=path,item;rows[#rows+1]={title=b.name,sub=file,value=clock(b.time),raw_title=true,fn=function() pending={path=file,pos=b.time};mp.commandv('loadfile',file,'replace');close_ui() end} end end
-        return rows
+    local current_path=media()
+    local scope=current_path and (X.bm_scope or 'current') or 'all'
+    local paths={}
+    if scope=='current' then paths[1]=current_path
+    else for file in pairs(X.bookmarks) do paths[#paths+1]=file end;table.sort(paths) end
+    local rows={}
+    for _,file in ipairs(paths) do
+        for index,mark in ipairs(entries(file)) do
+            local row={path=file,index=index,name=mark.name,time=mark.time,title=X.title(file),is_cur=file==current_path}
+            row.fn=function()
+                if row.is_cur then mp.commandv('seek',tostring(row.time),'absolute','exact')
+                else
+                    X.return_library=false;update_current();save_history()
+                    pending={path=row.path,pos=row.time};mp.commandv('loadfile',row.path,'replace')
+                end
+                close_ui()
+            end
+            rows[#rows+1]=row
+        end
     end
-    local a={{title=X.language_text('追加','Add bookmark'),sub=clock(gn('time-pos',0)),fn=X.bookmark_prompt}}
-    for i,b in ipairs(entries(p)) do local idx=i;local item=b
-        a[#a+1]={title=b.name,sub=X.language_text('保存した位置','Saved position'),value=clock(b.time),raw_title=true,thumb=not p:match('^%a[%w+.-]*://') and {path=p,preview_time=b.time} or nil,fn=function() X.bookmark_selected={path=p,index=idx,item=item};set_mode('bookmark-actions') end}
-    end
-    return a
+    return rows,current_path or '',scope
 end
 function X.bookmark_modify(p,i,name,t,remove)
     local a={};for j,b in ipairs(entries(p)) do if j~=i then a[#a+1]=b elseif not remove then a[#a+1]={name=name or b.name,time=t or b.time} end end
@@ -52,7 +63,7 @@ function X.bookmark_actions()
 end
 function X.bookmark_delete_rows()
     local s=X.bookmark_selected;if not s then return {} end
-    return {{title=X.language_text('取消','Cancel'),sub=s.item.name,fn=back},{title=X.language_text('削除する','Confirm deletion'),sub=s.item.name,fn=function() if X.bookmark_modify(s.path,s.index,nil,nil,true) then back();back() end end}}
+    return {{title=X.language_text('取消','Cancel'),sub=s.item.name,fn=back},{title=X.language_text('削除する','Confirm deletion'),sub=s.item.name,fn=function() if X.bookmark_modify(s.path,s.index,nil,nil,true) then back();if mode=='bookmark-actions' then back() end end end}}
 end
 function X.bookmark_markers()
     local p=media();return p and entries(p) or {}

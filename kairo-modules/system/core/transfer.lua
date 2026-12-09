@@ -148,6 +148,7 @@ function X.import_rows()
                 if not write(path('~~/kairo-preferences-pre-import.json'),{ui=safe_export_prefs(prefs),options=stored}) then toast('Backup failed; import canceled');return end
                 local previous_shaders=type(prefs.kairo_shaders)=='table' and prefs.kairo_shaders or {}
                 for k,v in pairs(pending.data.ui) do if k~='lastfm_session' and k~='lastfm_user' then prefs[k]=v end end
+                if pending.data.ui.pause_video_in_menus then X.feature_changed('pause_video_in_menus') end
                 for k,v in pairs(pending.data.options) do if mp.set_property(k,tostring(v)) then stored[k]=v end end
                 X.setting_undo_stack={};X.setting_redo_stack={};X.palette_refresh();X.palette_apply();X.apply_eq();X.normalize_apply();X.visualizer_apply();X.profile(prefs.av_profile);X.apply_shader_choices(previous_shaders);save_prefs();set_mode('settings')
             end

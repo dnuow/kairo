@@ -44,3 +44,36 @@ end
 run('/')
 run('\\')
 print('Catalog timers, case migration, search cancellation and album grouping passed')
+
+-- Sizes shown in the picker must describe the same grid used by arrow keys
+-- and page reload. Album tracks retain the dedicated, single-column list.
+W,H=960,540
+X.osd_w,X.osd_h=1600,900
+X.adaptive_height=function(wide,portrait)
+    return math.min(X.portrait_layout and portrait or wide,H-24)
+end
+prefs.library_layout='Cards'
+for _,case in ipairs({{'Compact','5×3',15,5},{'Dense','6×4',24,6},{'Extra Dense','7×4',28,7}}) do
+    prefs.library_preview_size=case[1]
+    assert(X.library_density_label()==case[2])
+    assert(X.library_capacity()==case[3] and X.library_step()==case[4])
+end
+for _,layout in ipairs({'List','Details'}) do
+    prefs.library_layout=layout
+    assert(X.library_capacity('Compact')==10 and X.library_capacity('Dense')==12)
+    assert(X.library_capacity()==15 and X.library_step()==1)
+end
+X.osd_w,X.osd_h=800,450
+assert(X.library_capacity()==12)
+W,H=660,1100
+X.osd_w,X.osd_h=480,800
+X.portrait_layout=true
+prefs.library_layout='Cards'
+assert(X.library_density_label()=='4×6' and X.library_capacity()==24)
+X.browser.album='test album'
+assert(not X.card_view() and X.library_capacity()==10 and X.library_step()==1)
+W,H=747,420
+X.osd_w,X.osd_h=480,270
+X.portrait_layout=false
+assert(X.library_capacity()==4, 'album cover and headings need space above compact tracks')
+print('Library density, movement and album limits passed')

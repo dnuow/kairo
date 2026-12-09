@@ -6,19 +6,29 @@ A keyboard and mouse interface for [mpv](https://mpv.io/) on Windows and Linux, 
 
 ![KAIRO playing Tsukihi Phoenix, Part 4, with both playback bars visible](docs/screenshots/playback.png)
 
-KAIRO’s title bar, timeline, and transport controls during video playback.
+Obsidian playback controls over *Tsukihi Phoenix, Part 4*.
 
 ## Explore the interface
 
-| Matrix launcher | Media library |
+| Matrix over video · Indigo | Media library · Emerald |
 | :---: | :---: |
-| ![KAIRO Matrix launcher](docs/screenshots/home.png) | ![KAIRO media library](docs/screenshots/library.png) |
+| ![Bilingual Matrix panel over a paused video](docs/screenshots/home.png) | ![Six columns of albums with cover art in Dense view](docs/screenshots/library.png) |
 | **Video profiles** | **10-band equalizer** |
 | ![KAIRO video profiles](docs/screenshots/profiles.png) | ![KAIRO 10-band equalizer](docs/screenshots/equalizer.png) |
 | **Settings** | **Online Media** |
 | ![KAIRO settings](docs/screenshots/settings.png) | ![KAIRO Online Media](docs/screenshots/online-media.png) |
 | **Music System** | **File browser** |
-| ![KAIRO Music System with album artwork, queue, lyrics, and waveform](docs/screenshots/music.png) | ![KAIRO file browser](docs/screenshots/file-browser.png) |
+| ![advantage Lucy’s メトロ in the bilingual Teal Music System, with lyrics, queue, and waveform](docs/screenshots/music.png) | ![KAIRO file browser](docs/screenshots/file-browser.png) |
+| **Global Search** | **Album tracks** |
+| ![Live search results for preview settings](docs/screenshots/search.png) | ![Luv(sic) Hexalogy with album art, disc heading and numbered tracks](docs/screenshots/album.png) |
+
+### Matrix and menu behavior
+
+In **Settings → Interface**, choose **Hanging panel** to see the video around Matrix, or **Full window** to fill the player. Pages opened from full-window Matrix keep a solid background. Music and the playback controls use their own layouts.
+
+![Full-window Matrix in Marine with bilingual tiles and recent media](docs/screenshots/matrix-full.png)
+
+**Pause video in menus** starts off. Turn it on to pause a playing video while browsing. When you leave the last menu, the video resumes if you have kept it paused and stayed on the same file. Music keeps playing. **Exit to desktop** saves the playback position and quits the player.
 
 ## Download and install
 
@@ -69,7 +79,7 @@ For a manual Windows update, close mpv, extract the PC update ZIP, and run Updat
 | Queue and playlists | `Ctrl+P`; current queue, saved playlists, and portable M3U8 export |
 | Equalizer | `Ctrl+E`; ten bands, draggable faders, presets, and automatic headroom |
 | Video profiles | `Ctrl+Shift+P`; processing profiles and comparison with the original image using `Ctrl+B` |
-| Online media | `Ctrl+U`; open URLs with yt-dlp and choose a quality limit |
+| Online media | `Ctrl+U`; open URLs with yt-dlp, choose a quality limit, and remove or clear recent streams |
 | Subtitles and audio | `Ctrl+J` / `Ctrl+A`; select tracks and configure playback |
 | Settings and help | `Ctrl+,`; searchable settings, localized explanations, and shortcut help |
 | Windows tray | Optional minimize-to-tray and close-to-tray, with localized restore, playback, and exit actions |
@@ -93,6 +103,8 @@ Music uses the same album-cover image KAIRO displays; videos use a video thumbna
 KAIRO uses FFmpeg to prepare video frames in the background. The preview interval sets their spacing. Hover over the timeline to see a prepared frame. KAIRO removes the sheet when playback ends and cancels pending work when previews are switched off. Full includes FFmpeg. For Lite and UI Only, configure FFmpeg in the runtime file or add it to PATH.
 
 ### Library and music
+
+Choose **Dense** or **Extra Dense** in the Library size picker for more covers or rows. The picker shows the capacity at the current window size. **Close** returns directly to Matrix. Use the breadcrumb or right-click to go back one level.
 
 Open an album to browse its tracks by disc and track number. Use a track’s action menu to mark it for reload. The selection bar lets you reload tags and artwork or clear the selection. To find new files, use **Manage library → Folders and indexing → Rescan all roots**.
 

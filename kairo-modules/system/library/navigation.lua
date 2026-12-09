@@ -78,10 +78,11 @@ function X.capture_progress(done)
 end
 function X.snapshot()
     local b=X.browser
-    return {view=b.view,folder=b.folder,group=b.group,season=b.season,album=b.album,query=X.query,sel=sel,offset=offset,focus=b.focus,nav=b.nav}
+    return {view=b.view,folder=b.folder,group=b.group,season=b.season,album=b.album,query=X.query,sel=sel,offset=offset,focus=b.focus,nav=b.nav,nav_offset=X.nav_offset}
 end
 function X.restore(s)
     for _,k in ipairs({'view','folder','group','season','album','focus','nav'}) do X.browser[k]=s[k] end
+    X.nav_offset=s.nav_offset or X.nav_offset
     X.query=s.query or '';sel=s.sel or 1;offset=s.offset or 0;X.invalidate()
 end
 function X.route(view,folder,group,season,album)

@@ -11,6 +11,7 @@ menu={
 }
 function back()
     if X.editing or X.dialog then return end
+    if X.dropdown then X.dropdown=nil;dirty=true;return end
     if mode=='library' and X.library_popup then X.library_popup=nil;dirty=true;return end
     if mode=='category-reset' then X.reset_all_pending=nil end
     if mode=='language-priority-input' then X.settings_search_finish();X.language_priority_entry=nil end
@@ -50,7 +51,7 @@ local function home_footer(x,y,w)
         {'ファイル','Open media',function() open_media() end,false,'primary'},
         {'検索','Search',X.global_search_open,false,'mode'},
         {idle() and 'メニューを閉じる' or '再生に戻る',idle() and 'Dismiss menu' or 'Return to playback',close_ui,false,'nav'},
-        {'アプリ','Application',function() set_mode('application') end,false,'utility'}
+        {'アプリケーションを終了','Exit to desktop',X.quit,false,'utility'}
     },36)
 end
 
@@ -64,8 +65,12 @@ function X.recent_progress(x,y,width,progress)
     end
 end
 local function draw_home_matrix()
-    local portrait=X.portrait_layout
+    -- Stack when both tiles and a recent card fit. Squat windows keep the
+    -- recent column alongside the tiles so its filters and footer remain usable.
+    local portrait=X.portrait_layout and H>=574
     local w,h=math.min(896,W-24),X.adaptive_height(478,850)
+    local full=prefs.matrix_presentation=='Full window'
+    if full then w,h=W,H end
     local x,y=frame(w,h,'メインメニュー','MAIN MENU')
     local left=portrait and w or math.floor(w*.615)
     local bx0=x+14;local by0=y+56
@@ -129,7 +134,7 @@ local function draw_home_matrix()
     local body_top=fy+fh+7
     local avail=ry+rh-44-body_top
     local card_step=66
-    local max_cards=math.min(3,#r_filtered,math.max(0,math.floor((avail+6)/card_step)))
+    local max_cards=math.min(full and #r_filtered or 3,#r_filtered,math.max(0,math.floor((avail+6)/card_step)))
     if #r_filtered==0 then
         pair(rx+14,body_top+math.max(12,math.floor((avail-36)/2)),'履歴がありません',#history==0 and 'No recent media' or 'No matching recent media',13,C.mute,C.mute)
     end

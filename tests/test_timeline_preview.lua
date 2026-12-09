@@ -65,6 +65,13 @@ local function option(args,key)
     for i,value in ipairs(args) do if value==key then return args[i+1] end end
 end
 
+-- Attached artwork supplies video-params on audio files; it needs no seek sheet.
+do
+    local f=fixture()
+    f.env.X.audio_only=true
+    check(not f.start() and #f.jobs==0,'cover art does not start a video preview worker')
+end
+
 -- A partial sheet may serve only a frame that has actually been written.
 do
     local f=fixture();local s=f.start()

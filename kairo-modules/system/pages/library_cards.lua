@@ -103,13 +103,14 @@ function X.draw_cards(data,rx,y,rw,h,top_y)
     local cy0=top_y or (y+106)
     local avail=h-75-(cy0-y)
     local rh=avail/rows
-    local gap=8
+    local tight=prefs.library_preview_size=='Dense' or prefs.library_preview_size=='Extra Dense'
+    local gap=tight and 5 or 8
     for j=1,cols*rows do local i=offset+j;local v=data[i];if v then
         local column=(j-1)%cols;local row=math.floor((j-1)/cols)
         local cx=math.floor(rx+column*(rw+gap)/cols+.5)
         local cw=math.floor(rx+(column+1)*(rw+gap)/cols+.5)-gap-cx
         local cy=math.floor(cy0+row*rh+.5)
-        local ch=math.floor(cy0+(row+1)*rh+.5)-7-cy
+        local ch=math.floor(cy0+(row+1)*rh+.5)-(tight and 5 or 7)-cy
         local sel_here=input_mode=='keyboard' and X.browser.focus=='content' and sel==i
         local hot=hover_id=='libcard'..i or hover_id=='cardact'..i
         local a=tween('libcard'..i,(sel_here or hot) and 1 or 0)
@@ -135,7 +136,9 @@ function X.draw_cards(data,rx,y,rw,h,top_y)
             title_y=cy+math.floor((ch-footer_h)/2)+5
             value_y=title_y+(dense and 17 or 23)
         end
-        txt(cx+pad+2,title_y,v.title,dense and 11 or 13,fg,7,'KAIRO_MEDIA_EN',{cx+pad,title_y-4,cx+cw-(dense and 28 or 34),title_y+(dense and 15 or 19)},sel_here,v.path or v.source)
+        -- Reserve the action column only while its button is visible.
+        local title_right=cx+cw-((sel_here or hot) and (dense and 28 or 34) or pad)
+        txt(cx+pad+2,title_y,v.title,dense and 11 or 13,fg,7,'KAIRO_MEDIA_EN',{cx+pad,title_y-4,title_right,title_y+(dense and 15 or 19)},sel_here,v.path or v.source)
         txt(cx+pad+2,value_y,v.value or '',dense and 9 or 10,subfg,7,NUM,{cx+pad,value_y-4,cx+cw-(dense and 28 or 34),value_y+(dense and 12 or 14)})
         if v.progress and v.progress>0 then rect(cx+pad+2,cy+ch-(dense and 6 or 8),cw-(pad+2)*2,3,C.line);rect(cx+pad+2,cy+ch-(dense and 6 or 8),(cw-(pad+2)*2)*v.progress,3,C.jade) end
         X.mark_badge(v,cx+6,cy+5)
@@ -164,9 +167,10 @@ function X.draw_coverflow(data,rx,y,rw,h,top_y)
     local inner_l=rx+margin_x
     local inner_r=rx+rw-margin_x
     local inner_w=math.max(140,inner_r-inner_l)
-    local s1,s2=.72,.48
-    local side_count=inner_w>=720 and 2 or (inner_w>=400 and 1 or 0)
-    local span=side_count==2 and (1+2*s1+2*s2) or (side_count==1 and (1+2*s1) or 1)
+    local scales={.72,.48,.40,.34}
+    local side_count=(X.library_capacity()-1)/2
+    local span=1
+    for d=1,side_count do span=span+2*scales[d] end
     local gap_total=side_count*2*gap
     local cv=data[center_idx]
     local cshape=cv and X.card_shape(cv) or nil
@@ -174,15 +178,14 @@ function X.draw_coverflow(data,rx,y,rw,h,top_y)
     local aspect=cshape=='poster' and .72 or (cshape=='square' and 1.0 or 1.28)
     local hero_w=math.floor(math.min((inner_w-gap_total)/span,max_hero_h*aspect))
     local hero_h=math.floor(math.min(max_hero_h,hero_w/aspect))
-    hero_w=math.max(96,hero_w)
-    hero_h=math.max(96,hero_h)
+    hero_w=math.max(1,hero_w)
+    hero_h=math.max(1,hero_h)
     local mid_x=rx+rw/2
     local mid_y=top+stage_h/2
 
     local slots={{idx=center_idx,dist=0,cx=math.floor(mid_x-hero_w/2),cy=math.floor(mid_y-hero_h/2),cw=hero_w,ch=hero_h}}
     local left_edge=slots[1].cx
     local right_edge=slots[1].cx+hero_w
-    local scales={s1,s2}
     for d=1,side_count do
         local sc=scales[d]
         local cw=math.floor(hero_w*sc)

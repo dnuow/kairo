@@ -1,4 +1,5 @@
 function X.feature_changed(key)
+    if key=='pause_video_in_menus' and prefs[key]~='yes' then X.cancel_menu_pause() end
     if key=='close_to_tray' and X.tray_bindings then X.tray_bindings() end
     if key=='discord_enabled' or key=='discord_music_cover_upload' or key=='discord_artwork' or key=='discord_video_thumbnail_upload' or key=='discord_music' or key=='discord_video' then if X.integration_changed then X.integration_changed(key) end end
     if key=='sounds' and X.sound_start then if prefs.sounds=='yes' then X.sound_start() else X.sound_stop() end end

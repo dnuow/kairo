@@ -7,14 +7,15 @@ function ui(j,e,k,values,default) local t=opt(j,e,k,values,default,true); t.ui=t
 local function uin(j,e,k,a,b,step,default) local t=num(j,e,k,a,b,step,default,true);t.ui=true;return t end
 local function act(j,e,fn,value) return {j=j,e=e,action=fn,value=value,read_only=fn==nil} end
 local yn={'no','yes'}
+X.library_preview_setting=ui('プレビューサイズ','Preview size','library_preview_size',{'Extra Dense','Dense','Compact','Small','Medium','Large','Extra Large'},'Small')
 cats={
  {j='映像',e='Video',rows={
     act('映像プリセット','Video profiles',function() set_mode('profiles') end),
     act('シェーダー','Shader manager',function() set_mode('shaders') end),
     opt('ハードウェア復号','Hardware decoding','hwdec',{'auto-safe','auto','d3d11va','d3d11va-copy','nvdec','nvdec-copy','vulkan','vulkan-copy','qsv','no'},'auto-safe'),
-    opt('拡大処理','Upscaling','scale',{'ewa_lanczossharp','ewa_lanczos','spline36','bilinear'},'ewa_lanczossharp'),
+    opt('拡大処理','Upscaling','scale',{'ewa_lanczossharp','ewa_lanczos','spline36','bilinear'},'spline36'),
     opt('縮小処理','Downscaling','dscale',{'mitchell','hermite','spline36','bilinear'},'mitchell'),
-    opt('色差補間','Chroma scaling','cscale',{'ewa_lanczos','spline36','bilinear'},'ewa_lanczos'),
+    opt('色差補間','Chroma scaling','cscale',{'ewa_lanczos','spline36','bilinear'},'spline36'),
     opt('階調補正','Debanding','deband',yn,'no'),
     opt('映像同期','Video sync','video-sync',{'audio','display-resample'},'audio'),
     opt('フレーム補間','Interpolation','interpolation',yn,'no'),
@@ -34,13 +35,13 @@ cats={
     opt('音程補正','Pitch correction','audio-pitch-correction',yn,'yes'),
     opt('出力チャンネル','Channels','audio-channels',{'auto-safe','stereo','5.1','7.1'},'auto-safe'),
     num('音声同期','Audio delay (s)','audio-delay',-5,5,.05,0,false),
-    opt('言語優先','Audio language preference','alang',nil,'jpn,eng'),
+    opt('言語優先','Audio language preference','alang',nil,'jpn,ja,eng,en,por,pt'),
     act('音声トラック','Audio tracks',function() set_mode('audio') end),
     act('外部音声','Load audio file',function() open_media('audio') end),
     act('出力機器','Audio device',function() set_mode('devices') end)}},
  {j='字幕',e='Subtitles',rows={
     opt('字幕表示','Visible','sub-visibility',yn,'yes',false),
-    opt('書体','Font','sub-font',{'Yu Gothic','M PLUS 1p','Segoe UI','Arial','MS Gothic'},'Yu Gothic'),
+    opt('書体','Font','sub-font',{'Yu Gothic','M PLUS 1p','Segoe UI','Arial','MS Gothic'},'M PLUS 1p'),
     num('文字サイズ','Font size','sub-font-size',16,80,2,40),
     num('字幕倍率','Subtitle scale','sub-scale',.5,2,.1,1,false),
     num('縁取り','Outline','sub-border-size',0,6,.5,2),
@@ -49,7 +50,7 @@ cats={
     num('下余白','Bottom margin','sub-margin-y',0,120,5,35),
     num('字幕同期','Subtitle delay (s)','sub-delay',-5,5,.1,0,false),
     opt('ASSスタイル','ASS style override','sub-ass-override',{'no','yes','force','scale'},'no'),
-    opt('言語優先','Language preference','slang',nil,'jpn,eng'),
+    opt('言語優先','Language preference','slang',nil,'eng,en,por,pt,jpn,ja'),
     opt('自動読込','External subtitle autoload','sub-auto',{'no','exact','fuzzy','all'},'exact'),
     act('字幕トラック','Subtitle tracks',function() set_mode('subtitles') end),
     act('副字幕トラック','Secondary subtitles',function() set_mode('secondary') end),
@@ -76,6 +77,8 @@ cats={
     ui('ブックマーク表示','Bookmark markers','timeline_bookmarks',yn,'yes')}},
  {j='表示',e='Interface',rows={
     ui('表示言語','Interface language','language',{'JP / EN','EN / JP','English only','Japanese only','Português'},'JP / EN'),
+    ui('マトリクス表示','Matrix presentation','matrix_presentation',{'Hanging panel','Full window'},'Hanging panel'),
+    ui('メニュー中は動画を一時停止','Pause video in menus','pause_video_in_menus',yn,'no'),
     ui('画面更新頻度','Interface refresh rate','ui_refresh',{'Adaptive','30 FPS','60 FPS','120 FPS','144 FPS','165 FPS','240 FPS','360 FPS'},'Adaptive'),
     uin('動作時間','Animation (ms)','motion',0,500,20,180),
     ui('省電力','Reduce idle UI work','idle_saving',yn,'yes'),
@@ -139,7 +142,7 @@ cats={
     ui('初期表示','Default view','library_view',{'All media','Series','Movies','Music','Artists','Albums','Recently added','Folders','Favorites','Continue'},'Series'),
     ui('音楽ライブラリ','Music browsing','music_library_view',{'Albums','Tracks'},'Albums'),
     ui('表示形式','Library layout','library_layout',{'Cards','List','Details','Cover flow'},'Cards'),
-    ui('プレビューサイズ','Preview size','library_preview_size',{'Compact','Small','Medium','Large','Extra Large'},'Small'),
+    X.library_preview_setting,
     ui('並び順','Sort order','library_sort',{'Title','Title Z-A','Episode','Progress','Recently watched'},'Title'),
     ui('絞り込み','Media filter','library_filter',{'All','Video','Music','Unwatched','In progress','Watched'},'All'),
     act('ライブラリ','Media library',X.open_library),
@@ -309,7 +312,7 @@ arrange('Video',{'Video profiles','Shader manager','Hardware decoding','Upscalin
 arrange('Audio',{'Volume','Mute','Audio device','Channels','Audio language preference','Audio tracks','Load audio file','Audio delay (s)','Pitch correction','Volume normalization','Ten-band equalizer','EQ preamp (dB)','EQ automatic headroom'})
 arrange('Subtitles',{'Visible','Language preference','Subtitle tracks','Secondary subtitles','External subtitle autoload','Load subtitle file','Font','Font size','Subtitle scale','Outline','Shadow','ASS style override','Position (%)','Bottom margin','Subtitle delay (s)'})
 arrange('Playback',{'Speed','Seek step (s)','Volume step','Seek while dragging','Timeline previews','Preview interval (s)','Preview decoder threads','Chapter markers','Bookmark markers','Loop file','Loop playlist','Keep open','Save position','Resume from history','Close media destination','Queue on close media'})
-arrange('Interface',{'Interface language','Interface refresh rate','Animation (ms)','Reduce idle UI work','Header clock','24-hour clock','Show clock seconds','Hover controls','Auto-hide controls','Hide delay (ms)','Panel placement','Panel opacity (%)','Panel height (%)','Navigation sounds','Sound style','UI sound volume (%)','Always on top','Window border','Fullscreen'})
+arrange('Interface',{'Interface language','Matrix presentation','Pause video in menus','Interface refresh rate','Animation (ms)','Reduce idle UI work','Header clock','24-hour clock','Show clock seconds','Hover controls','Auto-hide controls','Hide delay (ms)','Panel placement','Panel opacity (%)','Panel height (%)','Navigation sounds','Sound style','UI sound volume (%)','Always on top','Window border','Fullscreen'})
 arrange('Appearance',{'Color theme','Color presets','Surface material','Bevel intensity (%)','Gradient quality','Icon size','Icon coloration','Icon opacity (%)','Interface scale (%)','Density','Motion style','Timer visibility','Timer style','Live theme preview'})
 arrange('Library',{'Default view','Music browsing','Library layout','Preview size','Sort order','Media filter','Media library','Add library folder','Manage library','Rescan library','Track library progress','Resume library media','Completed at (%)','Include subfolders','Library file limit','Read music tags','Local cover art','Thumbnail engine','Preview cache limit (MB)','Preview maximum age (days)','Manage preview cache','Export library','Import library'})
 arrange('History',{'Record local history','History limit','Recent media','Clear history','Thumbnails','Thumbnail position (%)','Clear thumbnail cache'})
@@ -317,7 +320,11 @@ local order={'Playback','Video','Audio','Subtitles','Music','Library','History',
 local sorted={};for _,name in ipairs(order) do if byname[name] then sorted[#sorted+1]=byname[name];byname[name]=nil end end
 for _,cat in ipairs(cats) do if byname[cat.e] then sorted[#sorted+1]=cat end end;cats=sorted
 X.setting_specs={};for _,cat in ipairs(cats) do for _,r in ipairs(cat.rows) do if r.k then X.setting_specs[r.k]=r end end end
-for k,r in pairs(X.setting_specs) do local v=(r.ui and release_ui_defaults or release_option_defaults)[k];if v~=nil then r.default=v end end
+for _,cat in ipairs(cats) do
+    for _,r in ipairs(cat.rows) do
+        if r.ui and release_ui_defaults[r.k]~=nil then r.default=release_ui_defaults[r.k] end
+    end
+end
 X.setting_specs.slang.language_priority=true
 X.setting_specs.alang.language_priority=true
 function X.language_priority_parse(value)
@@ -338,9 +345,9 @@ X.setting_specs['audio-device']={ui=false,default='auto'}
 X.setting_specs.eq_enabled={ui=true,values={'no','yes'},default='no'}
 X.setting_specs.av_profile={ui=true,values={},default='Original'};for _,p in ipairs(X.profile_defs) do X.setting_specs.av_profile.values[#X.setting_specs.av_profile.values+1]=p.name end
 allowed={}; for _,cat in ipairs(cats) do for _,r in ipairs(cat.rows) do if r.k and r.persist and not r.ui then allowed[r.k]=true end end end
-if fresh_preferences then for k,v in pairs(release_option_defaults) do if allowed[k] and stored[k]==nil then setopt(k,v) end end end
+-- Let mpv apply its configuration and command-line options. Only explicit
+-- changes saved from KAIRO take precedence when returning to the player.
 for k,v in pairs(stored) do if allowed[k] and (type(v)=='number' or type(v)=='string') then setopt(k,v) end end
-if gp('slang','')=='' and stored.slang==nil then setopt('slang','jpn,eng') end
 local function getval(r)
     if r.value then return tostring(r.value()) end
     if not r.k then return '>' end
@@ -412,7 +419,9 @@ function X.setting_apply(r,new)
     if r.ui then prefs[r.k]=new;X.feature_changed(r.k); if r.k=='history_limit' then trim_history(); save_history() elseif r.k=='history' and new=='no' then current=nil end; save_prefs()
     else if not setopt(r.k,new) then return false end;if r.persist then stored[r.k]=new;save_prefs() end end
     X.setting_record({{row=r,before=old,after=new}})
-    if X.search_index_reset then X.search_index_reset() end;X.invalidate();dirty=true;return true
+    if X.search_index_reset then X.search_index_reset() end
+    if r.k~='library_preview_size' then X.invalidate() end
+    dirty=true;return true
 end
 
 function X.hwdec_label(v)

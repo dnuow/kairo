@@ -48,7 +48,10 @@ function X.settings_search_focus(inline)
     local undo,redo={},{}
     local function snapshot() local q=inline and inline.text or X.settings_query or '';return {q=q,c=X.settings_search_cursor or #q,a=X.settings_search_anchor} end
     local function restore(v)
-        if inline then inline.text=v.q;X.settings_search_cursor=v.c;dirty=true else X.settings_search_update(v.q,v.c) end
+        if inline then
+            inline.text=v.q;X.settings_search_cursor=v.c
+            if inline.on_change then inline.on_change(v.q) end
+        else X.settings_search_update(v.q,v.c) end
         X.settings_search_anchor=v.a;dirty=true;X.wake()
     end
     local function history_step(is_redo)
@@ -159,8 +162,20 @@ function X.settings_search_focus(inline)
         local d=k:lower();bind(k,k,function() cursor(d,false) end);bind('Shift+'..k,'shift-'..k,function() cursor(d,true) end)
     end
     bind('ESC','escape',function() if mode=='text-entry' then X.text_entry_cancel();return end;if mode=='online-input' then X.url_cancel();return end;if mode=='language-priority-input' then back();return end;local oc=inline and inline.on_cancel;X.settings_search_finish();if oc then oc() elseif not inline then back() end end)
-    bind('ENTER','enter',function() X.settings_search_finish();if inline then inline.commit(inline.text);return end;local rows=X.setting_search_rows();if rows[sel] then rows[sel].fn() end end)
-    bind('TAB','tab',function() X.settings_search_finish();if inline and mode~='online-input' then inline.commit(inline.text) end end)
+    bind('ENTER','enter',function()
+        X.settings_search_finish()
+        if inline then
+            inline.commit(inline.text)
+            if mode=='global-search' and (X.global_query or ''):find('%S') then
+                local result=(X.global_results or {})[sel]
+                if result then result.fn() end
+            end
+            return
+        end
+        local rows=X.setting_search_rows()
+        if rows[sel] then rows[sel].fn() end
+    end)
+    bind('TAB','tab',function() X.settings_search_finish();if inline and mode~='online-input' and mode~='online-media' then inline.commit(inline.text) end end)
     for c in ('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'):gmatch('.') do
         local char=c;bind(char,'literal-'..char,function() replace(char) end)
     end
@@ -170,7 +185,11 @@ function X.settings_search_focus(inline)
     end
     local blocked={'Ctrl+i','Ctrl+k','Ctrl+f','Ctrl+,','Ctrl+l','Ctrl+m','Ctrl+e','Ctrl+o','Ctrl+w','Ctrl+h','Ctrl+p','Ctrl+j','Ctrl+u','Ctrl+b','Ctrl+d','Ctrl+Shift+r','Ctrl+Shift+p','Ctrl+Shift+l','Ctrl+Shift+f','Ctrl+Shift+b','Ctrl+Alt+b','F1','F2','F3','F4','F9','F11','F12','Shift+F12','Alt+LEFT'}
     for i,k in ipairs(blocked) do bind(k,'block-'..i,function() end) end
-    bind('DOWN','down',function() if not inline then X.settings_search_finish();sel=1;dirty=true end end)
+    bind('DOWN','down',function()
+        if not inline or mode=='global-search' or mode=='online-media' then
+            X.settings_search_finish();sel=1;offset=0;input_mode='keyboard';hover_id=nil;dirty=true
+        end
+    end)
     bind('UP','up',function() if not inline then X.settings_search_finish();sel=1;dirty=true end end)
     for _,k in ipairs({'PGUP','PGDWN'}) do bind(k,k,function() if not inline then X.settings_search_finish();move(k=='PGUP' and 'left' or 'right') end end) end
 end
@@ -312,7 +331,7 @@ function X.dropdown_open_for_row(r)
     if rect_info then X.dropdown_open(r,rect_info.x,rect_info.y,rect_info.w,rect_info.h);return true end
     return false
 end
-local function draw_settings_dropdown(fx,fy,fw,fh)
+function X.draw_choice_dropdown(fx,fy,fw,fh)
     local d=X.dropdown;if not d then return end
     local items=d.items or {};if #items==0 then X.dropdown=nil;return end
     local vis=math.min(#items,8);d.vis=vis
@@ -368,15 +387,15 @@ local function draw_settings_dropdown(fx,fy,fw,fh)
         local thumb_h=math.max(18,math.floor(track_h*vis/#items))
         local thumb_y=track_y+math.floor((track_h-thumb_h)*clamp(d.offset/range,0,1))
         rect(track_x,track_y,5,track_h,C.line)
-        rect(track_x,thumb_y,5,thumb_h,(hover_id=='scroll-dropdown' or X.scroll_drag==X.scrollbars['scroll-dropdown']) and C.lcd or C.jade)
+        rect(track_x,thumb_y,5,thumb_h,(hover_id=='scroll-dropdown' or X.scroll_drag and X.scroll_drag.id=='scroll-dropdown') and C.lcd or C.jade)
         local setter=function(v) d.offset=clamp(v,0,#items-vis);dirty=true end
-        X.scrollbars['scroll-dropdown']={y=track_y+shift,h=track_h,thumb=thumb_h,total=#items,count=vis,position=d.offset,setter=setter}
+        X.scrollbars['scroll-dropdown']={id='scroll-dropdown',y=track_y+shift,h=track_h,thumb=thumb_h,total=#items,count=vis,position=d.offset,setter=setter}
         dd_hits[#dd_hits+1]={id='scroll-dropdown',x=track_x-4,y=track_y+shift,w=14,h=track_h,fn=function(_,my)
             local g=X.scrollbars['scroll-dropdown']
             setter(math.floor(clamp((my-g.y-g.thumb/2)/math.max(1,g.h-g.thumb),0,1)*(g.total-g.count)+.5))
         end}
     end
-    dd_hits[#dd_hits+1]={id='dd-backdrop',x=0,y=-shift,w=W,h=H,fn=function() X.dropdown=nil;dirty=true end}
+    dd_hits[#dd_hits+1]={id='dd-backdrop',x=0,y=0,w=W,h=H,fn=function() X.dropdown=nil;dirty=true end}
     for i=#dd_hits,1,-1 do table.insert(hits,1,dd_hits[i]) end
 end
 draw_settings=function()
@@ -491,7 +510,7 @@ draw_settings=function()
         else
             txt(rx+rw-12,cy,displayval(r),11,r.system_only and C.jade or C.mute,6,r.system_only and EN or NUM,{cx,by,rx+rw-8,by+sh-pad},false,true)
         end
-        hit('setting'..i,rx,by,rw,sh-4,function() select();if r.read_only then return end;if r.step or r.keybind or X.inline_setting and X.inline_setting.row==r then return end;if filtering and r.action then results[i].fn() end;X.setting_select(r) end,i)
+        hit('setting'..i,rx,by,r.system_only and rw or math.max(1,cx-31-rx),sh-4,function() select();if r.read_only then return end;if r.step or r.keybind or X.inline_setting and X.inline_setting.row==r then return end;if filtering and r.action then results[i].fn() end;X.setting_select(r) end,i)
     end end
     X.scrollbar('scroll-settings',rx+rw+4,ry,h-154,#rows,count,offset,function(value) offset=value;if filtering then sel=clamp(sel,offset+1,math.max(offset+1,math.min(#rows,offset+count))) else settings_row=clamp(settings_row,offset+1,math.min(#rows,offset+count));X.settings_store() end end)
     X.scrollbar('scroll-categories',x+cw+15,ry,h-154,#cats,count,X.category_offset,function(value) X.category_offset=value end)
@@ -507,5 +526,13 @@ draw_settings=function()
     elseif X.resettable(cats[category]) then
         local items={{'戻る','Back',back}};local selected=rows[settings_row];if selected and (selected.k or selected.keybind) then items[#items+1]={'項目初期化','Reset item',function() change(rows[settings_row],0,true) end} end;items[#items+1]={'カテゴリ初期化','Reset category',X.request_category_reset};items[#items+1]={'閉じる','Close',close_ui};settings_footer(x+10,y+h-44,w-20,items)
     else settings_footer(x+10,y+h-44,w-20,{{'戻る','Back',back},{'閉じる','Close',close_ui}}) end
-    draw_settings_dropdown(x,y,w,h)
+    if X.dropdown then
+        local anchor=X.choice_rects[X.dropdown.row]
+        if anchor then
+            X.dropdown.x,X.dropdown.y,X.dropdown.w,X.dropdown.h=anchor.x,anchor.y,anchor.w,anchor.h
+            X.draw_choice_dropdown(x,y,w,h)
+        else
+            X.dropdown=nil
+        end
+    end
 end

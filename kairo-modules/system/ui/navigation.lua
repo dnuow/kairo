@@ -1,7 +1,7 @@
 settings_focus='categories'; settings_row=1
 X.ui_stack={}
 function X.ui_capture()
-    return {mode=mode,pinned=mode=='panel' and panel_pinned,sel=sel,offset=offset,category=category,row=settings_row,focus=settings_focus,cat_offset=X.category_offset,query=X.query,settings_query=X.settings_query,detail=X.setting_detail,input=input_mode,nav_offset=X.nav_offset,browser=mode=='library' and X.snapshot() or nil}
+    return {mode=mode,pinned=mode=='panel' and panel_pinned,sel=sel,offset=offset,category=category,row=settings_row,focus=settings_focus,cat_offset=X.category_offset,query=X.query,settings_query=X.settings_query,global_query=mode=='global-search' and X.global_query,detail=X.setting_detail,input=input_mode,nav_offset=X.nav_offset,browser=mode=='library' and X.snapshot() or nil}
 end
 function X.ui_transition(target,restoring)
     if restoring or mode==target then return end
@@ -21,6 +21,10 @@ function X.ui_back()
     sel=state.sel;offset=state.offset;category=state.category
     settings_row=state.row;settings_focus=state.focus;X.category_offset=state.cat_offset
     X.query=state.query or '';X.settings_query=state.settings_query;X.setting_detail=state.detail;X.nav_offset=state.nav_offset or X.nav_offset;input_mode=state.input or 'keyboard'
+    if state.mode=='global-search' then
+        X.global_query=state.global_query or ''
+        X.global_results=X.global_search_build(X.global_query)
+    end
     if state.browser then X.restore(state.browser) end
     X.invalidate();dirty=true;return true
 end

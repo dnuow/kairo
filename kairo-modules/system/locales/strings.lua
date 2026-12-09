@@ -1,4 +1,8 @@
 X.translations={
+    ["Matrix presentation"]="マトリクス表示",
+    ["Pause video in menus"]="メニュー中は動画を一時停止",
+    ["Hanging panel"]="フローティングパネル",
+    ["Full window"]="ウィンドウ全体",
     ["Clear selection"]="選択を解除",
     ["Folders and indexing"]="フォルダーと索引",
     ["Artwork"]="アートワーク",
@@ -703,7 +707,7 @@ X.translations['TEXT ENTRY']='入力'
 
 for e,j in pairs({["Interface refresh rate"]="画面更新頻度",["Adaptive"]="自動追従",["Fullscreen visualizer"]="全画面ビジュアライザー",["Return with right click or Esc"]="右クリックまたは Esc で戻ります",["Play music and enable a visualizer first"]="音楽を再生し、ビジュアライザーを有効にしてください"}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
 
-for e,j in pairs({['Preview size']='プレビューサイズ',['Small']='小',['Medium']='中',['Large']='大',['Extra Large']='特大',['Change the displayed size of library cards and cover flow. Larger sizes show fewer items per page; List and Details stay compact.']='カードとカバーフローの表示サイズを変更します。大きいサイズでは表示件数が減ります。リストと詳細の表示サイズは変わりません。'}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+for e,j in pairs({['Preview size']='プレビューサイズ',['Extra Dense']='最密',['Dense']='密集',['Small']='小',['Medium']='中',['Large']='大',['Extra Large']='特大',['Choose how many cards, covers or rows fit in the Library. The density picker shows the capacity of the current layout.']='ライブラリのカード、カバー、行の表示件数を選びます。選択欄には現在のレイアウトに収まる件数が表示されます。'}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
 
 for e,j in pairs({
     ['Reset all settings']='全設定初期化',
