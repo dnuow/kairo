@@ -718,7 +718,7 @@ local function guide_wrap(text,width,size,bold)
     return X.wrap_readable(text,width,size,EN,bold)
 end
 local function guide_geometry()
-    local w,h=math.min(920,W-24),X.adaptive_height(490,760)
+    local w,h=X.menu_size(920,490,760)
     local scale=clamp(tonumber(prefs.text_scale) or 100,80,120)/100
     local title_size,body_size=17,13
     return w,h,title_size,body_size,math.ceil(title_size*scale*1.35)+4,math.ceil(body_size*scale*1.48)+4

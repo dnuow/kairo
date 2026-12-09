@@ -400,7 +400,7 @@ function X.draw_choice_dropdown(fx,fy,fw,fh)
     for i=#dd_hits,1,-1 do table.insert(hits,1,dd_hits[i]) end
 end
 draw_settings=function()
-    local w,h=math.min(912,W-24),X.adaptive_height(488,850); local x,y=frame(w,h,'設定','SETTINGS')
+    local w,h=X.menu_size(912,488,850); local x,y=frame(w,h,'設定','SETTINGS')
     local cw=X.portrait_layout and math.min(148,math.floor(w*.26)) or 184; local ry=y+86; local count=X.settings_capacity();local rh=(h-150)/count
     local filtering=mode=='setting-search'
     X.settings_search_field(x+12,y+52,w-24,26,filtering)

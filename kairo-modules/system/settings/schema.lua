@@ -77,7 +77,7 @@ cats={
     ui('ブックマーク表示','Bookmark markers','timeline_bookmarks',yn,'yes')}},
  {j='表示',e='Interface',rows={
     ui('表示言語','Interface language','language',{'JP / EN','EN / JP','English only','Japanese only','Português'},'JP / EN'),
-    ui('マトリクス表示','Matrix presentation','matrix_presentation',{'Hanging panel','Full window'},'Hanging panel'),
+    ui('アプリの表示形式','App presentation','matrix_presentation',{'Hanging panel','Full window'},'Hanging panel'),
     ui('メニュー中は動画を一時停止','Pause video in menus','pause_video_in_menus',yn,'no'),
     ui('画面更新頻度','Interface refresh rate','ui_refresh',{'Adaptive','30 FPS','60 FPS','120 FPS','144 FPS','165 FPS','240 FPS','360 FPS'},'Adaptive'),
     uin('動作時間','Animation (ms)','motion',0,500,20,180),
@@ -312,7 +312,7 @@ arrange('Video',{'Video profiles','Shader manager','Hardware decoding','Upscalin
 arrange('Audio',{'Volume','Mute','Audio device','Channels','Audio language preference','Audio tracks','Load audio file','Audio delay (s)','Pitch correction','Volume normalization','Ten-band equalizer','EQ preamp (dB)','EQ automatic headroom'})
 arrange('Subtitles',{'Visible','Language preference','Subtitle tracks','Secondary subtitles','External subtitle autoload','Load subtitle file','Font','Font size','Subtitle scale','Outline','Shadow','ASS style override','Position (%)','Bottom margin','Subtitle delay (s)'})
 arrange('Playback',{'Speed','Seek step (s)','Volume step','Seek while dragging','Timeline previews','Preview interval (s)','Preview decoder threads','Chapter markers','Bookmark markers','Loop file','Loop playlist','Keep open','Save position','Resume from history','Close media destination','Queue on close media'})
-arrange('Interface',{'Interface language','Matrix presentation','Pause video in menus','Interface refresh rate','Animation (ms)','Reduce idle UI work','Header clock','24-hour clock','Show clock seconds','Hover controls','Auto-hide controls','Hide delay (ms)','Panel placement','Panel opacity (%)','Panel height (%)','Navigation sounds','Sound style','UI sound volume (%)','Always on top','Window border','Fullscreen'})
+arrange('Interface',{'Interface language','App presentation','Pause video in menus','Interface refresh rate','Animation (ms)','Reduce idle UI work','Header clock','24-hour clock','Show clock seconds','Hover controls','Auto-hide controls','Hide delay (ms)','Panel placement','Panel opacity (%)','Panel height (%)','Navigation sounds','Sound style','UI sound volume (%)','Always on top','Window border','Fullscreen'})
 arrange('Appearance',{'Color theme','Color presets','Surface material','Bevel intensity (%)','Gradient quality','Icon size','Icon coloration','Icon opacity (%)','Interface scale (%)','Density','Motion style','Timer visibility','Timer style','Live theme preview'})
 arrange('Library',{'Default view','Music browsing','Library layout','Preview size','Sort order','Media filter','Media library','Add library folder','Manage library','Rescan library','Track library progress','Resume library media','Completed at (%)','Include subfolders','Library file limit','Read music tags','Local cover art','Thumbnail engine','Preview cache limit (MB)','Preview maximum age (days)','Manage preview cache','Export library','Import library'})
 arrange('History',{'Record local history','History limit','Recent media','Clear history','Thumbnails','Thumbnail position (%)','Clear thumbnail cache'})

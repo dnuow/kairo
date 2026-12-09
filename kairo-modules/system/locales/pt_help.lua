@@ -1,8 +1,8 @@
 -- Loaded only when Portuguese setting details or the guide are opened.
 -- Keys are source text, independent of menu/shortcut order.
 return {
-    ["Choose a floating Matrix panel or fill the player window."]="Escolha um painel flutuante para a Matrix ou use toda a janela do player.",
-    ["In Full window, pages opened from Matrix keep a solid backdrop. The music player and playback controls use their own layouts."]="Na janela inteira, as páginas abertas pela Matrix mantêm um fundo sólido. O player de música e os controles de reprodução têm layouts próprios.",
+    ["Choose floating panels or fill the player window with menus."]="Escolha painéis flutuantes ou use toda a janela do player para os menus.",
+    ["Full window applies to menus opened from any screen. Dialogs stay centered. Music and playback controls keep their own layouts."]="A janela inteira se aplica aos menus abertos de qualquer tela. Os diálogos continuam centralizados. O player de música e os controles de reprodução mantêm seus próprios layouts.",
     ["Pause a playing video when you enter a menu."]="Pause o vídeo em reprodução ao abrir um menu.",
     ["Leaving the last menu resumes the same video. Changing playback or switching this option off cancels automatic resume."]="Ao sair do último menu, o mesmo vídeo volta a tocar. Alterar a reprodução ou desativar esta opção cancela a retomada automática.",
     ["0 dB is no manual attenuation. Negative values leave space for EQ boosts; excessive reduction makes output quieter."]="0 dB não aplica atenuação manual. Valores negativos reservam espaço para amplificações do equalizador; uma redução excessiva deixa a saída mais baixa.",

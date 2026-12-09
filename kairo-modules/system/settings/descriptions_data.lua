@@ -675,7 +675,7 @@ X.japanese_help["Music browsing"]={"ライブラリの「音楽」で最初に�
 
 -- Reference pages for current playlist, subtitle, capture and update controls.
 for name,help in pairs({
-    ["Matrix presentation"]={"Choose a floating Matrix panel or fill the player window.","In Full window, pages opened from Matrix keep a solid backdrop. The music player and playback controls use their own layouts.","マトリクスをパネル表示にするか、ウィンドウ全体に広げるかを選びます。","ウィンドウ全体では、マトリクスから開くページも背景色を維持します。音楽プレーヤーと再生パネルには個別の表示を使います。"},
+    ["App presentation"]={"Choose floating panels or fill the player window with menus.","Full window applies to menus opened from any screen. Dialogs stay centered. Music and playback controls keep their own layouts.","メニューをパネルで表示するか、ウィンドウ全体に表示するかを選びます。","どの画面から開いても、メニューはウィンドウ全体に表示されます。ダイアログは中央に表示され、音楽プレーヤーと再生操作のレイアウトは変わりません。"},
     ["Pause video in menus"]={"Pause a playing video when you enter a menu.","Leaving the last menu resumes the same video. Changing playback or switching this option off cancels automatic resume.","メニューを開くと、再生中の動画を一時停止します。","最後のメニューを閉じると同じ動画を再開します。再生状態を変更したり、この設定を無効にしたりすると、自動再開を取り消します。"},
     ["Audio language preference"]={"Set the preferred language order for automatic audio-track selection.","Reorder language codes such as jpn and eng. The preference applies when opening media; select Audio tracks to change the current file directly.","音声トラックの自動選択に使う言語の優先順位を設定します。","jpnやengなどの言語コードを並べ替えます。次回メディアを開く際に適用し、現在のファイルは音声トラックから直接変更できます。"},
     ["Auto-check updates"]={"Check GitHub release information automatically when KAIRO starts.","This checks for a published release. Review the offered update before choosing to install it.","KAIRO起動時にGitHubのリリース情報を自動確認します。","公開されたリリースの有無を確認します。提示された更新内容を確認してからインストールを選択してください。"},

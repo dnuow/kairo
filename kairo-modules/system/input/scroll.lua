@@ -2,7 +2,7 @@ X.settings_positions={}
 X.category_offset=0
 X.scrollbars={}
 function X.settings_capacity()
-    local height=X.adaptive_height(478,850)-148
+    local height=(X.full_app_presentation() and H or X.adaptive_height(478,850))-148
     local scale=clamp(tonumber(prefs.text_scale) or 100,80,120)/100
     local pitch=(prefs.density=='Compact' and 35 or 46)*math.max(1,scale)
     if prefs.language=='JP / EN' or prefs.language=='EN / JP' then pitch=math.max(pitch,46*scale) end
@@ -25,7 +25,8 @@ function X.scrollbar(id,x,y,h,total,count,position,setter,idle_width)
     rect(left,y,width,h,C.deep)
     rect(left,top,width,thumb,hot and C.lcd or C.chrome)
     X.scrollbars[id]={id=id,y=y+shift,h=h,thumb=thumb,total=total,count=count,position=position,setter=setter}
-    hit(id,x-5,y,15,h,function(_,py)
+    local hit_left=math.max(0,x-5)
+    hit(id,hit_left,y,math.min(W,x+10)-hit_left,h,function(_,py)
         local g=X.scrollbars[id]
         setter(math.floor(clamp((py-g.y-g.thumb/2)/(g.h-g.thumb),0,1)*(g.total-g.count)+.5));dirty=true
     end)

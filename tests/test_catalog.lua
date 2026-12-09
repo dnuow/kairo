@@ -52,6 +52,9 @@ X.osd_w,X.osd_h=1600,900
 X.adaptive_height=function(wide,portrait)
     return math.min(X.portrait_layout and portrait or wide,H-24)
 end
+X.menu_size=function(width,normal,portrait)
+    return math.min(width,W-24),X.adaptive_height(normal,portrait)
+end
 prefs.library_layout='Cards'
 for _,case in ipairs({{'Compact','5×3',15,5},{'Dense','6×4',24,6},{'Extra Dense','7×4',28,7}}) do
     prefs.library_preview_size=case[1]

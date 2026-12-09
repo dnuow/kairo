@@ -9,7 +9,7 @@ Capture the native KAIRO window with its title bar, installed fonts and icon ban
 | Library | Emerald | English only | Albums, Dense cards, real covers | 1920 × 1080 |
 | Video profiles | Sakura | English only | Profile chooser | 1920 × 1079 |
 | Equalizer | Glacier | Português | Warm preset | 1920 × 1080 |
-| Settings | Olive | English only | Interface, Matrix presentation and pause setting visible | 1920 × 1080 |
+| Settings | Olive | English only | Interface, App presentation and pause setting visible | 1920 × 1080 |
 | Online media | Amethyst | English only | Populated Recent Streams with Queue, Remove and Clear all | 1920 × 1080 |
 | Music | Teal | JP / EN | advantage Lucy, メトロ, from ファンファーレ. Show cover, lyrics, queue and waveform | 1920 × 1080 |
 | File browser | Amber | Japanese only | Music collection, folder listings | 1920 × 1080 |

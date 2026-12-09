@@ -77,9 +77,9 @@ render=function(now,sw,sh)
     local is_idle=idle()
     X.popup_image_bounds=nil
     layers={};hits={};X.scrollbars={};X.thumbs={};X.prefetch_thumbs={};X.icons={};active_animation=false;X.anim_seen={}
-    if (is_idle and mode~='clean') or X.full_matrix_backdrop() then rect(0,0,W,H,X.theme_background(),nil,true) end
+    if (is_idle and mode~='clean') or X.full_app_presentation() then rect(0,0,W,H,X.theme_background(),nil,true) end
     local ms=X.motion_ms();local t=ms<=0 and 1 or clamp((now-opened)/(ms/1000),0,1);local ease=prefs.motion_style=='Classic' and t or 1-(1-t)^4
-    shift=(mode=='clean' or mode=='panel' or mode=='music' or (mode=='home' and prefs.matrix_presentation=='Full window')) and 0 or math.floor((1-ease)*math.min(6,math.max(0,(H-420)/10))+.5)
+    shift=(mode=='clean' or mode=='panel' or mode=='music' or X.full_app_presentation()) and 0 or math.floor((1-ease)*math.min(6,math.max(0,(H-420)/10))+.5)
     if mode=='equalizer' then X.draw_equalizer() elseif mode=='profiles' then X.draw_profiles() elseif mode=='music' then X.draw_music() elseif mode=='home' then draw_home() elseif mode=='settings' or mode=='setting-search' then draw_settings() elseif mode=='palette-color' then X.draw_palette_color() elseif mode=='font-preview' then X.draw_font_preview() elseif mode=='text-entry' then X.draw_text_entry() elseif mode=='setting-info' then X.draw_setting_info() elseif mode=='update-confirm' then X.draw_update_confirm() elseif list_names[mode] then draw_list() elseif mode=='confirm' then draw_confirm() elseif mode=='panel' then draw_panel() end
     for id in pairs(anim) do if not X.anim_seen[id] then anim[id]=nil end end
     X.anim_seen=nil

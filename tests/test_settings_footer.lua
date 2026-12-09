@@ -8,6 +8,7 @@ dofile('kairo-modules/system/locales/pt.lua')
 dofile('kairo-modules/system/render/ass_surfaces.lua')
 local actual_txt=txt
 dofile('kairo-modules/system/pages/settings.lua')
+dofile('kairo-modules/system/render/layout.lua')
 
 local function noop() end
 function clamp(v,lo,hi) return math.max(lo,math.min(hi,v)) end

@@ -32,16 +32,13 @@ function layout(sw,sh)
     X.narrow_playback=mode=='panel' and (sw<600 or X.portrait_layout or W<800)
     X.apply_video_margins(mode);return true
 end
-function X.full_matrix_backdrop()
-    if prefs.matrix_presentation~='Full window' then return false end
-    if mode=='home' then return true end
-    if mode=='music' or mode=='panel' or mode=='clean' then return false end
-    for i=#X.ui_stack,1,-1 do
-        local origin=X.ui_stack[i].mode
-        if origin=='home' then return true end
-        if origin=='music' or origin=='panel' or origin=='clean' then return false end
-    end
-    return false
+function X.full_app_presentation()
+    return prefs.matrix_presentation=='Full window' and mode~='clean' and mode~='panel' and mode~='music'
+end
+
+function X.menu_size(max_width,normal,portrait)
+    if X.full_app_presentation() then return W,H end
+    return math.min(max_width,W-24),X.adaptive_height(normal,portrait or normal)
 end
 function X.adaptive_height(normal,portrait)
     return math.min(X.portrait_layout and portrait or normal,H-24)

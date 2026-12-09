@@ -599,9 +599,9 @@ end
 
 -- Keep drawing, focus movement and page reload on the same viewport geometry.
 function X.library_area()
-    local w=math.min(1060,W-24)
+    local w,h=X.menu_size(1060,508,770)
     local side=math.min(X.portrait_layout and 148 or 176,math.floor(w*.22))
-    return w,X.adaptive_height(508,770),side,w-side-32
+    return w,h,side,w-side-32
 end
 function X.library_grid(size)
     size=size or prefs.library_preview_size

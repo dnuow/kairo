@@ -34,7 +34,7 @@ end
 function X.draw_media_info()
     local data=X.media_info_rows()
     local count=X.list_capacity()
-    local w,h=math.min(1060,W-24),math.min(126+math.min(count,#data)*24,H-24)
+    local w,h=X.menu_size(1060,126+math.min(count,#data)*24)
     local x,y=frame(w,h,'メディア情報','MEDIA INFORMATION')
     local top=76
     local visible=math.max(1,math.min(count,#data))

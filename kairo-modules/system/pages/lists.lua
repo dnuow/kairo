@@ -70,7 +70,7 @@ end
 function X.draw_global_search()
     local rows=X.global_search_rows()
     local browse=not (X.global_query or ''):find('%S')
-    local w,h=math.min(860,W-24),X.adaptive_height(450,590)
+    local w,h=X.menu_size(860,450,590)
     local x,y=frame(w,h,'全体検索','GLOBAL SEARCH')
     local left,width=x+12,w-24
     local back_w=math.max(76,math.ceil(X.text_width(X.language_text('戻る','Back'),11,EN))+18)
@@ -224,7 +224,7 @@ end
 function X.draw_browser()
     local data=X.library_rows();local b=X.browser
     local w,h,side,rw=X.library_area()
-    if b.view=='manage' then h=math.min(h,math.max(398,182+48*#data)) end
+    if b.view=='manage' and not X.full_app_presentation() then h=math.min(h,math.max(398,182+48*#data)) end
     local x,y=frame(w,h,'ライブラリ','MEDIA LIBRARY')
     local rx=x+side+20
     local footer_y=y+h-44
@@ -611,6 +611,10 @@ function draw_list()
         h=math.min(h,121+count*math.ceil(27*clamp(tonumber(prefs.text_scale) or 100,80,120)/100))
     end
     if (mode=='saved-playlists' or mode=='saved-tracks') and #data==3 then h=math.min(h,243) end
+    if X.full_app_presentation() and not (item_actions or playlist_actions or details or picker
+        or mode=='favorite-remove' or mode=='bookmark-delete' or mode=='import-confirm' or mode=='category-reset') then
+        w,h=W,H
+    end
     local n=list_names[mode]; local x,y=frame(w,h,n[1],n[2])
     local list_can_search=(mode=='history' or mode=='playlist' or mode=='favorites' or mode=='series')
     local list_search_show=list_can_search and (X.inline_search_open or (X.query or '')~='' or (X.inline_setting and X.inline_setting.row==inline_search_row))
@@ -839,7 +843,8 @@ function draw_list()
 end
 
 function X.file_browser_capacity()
-    return math.max(5,math.floor((X.adaptive_height(500,740)-162)/29))
+    local _,h=X.menu_size(1060,500,740)
+    return math.max(5,math.floor((h-162)/29))
 end
 
 function X.file_browser_pinned(dir)
@@ -868,7 +873,7 @@ end
 
 function X.draw_file_browser()
     local data=X.file_browser_rows();local b=X.file_browser
-    local w,h=math.min(1060,W-24),X.adaptive_height(500,740);local x,y=frame(w,h,'ファイルブラウザー','FILE BROWSER')
+    local w,h=X.menu_size(1060,500,740);local x,y=frame(w,h,'ファイルブラウザー','FILE BROWSER')
     local side=X.portrait_layout and math.min(156,math.floor(w*.28)) or 192
     local rx=x+side+20;local rw=w-side-34
     local count=X.file_browser_capacity();local top=y+108;local body_h=h-162;local pitch=body_h/count

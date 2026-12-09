@@ -19,7 +19,7 @@ end
 function X.draw_profiles()
     local defs=X.profile_defs or {}
     local n=#defs
-    local w,h=math.min(912,W-24),X.adaptive_height(488,760)
+    local w,h=X.menu_size(912,488,760)
     local x,y=frame(w,h,'映像プロファイル','VIDEO PROFILES')
     sel=clamp(sel,1,math.max(1,n))
     local cols=2

@@ -24,7 +24,7 @@ Obsidian playback controls over *Tsukihi Phoenix, Part 4*.
 
 ### Matrix and menu behavior
 
-In **Settings → Interface**, choose **Hanging panel** to see the video around Matrix, or **Full window** to fill the player. Pages opened from full-window Matrix keep a solid background. Music and the playback controls use their own layouts.
+Under **Settings → Interface → App presentation**, choose **Hanging panel** to see the video around menus or **Full window** to fill the player window. The setting applies wherever you open a menu. Dialogs stay centered, and Music and the playback controls use their own layouts.
 
 ![Full-window Matrix in Marine with bilingual tiles and recent media](docs/screenshots/matrix-full.png)
 

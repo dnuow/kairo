@@ -1,5 +1,5 @@
 X.translations={
-    ["Matrix presentation"]="マトリクス表示",
+    ["App presentation"]="アプリの表示形式",
     ["Pause video in menus"]="メニュー中は動画を一時停止",
     ["Hanging panel"]="フローティングパネル",
     ["Full window"]="ウィンドウ全体",

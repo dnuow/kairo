@@ -68,9 +68,7 @@ local function draw_home_matrix()
     -- Stack when both tiles and a recent card fit. Squat windows keep the
     -- recent column alongside the tiles so its filters and footer remain usable.
     local portrait=X.portrait_layout and H>=574
-    local w,h=math.min(896,W-24),X.adaptive_height(478,850)
-    local full=prefs.matrix_presentation=='Full window'
-    if full then w,h=W,H end
+    local w,h=X.menu_size(896,478,850)
     local x,y=frame(w,h,'メインメニュー','MAIN MENU')
     local left=portrait and w or math.floor(w*.615)
     local bx0=x+14;local by0=y+56
@@ -134,7 +132,7 @@ local function draw_home_matrix()
     local body_top=fy+fh+7
     local avail=ry+rh-44-body_top
     local card_step=66
-    local max_cards=math.min(full and #r_filtered or 3,#r_filtered,math.max(0,math.floor((avail+6)/card_step)))
+    local max_cards=math.min(X.full_app_presentation() and #r_filtered or 3,#r_filtered,math.max(0,math.floor((avail+6)/card_step)))
     if #r_filtered==0 then
         pair(rx+14,body_top+math.max(12,math.floor((avail-36)/2)),'履歴がありません',#history==0 and 'No recent media' or 'No matching recent media',13,C.mute,C.mute)
     end

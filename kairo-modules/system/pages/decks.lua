@@ -100,7 +100,7 @@ local function online_deck_submit(append)
     end
 end
 function X.draw_online_deck()
-    local w,h=math.min(900,W-24),X.adaptive_height(504,680)
+    local w,h=X.menu_size(900,504,680)
     local x,y=frame(w,h,'オンラインメディア','ONLINE MEDIA')
     local px,py,pw=x+12,y+52,w-24
     local qual_lbl=X.ui_text(X.online_format_label())
@@ -250,9 +250,9 @@ end
 
 function X.draw_playlist_deck()
     local data=get_list()
-    local w,h=math.min(900,W-24),X.adaptive_height(550,710)
+    local w,h=X.menu_size(900,550,710)
     local pl=mp.get_property_native('playlist') or {}
-    if #pl==0 then h=math.min(h,262) end
+    if #pl==0 and not X.full_app_presentation() then h=math.min(h,262) end
     local x,y=frame(w,h,'キュー','QUEUE')
     local cur_pos=(mp.get_property_number('playlist-pos',-1) or -1)+1
     local cur_title=''
@@ -378,7 +378,7 @@ function X.favorites_rows()
 end
 
 function X.draw_favorites_deck()
-    local w,h=math.min(940,W-24),X.adaptive_height(516,690)
+    local w,h=X.menu_size(940,516,690)
     local x,y=frame(w,h,'お気に入り','FAVORITES')
     local filtered,counts=X.favorites_rows()
     local bar_y=y+52;local bar_h=28
@@ -473,7 +473,7 @@ function X.draw_favorites_deck()
 end
 
 function X.draw_bookmarks_deck()
-    local w,h=math.min(900,W-24),X.adaptive_height(500,680)
+    local w,h=X.menu_size(900,500,680)
     local x,y=frame(w,h,'しおり','BOOKMARKS')
     local items,cur_p,scope=X.bookmark_rows()
     local bar_y=y+52;local bar_h=30
@@ -559,7 +559,7 @@ function X.draw_bookmarks_deck()
 end
 
 function X.draw_history_deck()
-    local w,h=math.min(920,W-24),X.adaptive_height(508,680)
+    local w,h=X.menu_size(920,508,680)
     local x,y=frame(w,h,'再生履歴','RECENT MEDIA')
     X.recent_filter=X.recent_filter or 'All'
     local filtered,counts=X.recent_entries(X.recent_filter,X.query)
