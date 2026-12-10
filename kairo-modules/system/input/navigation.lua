@@ -130,14 +130,16 @@ local collection_modes={playlist=true,['saved-playlists']=true,bookmarks=true,['
 function X.collection_tab(step)
     if mode=='soulseek-sign-in' then X.soulseek_sign_in_tab(step);return true end
     if mode=='media-server-edit' then X.media_server_editor_tab(step);return true end
-    if not collection_modes[mode] and not mode:match('^media%-server') then return false end
+    if not collection_modes[mode] and not mode:match('^media%-server')
+        and not (mode=='library' and X.browser.view=='servers') then return false end
     if X.editing or X.dialog or X.inline_setting then return true end
     local actions={}
     for _,target in ipairs(hits) do
         local id=target.id
         local online_action=mode=='online-media' and id:match('^online%-')
             and (not id:match('^online%-item%-') or id=='online-item-q-'..sel or id=='online-item-remove-'..sel)
-        if id:match('^media%-action%-') or id==('media-row-edit-'..sel) or online_action or id:match('^soft%d+$') or id:match('^pl%-') or id:match('^saved%-action%d+$')
+        if id:match('^media%-action%-') or id==('media-row-edit-'..sel) or id==('media-row-queue-'..sel)
+            or online_action or id:match('^soft%d+$') or id:match('^pl%-') or id:match('^saved%-action%d+$')
             or id:match('^bm%-') or id:match('^soulseek%-action%-') or id==('soulseek-row-action'..sel)
             or id=='bmren'..sel or id=='bmdel'..sel or (mode=='jams' or mode=='watch-together') and id:match('^jam%-') then
             actions[#actions+1]=target
@@ -251,6 +253,14 @@ function move(dir)
             if b.nav<=X.nav_offset then X.nav_offset=b.nav-1 elseif b.nav>X.nav_offset+7 then X.nav_offset=b.nav-7 end
             if dir=='up' then b.nav=math.max(1,b.nav-1) elseif dir=='down' then b.nav=math.min(#X.nav,b.nav+1) elseif dir=='right' then X.nav_to(b.nav) else X.browser_back() end
             if b.nav<=X.nav_offset then X.nav_offset=b.nav-1 elseif b.nav>X.nav_offset+7 then X.nav_offset=b.nav-7 end
+        elseif b.view=='servers' then
+            if dir=='left' then b.focus='nav'
+            elseif dir=='right' then activate()
+            else
+                local rows=#X.library_rows()
+                sel=clamp(sel+(dir=='up' and -1 or 1),1,math.max(1,rows))
+                X.scroll_selection(rows,X.list_geometry and X.list_geometry.count or 1)
+            end
         elseif X.coverflow_view() then
             if dir=='up' then b.focus='nav' elseif dir=='down' then activate() else sel=clamp(sel+(dir=='left' and -1 or 1),1,math.max(1,#get_list()));X.scroll_selection(#get_list(),X.library_capacity(),1) end
         elseif X.card_view() then

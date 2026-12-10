@@ -73,7 +73,7 @@ local function lobby_action(fn)
     else fn() end
 end
 
-local function open_track(id)
+function X.jam_open_track(id)
     selected_id=id
     set_mode('jam-track')
 end
@@ -138,7 +138,7 @@ function X.jam_rows()
     local state=r.state or {}
     for _,item in ipairs(state.queue or {}) do
         local action=r.role=='guest' and state.interactive and not r.offline and item.place~='unavailable'
-        rows[#rows+1]={title=item.title,place=item.place,fn=action and function() open_track(item.id) end or nil}
+        rows[#rows+1]={title=item.title,place=item.place,fn=action and function() X.jam_open_track(item.id) end or nil}
     end
     return rows
 end
@@ -180,6 +180,7 @@ local function lobby_card(row,i,x,y,w,h,stacked,watch)
 
     local j=i==1 and (watch and '再生中の動画を共有' or '手元の音楽を友達に配信') or '招待を貼り付けて参加'
     local e=i==1 and (watch and 'Share the video playing now' or 'Share your local music') or 'Paste an invite to join'
+    if i==1 and watch and not X.jam_video_available() then j,e='動画を開いて視聴を開始','Open a video to host' end
     local explanation,_,font_name=names(j,e)
     X.label(tx,ty+(alternate and 43 or 25),explanation,13,sub,align,font_name,clip,false,false)
     hit(id,x,y-sink,w,h,row.fn,i)
@@ -266,6 +267,58 @@ local function watch_timeline(r,x,y,w,position,duration)
             else X.jam_control('seek',target) end
         end)
     end
+end
+
+local function watch_control_strip(r,x,y,w)
+    local track=r.state and r.state.track
+    local live=track and track.live
+    local shared=r.role=='host' and r.interactive or r.role=='guest' and r.state and r.state.interactive
+    local guest_video=r.role=='guest' and r.listener
+    local action_width=math.min(170,math.floor(w*(guest_video and .28 or .43)))
+    local control_x=x+w-action_width-8
+    local window_x=control_x-action_width-5
+    local right=(guest_video and window_x or control_x)-8
+    bevel(x,y,w,54,mix(C.panel,C.deep,.43),C.deep,0)
+    X.label(x+13,y+16,tr(shared and 'ゲストも再生を操作できます' or 'ホストが再生を操作',
+        shared and 'Guests can control playback' or 'Host controls playback'),12,C.pearl,4,EN,{x+10,y+4,right,y+27},true,true)
+    X.label(x+13,y+36,live and tr('再開すると全員がライブ位置に戻ります','Resume returns everyone to the live edge')
+        or (r.role=='guest' and not r.listener) and tr('動画は再生開始後に開きます','The video opens when playback starts')
+        or guest_video and tr('音量は自分の端末のみ','Volume is local to you')
+        or tr('音声・字幕・再生速度','Audio, subtitles and playback speed'),10,C.mute,4,EN,{x+10,y+25,right,y+51},false,true)
+    if guest_video then
+        button('jam-watch-video',window_x,y+8,action_width,38,'動画ウィンドウ','Video window',X.jam_show_video)
+    end
+    button('jam-watch-controls',control_x,y+8,action_width,38,'再生設定','Playback controls',
+        function() set_mode('watch-controls') end,false,nil,nil,nil,.24)
+end
+
+function X.draw_room_playback_controls()
+    local r,state=X.jam_watch_view()
+    local rows=state and X.jam_watch_rows('watch-controls') or {}
+    local w,h=X.menu_size(650,356,406)
+    local x,y=frame(w,h,'ルームの再生設定','Room playback controls')
+    local left,top,width,height=centered_bounds(x+14,y+55,w-28,h-111,620,235)
+    local enabled=r and (r.role=='host' or X.jam_can_control(r))
+    local summary=enabled and tr('変更はルーム全体に適用されます','Changes apply to the whole room')
+        or tr('ホストが再生を操作','Host controls playback')
+    X.label(left+2,top+9,summary,11,C.mute,4,EN,{left,top,left+width,top+20},false,true)
+    sel=clamp(sel,1,math.max(1,#rows))
+    local pitch=math.floor((height-23)/4)
+    for i,row in ipairs(rows) do
+        local ry=top+23+(i-1)*pitch
+        local id='row'..i
+        local ink,muted,sink=X.button_face(id,left,ry,width,pitch-5,sel==i,nil,.11)
+        local mid=ry+(pitch-5)/2+sink
+        local split=left+math.floor(width*.47)
+        X.label(left+12,mid,X.ui_text(row.title),13,ink,4,EN,{left+8,ry,split-6,ry+pitch-5})
+        X.label(left+width-28,mid,row.sub,13,muted,6,'KAIRO_MEDIA_EN',{split,ry,left+width-23,ry+pitch-5},false,true)
+        X.label(left+width-9,mid,'›',16,ink,6,EN)
+        hit(id,left,ry,width,pitch-5,function() sel=i;row.fn() end,i)
+    end
+    if #rows==0 then
+        X.label(left+width/2,top+height/2,tr('再生情報を待っています','Waiting for playback details'),13,C.mute,5,EN)
+    end
+    back_button(x+14,y+h-44,120)
 end
 
 local function empty_message(x,y,w,h,j,e)
@@ -399,7 +452,7 @@ function X.draw_jams()
     local top,foot=y+56,y+h-46
     sel=clamp(sel,1,math.max(1,#rows))
     if lobby then
-        local cx,cy,cw,ch=centered_bounds(left,top,width,foot-top-8,796,stacked and 360 or 182)
+        local cx,cy,cw,ch=centered_bounds(left,top,width,foot-top-8,730,stacked and 288 or 166)
         local gap=10
         local card_w=stacked and cw or math.floor((cw-gap*(#rows-1))/#rows)
         local card_h=stacked and math.floor((ch-gap*(#rows-1))/#rows) or ch
@@ -438,21 +491,15 @@ function X.draw_jams()
         for _,row in ipairs(rows) do if row.place=='current' then current=row.title;break end end
         local status=playback_status(r)
         local count=r.role=='host' and r.guest_count or r.state and r.state.guest_count
-        display(left,top,width,88,current,status,r,count)
         if watch then
+            local wx,wy,ww=centered_bounds(left,top,width,foot-top-8,790,184)
+            display(wx,wy,ww,88,current,status,r,count)
             local position,duration=gn('time-pos',0),gn('duration',0)
             if r.role=='guest' then local _,_,pos,dur=X.jam_guest_media();position,duration=pos,dur end
-            watch_timeline(r,left,top+93,width,position,duration)
-            local live=r.state and r.state.track and r.state.track.live
-            local text_y=top+123
-            bevel(left,text_y,width,math.max(30,foot-10-text_y),mix(C.panel,C.deep,.57),C.deep,0)
-            local control_width=math.min(160,math.floor(width*.30))
-            button('jam-watch-controls',left+width-control_width-8,text_y+7,control_width,30,
-                '再生設定','Playback controls',function() set_mode('watch-controls') end,false,nil,nil,nil,.2)
-            empty_message(left,text_y,width-control_width-12,foot-10-text_y,
-                live and '再開すると全員がライブ位置に戻ります' or 'ゲストは別ウィンドウで動画を視聴します',
-                live and 'Resume returns everyone to the live edge' or 'Guests watch the video in a separate window')
+            watch_timeline(r,wx,wy+93,ww,position,duration)
+            watch_control_strip(r,wx,wy+122,ww)
         else
+            display(left,top,width,88,current,status,r,count)
             local queue_top=top+100
             queue(rows,left,queue_top,width,foot-10-queue_top)
         end

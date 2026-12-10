@@ -835,13 +835,21 @@ local function watch_status(r,value)
         subtitles=state.subtitles,source_start=(timing.source_start or 0)/1000,
         clock_offset=(timing.offset or 10000)/1000,interactive=X.jam_can_control(r),
         track_id=state.track and state.track.id,position=state.track and state.track.position,
-        can_seek=state.track and state.track.can_seek~=false and state.track.live~=true})
+        can_seek=state.track and state.track.can_seek~=false and state.track.live~=true,
+        show_window=r.show_window})
     if not value then return end
     if r.watch_value==value then return end
     local file=io.open(r.watch_path,'wb')
     if not file then return end
     local written=file:write(value..'\n')
     if file:close() and written then r.watch_value=value end
+end
+
+function X.jam_show_video()
+    local r=room
+    if not r or not r.watch or r.role~='guest' or not r.listener then return end
+    r.show_window=(r.show_window or 0)+1
+    r.next_poll=0
 end
 
 local function guest_tick(r)

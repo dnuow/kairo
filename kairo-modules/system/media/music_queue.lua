@@ -38,6 +38,85 @@ mp.observe_property('playlist','none',function()
     end
 end)
 
+local dj_track,dj_job
+local function dj_context()
+    if prefs.music_auto_dj~='yes' or X.quitting or not X.media_loaded or not X.audio_only
+        or gb('pause',false) or X.jam_guest_media and X.jam_guest_media()
+        or gp('loop-file','no')~='no' or gp('loop-playlist','no')~='no' then return end
+    local position=gn('playlist-pos',-1)
+    if position<0 or position+1~=gn('playlist-count',0) then return end
+    local duration=gn('duration',0)
+    if duration<=0 or duration-gn('time-pos',0)>22 then return end
+    local track=mp.get_property_number('playlist/'..position..'/id')
+    return track,gp('path')
+end
+
+function X.music_auto_dj_suppress()
+    dj_job=nil
+    dj_track=mp.get_property_number('playlist/'..gn('playlist-pos',-1)..'/id')
+end
+
+local function continue_music()
+    local track,source=dj_context()
+    if not track or track==dj_track or dj_job or not source or #X.library.files==0 then return end
+    local job={}
+    dj_job=job
+    local seed=X.tags(source)
+    local artist=tostring(seed.artist or ''):lower()
+    local album=tostring(seed.album or ''):lower()
+    local excluded={[X.key(source)]=true}
+    for _,row in ipairs(mp.get_property_native('playlist') or {}) do
+        if row.filename then excluded[X.key(row.filename)]=true end
+    end
+    local recent={}
+    for i=1,math.min(#history,20) do
+        if history[i].path then recent[X.key(history[i].path)]=true end
+    end
+    local function current(revision)
+        if dj_job~=job then return false end
+        if dj_context()==track and (not revision or X.records_rev==revision) then return true end
+        dj_job=nil
+        return false
+    end
+    X.index_records(function(records)
+        if not current() then return end
+        local revision=X.records_rev
+        X.schedule_catalog_work(function(checkpoint)
+            local chosen={}
+            for i,row in ipairs(records) do
+                if row.kind=='Music' and not excluded[row.key] then
+                    local score=(recent[row.key] and 0 or 8)
+                    if artist~='' and artist~='unknown artist' and row.artist:lower()==artist then
+                        score=score+(row.album:lower()==album and 3 or 4)
+                    end
+                    score=score+math.random()
+                    if #chosen<12 or score>chosen[#chosen].score then
+                        chosen[#chosen+1]={score=score,row=row}
+                        table.sort(chosen,function(a,b) return a.score>b.score end)
+                        chosen[13]=nil
+                    end
+                end
+                if i%64==0 then checkpoint() end
+            end
+            return chosen
+        end,function() return current(revision) end,function(chosen)
+            dj_job=nil
+            dj_track=track
+            for _,entry in ipairs(chosen) do
+                local row=entry.row
+                local file=utils.file_info(row.path)
+                if file and file.is_file and mp.commandv('loadfile',row.path,'append') then
+                    X.music_queue_cache=nil
+                    toast(X.language_text('自動選曲','Auto DJ queued')..' · '..row.title)
+                    break
+                end
+            end
+        end)
+    end)
+end
+mp.register_event('file-loaded',function() dj_track=nil;dj_job=nil end)
+mp.add_periodic_timer(2,continue_music)
+
 -- A single, explicit recovery offer for a queue captured by the updater.
 local sync_queue_path=path('~~/kairo-sync-queue.json')
 local sync_queue=read(sync_queue_path)

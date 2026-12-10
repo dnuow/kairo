@@ -55,16 +55,6 @@ local function note(text,left,top,width,bottom,color,size)
     end
     return top
 end
-local function selected_item()
-    if mode=='media-server-browser' then return S.items[sel] end
-end
-local function play_selected(append)
-    local item=selected_item()
-    if not item or S.loading then return end
-    if item.kind=='folder' or item.kind=='playlist' then X.media_server_enter(item)
-    else X.media_server_play(S.source,item,append) end
-end
-
 function X.media_server_edit(source)
     local edit={values={name='',url='',username='',password='',api_key='',media_base_url='',headers=''},
         changed={},tab=1,type='subsonic',original=source,focus=nil}
@@ -114,7 +104,7 @@ local function finish_edit(saved)
             if S.source and S.source.id==saved.id then S.source=saved end
             X.media_server_refresh()
         elseif mode=='media-server-discover' then
-            X.media_servers_open()
+            if X.ui_back() then X.media_servers_reload() else X.media_servers_open() end
         else X.media_servers_reload() end
         toast(tr('Media server saved'))
     end
@@ -299,7 +289,11 @@ local function draw_remove()
                 for i=#X.ui_stack,1,-1 do
                     if X.ui_stack[i].mode:match('^media%-server') then table.remove(X.ui_stack,i) end
                 end
-                set_mode('media-servers',true);X.media_servers_reload();toast(tr('Media server removed'))
+                local parent=X.ui_stack[#X.ui_stack]
+                if parent and parent.mode=='library' and parent.browser and parent.browser.view=='servers' then
+                    X.ui_back()
+                else set_mode('media-servers',true) end
+                X.media_servers_reload();toast(tr('Media server removed'))
             end)
         end,false,'primary'}
     end
@@ -356,10 +350,10 @@ end
 
 function X.media_server_rows()
     local rows={}
-    if mode=='media-servers' then
+    if mode=='media-servers' or mode=='library' and X.browser.view=='servers' then
         for _,source in ipairs(S.sources) do
             rows[#rows+1]={title=source.name or protocol(source.type).label,
-                sub=protocol(source.type).label..'  ·  '..address(source),
+                sub=protocol(source.type).label,
                 source=source,fn=function() X.media_server_open(source) end,
                 edit=function() X.media_server_edit(source) end}
         end
@@ -370,8 +364,10 @@ function X.media_server_rows()
         end
     elseif mode=='media-server-browser' then
         for _,item in ipairs(S.items) do
+            local container=item.kind=='folder' or item.kind=='playlist'
             rows[#rows+1]={title=item.title or '',sub=metadata(item),item=item,
-                key=(item.kind=='folder' or item.kind=='playlist') and 'Open' or 'Play',
+                key=container and 'Open' or 'Play',
+                queue=not container and not S.loading and function() X.media_server_play(S.source,item,true) end or nil,
                 fn=function() X.media_server_enter(item) end}
         end
     end
@@ -394,16 +390,34 @@ local function draw_rows(rows,left,top,width,height,empty)
         local selected=sel==index
         local fg,muted=X.key_face(rx,ry,rw,rh,tween(id,focused(id,selected) and .72 or selected and .24 or 0))
         if selected then rect(rx+1,ry+3,2,rh-6,C.jade) end
-        local reserve=entry.edit and math.min(78,rw*.24) or 52
-        X.label(rx+10,ry+rh*.34,entry.title,13,fg,4,'KAIRO_MEDIA_EN',{rx+8,ry,rx+rw-reserve-10,ry+rh*.65},false,true)
-        X.label(rx+10,ry+rh*.76,entry.sub,10,muted,4,EN,{rx+8,ry+rh*.5,rx+rw-reserve-10,ry+rh},false,true)
-        if entry.edit then
-            button('media-row-edit-'..index,rx+rw-reserve-4,ry+5,reserve,rh-10,'編集','Edit',function()
-                sel=index;entry.edit()
-            end)
+        local action=entry.edit or entry.queue
+        local reserve=action and math.min(106,rw*.29) or 28
+        local tx=rx+11
+        if entry.item then
+            local ax,ay=rx+8,ry+5
+            local edge=rh-10
+            rect(ax,ay,edge,edge,C.deep);rect(ax,ay,edge,1,C.line)
+            local kind=entry.item.kind
+            icon(ax+edge/2,ay+edge/2,kind=='audio' and 'music' or kind=='video' and 'chapter'
+                or kind=='playlist' and 'playlist' or 'file',muted,C.deep,edge-8)
+            if type(entry.item.cover)=='string' and S.source then
+                local art={source=S.source.id,address=S.source.url,cover=entry.item.cover}
+                X.thumb({path='server-cover',server_art=art,silent_preview=true},ax+1,ay+1,edge-2,edge-2,'square')
+            end
+            tx=ax+edge+10
+        end
+        X.label(tx,ry+rh*.34,entry.title,13,fg,4,'KAIRO_MEDIA_EN',{tx-2,ry,rx+rw-reserve-10,ry+rh*.65},false,true)
+        X.label(tx,ry+rh*.76,entry.sub,10,muted,4,EN,{tx-2,ry+rh*.5,rx+rw-reserve-10,ry+rh},false,true)
+        if action then
+            local id=entry.edit and 'media-row-edit-' or 'media-row-queue-'
+            button(id..index,rx+rw-reserve-4,ry+5,reserve,rh-10,
+                entry.edit and '編集' or 'キュー追加',entry.edit and 'Edit' or 'Queue',
+                function() sel=index;action() end,false,nil,nil,nil,nil,entry.queue and 'queue' or nil)
         else X.label(rx+rw-14,ry+rh/2,'›',17,fg,6,EN) end
-        hit(id,rx,ry,rw-(entry.edit and reserve+8 or 0),rh,function()
-            sel=index;entry.fn()
+        hit(id,rx,ry,rw-(action and reserve+8 or 0),rh,function()
+            sel=index
+            if mode=='library' then X.browser.focus='content' end
+            entry.fn()
         end,index)
     end
     if height>28 then X.scrollbar('media-scroll',left+width-8,top+4,height-8,#rows,count,offset,function(value)
@@ -420,19 +434,24 @@ local function footer(x,y,width,actions)
     end
 end
 
-function X.draw_media_servers()
+function X.draw_media_servers(embedded)
     if mode=='media-server-edit' then draw_editor();return end
     if mode=='media-server-remove' then draw_remove();return end
     local browsing=mode=='media-server-browser'
     local discovery=mode=='media-server-discover'
-    local w,h=X.menu_size(860,475,620)
-    local title=list_names[mode]
-    local x,y=frame(w,h,title[1],title[2])
-    local left,width=x+13,w-26
+    local left,width,y,footer_y
+    if embedded then
+        left,width,y,footer_y=embedded.left,embedded.width,embedded.top-51,embedded.footer
+    else
+        local w,h=X.menu_size(860,475,620)
+        local title=list_names[mode]
+        local x
+        x,y=frame(w,h,title[1],title[2])
+        left,width,footer_y=x+13,w-26,y+h-43
+    end
     local rows=X.media_server_rows()
     local top=y+99
-    local footer_y=y+h-43
-    local actions={{'戻る','Back',back}}
+    local actions={embedded and {'閉じる','Close',home} or {'戻る','Back',back}}
     local empty
     if browsing and S.source then
         local refresh_w=math.min(82,width*.2)
@@ -441,7 +460,18 @@ function X.draw_media_servers()
         X.label(left+2,y+64,S.source.name or '',15,C.pearl,4,EN,{left,y+50,heading_right,y+79},true,true)
         button('media-action-refresh',left+width-refresh_w-edit_w-6,y+51,refresh_w,28,'再読込','Refresh',X.media_server_refresh)
         button('media-action-edit',left+width-edit_w,y+51,edit_w,28,'編集','Edit',function() X.media_server_edit(S.source) end)
-        local breadcrumb=S.query~='' and (tr('Search')..'  ·  '..S.query) or S.heading or S.source.name
+        local crumbs={}
+        local last
+        for _,state in ipairs(S.trail) do
+            if state.container and state.container~=last and state.container~=S.container then
+                crumbs[#crumbs+1]=state.heading
+                last=state.container
+            end
+        end
+        local leaf=S.query~='' and (tr('Search')..'  ·  '..S.query) or S.heading or S.source.name
+        if S.container and S.query~='' then crumbs[#crumbs+1]=S.heading end
+        if leaf~=S.source.name then crumbs[#crumbs+1]=leaf end
+        local breadcrumb=#crumbs>0 and table.concat(crumbs,'  /  ') or tr('Server library')
         X.label(left+2,y+88,breadcrumb,11,C.mute,4,EN,{left,y+78,left+width,y+99},false,true)
         draw_search(left,y+105,width,31)
         top=y+157
@@ -455,20 +485,19 @@ function X.draw_media_servers()
         empty=S.loading and 'Loading server library…'
             or S.query~='' and S.search_scope=='page' and 'No matching media on this page. Try another page or folder.'
             or S.query~='' and 'No matching media.' or 'This folder has no playable media.'
-        local item=selected_item()
-        if item and not S.loading then
-            local folder=item.kind=='folder' or item.kind=='playlist'
-            actions[#actions+1]={folder and '開く' or '再生',folder and 'Open' or 'Play',function() play_selected(false) end,true}
-            if not folder then actions[#actions+1]={'キューに追加','Add to queue',function() play_selected(true) end} end
-        end
+        if #S.trail>0 then actions[1]={'上へ','Up',back} end
+        actions[#actions+1]={'サーバー一覧','All servers',X.media_servers_open}
         if not S.loading and (S.page_offset or 0)>0 then actions[#actions+1]={'前のページ','Previous page',function() X.media_server_page(-1) end} end
         if not S.loading and S.next_offset then actions[#actions+1]={'次のページ','Next page',function() X.media_server_page(1) end} end
     else
-        local heading=discovery and 'UPnP / DLNA on your network' or 'Your music and video servers'
+        local heading=discovery and 'UPnP / DLNA on your network' or 'Media servers'
         X.label(left+2,y+63,tr(heading),15,C.pearl,4,EN,{left,y+50,left+width,y+80},true,true)
-        local hint=discovery and 'Select a server to review its address before saving.'
-            or 'Connect once, then browse and play at original quality.'
-        X.label(left+2,y+86,tr(hint),11,C.mute,4,EN,{left,y+76,left+width,y+98},false,true)
+        local hint=discovery and tr('Select a server to review its address before saving.')
+            or tr('Browse a server or add another connection.')
+        X.label(left+2,y+86,hint,11,C.mute,4,EN,{left,y+76,left+width-55,y+98},false,true)
+        if not discovery and #rows>0 then
+            X.label(left+width-3,y+86,tostring(#rows),11,C.lcd,6,NUM)
+        end
         empty=S.loading and (discovery and 'Looking for media servers…' or 'Loading saved servers…')
             or discovery and 'No servers found. Add a device-description URL manually for another network or tunnel.'
             or 'Add a server for Subsonic, Jellyfin, Emby, WebDAV, UPnP or a direct HTTP playlist.'
@@ -490,5 +519,5 @@ function X.draw_media_servers()
         end
     end
     draw_rows(rows,left,top,width,math.max(26,bottom-top),empty)
-    footer(x+12,footer_y,w-24,actions)
+    footer(left,footer_y,width,actions)
 end

@@ -80,6 +80,7 @@ local function cancel_read()
         S.read_job=nil
     end
     S.loading=false
+    S.error=nil
 end
 
 local function run_read(request,callback)
@@ -106,13 +107,22 @@ function X.media_servers_reload()
                 if source.id==S.source.id then S.source=source;break end
             end
         end
-        sel=clamp(sel,1,math.max(1,#S.sources))
+        if mode=='media-servers' or mode=='library' and X.browser.view=='servers' then
+            sel=clamp(sel,1,math.max(1,#S.sources))
+        end
     end)
 end
 
 function X.media_servers_open()
-    set_mode('media-servers')
-    X.media_servers_reload()
+    if mode=='media-server-browser' then
+        local parent=X.ui_stack[#X.ui_stack]
+        if parent and parent.browser and parent.browser.view=='servers' then
+            X.ui_back()
+            return
+        end
+    end
+    X.open_library()
+    if X.browser.view~='servers' then X.nav_to(X.nav_index('servers')) end
 end
 
 local function search_scope()
@@ -190,7 +200,6 @@ function X.media_server_search(query)
     S.page_offset=S.search_scope=='page' and S.page_offset or 0
     S.page_history=S.search_scope=='page' and page_history() or {}
     S.total=nil;S.next_offset=nil
-    S.heading=query~='' and query or S.source.name
     sel=1;offset=0;X.collection_focus=nil
     browse_request()
 end
@@ -229,13 +238,14 @@ function X.media_servers_leave(target)
         and target~='media-server-edit' and target~='media-server-remove'
     if mode=='media-server-edit' and target~=mode and target~='media-server-remove' then S.edit=nil end
     if mode=='media-server-remove' and target~='media-server-edit' then S.edit=nil end
-    if (mode=='media-servers' or mode=='media-server-browser' or mode=='media-server-discover') and target~=mode then
+    if (mode=='media-servers' or mode=='media-server-browser' or mode=='media-server-discover'
+        or mode=='library' and X.browser.view=='servers') and target~=mode then
         S.resume_mode=target=='media-server-edit' and S.loading and mode or nil
         cancel_read()
     elseif leaving_editor then
         local resume=S.resume_mode;S.resume_mode=nil
         if resume==target then
-            if target=='media-servers' then X.media_servers_reload()
+            if target=='media-servers' or target=='library' then X.media_servers_reload()
             elseif target=='media-server-browser' then browse_request()
             elseif target=='media-server-discover' then discover_request() end
         end

@@ -1,4 +1,4 @@
-X.nav={{'All media','all'},{'Series','series'},{'Movies','movies'},{'Music','music'},{'Favorites','favorites'},{'Continue','progress'},{'Folders','folders'},{'Artists','artists'},{'Albums','albums'},{'Recently added','added'},{'Search','search'},{'Manage library','manage'}}
+X.nav={{'All media','all'},{'Series','series'},{'Movies','movies'},{'Music','music'},{'Favorites','favorites'},{'Folders','folders'},{'Media servers','servers'},{'Continue','progress'},{'Artists','artists'},{'Albums','albums'},{'Recently added','added'},{'Search','search'},{'Manage library','manage'}}
 X.nav_offset=0
 for _,key in ipairs({'added','overrides','artwork','media'}) do if type(X.library[key])~='table' then X.library[key]={} end end
 function X.ensure_library()
@@ -10,11 +10,11 @@ function X.nav_index(view)
 end
 function X.coverflow_view()
     local v=X.browser.view
-    return not X.browser.album and prefs.library_layout=='Cover flow' and v~='manage' and v~='remove' and v~='root'
+    return not X.browser.album and prefs.library_layout=='Cover flow' and v~='manage' and v~='remove' and v~='root' and v~='servers'
 end
 function X.card_view()
     local v=X.browser.view
-    return not X.browser.album and prefs.library_layout=='Cards' and v~='manage' and v~='remove' and v~='root'
+    return not X.browser.album and prefs.library_layout=='Cards' and v~='manage' and v~='remove' and v~='root' and v~='servers'
 end
 local audio_extensions={mp3=true,flac=true,wav=true,m4a=true,ogg=true,opus=true,aac=true,wma=true,aiff=true,alac=true}
 function X.queue_track_title(entry)
@@ -614,6 +614,7 @@ local function make_rows(records,checkpoint)
 end
 
 function X.library_rows()
+    if X.browser.view=='servers' then return X.media_server_rows() end
     X.ensure_library()
     if X.cache then return X.cache end
     local b=X.browser

@@ -90,6 +90,7 @@ local function apply_state(force)
     mp.commandv('script-message','kairo-watch-subtitles',utils.format_json(state))
 end
 
+local window_request,restore_window_top
 local function update_watch()
     local file=io.open(options.path..'.watch','rb')
     local value=file and file:read(98305)
@@ -98,6 +99,17 @@ local function update_watch()
     if type(parsed)~='table' then return end
     if type(parsed.epoch)~='string' or type(parsed.paused)~='boolean' then return end
     state=parsed
+    if type(state.show_window)=='number' and state.show_window~=window_request then
+        window_request=state.show_window
+        mp.set_property_bool('window-minimized',false)
+        if not restore_window_top and not mp.get_property_bool('ontop',false) then
+            mp.set_property_bool('ontop',true)
+            restore_window_top=mp.add_timeout(.45,function()
+                restore_window_top=nil
+                mp.set_property_bool('ontop',false)
+            end)
+        end
+    end
     if state.paused then
         desired=nil
         apply_state()

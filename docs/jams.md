@@ -10,6 +10,9 @@ The host controls playback by default. With **Interactive** on, guests can also 
 
 The room display shows how many guests are connected, including when audio is paused. Guests see the host's track, artist, album, artwork and playback position in Music. Audio can trail the host's clock briefly while it buffers. Guests can adjust their own listening volume in the room or in Music. Local playback is paused while listening to another Jam.
 
+In Music, use **Room** to return to the Jam. When Interactive is on, the shared
+queue includes per-track actions and **Add a track**.
+
 ## Watch Together
 
 Start playback of a local video or a supported web video in the host's player. Choose **Watch Together** in the top playback bar, then **Start watching** and **Copy invite**. Guests choose **Online media → Watch Together → Join room** and paste the invite. The video opens in a dedicated guest window, which stays open across pause, resume, seeks, and track changes. The room window provides playback status, a full source timeline, **Playback controls**, and room actions. Music Jams has its own shared queue and **Add a track**. Update both players to 0.6.14 for these controls.
@@ -25,6 +28,9 @@ Primary and secondary text subtitles can appear together, including embedded tra
 The guest video window supports Space/P for play/pause, Left/Right for five-second seeks, Up/Down for minute seeks, `[`/`]` for playback speed, and Backspace for normal speed. `#` cycles audio; J cycles primary subtitles and Shift+J cycles secondary subtitles. V and Shift+V toggle primary and secondary visibility. Z/X adjust primary timing by 0.1 seconds; Ctrl+Z/Ctrl+X adjust secondary timing. The room's controls show the complete available track list. The video window's native subtitle selector can switch or disable the two currently shared text tracks.
 
 Live rooms disable seeking. When a live room resumes, the host and guests return to the live edge. A speed or audio-track change restarts the shared encoder at the host's current source position; the guest window stays open while the new stream buffers.
+
+Guests can use **Video window** in the room to bring the open video window back
+into view. Local volume stays in the room footer.
 
 ## Connections
 

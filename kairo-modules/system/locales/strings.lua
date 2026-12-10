@@ -1425,6 +1425,11 @@ for e,j in pairs({
 
 for e,j in pairs({
     ['Media servers']='メディアサーバー',
+    ['All servers']='サーバー一覧',
+    ['Browse a server or add another connection.']='サーバーを開くか、新しい接続を追加できます。',
+    ['Open a video to host']='動画を開いて視聴を開始',
+    ['Guests can control playback']='ゲストも再生を操作できます',
+    ['Audio, subtitles and playback speed']='音声・字幕・再生速度',
     ['Server library']='サーバーのライブラリ',
     ['Server settings']='サーバーの設定',
     ['Discover servers']='サーバーの検出',

@@ -31,6 +31,10 @@ local function fixture(windows)
         env.mode=target;env.sel=1;env.offset=0
     end
     env.X.settings_search_finish=function() env.X.inline_setting=nil end
+    env.X.browser={view='series'}
+    env.X.open_library=function() env.set_mode('library') end
+    env.X.nav_index=function(view) return view end
+    env.X.nav_to=function(view) env.X.browser.view=view;env.X.media_servers_reload() end
     env.X.media_server_play=function(source,item,append) f.played={source=source,item=item,append=append} end
     local chunk
     if setfenv then chunk=assert(loadfile(module));setfenv(chunk,env)
@@ -192,9 +196,9 @@ do
     assert(f:request(5).offset==0,'Returning from search must restore the source page history')
 end
 
-for _,target in ipairs({'media-servers','media-server-browser','media-server-discover'}) do
+for _,target in ipairs({'library','media-server-browser','media-server-discover'}) do
     local f=fixture(false)
-    if target=='media-servers' then f.X.media_servers_open()
+    if target=='library' then f.X.media_servers_open()
     elseif target=='media-server-discover' then f.X.media_servers_discover()
     else f.X.media_server_open({id='source',name='Library',type='webdav'}) end
     local initial=f:request(1)
@@ -211,7 +215,7 @@ for _,target in ipairs({'media-servers','media-server-browser','media-server-dis
     assert(f.X.media_servers.loading and #f.X.media_servers.sources==0 and #f.X.media_servers.items==0,
         'An aborted read must not overwrite its replacement')
     f:reply(2,{ok=true,sources={{id='fresh'}},items={{id='fresh'}},offset=0})
-    local rows=target=='media-servers' and f.X.media_servers.sources
+    local rows=target=='library' and f.X.media_servers.sources
         or target=='media-server-discover' and f.X.media_servers.discovered or f.X.media_servers.items
     assert(not f.X.media_servers.loading and rows[1].id=='fresh','The resumed result must populate the restored view')
 end
@@ -221,7 +225,7 @@ do
     f.X.media_servers_open()
     f:reply(1,{ok=true,sources={{id='source'}}})
     f.env.set_mode('media-server-edit')
-    f.env.set_mode('media-servers')
+    f.env.set_mode('library')
     assert(f.serial==1,'Closing an editor must retain an already loaded source list without another helper')
 end
 

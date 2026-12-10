@@ -97,7 +97,9 @@ function X.nav_to(i)
     b.nav=i;b.view=X.nav[i][2];b.folder=nil;b.group=nil;b.season=nil;b.album=nil
     if i<=X.nav_offset then X.nav_offset=i-1 elseif i>X.nav_offset+7 then X.nav_offset=i-7 end
     b.focus='content';X.query='';sel=1;offset=0;X.invalidate()
+    X.collection_focus=nil
     if b.view=='search' then X.search() end
+    if b.view=='servers' then X.media_servers_reload() end
 end
 function X.browser_back()
     local b=X.browser
@@ -125,6 +127,7 @@ function X.open_library()
         local desired=2;for i,v in ipairs(X.nav) do if v[1]==prefs.library_view then desired=i end end
         X.browser.nav=desired;X.browser.view=X.nav[desired][2]
     elseif X.browser.saved then X.restore(X.browser.saved) end
+    if X.browser.view=='servers' then X.media_servers_reload() end
 end
 function X.match(v) return X.query=='' or tostring(v):lower():find(X.query:lower(),1,true)~=nil end
 function X.play(p,force_reload)

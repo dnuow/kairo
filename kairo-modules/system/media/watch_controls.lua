@@ -161,7 +161,6 @@ function X.jam_watch_rows(view)
         add('Audio track',title('aid','audio_tracks'),function() set_mode('watch-audio') end,'›')
         add('Primary subtitles',title('sid','subtitle_tracks'),function() set_mode('watch-subtitles') end,'›')
         add('Secondary subtitles',title('secondary_sid','subtitle_tracks'),function() set_mode('watch-secondary') end,'›')
-        if not enabled then add('Host controls playback','The host can enable Guest controls') end
         return rows
     end
     if view=='watch-speed' then

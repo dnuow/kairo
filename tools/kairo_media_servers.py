@@ -141,12 +141,13 @@ def item_id(kind, identity, parent=None):
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
 
-def parse_id(value):
+def parse_id(value, kinds=("folder", "audio", "video", "playlist", "playlist-entry", "album", "artist",
+                          "directory", "playlists", "musicfolder", "song", "root", "http")):
     try:
         if not isinstance(value, str) or len(value) > 16384 or not re.fullmatch(r"[A-Za-z0-9_-]+", value):
             raise ValueError()
         data = json.loads(base64.urlsafe_b64decode(value + "=" * (-len(value) % 4)).decode("utf-8"))
-        if not isinstance(data, dict) or data.get("k") not in {"folder", "audio", "video", "playlist", "playlist-entry", "album", "artist", "directory", "playlists", "musicfolder", "song", "root", "http"}:
+        if not isinstance(data, dict) or data.get("k") not in kinds:
             raise ValueError()
         text(data.get("i"), 12000)
         if "p" in data:
@@ -480,7 +481,9 @@ class Client:
         actual = "video" if entry.get("isVideo") else "audio"
         if kind in {"album", "artist", "directory", "musicfolder", "playlists"}:
             actual = "folder"
+        cover = entry.get("coverArt")
         return {"id": item_id(kind, entry["id"]), "title": safe_label(entry.get("title") or entry.get("name")),
+                "cover": item_id("sub-cover", cover) if isinstance(cover, str) and 0 < len(cover) <= 512 else None,
                 "kind": actual, "artist": safe_label(entry.get("artist"), ""), "album": safe_label(entry.get("album"), ""),
                 "duration": duration(entry.get("duration")), "size": number(entry.get("size"))}
 
@@ -597,7 +600,11 @@ class Client:
         kind = "folder" if entry.get("IsFolder") or entry.get("Type") in {"MusicAlbum", "MusicArtist", "Series", "Season", "CollectionFolder", "Folder", "BoxSet", "Playlist", "UserView"} else "audio" if entry.get("MediaType") == "Audio" or entry.get("Type") == "Audio" else "video"
         artists = entry.get("Artists")
         artist = artists[0] if isinstance(artists, list) and artists else entry.get("AlbumArtist")
+        tags = entry.get("ImageTags") or {}
+        primary = tags.get("Primary") if isinstance(tags, dict) else None
+        cover = entry["Id"] if primary else entry.get("AlbumId")
         return {"id": item_id(kind, entry["Id"]), "title": safe_label(entry.get("Name")), "kind": kind,
+                "cover": item_id("jelly-cover", cover) if isinstance(cover, str) and 0 < len(cover) <= 128 else None,
                 "artist": safe_label(artist, ""), "album": safe_label(entry.get("Album"), ""), "duration": number(entry.get("RunTimeTicks")) / 10000000}
 
     def jelly_browse(self, container, query, offset, limit):
@@ -664,6 +671,7 @@ class Client:
         if local_name(tree.tag) != "multistatus":
             raise MediaError("This URL did not return a WebDAV folder.")
         entries = []
+        cover = None
         current = unquote(urlsplit(final).path).rstrip("/")
         for response in tree:
             if local_name(response.tag) != "response":
@@ -691,13 +699,58 @@ class Client:
                 continue
             resource = child(prop, "resourcetype")
             folder = resource is not None and any(local_name(x.tag) == "collection" for x in resource)
+            if not folder and decoded.rsplit("/", 1)[-1].casefold() in self.dav_cover_names:
+                cover = cover or item_id("dav-cover", raw_path)
             kind = "folder" if folder else media_kind(raw_path, child_text(prop, "getcontenttype"))
             if not kind:
                 continue
             identity = raw_path.rstrip("/") + ("/" if folder else "")
             entries.append({"id": item_id(kind, identity), "title": safe_label(child_text(prop, "displayname"), unquote(raw_path.rstrip("/").rsplit("/", 1)[-1])),
                             "kind": kind, "size": number(child_text(prop, "getcontentlength")), "_url": target})
+        if cover:
+            for entry in entries:
+                if entry["kind"] in {"audio", "video"}:
+                    entry["cover"] = cover
         return sorted(entries, key=lambda x: (x["kind"] != "folder", x["title"].casefold()))
+
+    dav_cover_names = {stem + ext for stem in ("cover", "folder", "front") for ext in (".jpg", ".jpeg", ".png", ".webp")}
+
+    def artwork(self, cover):
+        ref = parse_id(cover, ("sub-cover", "jelly-cover", "dav-cover", "upnp-cover"))
+        kind, identity = ref["k"], ref["i"]
+        if self.type == "subsonic" and kind == "sub-cover":
+            url = self.sub_url("getCoverArt", {"id": identity, "size": 192})
+            headers = self.headers()
+        elif self.type in {"jellyfin", "emby"} and kind == "jelly-cover" and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", identity):
+            url = append_url(self.base, "Items/" + identity + "/Images/Primary", {"maxWidth": 192, "maxHeight": 192})
+            headers = self.jelly_header(self.jelly_login())
+        elif self.type == "webdav" and kind == "dav-cover" and unquote(identity).rsplit("/", 1)[-1].casefold() in self.dav_cover_names:
+            url = self.dav_url(identity)
+            headers = self.basic_headers(url)
+        elif self.type == "upnp" and kind == "upnp-cover":
+            rows, _, _ = self.upnp_objects(identity, metadata=True, limit=1)
+            art = rows[0].get("_cover") if rows else None
+            if not art:
+                raise MediaError("This UPnP item has no cover.")
+            url = self.rewrite_upnp(urljoin(self.base, art))
+            allowed = {origin(self.base)}
+            if self.source.get("media_base_url"):
+                allowed.add(origin(self.source["media_base_url"]))
+            if origin(url) not in allowed:
+                raise MediaError("The cover is outside the configured server.")
+            headers = self.basic_headers(url)
+        else:
+            raise MediaError("This server does not supply that cover.")
+        raw, _, _ = request_url(url, headers=headers, maximum=1024 * 1024)
+        if raw.startswith(b"\xff\xd8\xff"):
+            extension = "jpg"
+        elif raw.startswith(b"\x89PNG\r\n\x1a\n"):
+            extension = "png"
+        elif raw.startswith(b"RIFF") and raw[8:12] == b"WEBP":
+            extension = "webp"
+        else:
+            raise MediaError("The server did not return a supported cover image.")
+        return {"cover": raw.hex(), "extension": extension}
 
     def dav_browse(self, container, query, offset, limit):
         ref = parse_id(container) if container else None
@@ -759,8 +812,10 @@ class Client:
             if raw_id is None:
                 continue
             title = safe_label(child_text(entry, "title"))
+            artwork = child_text(entry, "albumArtURI")
+            cover = {"cover": item_id("upnp-cover", raw_id), "_cover": artwork} if artwork else {}
             if local_name(entry.tag) == "container":
-                entries.append({"id": item_id("folder", raw_id), "title": title, "kind": "folder"})
+                entries.append({"id": item_id("folder", raw_id), "title": title, "kind": "folder", **cover})
                 continue
             resources = []
             for resource in entry:
@@ -785,7 +840,7 @@ class Client:
                 score = ("DLNA.ORG_CI=1" not in conversion, number(resource.get("bitrate")), number(resource.get("size")))
                 resources.append((score, {"id": item_id(kind, raw_id), "title": title, "kind": kind, "_url": url,
                                           "artist": safe_label(child_text(entry, "artist"), ""), "album": safe_label(child_text(entry, "album"), ""),
-                                          "duration": duration(resource.get("duration")), "size": number(resource.get("size"))}))
+                                          "duration": duration(resource.get("duration")), "size": number(resource.get("size")), **cover}))
             if resources:
                 entries.append(max(resources, key=lambda value: value[0])[1])
         count = min(int(number(descendant_text(document, "NumberReturned"), len(didl))), limit)
@@ -1107,6 +1162,8 @@ def handle_request(request):
             result = client.browse(request.get("container"), query, offset, limit)
         elif action == "resolve":
             result = client.resolve(request.get("item_id"))
+        elif action == "artwork":
+            result = client.artwork(request.get("cover_id"))
         else:
             raise MediaError("Unsupported media-server action.")
         if persisted and client.session_changed:

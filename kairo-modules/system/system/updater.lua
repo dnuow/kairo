@@ -101,6 +101,16 @@ X.updater={
 
 local prog_timer=nil
 local sync_busy=false
+local next_auto_check=0
+local function auto_install_ready()
+    if prefs.auto_update_check=='no' or prefs.auto_update_install~='yes' or X.quitting or has_session()
+        or X.editing or X.dialog or X.inline_setting or mode=='sync-resume' or mode=='soulseek-sign-in' then return false end
+    if X.jam_room then
+        local room,opening=X.jam_room()
+        if room or opening then return false end
+    end
+    return true
+end
 local function stop_progress()
     if prog_timer then prog_timer:kill();prog_timer=nil end
 end
@@ -180,12 +190,14 @@ end
 
 function X.update_check(manual)
     local u=X.updater
-    if u.state=='checking' or u.state=='downloading' or u.state=='installing' then return end
+    if sync_busy or u.state=='checking' or u.state=='downloading' or u.state=='installing' or u.state=='updated' then return end
+    next_auto_check=mp.get_time()+4*60*60
     u.state='checking';u.err=nil
     if X.invalidate then X.invalidate() end
     local args={curl_bin(),'-fsSL','--max-time','8','-H','User-Agent: KAIRO-Updater','-H','Accept: application/vnd.github+json',api_url}
     mp.command_native_async({name='subprocess',args=args,capture_stdout=true,capture_stderr=true,playback_only=false},function(ok,res)
         if not ok or not res or res.status~=0 or not res.stdout or res.stdout=='' then
+            next_auto_check=mp.get_time()+15*60
             u.state=manual and 'error' or 'idle'
             u.err='network'
             if manual then toast(label('更新の確認に失敗しました','Could not check for updates')) end
@@ -194,6 +206,7 @@ function X.update_check(manual)
         end
         local data=utils.parse_json(res.stdout)
         if type(data)~='table' or type(data.tag_name)~='string' then
+            next_auto_check=mp.get_time()+15*60
             u.state=manual and 'error' or 'idle'
             if manual then toast(label('更新情報を読み取れませんでした','Invalid update response')) end
             if X.invalidate then X.invalidate() end
@@ -202,20 +215,25 @@ function X.update_check(manual)
         u.page_url=type(data.html_url)=='string' and data.html_url or u.page_url
         local want,variant=desired_asset()
         local fallback=is_win and 'KAIRO-Setup.exe' or 'KAIRO-Linux.tar.gz'
-        local patch_url,patch_size=nil,0
+        local patch_url,patch_size,patch_digest=nil,0,nil
         local asset_url,asset_size=nil,0
         local fallback_url,fallback_size=nil,0
         if type(data.assets)=='table' then
             for _,a in ipairs(data.assets) do
                 if type(a)=='table' and type(a.browser_download_url)=='string' then
                     local sz=tonumber(a.size) or 0
-                    if a.name=='KAIRO-Patch.tar.gz' then patch_url=a.browser_download_url;patch_size=sz end
+                    if a.name=='KAIRO-Patch.tar.gz' then
+                        patch_url,patch_size=a.browser_download_url,sz
+                        local digest=type(a.digest)=='string' and a.digest:match('^sha256:(%x+)$')
+                        if digest and #digest==64 then patch_digest=digest:lower() end
+                    end
                     if a.name==want then asset_url=a.browser_download_url;asset_size=sz end
                     if a.name==fallback then fallback_url=a.browser_download_url;fallback_size=sz end
                 end
             end
         end
         u.variant=variant
+        u.patch_digest=patch_digest
         if patch_url then
             u.is_patch=true;u.asset_name='KAIRO-Patch.tar.gz';u.asset_url=patch_url;u.asset_size=patch_size
         elseif asset_url then
@@ -241,7 +259,7 @@ function X.update_check(manual)
     end)
 end
 
-local function apply_patch(tar_path,tag)
+local function apply_patch(tar_path,tag,automatic)
     local u=X.updater
     u.state='installing';dirty=true
     apply_archive(tar_path,tostring(tag):gsub('^v',''),function(ok,res)
@@ -257,17 +275,39 @@ local function apply_patch(tar_path,tag)
             write(path('~~/kairo-runtime.json'),rt)
         end
         u.state='updated'
-        toast(label('更新が完了しました — 再起動しています…','Updated to '..tostring(tag)..' — restarting…'))
+        u.auto_restart=automatic
+        toast(label('更新が完了しました','Update installed'))
         dirty=true
-        mp.add_timeout(0.8,relaunch_kairo)
+        mp.add_timeout(.8,function()
+            if not automatic or auto_install_ready() then relaunch_kairo() end
+        end)
     end)
 end
 
-function X.update_install()
+local function verify_patch_digest(file,expected,callback)
+    local args=is_win
+        and {'powershell.exe','-NoProfile','-Command',
+            '[Console]::Write((Get-FileHash -Algorithm SHA256 -LiteralPath '..X.psquote(file)..').Hash)'}
+        or {'sha256sum','--',file}
+    mp.command_native_async({name='subprocess',args=args,capture_stdout=true,capture_stderr=true,playback_only=false},function(ok,result)
+        local hash=ok and result and result.status==0 and (result.stdout or ''):match('^%s*(%x+)')
+        callback(hash and hash:lower()==expected)
+    end)
+end
+
+function X.update_install(automatic)
     local u=X.updater
+    automatic=automatic==true
     if sync_busy then return end
     if u.state=='updated' then relaunch_kairo();return end
     if u.state=='downloading' or u.state=='installing' then return end
+    local digest=u.patch_digest
+    if automatic then
+        if not u.is_patch or not digest or not auto_install_ready()
+            or u.auto_attempt==u.latest and mp.get_time()<(u.auto_retry_at or 0) then return end
+        u.auto_attempt=u.latest
+        u.auto_retry_at=mp.get_time()+15*60
+    end
     if not u.asset_url then open_release_page();return end
     u.state='downloading';u.downloaded=0;u.progress=0
     toast(label('更新をダウンロードしています…','Downloading update '..(u.latest or '')..'…'))
@@ -285,7 +325,19 @@ function X.update_install()
                 toast(label('ダウンロードに失敗しました','Update download failed'))
                 dirty=true;return
             end
-            u.progress=1;apply_patch(dst,u.latest or tag)
+            local function install(verified)
+                if not verified or X.quitting or automatic and not auto_install_ready() then
+                    os.remove(dst);u.state='available';dirty=true
+                    if verified then
+                        u.auto_attempt=nil
+                    else
+                        toast(label('更新の検証に失敗しました','Update verification failed'))
+                    end
+                    return
+                end
+                u.progress=1;apply_patch(dst,u.latest or tag,automatic)
+            end
+            if digest then verify_patch_digest(dst,digest,install) else install(true) end
         end)
         return
     end
@@ -461,8 +513,14 @@ function X.draw_sync_confirm()
     })
 end
 
-mp.add_timeout(6,function()
+local function automatic_updates()
     if prefs and prefs.auto_update_check~='no' then
-        X.update_check(false)
+        if mp.get_time()>=next_auto_check then X.update_check(false) end
+        if auto_install_ready() then
+            if X.updater.state=='available' then X.update_install(true)
+            elseif X.updater.state=='updated' and X.updater.auto_restart then relaunch_kairo() end
+        end
     end
-end)
+end
+mp.add_timeout(6,automatic_updates)
+mp.add_periodic_timer(15,automatic_updates)

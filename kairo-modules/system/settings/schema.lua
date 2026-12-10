@@ -173,6 +173,7 @@ cats={
  {j='情報',e='System',rows={
     {j='KAIRO バージョン',e='KAIRO version',value=function() return KAIRO_VERSION end,read_only=true,system_only=true},
     ui('自動更新確認','Auto-check updates','auto_update_check',yn,'yes'),
+    ui('待機中に自動更新','Install updates when idle','auto_update_install',yn,'yes'),
     act('更新を確認','Check for updates',function() X.update_action() end,function() return X.update_status_text and X.update_status_text() or '' end),
     act('GitHub から同期','Sync from GitHub',function() X.github_sync() end,function() return X.github_sync_status and X.github_sync_status() or 'Sync now' end),
     act('操作ログ','Activity log',function() set_mode('activity-log') end),
@@ -344,6 +345,7 @@ end
 for _,key in ipairs(X.font_roles) do X.setting_specs[key].font=true end
 X.setting_specs['audio-device']={ui=false,default='auto'}
 X.setting_specs.eq_enabled={ui=true,values={'no','yes'},default='no'}
+X.setting_specs.music_auto_dj=ui('自動選曲','Auto DJ','music_auto_dj',yn,release_ui_defaults.music_auto_dj)
 X.setting_specs.av_profile={ui=true,values={},default='Original'};for _,p in ipairs(X.profile_defs) do X.setting_specs.av_profile.values[#X.setting_specs.av_profile.values+1]=p.name end
 allowed={}; for _,cat in ipairs(cats) do for _,r in ipairs(cat.rows) do if r.k and r.persist and not r.ui then allowed[r.k]=true end end end
 -- Let mpv apply its configuration and command-line options. Only explicit

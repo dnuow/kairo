@@ -180,7 +180,8 @@ local function until_true(predicate,message,seconds)
     error(message or 'The player did not reach the expected state')
 end
 local function draw()
-    c.hits={};X.draw_media_servers()
+    c.hits={}
+    if c.mode=='library' then X.draw_browser() else X.draw_media_servers() end
     local result={}
     for _,target in ipairs(c.hits) do
         assert(target.x>=0 and target.y>=0 and target.x+target.w<=c.W+.5
@@ -216,7 +217,7 @@ local function inspect_ui(source)
         end
     end
     c.back()
-    assert(c.mode=='media-servers','Closing server editor lost the source list')
+    assert(c.mode=='library' and X.browser.view=='servers','Closing server editor lost the source list')
 end
 local function expect_loaded(path,previous)
     until_true(function() return loads>previous and X.media_loaded and mp.get_property('path')==path end,

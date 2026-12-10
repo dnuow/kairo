@@ -29,6 +29,7 @@ local function fixture(windows,variant,config)
             file_info=function() return file_info end,
         },
         mp={
+            get_time=function() return 0 end,
             command_native=function(spec) commands[#commands+1]={spec=spec};return {status=runtime.probe_status or 0} end,
             command_native_async=function(spec,callback) commands[#commands+1]={spec=spec,callback=callback} end,
             add_timeout=function(delay,callback) timers[#timers+1]={delay=delay,callback=callback} end,

@@ -7,7 +7,7 @@ stored=type(saved.options)=='table' and saved.options or {}
 release_ui_defaults={
     -- Playback and music
     resume='yes', seek=5, volume_step=2, close_return='Context', close_playlist='Keep',
-    playlist_export_paths='Portable', music_mode='yes', music_library_view='Albums', visualizer='Off',
+    playlist_export_paths='Portable', music_mode='yes', music_auto_dj='no', music_library_view='Albums', visualizer='Off',
     visualizer_quality='Balanced', normalization='Off', av_profile='Original', eq_enabled='no',
     eq_headroom='yes', eq_preamp=0, eq_preset='Flat',
     -- Library and media history
@@ -37,7 +37,7 @@ release_ui_defaults={
     discord_music_cover_upload='Follow RPC', discord_video_thumbnail_upload='Follow RPC',
     discord_music_details='{title}', discord_music_state='{artist}', discord_video_details='{title}',
     discord_video_state='Watching video', discord_music_image='', discord_video_image='',
-    minimize_to_tray='no', close_to_tray='no', auto_update_check='yes',
+    minimize_to_tray='no', close_to_tray='no', auto_update_check='yes', auto_update_install='yes',
 }
 for _,f in ipairs({31,62,125,250,500,1000,2000,4000,8000,16000}) do
     release_ui_defaults['eq_'..f]=0

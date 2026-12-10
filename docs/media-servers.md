@@ -1,9 +1,14 @@
 # Media servers
 
-Open **Online Media → Media servers → Add server** to connect a music library,
-video server, network folder, or stream playlist. Connections appear together in
-one list. Select a server to browse, open a folder or album, and choose **Play** or
-**Add to queue** on a media item.
+Open **Library → Media servers → Add server** to connect a music library, video
+server, network folder, or stream playlist. Save each server as a separate
+connection. All saved connections appear in the Library's Media servers section.
+Online Media also links there. Open a server, then select a folder or album.
+Click a media row to play it, or use **Queue** beside it.
+
+Server artwork appears on browse rows where available. KAIRO uses the artwork
+provided by Subsonic, Jellyfin, Emby, and compatible UPnP servers. WebDAV uses
+images named `cover`, `folder`, or `front` in the current folder.
 
 ## Connection types
 

@@ -216,6 +216,7 @@ function X.music_queue_clear_rows()
                 if gn('playlist-count',0)>1 then ok=mp.commandv('playlist-clear') end
             end
             if ok then
+                X.music_auto_dj_suppress()
                 X.music_queue_offset=0;X.music_queue_selected=1;X.music_queue_cache=nil
                 toast(X.language_text('再生一覧を消去しました','Queue cleared'))
             end
@@ -333,12 +334,12 @@ function X.music_media_options(p,title,ready)
     set_mode('music-media-options')
 end
 
-local function music_header(p)
+local function music_header(p,guest)
     grad(0,0,W,48,C.chrome,C.deep)
     txt(16,5,'K A I R O',22,C.pearl,7,THIN,nil,false,false,C.pearl,nil,.35);txt(18,30,X.language_text('音楽','MUSIC SYSTEM'),9,C.mute,7,EN,nil,false,false,C.mute,nil,.20)
     if W>=800 and X.header_clock then X.header_clock(0,3,W) end
     local bw=math.min(100,(W-180)/3)
-    music_button('music-jams',W-p-3*bw-10,8,bw,32,'ジャム','Jams',X.jam_open)
+    music_button('music-jams',W-p-3*bw-10,8,bw,32,guest and 'ルーム' or 'ジャム',guest and 'Room' or 'Jams',X.jam_open)
     music_button('music-settings',W-p-2*bw-5,8,bw,32,'設定','Settings',function() X.open_settings('Music') end)
     music_button('music-menu',W-p-bw,8,bw,32,'メニュー','Menu',home)
 end
@@ -351,7 +352,7 @@ local function draw_music_guest(r,track,pos,dur)
     local ah=stacked and 164 or math.min(220,footer-top-12)
     local as=math.floor(math.min(ah-22,aw*.36))
     rect(0,0,W,H,C.bg)
-    music_header(p)
+    music_header(p,true)
     bevel(p,top,aw,ah,mix(C.chrome,C.panel,.42),C.deep,1)
     local ay=top+math.floor((ah-as)/2)
     bevel(p+9,ay-2,as+4,as+4,C.deep,C.chrome,0)
@@ -366,12 +367,20 @@ local function draw_music_guest(r,track,pos,dur)
         X.label(tx,ay+as*.59,track.artist,15,C.pearl,4,'KAIRO_MEDIA_EN',clip,false,true)
         X.label(tx,ay+as*.79,track.album,13,C.mute,4,'KAIRO_MEDIA_EN',clip,false,true)
     end
+    local shared=r.state.interactive and not r.offline
+    local permission=shared and X.language_text('ゲストも再生を操作できます','Guests can control playback')
+        or X.language_text('ホストが再生を操作','Host controls playback')
+    X.label(tx,top+ah-16,permission,10,C.mute,4,EN,clip,false,true)
     local qx=stacked and p or p+aw+12
     local qy=stacked and top+ah+12 or top
     local qw=W-p-qx
     local qh=footer-qy-10
     local rows=r.state.queue
     heading(qx,qy,qw,'共有キュー','Shared queue',#rows)
+    if shared and r.state.can_offer and not r.offer_job then
+        local bw=math.min(112,math.floor(qw*.36))
+        music_button('jam-music-add',qx+qw-bw-40,qy+3,bw,20,'楽曲を追加','Add a track',X.jam_choose_track)
+    end
     pane_body(qx,qy+25,qw,qh-25)
     local pitch=30
     local cap=math.max(1,math.floor((qh-31)/pitch))
@@ -386,7 +395,13 @@ local function draw_music_guest(r,track,pos,dur)
         rect(qx+5,y,qw-19,pitch-2,current and mix(C.deep,C.jade,.23) or i%2==0 and C.panel or C.deep)
         if current then rect(qx+5,y,3,pitch-2,C.jade) end
         txt(qx+13,y+pitch/2,string.format('%02d',i),10,C.mute,4,NUM,nil,false,true)
-        X.label(qx+45,y+pitch/2,row.title,14,C.pearl,4,'KAIRO_MEDIA_EN',{qx+45,y,qx+qw-20,y+pitch},false,true)
+        local can_edit=shared and row.place~='unavailable'
+        local right=qx+qw-(can_edit and 49 or 20)
+        X.label(qx+45,y+pitch/2,row.title,14,C.pearl,4,'KAIRO_MEDIA_EN',{qx+45,y,right,y+pitch},false,true)
+        if can_edit then
+            icon_button('jam-music-row-'..i,right+2,y+2,26,pitch-6,'dots','キュー操作','Queue actions',
+                function() X.jam_open_track(row.id) end)
+        end
     end
     if #rows==0 then
         X.label(qx+12,qy+43,X.language_text('再生一覧は空です','Queue is empty'),13,C.mute,4,EN,{qx+12,qy+29,qx+qw-12,qy+65},false,true)
@@ -528,17 +543,29 @@ function X.draw_music()
         local q_editing=X.inline_setting and X.inline_setting.row==queue_search_row
         local q_active=type(X.query)=='string' and X.query~=''
         local q_open=q_editing or q_active or X.music_queue_searching
-        local qbw=math.min(64,math.floor(g.qw*.22));local qby=g.qy+3
-        local clear_w=math.min(108,math.floor(g.qw*.35))
+        local compact_header=g.qw<320
+        local qbw=compact_header and 29 or 64;local qby=g.qy+3
+        local clear_w=compact_header and 29 or 91
         local can_clear=can_clear_queue()
         local qbx=g.qx+g.qw-qbw-7-(can_clear and clear_w+5 or 0)
-        heading(g.qx,g.qy,g.qw,'再生一覧','QUEUE',nil,g.qx+g.qw-qbx+5)
+        local dj_text=names('自動選曲','Auto DJ')
+        local dj_w=math.min(94,math.ceil(X.text_width(dj_text,10,EN))+16)
+        local dj_x=qbx-dj_w-5
+        local dj_on=prefs.music_auto_dj=='yes'
+        heading(g.qx,g.qy,g.qw,'再生一覧','QUEUE',nil,g.qx+g.qw-dj_x+5)
+        local fg,_,sink=X.button_face('music-auto-dj',dj_x,qby,dj_w,20,false,nil,dj_on and .32 or .12)
+        X.label(dj_x+dj_w/2,qby+10+sink,dj_text,10,fg,5,EN,{dj_x+3,qby,dj_x+dj_w-3,qby+20})
+        if dj_on then rect(dj_x+2,qby+18,dj_w-4,1,C.lcd) end
+        hit('music-auto-dj',dj_x,qby,dj_w,20,function()
+            X.setting_apply(X.setting_specs.music_auto_dj,dj_on and 'no' or 'yes')
+        end)
         if can_clear then
             local bx=g.qx+g.qw-clear_w-6
             local id='music-queue-clear-all'
             local fg,_,sink=X.button_face(id,bx,qby,clear_w,20,false,nil,.17)
             local caption=names('一覧を消去','Clear queue')
-            X.icon_button_label('trash',bx,qby+sink,clear_w,20,caption,fg,false)
+            if compact_header then X.ui_icon('trash',bx+clear_w/2,qby+10+sink,12,false,fg)
+            else X.icon_button_label('trash',bx,qby+sink,clear_w,20,caption,fg,false) end
             hit(id,bx,qby,clear_w,20,X.music_queue_confirm_clear)
         end
         do
@@ -548,7 +575,8 @@ function X.draw_music()
                 X.label(qbx+qbw/2,qby+9+sink,X.ui_text('Clear'),9,qfg,5,EN,{qbx+3,qby,qbx+qbw-3,qby+19},false,true)
             else
                 local label=names('検索','Search')
-                X.icon_button_label('search',qbx,qby+sink,qbw,19,label,qfg,false)
+                if compact_header then X.ui_icon('search',qbx+qbw/2,qby+10+sink,12,false,qfg)
+                else X.icon_button_label('search',qbx,qby+sink,qbw,19,label,qfg,false) end
             end
             hit('music-queue-search',qbx,qby,qbw,19,function() if q_open then X.settings_search_finish();X.query='';X.music_queue_searching=nil;X.music_queue_offset=0;X.music_queue_cache=nil;dirty=true else X.music_queue_search_begin() end end)
         end

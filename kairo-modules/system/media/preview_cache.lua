@@ -3,6 +3,10 @@ X.preview_seeks=read(path('~~/kairo-preview-seeks.json'))
 if type(X.preview_seeks)~='table' then X.preview_seeks={} end
 X.thumb_serial=0
 function X.thumb_path(item)
+    if item.server_art then
+        local key=table.concat({item.server_art.source,item.server_art.address or '',item.server_art.cover,item.preview_shape},':')
+        return utils.join_path(X.cache_dir,'thumb-'..X.hash('server-cover:'..key)..'.bgra')
+    end
     local artwork=not item.stream_art_key and X.cover_source and X.cover_source(item)
     local music=item.preview_shape=='music-cover'
     local media=music and item.path or artwork or item.path
@@ -94,6 +98,7 @@ function X.abort_thumbnail()
     X.thumb_job=nil;X.busy=false;job.canceled=true
     if job.id then pcall(mp.abort_async_command,job.id) end
     os.remove(job.temp..'.tmp')
+    if job.input then os.remove(job.input) end
 end
 function X.make_thumb(item,p)
     if X.busy or X.failed[p] then return end
@@ -106,6 +111,7 @@ function X.make_thumb(item,p)
         X.failed[fp]=true
     end
     local function done(ok,res)
+        if job.input then os.remove(job.input) end
         if job.canceled or X.thumb_job~=job then os.remove(job.temp..'.tmp');return end
         X.thumb_job=nil;X.busy=false
         if ok and res and res.status==0 and X.thumb_ok(job.temp..'.tmp',nw,nh) then
@@ -113,6 +119,24 @@ function X.make_thumb(item,p)
             if X.thumb_state[p] then X.info_cache[p]=nil;X.cache_touch(p,nw,nh);X.cache_prune() else mark_failed(p) end
         else mark_failed(p);os.remove(job.temp..'.tmp');if item.preview_shape=='music-cover' then X.cover_retry=X.cover_retry or {};if not X.cover_retry[p] then X.cover_retry[p]=mp.get_time()+30 end end end
         dirty=true;if X.wake then X.wake('background') end
+    end
+    if item.server_art then
+        local art=item.server_art
+        job.id=X.media_server_request({action='artwork',source_id=art.source,cover_id=art.cover},function(result)
+            if job.canceled or X.thumb_job~=job then return end
+            local hex=result and result.cover
+            if type(hex)~='string' or #hex>2097152 or #hex%2~=0 or not hex:match('^%x+$')
+                or not ({jpg=true,png=true,webp=true})[result.extension] then return done(false) end
+            job.input=job.temp..'.'..result.extension
+            local file=io.open(job.input,'wb')
+            if not file then return done(false) end
+            local written=file:write((hex:gsub('(%x%x)',function(pair) return string.char(tonumber(pair,16)) end)))
+            local closed=file:close()
+            if not written or not closed then return done(false) end
+            X.thumbnail_process({path=job.input,still_image=true,preview_shape=item.preview_shape,server_cover=true},
+                job.temp,done,job)
+        end)
+        return
     end
     local cover=X.cover_source(item)
     local album=item.art_key and item.art_key:match('^album:')
@@ -264,7 +288,7 @@ function X.sync_thumbs(blocked)
     if X.thumb_job and not X.thumb_job.bulk and not X.thumb_job.prefetched and not X.thumb_job.item.discord_artwork and not wanted[X.thumb_job.path] then
         local obsolete=X.thumb_job.item.preview_time~=nil
         local urgent=requests[1] and requests[1].item.preview_time~=nil
-        if obsolete or urgent or mode=='clean' or mode=='library' or prefs.thumbnails~='yes' then X.abort_thumbnail() end
+        if obsolete or urgent or X.thumb_job.item.server_art or mode=='clean' or mode=='library' or prefs.thumbnails~='yes' then X.abort_thumbnail() end
     end
     for id in pairs(X.shown) do if not wanted[id] then mp.commandv('overlay-remove',tostring(id));X.shown[id]=nil end end
     if blocked or X.loading_media or X.opening or X.pause_thumbs or X.busy then return end

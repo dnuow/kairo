@@ -125,6 +125,7 @@ function X.thumbnail_process(item,p,done,job)
     local seek_preview=item.preview_time~=nil and not cover
     local function ffmpeg(callback)
         local runtime=read(path('~~/kairo-runtime.json'));local binary=runtime.ffmpeg or 'ffmpeg';local args={binary,'-nostdin','-hide_banner','-loglevel','error','-y'}
+        if item.server_cover then args[#args+1]='-protocol_whitelist';args[#args+1]='file' end
         if seek_preview then args[#args+1]='-noaccurate_seek' end
         if not cover then args[#args+1]='-ss';args[#args+1]=tostring(pos) end
         if seek_preview then for _,v in ipairs({'-skip_frame','nokey'}) do args[#args+1]=v end end

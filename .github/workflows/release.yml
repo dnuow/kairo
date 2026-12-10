@@ -1,8 +1,8 @@
-name: Build and publish KAIRO 0.6.14
+name: Build and publish KAIRO 0.6.15
 
 on:
   push:
-    branches: [main, release/0.6.14, 'build/media-servers-*']
+    branches: [release/0.6.15]
   workflow_dispatch:
 
 permissions:
@@ -11,7 +11,7 @@ permissions:
 # Do not interrupt a draft upload. Each publication step also checks that this
 # commit is still the release branch head before changing a tag or release.
 concurrency:
-  group: kairo-release-0.6.14
+  group: kairo-release-0.6.15
   cancel-in-progress: false
 
 env:
@@ -161,7 +161,7 @@ jobs:
           done
       - name: Build and verify source and Sync delivery archives
         run: |
-          python tools/build_release.py --base c62ec24a0814fe73953103dcb4eb46856aae0882 --output "$RUNNER_TEMP/packages"
+          python tools/build_release.py --base 22e663fc9c163c03bf10779eb9c566545ee5973e --output "$RUNNER_TEMP/packages"
           python tools/verify_release.py "$RUNNER_TEMP/packages" --output "$RUNNER_TEMP/evidence/archive-verification.json"
           cp "$RUNNER_TEMP/packages/build-record.json" "$RUNNER_TEMP/evidence/build-record.json"
       - name: Build Linux delivery from the pinned public resources
@@ -173,7 +173,7 @@ jobs:
           path: |
             ${{ runner.temp }}/packages/KAIRO-Linux.tar.gz
             ${{ runner.temp }}/packages/KAIRO-Patch.tar.gz
-            ${{ runner.temp }}/packages/KAIRO-0.6.14-GitHub-Update.zip
+            ${{ runner.temp }}/packages/KAIRO-0.6.15-GitHub-Update.zip
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -186,7 +186,7 @@ jobs:
           retention-days: 14
 
   release:
-    if: github.ref == 'refs/heads/release/0.6.14'
+    if: github.ref == 'refs/heads/release/0.6.15'
     needs: [windows, linux]
     runs-on: ubuntu-latest
     timeout-minutes: 50

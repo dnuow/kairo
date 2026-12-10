@@ -322,6 +322,7 @@ local function reset_all()
     end
     options['audio-device']='auto'
     ui_values.kairo_shaders={}
+    ui_values.music_auto_dj=release_ui_defaults.music_auto_dj
     ui_values.eq_enabled=release_ui_defaults.eq_enabled
     ui_values.eq_preset=release_ui_defaults.eq_preset
     for _,freq in ipairs(X.eq_freqs) do ui_values['eq_'..freq]=0 end

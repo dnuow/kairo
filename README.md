@@ -19,10 +19,10 @@ Obsidian playback controls over *Tsukihi Phoenix, Part 4*.
 | ![KAIRO video profiles](docs/screenshots/profiles.png) | ![KAIRO 10-band equalizer](docs/screenshots/equalizer.png) |
 | **Settings** | **Online Media** |
 | ![KAIRO settings](docs/screenshots/settings.png) | ![Recent Streams, Media servers, Soulseek and Watch Together in KAIRO Online Media](docs/screenshots/online-media.png) |
-| **Media servers** | **Server library** |
-| ![Saved example connections for six media-server protocols](docs/screenshots/media-servers.png) | ![Browsing folders, music and video from a WebDAV server](docs/screenshots/server-library.png) |
+| **Media servers in Library** | **Browsing a server** |
+| ![Multiple saved media servers in the Library sidebar](docs/screenshots/media-servers.png) | ![Browsing WebDAV folders, music and video with cover art and per-item queue controls](docs/screenshots/server-library.png) |
 | **Music System** | **File browser** |
-| ![advantage Lucy’s メトロ in the bilingual Teal Music System, with lyrics, queue, and waveform](docs/screenshots/music.png) | ![KAIRO file browser](docs/screenshots/file-browser.png) |
+| ![advantage Lucy’s メトロ in the bilingual Teal Music System, with cover art, the queue, and Auto DJ](docs/screenshots/music.png) | ![KAIRO file browser](docs/screenshots/file-browser.png) |
 | **Music Jams** | **Watch Together** |
 | ![Start or join a music Jam](docs/screenshots/jams-lobby.png) | ![Start watching the current video or join a Watch Together room](docs/screenshots/watch-together.png) |
 | **Global Search** | **Album tracks** |
@@ -39,6 +39,8 @@ Under **Settings → Interface → App presentation**, choose **Hanging panel** 
 ## Download and install
 
 Choose a package from [Releases](https://github.com/dnuow/kairo/releases). GitHub's automatically generated source archives contain the application source; a complete installation also needs the fonts and icon banks supplied in the release packages.
+
+KAIRO installs verified updates automatically when playback is idle, the queue is empty, and no Jam session is active. Change this under **Settings → System → Install updates when idle**.
 
 ### Windows
 
@@ -87,10 +89,11 @@ To update with KAIRO closed, run the Windows installer with **Keep existing mpv.
 | Last.fm | Scrobble music and queue eligible listens while offline. |
 | Discord on Windows | Show music and video activity with customizable details and artwork. |
 | Queue and playlists | `Ctrl+P` opens the queue. Use `Tab` and `Shift+Tab` to reach actions in Queue, Saved Playlists, and Bookmarks. Saved playlists support portable M3U8 export. |
+| Auto DJ | Turn it on in the Music queue to keep playing from your local Library when the queue runs out. |
 | Equalizer | `Ctrl+E`; ten bands, draggable faders, presets, and automatic headroom |
 | Video profiles | `Ctrl+Shift+P`; processing profiles and comparison with the original image using `Ctrl+B` |
 | Web audio and video | `Ctrl+U`; play or queue URLs, choose a quality limit, and revisit recent streams. |
-| Media servers | Browse and play Subsonic/OpenSubsonic, Jellyfin, Emby, WebDAV, UPnP/DLNA, and HTTP playlist sources. |
+| Media servers | Save multiple servers in the Library. Browse Subsonic/OpenSubsonic, Jellyfin, Emby, WebDAV, UPnP/DLNA, and HTTP playlists. |
 | Subtitles and audio | `Ctrl+J` / `Ctrl+A`; select tracks and configure playback |
 | Settings and help | `Ctrl+,`; searchable settings, localized explanations, and shortcut help |
 | Windows tray | Optional minimize-to-tray and close-to-tray, with localized restore, playback, and exit actions |
@@ -107,9 +110,15 @@ Open **Music player → Jams → Start Jam**, then share the invite privately. F
 
 For video, choose **Watch Together** in the top playback bar, then **Start watching** in its own lobby. A local video or supported web video must already be playing on the host. Friends choose **Online media → Watch Together → Join room** and watch in a separate window. The host handles source URLs and request headers; guests receive the shared stream.
 
-Watch Together shares up to 1080p with the source frame rate preserved, including 60 fps and higher, without upscaling or frame duplication. Real-time sharing depends on the host's encoding capacity and upload bandwidth. Play/pause, position, speed, audio selection, and both text-subtitle tracks follow the host. **Guest controls** lets guests change those settings for the room from the room controls or their video window. Primary and secondary subtitles have independent visibility, delay, and position; ASS text is shared without its styling, and bitmap subtitles are not shared. Volume and fullscreen stay local. Live rooms resume at the live edge and do not offer seeking.
+Watch Together shares up to 1080p at the source frame rate. The room shows playback position and who can control it. Open **Playback controls** for speed, audio, and primary and secondary text subtitles. With **Guest controls** on, guests can change shared playback from the room or their video window. Volume and fullscreen stay local. Live rooms resume at the live edge.
+
+![Watch Together room with playback timeline, guest permissions and room actions](docs/screenshots/watch-room.png)
 
 ![KAIRO Jams with a connected guest and shared queue](docs/screenshots/jams.png)
+
+| Listening as a guest | Watching as a guest |
+| :---: | :---: |
+| ![Music Jam guest with cover art, shared queue and guest controls](docs/screenshots/music-jam-guest.png) | ![Watch Together guest with timeline, local volume, and video-window access](docs/screenshots/watch-guest.png) |
 
 Jams uses Iroh for direct connections and can use its shared public relays when needed. The relays are rate-limited and availability can vary. Hosting requires FFmpeg. [Read the Jams guide](docs/jams.md).
 
@@ -137,7 +146,9 @@ Open **Online Media** and paste a direct stream URL or a link from a supported s
 
 ### Media servers
 
-Open **Online Media → Media servers → Add server**. Choose a protocol, enter the server address, and use **Sign in** for credentials or an API key. **Advanced** supports custom request headers and a media URL override for tunneled UPnP servers. **Discover** finds UPnP/DLNA media servers on the local network.
+Open **Library → Media servers → Add server**. Each saved server appears in the Library's Media servers section. Click a server to browse it, click a media row to play it, or use **Queue** to keep the current playback. The shortcut in Online Media opens the same Library section.
+
+Choose a protocol, add the server address, and use **Sign in** for credentials or an API key. **Advanced** supports custom request headers and a media URL override for tunneled UPnP servers. **Discover** finds UPnP/DLNA media servers on the local network.
 
 Subsonic/OpenSubsonic covers Navidrome, Airsonic, Gonic, and compatible music servers. Jellyfin and Emby expose music and video libraries. WebDAV covers network folders from services such as Nextcloud, ownCloud, rclone, and NAS servers. UPnP/DLNA covers foobar2000's media-server component and other ContentDirectory servers. Direct HTTP/HTTPS media, HLS, and M3U/PLS playlists are also supported.
 

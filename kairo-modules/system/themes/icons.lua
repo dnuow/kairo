@@ -121,8 +121,8 @@ local function metal_icon(name,x,y,size,foreground,unlit,style)
     X.icons[#X.icons+1]={file=file,x=x-size/2,y=y+shift-size/2,size=size,offset=tile*65536,pixels=128}
     return true
 end
-function icon(x,y,k,c,bg)
-    if metal_icon(k,x,y,clamp(tonumber(prefs.icon_size) or 40,24,44),c) then return end
+function icon(x,y,k,c,bg,size)
+    if metal_icon(k,x,y,size or clamp(tonumber(prefs.icon_size) or 40,24,44),c) then return end
     local function r(dx,dy,w,h,col) rect(x+dx,y+dy,w,h,col or c) end
     if k=='browser' or k=='online' then k='file' elseif k=='music' then k='audio' elseif k=='guide' then k='help' elseif k=='favorites' then k='bookmark' end
     if k=='library' then r(-15,-11,9,23);r(-4,-11,9,23);r(7,-11,7,23)

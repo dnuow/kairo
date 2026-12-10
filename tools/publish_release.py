@@ -78,24 +78,29 @@ def marker(source: str) -> str:
 
 
 def release_notes(version: str, source: str) -> str:
-    return f"""## Media servers and web Watch Together
+    return f"""## Media Servers in Library
 
-- Open **Online Media → Media servers** to connect Subsonic/OpenSubsonic, Jellyfin, Emby, WebDAV, UPnP/DLNA, and HTTP or playlist sources. Compatible servers include Navidrome and foobar2000's UPnP media-server component.
-- Browse, search where supported, play at original quality, and add server items to the regular queue, playlists, favorites, and bookmarks. Saved references keep passwords and temporary stream tokens out of those collections.
-- Reach servers through LAN addresses, reverse-proxy prefixes, or HTTP/HTTPS tunnels. Custom request headers and a UPnP media URL override are available for remote access. LAN discovery is optional.
-- Server requests use the existing packaged helper on demand. Catalog results are bounded; authenticated playback uses a temporary streaming proxy that stops with the item. There is no whole-library synchronization or idle service.
+- Open **Library → Media servers** to browse, add, and edit multiple saved connections. Online Media opens the same section.
+- Browse server folders, play a row directly, or use **Queue** to add an item. Supported servers show available artwork, including folder covers on WebDAV.
+- Online Media keeps its stream and integration actions. Playlists and Favorites remain accessible from Matrix.
 
-- Share a local video or supported web video already playing in the host's mpv session. Source resolution and request headers stay on the host; guests receive the room's shared stream.
-- **Watch Together** has its own **Start watching** / **Join room** lobby and video controls. Guests can open **Online media → Watch Together → Join room** with no video loaded. Music **Jams** keeps **Start Jam** / **Join Jam** and its shared queue.
-- Turn on **Guest controls** to let Watch Together guests pause, resume, and seek supported videos. Live rooms disable seeking, and resuming returns everyone to the live edge.
-- Guests watch in a dedicated video window at up to 1080p with the source frame rate preserved, including 60 fps and higher, without upscaling or frame duplication. H.264 quality encoding uses CRF 18 with a 48 Mbps video bitrate ceiling and AAC audio at 192 kbps. Real-time sharing depends on the host's encoding capacity and upload bandwidth. Protected content and websites that mpv cannot play are outside the supported sources.
-- Watch Together synchronizes play/pause, position, speed, audio selection, and primary/secondary text subtitles. Each subtitle track has independent delay, visibility, and position. Guest controls can update the room from either the room controls or the guest video window. Volume and fullscreen remain local. Text subtitles are shared as plain text; ASS styling and bitmap subtitles are not reproduced.
+## Watch Together and Music Jams
+
+- Watch Together shows the timeline, playback permissions, and audio/subtitle controls together. Guests can restore the video window from the room when it is open.
+- Music Jam guests can see who controls playback, open queue actions on individual tracks, and add a local track from Music when the host enables Interactive.
+- **Auto DJ** keeps a Music queue going with tracks from your local Library when you turn it on.
+- The README screenshots show the updated Windows interface with its native title bar.
+
+## Updates
+
+- **Install updates when idle** is on by default. KAIRO verifies official update patches before installing and waits for idle playback, an empty queue, and no active Jam.
+- Turn off automatic installation under **Settings → System** to keep the normal update notification and install manually.
 
 Update both players to {version}. Windows **Full** includes the player and streaming tools; Lite and UI-only use their documented external dependencies. Linux users should install the dependencies described by `install.sh`.
 
 Existing installations can use **Settings → System → Sync from GitHub**, or run the platform installer. Existing preferences, Library, playlists, history, bookmarks, and configuration are preserved by the update paths. Keep **Keep existing mpv.conf and input.conf** selected in Windows setup.
 
-The release gates cover Windows and Linux playback/reconnection, packaged helpers, fresh installs, reinstalls, and upgrading from 0.6.13. A separate two-home-network CGNAT session remains a real-world check; no large-room capacity claim is made.
+The release gates cover Windows and Linux installers and upgrading from 0.6.14.
 
 All six downloads are listed in **SHA256SUMS.txt**. Source: [{source[:12]}](https://github.com/{REPOSITORY}/commit/{source}).
 

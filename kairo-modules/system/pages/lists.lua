@@ -265,7 +265,8 @@ local function list_position(total,count)
 end
 
 function X.draw_browser()
-    local data=X.library_rows();local b=X.browser
+    local b=X.browser
+    local data=b.view~='servers' and X.library_rows() or nil
     local w,h,side,rw=X.library_area()
     if b.view=='manage' and not X.full_app_presentation() then h=math.min(h,math.max(398,182+48*#data)) end
     local x,y=frame(w,h,'ライブラリ','MEDIA LIBRARY')
@@ -299,6 +300,10 @@ function X.draw_browser()
     local status_str=X.scan_busy and (X.scan_stage=='tags' and X.scan_tag_total and ('TAGS '..tostring(X.scan_tag_done or 0)..' / '..tostring(X.scan_tag_total)) or X.scan_discovered and ('INDEXING '..tostring(X.scan_discovered)..'...') or 'INDEXING...') or (tostring(#X.library.files)..' '..X.language_text('件のメディア','media'))
     txt(x+20,y+h-66,status_str,11,C.jade,7,NUM)
 
+    if b.view=='servers' then
+        X.draw_media_servers({left=rx,width=rw,top=y+51,footer=footer_y})
+        return
+    end
     local view_name=b.view=='remove' and 'Manage library' or b.view
     for _,entry in ipairs(X.nav) do if entry[2]==b.view then view_name=entry[1] end end
     local label=b.folder or b.group or view_name
@@ -671,6 +676,7 @@ function draw_list()
     if mode=='activity-log' then draw_activity();return end
     if mode=='music-queue-clear' then X.draw_music_queue_clear();return end
     if mode=='jams' or mode=='watch-together' or mode=='jam-track' or mode=='jam-switch' then X.draw_jams();return end
+    if mode=='watch-controls' then X.draw_room_playback_controls();return end
     if mode:match('^soulseek') then X.draw_soulseek();return end
     if mode:match('^media%-server') then X.draw_media_servers();return end
     if mode=='global-search' then X.draw_global_search();return end

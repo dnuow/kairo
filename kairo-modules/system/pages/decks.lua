@@ -247,8 +247,6 @@ function X.draw_online_deck()
     end
     X.role_soft(x+10,y+h-44,w-20,{
         {'戻る','Back',back,false,'nav'},
-        {'プレイリスト','Playlists',function() set_mode('saved-playlists') end,false,'nav'},
-        {'お気に入り','Favorites',X.favorites_open,false,'nav'},
         {'メディアサーバー','Media servers',X.media_servers_open,false,'nav'},
         {'Soulseek','Soulseek',X.soulseek_open,false,'nav'},
         {'一緒に観る','Watch Together',function() X.jam_open(true) end,false,'nav'}
