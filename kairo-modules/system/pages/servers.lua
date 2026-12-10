@@ -389,7 +389,7 @@ function X.media_server_rows()
             local container=item.kind=='folder' or item.kind=='playlist'
             local detail=metadata(item)
             rows[#rows+1]={title=item.title or '',sub=detail,value=detail,item=item,
-                card_shape=item.kind=='video' and 'poster' or 'square',
+                card_shape=item.kind=='video' and 'frame' or 'square',
                 card_icon=({audio='music',video='chapter',playlist='playlist'})[item.kind] or 'file',
                 thumb=X.media_server_art(S.source.id,item,X.hash(S.source.url or '')),
                 actions=not S.loading and function(x,y) item_actions(S.source,item,container,x,y) end or nil,
@@ -425,12 +425,13 @@ local function draw_rows(rows,left,top,width,height,empty)
         if entry.item then
             local ax,ay=rx+8,ry+5
             local edge=rh-10
-            rect(ax,ay,edge,edge,C.deep);rect(ax,ay,edge,1,C.line)
             local kind=entry.item.kind
-            icon(ax+edge/2,ay+edge/2,kind=='audio' and 'music' or kind=='video' and 'chapter'
+            local aw=kind=='video' and math.floor(edge*16/9+.5) or edge
+            rect(ax,ay,aw,edge,C.deep);rect(ax,ay,aw,1,C.line)
+            icon(ax+aw/2,ay+edge/2,kind=='audio' and 'music' or kind=='video' and 'chapter'
                 or kind=='playlist' and 'playlist' or 'file',muted,C.deep,edge-8)
-            if entry.thumb then X.thumb(entry.thumb,ax+1,ay+1,edge-2,edge-2,'square') end
-            tx=ax+edge+10
+            if entry.thumb then X.thumb(entry.thumb,ax+1,ay+1,aw-2,edge-2,entry.card_shape) end
+            tx=ax+aw+10
         end
         X.label(tx,ry+rh*.34,entry.title,13,fg,4,'KAIRO_MEDIA_EN',{tx-2,ry,rx+rw-reserve-10,ry+rh*.65},false,true)
         X.label(tx,ry+rh*.76,entry.sub,10,muted,4,EN,{tx-2,ry+rh*.5,rx+rw-reserve-10,ry+rh},false,true)

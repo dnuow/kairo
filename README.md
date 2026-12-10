@@ -20,9 +20,9 @@ Obsidian playback controls over *Tsukihi Phoenix, Part 4*.
 | **Settings** | **Online Media** |
 | ![KAIRO settings](docs/screenshots/settings.png) | ![Recent Streams, Media servers, Soulseek and Watch Together in KAIRO Online Media](docs/screenshots/online-media.png) |
 | **Media servers in Library** | **Browsing a server** |
-| ![Multiple saved media servers in the Library sidebar](docs/screenshots/media-servers.png) | ![Browsing WebDAV folders, music and video as cover cards](docs/screenshots/server-library.png) |
+| ![Multiple saved media servers in the Library sidebar](docs/screenshots/media-servers.png) | ![Browsing a WebDAV library with Fishmans, advantage Lucy, and Nisemonogatari](docs/screenshots/server-library.png) |
 | **Music System** | **File browser** |
-| ![advantage Lucy’s メトロ in the bilingual Teal Music System, with cover art, the queue, and Auto DJ](docs/screenshots/music.png) | ![KAIRO file browser](docs/screenshots/file-browser.png) |
+| ![Fishmans’ ナイトクルージング in the bilingual Teal Music System, with lyrics, cover art, and queue](docs/screenshots/music.png) | ![KAIRO file browser](docs/screenshots/file-browser.png) |
 | **Music Jams** | **Watch Together** |
 | ![Start or join a music Jam](docs/screenshots/jams-lobby.png) | ![Start watching the current video or join a Watch Together room](docs/screenshots/watch-together.png) |
 | **Global Search** | **Album tracks** |

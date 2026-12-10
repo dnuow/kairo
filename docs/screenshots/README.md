@@ -12,8 +12,8 @@ Capture the native KAIRO window with its installed fonts and icon banks. For ref
 | Settings | Olive | English only | Interface, App presentation and pause setting visible | 1920 × 1080 |
 | Online media | Amethyst | English only | Recent Streams and the Media servers, Soulseek and Watch Together shortcuts | 1202 × 752 |
 | Media servers | Silver | English only | Library sidebar with saved example connections, Edit, Discover and Add server | 1586 × 893 |
-| Server library | Cobalt | English only | Cover cards from a demonstration WebDAV server, with Cards, List and density controls | 1586 × 893 |
-| Music | Teal | JP / EN | advantage Lucy, メトロ, from ファンファーレ. Show the cover, queue, and Auto DJ | 1202 × 752 |
+| Server library | Cobalt | English only | WebDAV cover cards for real albums, tracks, and episodes. Show Cards, List, and density controls | 1586 × 893 |
+| Music | Teal | JP / EN | Fishmans, ナイトクルージング, from 空中キャンプ. Show lyrics, the cover, queue, and Auto DJ | 1586 × 893 |
 | Jams | Emerald | English only | Host view with shared queue, a connected test guest, and Interactive on | 1920 × 1080 |
 | Jams lobby | Sepia | English only | Start Jam and Join Jam cards | 1586 × 893 |
 | Watch Together | Rosewood | English only | Start watching and Join room cards with a video loaded on the host | 1586 × 893 |
@@ -23,9 +23,9 @@ Capture the native KAIRO window with its installed fonts and icon banks. For ref
 | File browser | Amber | Japanese only | Music folders filtered to Fishmans | 1586 × 893 |
 | Search | Burgundy | English only | Client-area capture of live results for “preview”, over a paused solid-color clip | 1920 × 1080 |
 | Album tracks | Copper | English only | Nujabes feat. Shing02, *Luv(sic) Hexalogy* | 1920 × 1080 |
-| Full-window Matrix | Marine | EN / JP | Full window with recent music and video from the capture profile | 1586 × 893 |
+| Full-window Matrix | Marine | EN / JP | Recent Nisemonogatari episodes and advantage Lucy tracks. Use titles and durations from the actual media | 1586 × 893 |
 
-The media-server gallery uses saved example addresses. The server-library view shows a real response from a local WebDAV demonstration folder containing audio, video and subfolders.
+The media-server gallery uses saved example addresses. The server-library view browses real files from the collection over a local WebDAV connection. The Music capture uses a matching local LRC file.
 
 Check the entire frame for personal paths, account information and unrelated windows before replacing an image.
 

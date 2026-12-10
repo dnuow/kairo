@@ -340,6 +340,13 @@ local function run()
         assert(found,'Server playlist did not expose its source-scoped child')
     end
     assert(c.layout(960,540));assert(draw()['media-row-1'],'Browser item control missing')
+    for _,row in ipairs(X.media_server_rows()) do
+        local expected=row.item.kind=='video' and 'frame' or 'square'
+        assert(X.card_shape(row)==expected,'Server media artwork uses the wrong proportions')
+    end
+    assert(X.media_server_library_add(fixture.source,{fixture.item}))
+    assert(X.card_shape(X.file_row(uri))=='frame','Saved server video lost its landscape preview')
+    X.media_server_library_remove(uri)
     local previous=loads
     assert(X.media_server_play(fixture.source,fixture.item,false))
     expect_loaded(uri,previous)

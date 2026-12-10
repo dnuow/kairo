@@ -394,7 +394,7 @@ local function record_to_row(rec,progress,fav,completed_pct,track_label)
     return {
         path=p,
         card_icon=saved and (kind=='Music' and 'music' or 'chapter') or nil,
-        card_shape=saved and (kind=='Music' and 'square' or 'poster') or nil,
+        card_shape=saved and (kind=='Music' and 'square' or 'frame') or nil,
         title=(fav and '★  ' or '')..rec.title,
         sub=kind=='Music' and (rec.artist..' / '..rec.album) or rec.dir,
         ep=rec.ep,season=rec.season,series=rec.series,kind=kind,
@@ -416,10 +416,16 @@ function X.file_row(p,progress_override,kind_override,key)
     local tags=X.tags(p,key);local group,ep,season=X.metadata(p,key);local progress=progress_override or X.progress(p)
     local ratio=clamp((tonumber(progress.pos) or 0)/math.max(1,tonumber(progress.duration) or 0),0,1)
     local kind=kind_override or X.media_kind(p,key);local watched=progress.completed or ratio*100>=(tonumber(prefs.library_completed) or 95)
+    local saved=(X.library.server_media or {})[p]
+    local thumbnail
+    if saved then thumbnail=X.media_server_library_thumb(p)
+    else thumbnail={path=p,duration=progress.duration,library_preview=true} end
     return {path=p,title=(X.library.favorites[key] and '★  ' or '')..tags.title,sub=kind=='Music' and tags.artist..' / '..tags.album or X.dirname(p),
         ep=ep,season=season,series=group,kind=kind,artist=tags.artist,album=tags.album,track=tags.track,year=tags.year,
         progress=ratio,watched=watched,updated=tonumber(progress.updated) or 0,added=tonumber(X.library.added[key]) or 0,
-        thumb={path=p,duration=progress.duration,library_preview=true},value=watched and 'Watched' or (ratio>0 and clock(progress.pos)..' / '..clock(progress.duration) or (kind=='Music' and (tags.track>0 and string.format('%s %02d',X.ui_text('Track'),tags.track) or 'AUDIO') or (ep and string.format('S%02d E%02d',season,ep) or 'VIDEO'))),
+        card_shape=saved and (kind=='Music' and 'square' or 'frame') or nil,
+        card_icon=saved and (kind=='Music' and 'music' or 'chapter') or nil,
+        thumb=thumbnail,value=watched and 'Watched' or (ratio>0 and clock(progress.pos)..' / '..clock(progress.duration) or (kind=='Music' and (tags.track>0 and string.format('%s %02d',X.ui_text('Track'),tags.track) or 'AUDIO') or (ep and string.format('S%02d E%02d',season,ep) or 'VIDEO'))),
         fn=function() X.play(p) end}
 end
 
@@ -508,6 +514,7 @@ local function make_rows(records,checkpoint)
                 if (X.library.server_media or {})[rec.path] then
                     g.thumb=X.media_server_library_thumb(rec.path,artkey)
                     g.card_icon=rec.kind=='Music' and 'music' or 'chapter'
+                    g.card_shape=rec.kind=='Music' and 'square' or 'frame'
                 end
                 groups[key]=g;rows[#rows+1]=g
             end
