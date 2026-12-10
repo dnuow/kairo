@@ -24,6 +24,20 @@ jobs:
       - name: Obtain external player for UI Only
         if: matrix.installer == 'KAIRO-Setup-UI-Only.exe'
         run: choco install mpvio -y --no-progress
+      - name: Remove system Vulkan loaders from this disposable VM
+        if: matrix.installer != 'KAIRO-Setup-UI-Only.exe'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'This test requires a disposable GitHub-hosted VM' }
+          foreach ($folder in @('System32','SysWOW64','System','.')) {
+            $dll = Join-Path (Join-Path $env:WINDIR $folder) 'vulkan-1.dll'
+            if (Test-Path -LiteralPath $dll) {
+              Move-Item -LiteralPath $dll -Destination "$dll.kairo-test-disabled"
+              Write-Host "Disabled $dll"
+            }
+            if (Test-Path -LiteralPath $dll) { throw "A system Vulkan loader is still present at $dll" }
+          }
       - name: Verify, install, launch and reinstall
         shell: pwsh
         env:
@@ -56,6 +70,43 @@ jobs:
             $mpv = (Get-ChildItem "$env:ChocolateyInstall/lib/mpvio*" -Recurse -Filter mpv.exe | Select-Object -First 1).FullName
           }
           if (-not $mpv -or -not (Test-Path -LiteralPath $mpv)) { throw 'Player unavailable' }
+          if ($env:PACKAGE -ne 'KAIRO-Setup-UI-Only.exe') {
+            $bin = Split-Path $mpv
+            foreach ($name in @('vulkan-1.dll','VulkanRT-License.txt','VulkanRT-Source.txt')) {
+              if (-not (Test-Path -LiteralPath (Join-Path $bin $name))) { throw "Missing bundled dependency $name" }
+            }
+            # Establish that this VM cannot start the same player without the
+            # application-local loader. The error mode suppresses modal dialogs.
+            Add-Type 'using System.Runtime.InteropServices; public static class WindowsErrors { [DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode); }'
+            $previousErrorMode = [WindowsErrors]::SetErrorMode(0x8003)
+            $probeDir = New-Item -ItemType Directory -Path (Join-Path $temp 'kairo-without-loader')
+            $probePath = Join-Path $probeDir 'mpv.exe'
+            Copy-Item -LiteralPath $mpv -Destination $probePath
+            $savedPath = $env:PATH
+            $env:PATH = "$env:WINDIR\System32;$env:WINDIR"
+            try {
+              $missing = Start-Process $probePath -ArgumentList '--no-config --version' -WorkingDirectory $probeDir.FullName -WindowStyle Hidden -PassThru
+              try {
+                if (-not $missing.WaitForExit(10000) -or $missing.ExitCode -ne -1073741515) { throw 'Expected Windows STATUS_DLL_NOT_FOUND without the bundled loader' }
+                Write-Host 'Confirmed missing DLL startup failure without the bundled loader'
+              } finally {
+                if (-not $missing.HasExited) { Stop-Process -Id $missing.Id }
+              }
+              $probe = Start-Process $mpv -ArgumentList '--no-config --idle=yes --vo=null --ao=null --force-window=no' -WorkingDirectory $probeDir.FullName -WindowStyle Hidden -PassThru
+              try {
+                Start-Sleep -Seconds 2
+                if ($probe.HasExited) { throw "Player dependency probe exited ($($probe.ExitCode))" }
+                $loader = @($probe.Modules | Where-Object ModuleName -eq 'vulkan-1.dll')
+                if ($loader.Count -ne 1 -or $loader[0].FileName -ine (Join-Path $bin 'vulkan-1.dll')) { throw 'Player did not load its bundled Vulkan loader' }
+                Write-Host 'Confirmed mpv loaded the bundled Vulkan loader with system copies absent'
+              } finally {
+                if (-not $probe.HasExited) { Stop-Process -Id $probe.Id }
+              }
+            } finally {
+              $env:PATH = $savedPath
+              [void][WindowsErrors]::SetErrorMode($previousErrorMode)
+            }
+          }
           $log = Join-Path $temp 'kairo-start.log'
           $smoke = Join-Path $temp 'kairo-start.lua'
           @'

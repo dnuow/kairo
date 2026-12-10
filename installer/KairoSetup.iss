@@ -22,6 +22,18 @@
   #define UpdateDesc "Setup will update KAIRO, mpv, FFmpeg, yt-dlp, Deno, and studio fonts in place while preserving your library, history, favorites, bookmarks, and preferences."
 #endif
 
+#if Variant != "ui"
+  #if !FileExists(StageDir + "\bin\vulkan-1.dll")
+    #error Run tools/stage_windows_vulkan.py for this stage before building Full or Lite
+  #endif
+  #if !FileExists(StageDir + "\bin\VulkanRT-License.txt")
+    #error The Vulkan loader redistribution license must accompany vulkan-1.dll
+  #endif
+  #if !FileExists(StageDir + "\bin\VulkanRT-Source.txt")
+    #error Include the Vulkan loader source URL and verified archive checksum
+  #endif
+#endif
+
 [Setup]
 AppId={{8A048F03-1EB1-404F-82F2-DBD9A94A4395}
 AppName=KAIRO Media Player
