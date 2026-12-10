@@ -242,7 +242,12 @@ class SyncRestart(unittest.TestCase):
                 self.assertEqual((cfg / name).read_bytes(), data, name)
             for path, data in unchanged.items():
                 if path.name=="kairo-runtime.json":
-                    self.assertEqual(json.loads(path.read_bytes()), {**json.loads(data), 'version': version})
+                    # Windows records the application update here. On Linux this file
+                    # describes the installer and the loader reports the live version.
+                    runtime = json.loads(data)
+                    if sys.platform == 'win32':
+                        runtime['version'] = version
+                    self.assertEqual(json.loads(path.read_bytes()), runtime)
                 else:
                     self.assertEqual(path.read_bytes(), data, path.name)
             if queue:

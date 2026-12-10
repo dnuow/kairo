@@ -17,6 +17,8 @@ jobs:
       matrix:
         installer: [KAIRO-Setup.exe, KAIRO-Setup-Lite.exe, KAIRO-Setup-UI-Only.exe]
     steps:
+      - name: Preserve repository line endings on the disposable runner
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
           # Compare packaged Lua with exact repository bytes, including line endings.
