@@ -72,9 +72,11 @@ jobs:
           $ErrorActionPreference = 'Stop'
           python -m pip install --disable-pip-version-check lupa==2.8
           if ($LASTEXITCODE) { throw 'Lua test runtime installation failed' }
+          choco install ffmpeg --yes --no-progress
+          if ($LASTEXITCODE) { throw 'Metadata test tools installation failed' }
           $env:PATH = "$(Join-Path $env:RUNNER_TEMP 'installer-stage/bin');$env:PATH"
           $env:KAIRO_JAMS_TEST_PEER = Join-Path $env:GITHUB_WORKSPACE 'kairo-modules/system/assets/kairo-jams-peer.exe'
-          python -c "import shutil; from lupa.lua54 import LuaRuntime; assert all(shutil.which(x) for x in ('mpv','ffmpeg','ffprobe','curl')), 'A required regression runtime is missing'"
+          python -c "import shutil; from lupa.lua54 import LuaRuntime; missing=[x for x in ('mpv','ffmpeg','ffprobe','curl') if not shutil.which(x)]; assert not missing, 'Missing regression tools: '+', '.join(missing)"
           if ($LASTEXITCODE) { throw 'Regression dependencies are unavailable' }
           & $env:KAIRO_JAMS_TEST_PEER --help | Out-Null
           if ($LASTEXITCODE) { throw 'The candidate Jams helper cannot run' }
