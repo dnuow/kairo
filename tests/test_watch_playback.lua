@@ -151,6 +151,58 @@ do
 end
 
 do
+    local f=fixture();f:load();f.now=12
+    f.room.state.clock.presentation_position=35500
+    f.props['demuxer-cache-duration']=1.5
+    local before=#f.commands
+    f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before and f.props['time-pos']==2 and not f.props.pause,
+        'Catching up must not consume the whole recovery buffer and create another stall')
+    f.props['demuxer-cache-duration']=2.2;f.props.seeking=true;f.now=12.25
+    f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before and not f.X.watch_playback_feedback(f.room).ready,
+        'An in-flight decoder seek must finish before correction or readiness')
+    f.props.seeking=false;f.props['paused-for-cache']=true;f.now=12.5
+    f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before,'Cache recovery must not be replaced by another drift seek')
+    f.props['paused-for-cache']=false;f.now=12.75
+    f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before+1 and f.props['time-pos']==3.5,
+        'A buffered forward correction remains available with a readiness reserve')
+end
+
+do
+    local f=fixture();f:load();f.now=12
+    f.room.state.status='buffering';f.room.state.clock.paused=true
+    f.room.state.clock.presentation_position=34500
+    f.props['demuxer-cache-duration']=.4
+    local before=#f.commands
+    for _=1,10 do f.X.watch_playback_update(f.room,true);f.now=f.now+.24 end
+    assert(#f.commands==before and f.props.pause,
+        'A held frame must wait for a buffered target instead of repeating out-of-buffer seeks')
+    f.props['demuxer-cache-duration']=1.2
+    f.X.watch_playback_update(f.room,true)
+    assert(f.props['time-pos']==2.5 and f.props.pause,'The shared paused frame aligns after data arrives')
+    f.room.state.epoch='8';f.room.state.clock.source_start=60000;f.room.state.clock.presentation_position=60000
+    f.props['demuxer-cache-duration']=0
+    f.X.watch_playback_update(f.room,true)
+    f.props['demuxer-start-time']=10;f.props['time-pos']=2
+    f.X.watch_playback_loaded()
+    assert(f.props['time-pos']==0,
+        'Explicit new-epoch source alignment must not be suppressed by the automatic correction guard')
+end
+
+do
+    local f=fixture();f:load();f.now=12
+    f.room.state.status='paused';f.room.state.clock.paused=true
+    f.room.state.track.duration=35000;f.room.state.clock.presentation_position=34900
+    f.props['demuxer-cache-duration']=1
+    f.X.watch_playback_update(f.room,true)
+    assert(math.abs(f.props['time-pos']-2.9)<.001 and f.props.pause,
+        'A paused frame near EOF must not wait for a reserve beyond the source duration')
+end
+
+do
     local f=fixture();f:load()
     f.props.path='/media/new-choice.mkv'
     local count=#f.commands

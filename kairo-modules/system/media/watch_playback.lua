@@ -272,6 +272,16 @@ local function seek_source(s,target)
     return true
 end
 
+local function correction_ready(s,target,position)
+    if gb('seeking',false) or gb('paused-for-cache',false) or not position then return false end
+    if target<=position then return true end
+    local duration=finite(s.room.state.track and s.room.state.track.duration,0)/1000
+    local reserve=duration>0 and math.min(.6,math.max(0,duration-target)) or .6
+    -- A forward correction consumes buffered media. Keep the same reserve
+    -- required for readiness so catching up does not immediately starve playback.
+    return (gn('demuxer-cache-duration',0))>=target-position+reserve
+end
+
 local function apply_state(s,force)
     if not s.loaded or gp('path')~=s.url then return end
     local r,state=s.room,s.room.state
@@ -291,7 +301,8 @@ local function apply_state(s,force)
     local resumed=s.applied_pause==true and not paused
     s.applied_pause=paused
     s.applying=true
-    if not live and (force or changed or resumed and math.abs(drift)>.1 or paused and math.abs(drift)>.08 or math.abs(drift)>1.1) and not s.pending_seek
+    if not live and (force or changed or correction_ready(s,target,position))
+        and (force or changed or resumed and math.abs(drift)>.1 or paused and math.abs(drift)>.08 or math.abs(drift)>1.1) and not s.pending_seek
         and (not s.last_correction or now-s.last_correction>(paused and .2 or 1)) then
         seek_source(s,target)
     end
@@ -426,7 +437,7 @@ function X.watch_playback_feedback(r)
     local duration=finite(r.state.track.duration,0)/1000
     local remaining=position and math.max(0,duration-position) or duration
     local aligned=position and (r.state.clock and r.state.clock.paused~=true or math.abs(position-target_position(s))<.45)
-    local ready=s.loaded and not s.loading and position~=nil and aligned and not starved
+    local ready=s.loaded and not s.loading and position~=nil and aligned and not starved and not gb('seeking',false)
         and (buffer>=.6 or duration>0 and remaining<=buffer+.15 or gb('eof-reached',false))
     return {epoch=s.epoch,track_id=r.state.track.id,ready=ready,buffer_ms=math.floor(math.min(buffer,60)*1000+.5),
         position=math.floor(math.max(0,position or target_position(s))*1000+.5),starved=starved}
