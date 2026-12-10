@@ -340,7 +340,7 @@ class Soulseek(unittest.TestCase):
 
     def exercise_import(self, partial, managed=False):
         with tempfile.TemporaryDirectory(prefix='kairo-soulseek-') as tmp:
-            cfg = Path(tmp)
+            cfg = Path(tmp).resolve()  # Windows runners may expose TEMP as a short DOS path.
             shutil.copytree(ROOT / 'kairo-modules/system', cfg / 'kairo-modules/system')
             server = ThreadingHTTPServer(('127.0.0.1', 0), Fixture)
             server.state = {'downloads': cfg / 'downloads', 'polls': 0, 'partial': partial,
