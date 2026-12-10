@@ -40,7 +40,11 @@ local function fixture()
         register_event=function(name,callback) f.events[name]=callback end,
         observe_property=function(name,_,callback) f.observers[name]=callback end,
         register_script_message=function() end,add_forced_key_binding=function() end,
-        commandv=function() end,osd_message=function(message) f.message=message end,
+        commandv=function(command,name,payload)
+            if command=='script-message' and name=='kairo-watch-subtitles' then
+                assert(payload==f.files['fixture.watch'],'Subtitle bridge must forward the original Watch state')
+            end
+        end,osd_message=function(message) f.message=message end,
     }
     local chunk
     if setfenv then chunk=assert(loadfile(bridge));setfenv(chunk,env)

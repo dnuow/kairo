@@ -482,11 +482,11 @@ mp.register_event('file-loaded',function()
     local file=assert(io.open(marker..'.tmp','wb'))
     file:write(tostring(width)..'x'..tostring(mp.get_property_number('video-params/h')));file:close()
     assert(os.rename(marker..'.tmp',marker))
-    local info={width=width,height=mp.get_property_number('video-params/h')}
+    local height=mp.get_property_number('video-params/h',0)
     local fps=mp.get_property_number('container-fps')
-    if fps and fps>0 and fps<math.huge then info.fps=fps end
+    local rate=fps and fps>0 and fps<math.huge and string.format(',"fps":%.6f',fps) or ''
     file=assert(io.open(root..'/video-info-'..index..'-'..video_loads,'wb'))
-    file:write(require('mp.utils').format_json(info));file:close()
+    file:write(string.format('{"width":%d,"height":%d%s}',width,height,rate));file:close()
 end)
 mp.observe_property('pause','bool',function(_,paused)
     if video_loads>0 then

@@ -72,7 +72,7 @@ end
 if options.stream=='' then return end
 
 local utils=require 'mp.utils'
-local active,desired,retry_at,state,loaded_at
+local active,desired,retry_at,state,state_message,loaded_at
 local expected,commands,wanted={},{},{}
 local sequence,ignore_seek,last_position=0,0,0
 local subtitle_properties={sub_visibility='sub-visibility',secondary_sub_visibility='secondary-sub-visibility',
@@ -140,7 +140,8 @@ local function apply_state(force)
             set_value(property,value,force)
         end
     end
-    mp.commandv('script-message','kairo-watch-subtitles',utils.format_json(state))
+    -- Relay the validated JSON without serializing parsed empty arrays again.
+    mp.commandv('script-message','kairo-watch-subtitles',state_message)
 end
 
 local window_request,restore_window_top
@@ -151,7 +152,7 @@ local function update_watch()
     local parsed=value and #value<=98304 and utils.parse_json(value)
     if type(parsed)~='table' then return end
     if type(parsed.epoch)~='string' or type(parsed.paused)~='boolean' then return end
-    state=parsed
+    state,state_message=parsed,value
     if type(state.show_window)=='number' and state.show_window~=window_request then
         window_request=state.show_window
         mp.set_property_bool('window-minimized',false)
