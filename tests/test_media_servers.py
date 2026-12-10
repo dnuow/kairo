@@ -333,6 +333,7 @@ class MediaServers(unittest.TestCase):
         self.fixture.upnp_total = "3"
         self.fixture.modern_views = False
         self.fixture.admin_key = False
+        self.fixture.dav_artwork = False
         self.fixture.dav_playlists = False
         self.fixture.upnp_playlist = False
         self.fixture.upnp_same_origin = False

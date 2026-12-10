@@ -614,7 +614,7 @@ local function share_cover(r,track,p)
     local edge=tostring(COVER_EDGE)
     local filter='scale='..edge..':'..edge..':force_original_aspect_ratio=decrease,pad='..edge..':'..edge..':(ow-iw)/2:(oh-ih)/2'
     cover.job=start_job({ffmpeg(),'-nostdin','-hide_banner','-loglevel','error',
-        '-y','-threads','2','-i',source,'-map','0:v:0','-frames:v','1','-an','-sn','-vf',filter,
+        '-y','-threads','2','-filter_threads','1','-i',source,'-map','0:v:0','-frames:v','1','-an','-sn','-vf',filter,
         '-pix_fmt','bgra','-threads','1','-f','rawvideo',cover.path},function(ok)
         cover.job=nil
         if room~=r or r.cover~=cover then remove_temporary_file(cover.path);return end
