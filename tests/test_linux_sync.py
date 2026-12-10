@@ -1,4 +1,6 @@
 """Exercise the first Settings save and queue recovery after Sync in mpv."""
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
@@ -6,9 +8,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import wave
+import zipfile
 
 from tools.build_release import make_patch, validate
 
@@ -16,14 +20,14 @@ from tools.build_release import make_patch, validate
 MPV = shutil.which("mpv.exe") or shutil.which("mpv")
 PARENT = """
 local c=dofile(mp.command_native({'expand-path','~~/scripts/kairo.lua'}))
+assert(c.KAIRO_VERSION==os.getenv('SYNC_BEFORE'),'wrong starting version')
 local command=mp.command_native_async
 mp.command_native_async=function(spec,callback)
     if spec.name=='subprocess' and (spec.args[1]=='curl' or spec.args[1]=='curl.exe') then
-        assert(spec.args[#spec.args-2]=='-o' and spec.args[#spec.args]:match('/KAIRO%-Patch%.tar%.gz$'))
-        local input=assert(io.open(os.getenv('SYNC_FIXTURE')..'/patch.tar.gz','rb'))
-        local output=assert(io.open(spec.args[#spec.args-1],'wb'))
-        assert(output:write(input:read('*a')));input:close();assert(output:close())
-        return mp.add_timeout(0,function() callback(true,{status=0}) end)
+        assert(spec.args[#spec.args-2]=='-o' and spec.args[#spec.args]==
+            'https://github.com/dnuow/kairo/releases/latest/download/KAIRO-Patch.tar.gz')
+        local url=os.getenv('SYNC_URL')
+        if url and url~='' then spec.args[#spec.args]=url end
     end
     return command(spec,callback)
 end
@@ -88,6 +92,7 @@ local function restore_queue()
 end
 local ok,err=pcall(function()
     local X=c.X
+    assert(c.KAIRO_VERSION==os.getenv('SYNC_AFTER'),'wrong version after Sync')
     assert(c.prefs.ui_clock=='no','final preference write missing at load')
     local old
     for _,item in ipairs(c.history) do if item.path=='/fixture/episode.mkv' then old=item end end
@@ -108,7 +113,36 @@ if not ok or os.getenv('SYNC_QUEUE_TEST')~='1' then finish(ok,err) end
 """
 
 
-@unittest.skipUnless(MPV and (sys.platform=="win32" or sys.platform.startswith("linux") and
+@contextmanager
+def serve_patch(data, public):
+    if public:
+        yield ''
+        return
+
+    class Download(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path != '/KAIRO-Patch.tar.gz':
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *_):
+            pass
+
+    with ThreadingHTTPServer(('127.0.0.1', 0), Download) as server:
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            yield f'http://127.0.0.1:{server.server_port}/KAIRO-Patch.tar.gz'
+        finally:
+            server.shutdown()
+            worker.join()
+
+
+@unittest.skipUnless(MPV and shutil.which('curl') and (sys.platform=="win32" or sys.platform.startswith("linux") and
                      all(shutil.which(tool) for tool in ("bash", "tar", "flock"))),
                      "mpv and the platform update tools are required")
 class SyncRestart(unittest.TestCase):
@@ -118,17 +152,32 @@ class SyncRestart(unittest.TestCase):
     def test_sync_can_restore_a_paused_queue_in_order(self):
         self.exercise_sync(queue=True)
 
-    def exercise_sync(self, queue=False):
+    @unittest.skipUnless(os.getenv('KAIRO_PREVIOUS_PC_UPDATE') and os.getenv('KAIRO_CANDIDATE_PATCH'),
+                         'released PC update and candidate patch are required')
+    def test_published_previous_version_syncs_and_recovers_queue(self):
+        self.exercise_sync(queue=True, cross_version=True)
+
+    def exercise_sync(self, queue=False, cross_version=False):
         with tempfile.TemporaryDirectory(prefix="kairo sync ") as tmp:
             root = Path(tmp)
             cfg = root / "config"
             version, app = validate()
-            for name, data in app.items():
+            before, original = version, app.copy()
+            if cross_version:
+                with zipfile.ZipFile(os.environ['KAIRO_PREVIOUS_PC_UPDATE']) as previous:
+                    before = previous.read('VERSION').decode('ascii').strip()
+                    self.assertEqual(before, '0.6.10')
+                    self.assertNotEqual(before, version)
+                    original = {name: previous.read(name) for name in previous.namelist()
+                                if name == 'scripts/kairo.lua' or name.startswith('kairo-modules/system/')}
+                patch = Path(os.environ['KAIRO_CANDIDATE_PATCH']).read_bytes()
+            else:
+                app['scripts/kairo.lua'] += b'\n-- Sync test replacement\n'
+                patch = make_patch(app, version, 0)
+            for name, data in original.items():
                 file = cfg / name
                 file.parent.mkdir(parents=True, exist_ok=True)
                 file.write_bytes(data)
-            app["scripts/kairo.lua"] += b"\n-- Sync test replacement\n"
-            (root / "patch.tar.gz").write_bytes(make_patch(app, version, 0))
             (root / "parent.lua").write_text(PARENT, encoding="utf-8")
             (root / "child.lua").write_text(CHILD, encoding="utf-8")
             if queue:
@@ -150,7 +199,9 @@ class SyncRestart(unittest.TestCase):
                 "bookmarks": {media: [{"name": "Scene", "time": 20}]},
                 "playlists": [{"name": "Fixtures", "items": [{"path": media, "title": "Episode"}]}],
                 "online": {"history": ["https://example.org/radio"], "metadata": {}},
-                "runtime": {"mpv": MPV, "version": version},
+                "runtime": {"mpv": MPV, "version": before},
+                "soulseek": {"port": 5030, "download_dir": (root / 'downloads').as_posix()},
+                "soulseek-downloads": [{"title": "Saved download fixture"}],
                 "preferences": {"ui": {"matrix_presentation": "Full window", "ui_clock": "yes",
                                        "language": "Português", "color_theme": "Copper",
                                        "auto_update_check": "no", "discord_enabled": "no",
@@ -158,19 +209,23 @@ class SyncRestart(unittest.TestCase):
             }
             for name, value in state.items():
                 (cfg / f"kairo-{name}.json").write_text(json.dumps(value))
+            (cfg / 'kairo-soulseek-key.txt').write_text('X-API-Key: disposable-fixture-key\n')
             updated = {"kairo-preferences.json", "kairo-history.json", "kairo-progress.json"}
             if queue:
                 updated.add("kairo-library.json")
             unchanged = {p: p.read_bytes() for p in cfg.iterdir() if p.is_file() and p.name not in updated}
-            env = dict(os.environ, SYNC_FIXTURE=root.as_posix(), SYNC_QUEUE_TEST="1" if queue else "0")
+            env = dict(os.environ, SYNC_FIXTURE=root.as_posix(), SYNC_QUEUE_TEST="1" if queue else "0",
+                       SYNC_BEFORE=before, SYNC_AFTER=version)
             launch_media = (["--pause", "--playlist-start=1", *(str(root / f"{i}.wav") for i in (2, 1, 0))]
                             if queue else [])
             # The detached Windows player can inherit standard handles. Keep
             # its diagnostics in mpv's logs so it cannot lock a test output file.
-            result = subprocess.run(
-                [MPV, "--config-dir=" + str(cfg), "--script-opts=kairo_sync_phase=parent",
-                 "--script=" + str(root / "parent.lua"), "--log-file=" + str(root / "parent.log"), *launch_media],
-                env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=40)
+            with serve_patch(patch, cross_version and os.getenv('KAIRO_SYNC_PUBLIC') == '1') as url:
+                env['SYNC_URL'] = url
+                result = subprocess.run(
+                    [MPV, "--config-dir=" + str(cfg), "--script-opts=kairo_sync_phase=parent",
+                     "--script=" + str(root / "parent.lua"), "--log-file=" + str(root / "parent.log"), *launch_media],
+                    env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=40)
             deadline = time.monotonic() + 10
             marker = root / "result.json"
             while not marker.exists() and time.monotonic() < deadline:
@@ -187,7 +242,7 @@ class SyncRestart(unittest.TestCase):
                 self.assertEqual((cfg / name).read_bytes(), data, name)
             for path, data in unchanged.items():
                 if path.name=="kairo-runtime.json":
-                    self.assertEqual(json.loads(path.read_bytes()), json.loads(data))
+                    self.assertEqual(json.loads(path.read_bytes()), {**json.loads(data), 'version': version})
                 else:
                     self.assertEqual(path.read_bytes(), data, path.name)
             if queue:

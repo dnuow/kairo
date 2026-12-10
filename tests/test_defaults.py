@@ -34,12 +34,17 @@ local function run()
     if phase=='fresh' or phase=='reopen' or phase=='reset' then
         if phase=='reset' then
             assert(c.prefs.eq_enabled=='yes' and c.prefs.visualizer=='Waveform')
+            local theme=X.setting_specs.color_theme
+            c.change(theme,0,true)
+            assert(c.prefs.color_theme=='Emerald','resetting the theme must select Emerald')
+            assert(X.setting_apply(theme,'Fixture palette'))
             X.profile('Efficient')
             assert(c.prefs.av_profile=='Efficient')
             X.request_all_reset()
             X.category_reset_rows()[2].fn()
         end
         check_ui()
+        assert(c.prefs.color_theme=='Emerald','new and reset profiles must use Emerald')
         assert(c.prefs.visualizer=='Off' and c.prefs.eq_enabled=='no' and c.prefs.eq_preset=='Flat')
         assert(c.prefs.eq_125==0 and c.prefs.av_profile=='Original')
         assert(c.prefs.lrclib_enabled=='no' and c.prefs.clock_seconds=='no' and c.prefs.sounds=='no')
@@ -62,6 +67,7 @@ local function run()
         check('slang','');check('options/demuxer-max-bytes','33554432')
     elseif phase=='existing' then
         assert(c.prefs.library_view=='Albums' and c.prefs.lrclib_enabled=='yes')
+        assert(c.prefs.color_theme=='Olive','a saved theme must survive a new default')
         assert(c.prefs.sounds=='yes' and c.prefs.clock_seconds=='yes')
         assert(c.prefs.gradient_quality=='Balanced' and c.prefs.library_limit==10000)
         assert(c.prefs.font_timer=='Arial' and c.prefs.panel_height==24 and c.prefs.timer_visible=='yes')
@@ -96,7 +102,7 @@ class PlayerDefaults(unittest.TestCase):
                 if phase == "existing":
                     ui = {"sounds": "yes", "clock_seconds": "yes", "lrclib_enabled": "yes",
                           "library_view": "Albums", "library_limit": 10000, "panel_height": 24,
-                          "gradient_quality": "Balanced", "font_timer": "Arial",
+                          "gradient_quality": "Balanced", "font_timer": "Arial", "color_theme": "Olive",
                           "playback_layout": "Minimal", "timer_visible": "yes",
                           "eq_enabled": "yes", "eq_125": 4, "eq_preset": "Custom",
                           "visualizer": "Waveform", "screenshot_dir": "fixture-shots",

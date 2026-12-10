@@ -5,6 +5,52 @@ local media_exts={
 }
 local audio_exts={mp3=true,flac=true,wav=true,m4a=true,ogg=true,opus=true,aac=true,wma=true,aiff=true,alac=true}
 
+function X.library_audio_extension(file)
+    local ext=file:lower():match('%.([^%.\\/]+)$')
+    return ext and audio_exts[ext] and ext or nil
+end
+
+function X.library_add_downloads(folder,files)
+    if X.scan_busy then toast('Indexing already in progress');return false end
+    X.ensure_library()
+    local library=X.library
+    local seen,new_files={},{}
+    for _,p in ipairs(library.files) do seen[X.key(p)]=true end
+    for _,p in ipairs(files) do
+        local key=X.key(p)
+        if not seen[key] then seen[key]=true;new_files[#new_files+1]=p end
+    end
+    if #new_files==0 then return true end
+    local limit=clamp(tonumber(prefs.library_limit) or 50000,100,100000)
+    if #library.files+#new_files>limit then toast('Library file limit reached');return false end
+    local covered=false
+    for _,root in ipairs(library.roots) do
+        if X.key(root)==X.key(folder) or (prefs.library_recursive=='yes' and X.inside(folder,root)) then
+            covered=true;break
+        end
+    end
+    if not covered then library.roots[#library.roots+1]=folder end
+    local added,now={},os.time()
+    for _,p in ipairs(new_files) do
+        library.files[#library.files+1]=p
+        local key=X.key(p)
+        if not library.added[key] then library.added[key]=now;added[#added+1]=key end
+    end
+    if not X.save_library(true) then
+        for _=1,#new_files do table.remove(library.files) end
+        if not covered then table.remove(library.roots) end
+        for _,key in ipairs(added) do library.added[key]=nil end
+        return false
+    end
+    local message='Soulseek files added to Library'
+    X.bump_index();X.invalidate()
+    X.scan_busy=true
+    if not X.scan_tags(new_files,#new_files,message,false,true) then
+        X.scan_finish(message)
+    end
+    return true
+end
+
 local native_posix=package.config:sub(1,1)~="\\"
 local function read_posix_tags(slice,done,signatures)
     local media,errors={},0

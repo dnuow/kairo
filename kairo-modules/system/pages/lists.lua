@@ -158,6 +158,7 @@ function X.playlist_clear()
     dirty=true
 end
 function get_list()
+    if mode:match('^soulseek') then return X.soulseek_rows() end
     if mode=='saved-playlists' or mode=='playlist-picker' or mode=='saved-tracks' or mode=='saved-delete' or mode=='saved-options' or mode=='saved-track-actions' then return X.saved_playlist_rows() end
     if mode=='music-visualizer' then return X.music_visualizer_rows() end
     local a={}; if mode=='language-priority' then return X.language_priority_rows() elseif mode=='language-priority-item' then return X.language_priority_item_rows() elseif mode=='language-priority-input' then return {} elseif mode=='file-browser' then return X.file_browser_rows() elseif mode=='browser-file-actions' then return X.browser_file_actions() elseif mode=='favorites' then return X.favorites_rows() elseif mode=='favorite-actions' then return X.favorite_actions() elseif mode=='favorite-remove' then return X.favorite_remove_rows() elseif mode=='online-media' then return X.online_rows() elseif mode=='online-format' then return X.online_formats() elseif mode=='online-clear' then return X.online_clear_rows() elseif mode=='global-search' then return X.global_search_rows() elseif mode=='guide' then return X.guide_rows() elseif mode=='guide-detail' then return X.guide_detail_rows() elseif mode=='category-reset' then return X.category_reset_rows() elseif mode=='font-presets' then return X.font_preset_rows() elseif mode=='setting-search' then return X.setting_search_rows() elseif mode=='setting-values' then return X.setting_value_rows() elseif mode=='library-actions' then return X.context_rows()
@@ -466,7 +467,15 @@ function X.draw_browser()
             offset=value*step;sel=clamp(sel,offset+1,math.max(offset+1,math.min(#data,offset+count)))
         end)
     end
-    if #data==0 then
+    if X.library_soulseek_query(data) then
+        local width=math.min(224,rw-24)
+        local center=rx+rw/2
+        local top=content_top+math.min(44,content_h*.23)
+        X.label(center,top,X.ui_text('No matches in this view'),16,C.pearl,5,EN,
+            {rx+8,content_top,rx+rw-8,top+16},false,true)
+        button('library-find-soulseek',center-width/2,top+27,width,36,'Soulseek で探す','Find on Soulseek',
+            X.library_find_soulseek,b.focus=='content' and not X.settings_search_edit,nil,1,nil,.26)
+    elseif #data==0 then
         local heading,detail='No media in this view',#X.library.roots==0 and 'Manage library → Add folder' or 'Try another view, clear search or rescan'
         if loading then
             heading=X.language_text('ライブラリを読み込み中…','Loading library…')
@@ -591,6 +600,7 @@ local function draw_sync_resume()
 end
 
 function draw_list()
+    if mode:match('^soulseek') then X.draw_soulseek();return end
     if mode=='global-search' then X.draw_global_search();return end
     if mode=='online-clear' then X.draw_online_clear();return end
     if mode=='saved-options' then draw_playlist_options();return end

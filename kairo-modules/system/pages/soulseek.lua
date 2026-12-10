@@ -1,0 +1,531 @@
+local S=X.soulseek
+local search_row={}
+local search_page='soulseek'
+local folder_page='soulseek-folder'
+local downloads_page='soulseek-downloads'
+local connection_page='soulseek-connection'
+local transfer_page='soulseek-transfer'
+local share_page='soulseek-share'
+local cancel_page='soulseek-cancel-download'
+local transfer_anchors={}
+local format_picker={}
+list_names[search_page]={'ソウルシーク','Soulseek'}
+list_names[folder_page]={'公開フォルダー','Peer folder'}
+list_names[downloads_page]={'ダウンロード','Downloads'}
+list_names[share_page]={'フォルダーの共有','Folder sharing'}
+list_names[cancel_page]={'ダウンロードの中止','Cancel downloads'}
+list_names[transfer_page]={'転送の詳細','Transfer details'}
+list_names[connection_page]={'接続','Connection'}
+
+local function tracks(n)
+    return tostring(n)..' '..X.ui_text(n==1 and 'track' or 'tracks')
+end
+local function size(bytes)
+    if bytes>=1024^3 then return ('%.1f GB'):format(bytes/1024^3) end
+    if bytes>=1024^2 then return ('%.1f MB'):format(bytes/1024^2) end
+    return ('%d KB'):format(math.max(1,math.ceil(bytes/1024)))
+end
+local phases={complete='Download complete',active='Downloading',remote='Waiting for peer',
+    waiting='Waiting to start',retry='Retry scheduled',failed='Download failed',
+    cancelled='Cancelled',paused='Download paused',rejected='Could not queue'}
+local function transfer_row(job)
+    local state=S.download_status[job.id]
+    local row={title=job.title,key='Details',fn=function() X.soulseek_open_transfer(job) end}
+    if job.imported then
+        row.sub=X.ui_text('Added to Library')
+        if job.imported_count and job.imported_count<job.requested then
+            row.sub=row.sub..'  ·  '..job.imported_count..'/'..job.requested
+        end
+    elseif not state then row.sub=X.ui_text('Checking downloads…')
+    elseif state.error then row.sub=X.ui_text(state.error)
+    else
+        local done=state.finished+state.failed+state.cancelled>=job.requested
+        local terminal=state.failed>0 and 'Some downloads failed'
+            or state.cancelled>0 and (state.finished>0 and 'Some downloads cancelled' or 'Cancelled') or 'Download complete'
+        local status=done and terminal or state.active>0 and 'Downloading' or state.remote>0 and 'Waiting for peer'
+            or state.retry>0 and 'Retry scheduled' or state.paused>0 and 'Download paused' or 'Waiting to start'
+        row.sub=X.ui_text(status)..'  ·  '..state.finished..'/'..job.requested
+        if state.ready>0 then row.sub=row.sub..'  ·  '..state.ready..' '..X.ui_text('ready to add') end
+        row.progress=not done and state.size>0 and state.bytes/state.size or nil
+    end
+    return row
+end
+local transfer_labels={
+    pause={'Pause download','Pause pending tracks'},
+    resume={'Resume download','Resume paused tracks'},
+    cancel={'Cancel download','Cancel pending tracks'},
+    retry={'Retry download','Retry unsuccessful tracks'},
+}
+
+local function open_transfer_menu(job,file)
+    local remote=file and file.remote
+    local anchor=transfer_anchors[remote or false]
+    if not anchor then return end
+    local items={}
+    local function option(label,fn)
+        items[#items+1]={label=X.ui_text(label),fn=function() X.dropdown=nil;dirty=true;fn() end}
+    end
+    for _,action in ipairs(X.soulseek_transfer_options(job,file)) do
+        local command=action
+        option(transfer_labels[command][file and 1 or 2],function()
+            if command=='cancel' then
+                S.cancel_transfer={job=job,remote=remote,title=file and file.name or job.title}
+                set_mode(cancel_page)
+                if input_mode=='keyboard' then X.collection_focus='soft1' end
+            else X.soulseek_control_transfer(job,remote,command) end
+        end)
+    end
+    if not remote then
+        option('Open album folder',function()
+            if utils.file_info(job.folder) then X.open_folder(job.folder)
+            else X.soulseek_show_download_folder() end
+        end)
+    end
+    if #items==0 then return end
+    X.dropdown={row={transfer_menu=true,remote=remote},x=anchor.x,y=anchor.y,w=anchor.w,h=anchor.h,
+        items=items,sel=1,offset=0,vis=#items}
+    dirty=true
+end
+
+local function track_row(job,file)
+    local added=job.imported or (job.imported_files or {})[file.remote]
+    local phase=file.phase=='complete' and added and 'Added to Library' or file.local_status or phases[file.phase]
+    local sub=X.ui_text(phase)
+    local progress
+    if file.phase=='active' then
+        progress=file.bytes/file.size
+        sub=sub..'  ·  '..math.floor(100*progress)..'%'
+        if file.speed and file.speed>0 then sub=sub..'  ·  '..size(file.speed)..'/s' end
+    elseif file.phase=='remote' and file.position and file.position>0 then
+        sub=sub..'  ·  #'..file.position
+    end
+    if file.size>0 then sub=sub..'  ·  '..size(file.size) end
+    local row={title=file.name,sub=sub,progress=progress,remote=file.remote}
+    if #X.soulseek_transfer_options(job,file)>0 then
+        row.key='Actions'
+        row.fn=function() open_transfer_menu(job,file) end
+    end
+    return row
+end
+function X.soulseek_rows()
+    local rows={}
+    if mode==downloads_page then
+        for _,job in ipairs(X.soulseek_downloads()) do rows[#rows+1]=transfer_row(job) end
+    elseif mode==transfer_page and S.transfer then
+        local state=S.download_status[S.transfer.id]
+        for _,file in ipairs(state and state.files or {}) do rows[#rows+1]=track_row(S.transfer,file) end
+    elseif mode==folder_page and S.folder then
+        local folder=S.folder
+        for _,file in ipairs(folder.files) do
+            local item=file
+            rows[#rows+1]={title=item.name,sub=item.ext:upper()..'  ·  '..size(item.size),
+                key='Download',fn=function() X.soulseek_download(folder,{item}) end}
+        end
+    elseif mode==search_page and S.configured then
+        for _,group in ipairs(S.visible_results) do
+            local found=group
+            local formats={}
+            for format in pairs(found.formats) do formats[#formats+1]=format end
+            table.sort(formats)
+            local availability=found.free_slot and X.ui_text('Free slot')
+                or found.queue_length and (X.ui_text('Peer queue')..' '..found.queue_length)
+            rows[#rows+1]={title=found.title,sub=found.username..'  ·  '..tracks(#found.files)..'  ·  '..table.concat(formats,' / ')
+                    ..(availability and ('  ·  '..availability) or ''),
+                key='View folder',fn=function() X.soulseek_open_folder(found) end}
+        end
+    end
+    return rows
+end
+
+local function clear_search_focus()
+    S.draft=nil
+    X.collection_focus=nil
+end
+function X.soulseek_cancel_search_edit()
+    if not X.inline_setting or X.inline_setting.row~=search_row then return false end
+    X.settings_search_finish()
+    clear_search_focus()
+    return true
+end
+function X.soulseek_search_prompt()
+    if mode~=search_page or not S.configured or X.dialog or X.editing then return end
+    X.collection_focus='soulseek-action-field'
+    X.inline_begin(search_row,S.draft or S.query,X.soulseek_submit,256,function(text) S.draft=text end,
+        X.ui_text('Search by artist or album'),clear_search_focus)
+end
+local function draw_search_field(x,y,w,h)
+    local id='soulseek-action-field'
+    local active=X.inline_setting and X.inline_setting.row==search_row
+    local value=S.draft or S.query
+    local border=(active or focused(id,false)) and C.jade or C.line
+    bevel(x,y,w,h,mix(C.deep,C.black,.28),mix(C.panel,C.deep,.74),1)
+    rect(x,y+h-1,w,1,border)
+    local clear_w=(value~='' or S.query~='') and 29 or 0
+    local text_w=w-clear_w
+    if not X.inline_field(search_row,x+3,y+2,text_w-5,h-4,true) then
+        local text=value~='' and value or X.ui_text('Search by artist or album')
+        X.label(x+10,y+h/2,text,12,value~='' and C.pearl or C.mute,4,EN,{x+8,y,x+text_w-5,y+h},false,true)
+    end
+    hit(id,x,y,text_w,h,function(px)
+        if active then X.text_field_click(X.inline_setting.geometry,px) else X.soulseek_search_prompt() end
+    end)
+    if clear_w>0 then
+        button('soulseek-action-clear',x+text_w,y,clear_w,h,'×','×',function()
+            X.soulseek_clear_search()
+            X.soulseek_search_prompt()
+        end)
+    end
+end
+local function submit_field()
+    local entry=X.inline_setting
+    if entry and entry.row==search_row then
+        X.settings_search_finish()
+        X.soulseek_submit(entry.text)
+    elseif (S.draft or S.query)~='' then X.soulseek_submit(S.draft or S.query)
+    else X.soulseek_search_prompt() end
+end
+local function switch_page(target)
+    if mode==target or (target==connection_page and mode==search_page and not S.configured) then return end
+    if mode==transfer_page then back() end
+    if mode~=search_page and mode~=target then back() end
+    if target==downloads_page then X.soulseek_open_downloads()
+    elseif target==connection_page then set_mode(connection_page);X.soulseek_check_connection() end
+end
+local function draw_tabs(x,y,w,h)
+    local active=(mode==folder_page and search_page) or (mode==transfer_page and downloads_page) or mode
+    if mode==search_page and not S.configured then active=connection_page end
+    local tabs={
+        {search_page,'検索','Search',S.configured},
+        {downloads_page,'ダウンロード','Downloads',S.config~=nil},
+        {connection_page,'接続','Connection',true},
+    }
+    for i,tab in ipairs(tabs) do
+        local left=math.floor(x+(i-1)*(w+6)/#tabs+.5)
+        local right=math.floor(x+i*(w+6)/#tabs+.5)-6
+        local id='soulseek-action-tab-'..i
+        if tab[4] then
+            button(id,left,y,right-left,h,tab[2],tab[3],function() switch_page(tab[1]) end,
+                false,nil,1,nil,active==tab[1] and .50 or nil)
+        else
+            bevel(left,y,right-left,h,C.panel,C.deep,1)
+            X.label((left+right)/2,y+h/2,X.language_text(tab[2],tab[3]),10,C.mute,5,EN,
+                {left+5,y,right-5,y+h},false,true)
+        end
+    end
+end
+local function draw_connection(left,top,width,bottom)
+    local can_set_up=S.managed_setup and (not S.config or S.config.managed)
+    local state=S.connection_status or (S.configured and (can_set_up and 'Connected to Soulseek' or 'External Soulseek connection')
+        or (can_set_up and 'Sign in to Soulseek' or 'Configure local slskd first'))
+    X.deck_heading(left,top,width,X.ui_text('Connection'),X.ui_text('Connection'))
+    local height=math.min(bottom-top-25,S.configured and 202 or 112)
+    local y=top+25
+    bevel(left,y,width,height,mix(C.panel,C.deep,.28),C.deep,1)
+    local pad=12
+    local rx,rw=left+pad,width-pad*2
+    X.label(rx,y+18,X.ui_text(state),14,S.configured and C.jade or C.pearl,4,EN,{rx,y,rx+rw,y+36},true,true)
+    local detail
+    if S.connecting then detail='You can return to playback while Soulseek connects.'
+    elseif can_set_up then
+        detail=S.configured and 'KAIRO reconnects when you open Soulseek.' or 'Use your Soulseek login, or choose a username and password if you are new.'
+    else detail='Use a local slskd instance and its API key.' end
+    if S.library_query and not S.configured then
+        detail=X.ui_text('Search after connecting')..'  ·  '..S.library_query
+    else detail=X.ui_text(detail) end
+    local line_y=y+33
+    for _,line in ipairs(X.wrap_readable(detail,rw,11,EN,false)) do
+        if line_y+13>y+height-40 then break end
+        txt(rx,line_y,line,11,C.mute,7,EN,{rx,line_y,rx+rw,line_y+14},false,true)
+        line_y=line_y+14
+    end
+    if S.configured and S.config then
+        local c=S.config
+        local editable=c.managed
+        local dy=math.max(line_y+4,y+61)
+        local bw=math.min(179,math.floor(rw*.43))
+        local ax=rx+rw-bw
+        local tr=editable and ax-9 or rx+rw
+        X.label(rx,dy,X.ui_text('Download location'),10,C.jade,7,EN,{rx,dy,tr,dy+13},false,true)
+        local location=c.dir or X.ui_text('Unknown')
+        X.label(rx,dy+16,location,11,C.pearl,7,EN,{rx,dy+14,tr,dy+31},false,true)
+        if editable and not S.changing_folder then
+            button('soulseek-action-download-folder',ax,dy,bw,30,'保存先を変更','Change folder…',
+                X.soulseek_change_download_folder,false,nil,1,nil,.20)
+        elseif S.changing_folder then
+            X.label(ax+bw/2,dy+15,X.ui_text('Changing folder…'),10,C.mute,5,EN,{ax,dy,ax+bw,dy+30},false,true)
+        end
+
+        local sy=dy+48
+        rect(rx,sy-8,rw,1,C.line)
+        local external=c.has_shares and 'Shared folders managed by slskd' or 'No folder shared'
+        local shared=c.share or X.ui_text(external)
+        X.label(rx,sy,X.ui_text('Shared folder'),10,C.jade,7,EN,{rx,sy,tr,sy+13},false,true)
+        X.label(rx,sy+16,shared,11,C.pearl,7,EN,{rx,sy+14,tr,sy+31},false,true)
+        if editable and not S.changing_share then
+            button('soulseek-action-shared-folder',ax,sy,bw,30,'共有先を選択','Choose share…',
+                function() X.soulseek_choose_share(false) end,false,nil,1,nil,.20)
+            if c.share or c.scan_needed then
+                local action_width=math.floor((bw-5)/2)
+                button('soulseek-action-rescan-share',ax,sy+35,action_width,27,'再スキャン','Rescan',
+                    X.soulseek_rescan_share,false,nil,1,nil,.20)
+                if c.share then
+                    button('soulseek-action-remove-share',ax+action_width+5,sy+35,bw-action_width-5,27,'共有停止','Stop sharing',
+                        function() X.soulseek_choose_share(true) end,false,nil,1,nil,.20)
+                end
+            end
+        elseif S.changing_share then
+            X.label(ax+bw/2,sy+14,X.ui_text('Updating share…'),10,C.mute,5,EN,{ax,sy,ax+bw,sy+29},false,true)
+        end
+    end
+    if can_set_up and not S.configured and not S.connecting then
+        button('soulseek-action-sign-in',rx,y+height-37,math.min(172,rw),30,'サインイン','Sign in',
+            function() X.soulseek_connect(true) end,false,nil,1,nil,.40)
+    end
+end
+local function draw_rows(rows,left,top,width,body)
+    bevel(left,top,width,body,mix(C.panel,C.deep,.28),C.deep,1)
+    local pitch=46
+    local count=math.max(1,math.floor((body-8)/pitch))
+    sel=clamp(sel,1,math.max(1,#rows))
+    offset=clamp(offset,0,math.max(0,#rows-count))
+    if input_mode=='keyboard' then X.scroll_selection(#rows,count) end
+    X.list_geometry={x=left,y=top,w=width,h=body,mode=mode,count=count}
+    if #rows==0 then
+        local msg
+        if mode==downloads_page then msg='Downloads started in KAIRO will appear here.'
+        elseif mode==search_page and S.query=='' then msg='Search for an artist or album, then open a result to browse the peer folder.' end
+        if msg then
+            for i,line in ipairs(X.wrap_readable(X.ui_text(msg),width-26,12,EN,false)) do
+                local y=top+12+(i-1)*16
+                txt(left+13,y,line,12,C.mute,7,EN,{left+12,top,left+width-12,top+body},false,true)
+            end
+        end
+    end
+    for j=1,math.min(count,#rows-offset) do
+        local i=offset+j
+        local v=rows[i]
+        local id='soulseek-row'..i
+        local rx,ry,rw=left+5,top+4+(j-1)*pitch,width-18
+        local rh=math.min(pitch-3,body-8)
+        local selected=sel==i
+        local amount=tween(id,focused(id,selected) and .72 or selected and .25 or 0)
+        local fg,muted=X.key_face(rx,ry,rw,rh,amount)
+        if selected then rect(rx+1,ry+2,2,rh-4,C.jade) end
+        local separate=v.key and mode~=search_page and mode~=downloads_page
+        local reserve=v.key and math.min(rw*.40,math.max(75,X.text_width(X.ui_text(v.key),10,EN,false)+25)) or 0
+        local right=rx+rw-reserve-8
+        X.label(rx+10,ry+rh*.33,v.title,13,fg,4,'KAIRO_MEDIA_EN',{rx+8,ry,right,ry+rh},false,true)
+        X.label(rx+10,ry+rh*.73,v.sub,10,muted,4,EN,{rx+8,ry,right,ry+rh},false,true)
+        if v.progress then
+            rect(rx+4,ry+rh-3,rw-8,2,C.deep)
+            rect(rx+4,ry+rh-3,(rw-8)*v.progress,2,C.jade)
+        end
+        if v.key then
+            if separate then
+                local action='soulseek-row-action'..i
+                local ax=rx+rw-reserve-4
+                local bfg=X.key_face(ax,ry+4,reserve,rh-8,focused(action,false) and .88 or .24)
+                X.label(ax+reserve/2,ry+rh/2,X.ui_text(v.key),10,bfg,5,EN,{ax+5,ry,ax+reserve-5,ry+rh},false,true)
+                if mode==transfer_page then transfer_anchors[v.remote]={x=ax,y=ry+4,w=reserve,h=rh-8} end
+                hit(action,ax,ry+1,reserve+4,rh-2,function() sel=i;v.fn() end,i)
+            else
+                X.label(rx+rw-9,ry+rh/2,X.ui_text(v.key)..'  ›',10,fg,6,EN,{right+4,ry,rx+rw-6,ry+rh},false,true)
+            end
+        end
+        hit(id,rx,ry,rw-(separate and reserve+4 or 0),rh,function()
+            sel=i
+            if (mode==search_page or mode==downloads_page) and v.fn then v.fn() end
+        end,i)
+    end
+    if body>28 then
+        X.scrollbar('scroll-soulseek',left+width-8,top+4,body-8,#rows,count,offset,function(pos)
+            offset=pos;sel=clamp(sel,pos+1,math.min(#rows,pos+count))
+        end)
+    end
+end
+local function draw_filters(x,y,w)
+    local selected=S.format or 'All formats'
+    local fw=math.min(167,math.floor(w*.47))
+    local aw=math.min(167,w-fw-6)
+    local h=25
+    local id='soulseek-action-format'
+    local open=X.dropdown and X.dropdown.row==format_picker
+    local fg=X.key_face(x,y,fw,h,(focused(id,false) or open) and .72 or .18)
+    local label=X.ui_text(selected)
+    X.label(x+10,y+h/2,label,11,fg,4,EN,{x+8,y,x+fw-22,y+h},false,true)
+    X.label(x+fw-12,y+h/2,open and '▴' or '▾',10,fg,5,EN,{x+fw-22,y,x+fw-3,y+h},false,true)
+    hit(id,x,y,fw,h,function()
+        if open then X.dropdown=nil;dirty=true;return end
+        local items,index={},1
+        for i,format in ipairs(X.soulseek_formats) do
+            if format==selected then index=i end
+            items[#items+1]={label=X.ui_text(format),selected=format==selected,fn=function()
+                X.dropdown=nil
+                X.soulseek_filter(format,S.free_slot)
+            end}
+        end
+        X.dropdown={row=format_picker,x=x,y=y,w=fw,h=h,items=items,sel=index,offset=0,vis=#items}
+        dirty=true
+    end)
+    button('soulseek-action-availability',x+fw+6,y,aw,h,'空きスロットのみ','Free slots only',function()
+        X.soulseek_filter(selected,not S.free_slot)
+    end,false,nil,1,nil,S.free_slot and .60 or .18)
+    if X.dropdown and X.dropdown.row==format_picker then
+        X.dropdown.x,X.dropdown.y,X.dropdown.w,X.dropdown.h=x,y,fw,h
+    end
+end
+local function draw_share_confirmation()
+    local selected=S.share_selection or ''
+    local remove=selected==''
+    local value=remove and (S.config and S.config.share or '') or selected
+    local w,h=X.menu_size(625,209,225)
+    local x,y=frame(w,h,'フォルダーの共有','Folder sharing')
+    local left,width=x+14,w-28
+    local title=remove and 'Stop sharing this folder?' or 'Share this folder on Soulseek?'
+    X.label(left+7,y+69,X.ui_text(title),14,C.pearl,4,EN,{left,y+52,left+width,y+84},true,true)
+    local status=remove and 'Files will stay on your computer.'
+        or 'Soulseek peers can browse and download files in this folder and its subfolders.'
+    local ly=y+88
+    local bottom=y+h-55
+    for _,line in ipairs(X.wrap_readable(value,width-14,12,EN,false)) do
+        if ly+14>bottom-50 then break end
+        X.label(left+7,ly,line,12,C.pearl,7,EN,{left,ly,left+width,ly+14},false,true)
+        ly=ly+15
+    end
+    ly=ly+7
+    for _,line in ipairs(X.wrap_readable(X.ui_text(status),width-14,11,EN,false)) do
+        if ly+13>bottom then break end
+        X.label(left+7,ly,line,11,C.mute,7,EN,{left,ly,left+width,ly+13},false,true)
+        ly=ly+14
+    end
+    soft(x+8,y+h-43,w-16,{{'取消','Cancel',back},
+        {remove and '共有を停止' or 'フォルダーを共有',remove and 'Stop sharing' or 'Share folder',X.soulseek_apply_share}})
+end
+
+local function draw_cancel_confirmation()
+    local pending=S.cancel_transfer
+    if not pending then return end
+    local w,h=X.menu_size(625,212,228)
+    local x,y=frame(w,h,'ダウンロードの中止','Cancel downloads')
+    local left,width=x+18,w-36
+    local title=pending.remote and 'Cancel this download?' or 'Cancel the pending tracks in this album?'
+    X.label(left,y+67,X.ui_text(title),14,C.pearl,4,EN,{left,y+52,left+width,y+82},true,true)
+    X.label(left,y+95,pending.title,12,C.pearl,4,'KAIRO_MEDIA_EN',{left,y+82,left+width,y+106},false,true)
+    local ly=y+111
+    for _,line in ipairs(X.wrap_readable(X.ui_text('Downloaded files are kept. You can retry cancelled tracks.'),width,11,EN,false)) do
+        if ly+13>y+h-48 then break end
+        X.label(left,ly,line,11,C.mute,7,EN,{left,ly,left+width,ly+13},false,true)
+        ly=ly+14
+    end
+    soft(x+8,y+h-43,w-16,{{'戻る','Go back',back},
+        {'ダウンロードを中止','Cancel downloads',function()
+            S.cancel_transfer=nil
+            back()
+            X.soulseek_control_transfer(pending.job,pending.remote,'cancel')
+        end}})
+end
+
+function X.draw_soulseek()
+    if mode==share_page then draw_share_confirmation();return end
+    if mode==cancel_page then draw_cancel_confirmation();return end
+    transfer_anchors={}
+    local connect=mode==connection_page or (mode==search_page and not S.configured)
+    local first_use=connect and not S.config and S.managed_setup
+    local w,h=X.menu_size(860,first_use and 256 or connect and 367 or 463,first_use and 282 or connect and 417 or 670)
+    local x,y=frame(w,h,'ソウルシーク','Soulseek')
+    local left,width=x+12,w-24
+    local footer_y=y+h-44
+    if not first_use then draw_tabs(left,y+53,width,31) end
+    local actions={{'戻る','Back',back,false,'nav'}}
+    if connect then
+        draw_connection(left,y+(first_use and 54 or 92),width,footer_y-8)
+        if S.config and S.config.dir then
+            actions[#actions+1]={'保存先を開く','Open download folder',X.soulseek_show_download_folder,false,'nav'}
+        end
+        if not S.connecting then
+            if S.managed_setup and (not S.config or S.config.managed) then
+                if S.configured then
+                    actions[#actions+1]={'接続を確認','Check connection',X.soulseek_check_connection,false,'nav'}
+                elseif S.config then actions[#actions+1]={'再接続','Reconnect',function() X.soulseek_connect() end,false,'nav'} end
+            else
+                actions[#actions+1]={'設定フォルダー','Configuration folder',function() X.open_folder(path('~~/')) end,false,'nav'}
+                actions[#actions+1]={'設定ガイド','slskd setup',function() X.open_url('https://github.com/slskd/slskd/blob/master/docs/config.md#api-keys') end,false,'nav'}
+            end
+        end
+    else
+        local rows=X.soulseek_rows()
+        local heading_y=y+92
+        local heading,status
+        if mode==search_page then
+            local action_w=math.min(100,math.floor(width*.28))
+            draw_search_field(left,y+92,width-action_w-7,32)
+            button('soulseek-action-submit',left+width-action_w,y+92,action_w,32,'検索','Search',submit_field,false,nil,1,nil,.27)
+            draw_filters(left,y+131,width)
+            heading_y=y+162
+            local filtered=#rows==0 and #S.results>0 and not S.searching
+            heading=X.ui_text(filtered and 'No results match these filters' or S.search_status or 'Search results')
+            if S.draft and S.draft~=S.query and S.query~='' then heading=heading..'  ·  '..S.query end
+        elseif mode==downloads_page then
+            heading=X.ui_text('Soulseek transfers')
+            if S.config and S.config.dir then
+                actions[#actions+1]={'保存先を開く','Open download folder',X.soulseek_show_download_folder,false,'nav'}
+            end
+        elseif mode==transfer_page and S.transfer then
+            local job=S.transfer
+            local state=S.download_status[job.id]
+            heading=job.title
+            status=state and state.error or not state and 'Checking downloads…' or nil
+            local peer=state and state.peer or job.username
+            if S.transfer_busy then status='Updating downloads…'
+            elseif not status and peer then status=X.ui_text('Peer')..'  ·  '..peer end
+            if state then
+                local options=X.soulseek_transfer_options(job)
+                local batch_action=options[1]
+                if batch_action=='pause' or batch_action=='resume' then
+                    local pause=batch_action=='pause'
+                    actions[#actions+1]={pause and '一括停止' or '一括再開',pause and 'Pause batch' or 'Resume batch',
+                        function() X.soulseek_control_transfer(job,nil,batch_action) end,false,'nav','soulseek-action-batch'}
+                end
+                actions[#actions+1]={'転送の管理','Manage transfers',function() open_transfer_menu(job) end,
+                    false,'nav','soulseek-action-manage'}
+            end
+            if state and state.ready and state.ready>0 then
+                actions[#actions+1]={'完了した曲を追加','Add ready tracks',function() X.soulseek_import(job) end,
+                    false,'primary','soulseek-action-import'}
+            end
+        elseif S.folder then
+            heading=S.folder.title
+            status=S.queueing and 'Sending download request…' or S.folder.status
+            if S.folder.complete then
+                actions[#actions+1]={'フォルダーをダウンロード','Download folder',function()
+                    X.soulseek_download(S.folder,S.folder.files)
+                end,false,'primary'}
+            end
+        end
+        X.deck_heading(left,heading_y,width,heading or '',heading or '',#rows)
+        local top=heading_y+25
+        if status then
+            X.label(left+8,top+11,X.ui_text(status),10,C.mute,4,EN,{left+8,top,left+width-8,top+22},false,true)
+            top=top+22
+        end
+        draw_rows(rows,left,top,width,math.max(10,footer_y-8-top))
+    end
+    local gap=6
+    local action_w=math.min(188,math.floor((w-20-gap*(#actions-1))/#actions))
+    for i,action in ipairs(actions) do
+        local ax=i==1 and x+10 or x+w-10-action_w-(#actions-i)*(action_w+gap)
+        local id=action[6] or ('soft'..i)
+        if id=='soulseek-action-manage' then transfer_anchors[false]={x=ax,y=footer_y,w=action_w,h=36} end
+        button(id,ax,footer_y,action_w,36,action[1],action[2],action[3],false,nil,1,nil,
+            action[5]=='primary' and .29 or nil)
+    end
+    local picker=X.dropdown
+    if mode==search_page and picker and picker.row==format_picker then X.draw_choice_dropdown(x,y,w,h)
+    elseif mode==transfer_page and picker and picker.row.transfer_menu then
+        local anchor=transfer_anchors[picker.row.remote or false]
+        if anchor then
+            picker.x,picker.y,picker.w,picker.h=anchor.x,anchor.y,anchor.w,anchor.h
+            X.draw_choice_dropdown(x,y,w,h)
+        else X.dropdown=nil end
+    end
+end

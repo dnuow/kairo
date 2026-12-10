@@ -71,6 +71,8 @@ def validate() -> tuple[str, dict[str, bytes]]:
         f"{MODULE_ROOT}/assets/kairo-sound.exe",
         f"{MODULE_ROOT}/assets/apply-update.ps1",
         f"{MODULE_ROOT}/assets/apply-update.sh",
+        f"{MODULE_ROOT}/assets/soulseek-windows.ps1",
+        f"{MODULE_ROOT}/assets/soulseek-linux.py",
         "installer/Update-KAIRO.ps1",
         "installer/Update-KAIRO.cmd",
     ]
@@ -79,6 +81,8 @@ def validate() -> tuple[str, dict[str, bytes]]:
             raise ValueError(f"Required release file is empty: {name}")
     app = {"scripts/kairo.lua": read_file("scripts/kairo.lua")}
     for file in sorted((ROOT / MODULE_ROOT).rglob("*")):
+        if "__pycache__" in file.relative_to(ROOT).parts or file.suffix == ".pyc":
+            continue
         if file.is_file() or file.is_symlink():
             rel = file.relative_to(ROOT).as_posix()
             app[rel] = read_file(rel)

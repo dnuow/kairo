@@ -166,65 +166,196 @@ local sheet_w,sheet_h,sheet_pad_w=228,128,256
 local sheet_stride=sheet_pad_w*4
 local sheet_bytes=sheet_stride*sheet_h
 local sheet_serial=0
+local sheet_windows=package.config:sub(1,1)=='\\'
+local sheet_cleanup={}
+local sheet_process_token
+local web_probe
+
+local function remove_sheet_file(file)
+    local removed=os.remove(file) or not utils.file_info(file)
+    if sheet_windows then sheet_cleanup[file]=not removed or nil end
+end
+
+function X.timeline_sheet_shutdown()
+    X.timeline_sheet_stop()
+    if not sheet_windows or not next(sheet_cleanup) then return end
+    local files={}
+    for file in pairs(sheet_cleanup) do files[#files+1]=X.psquote(file) end
+    -- FFmpeg may still own the output handle when Lua shuts down. A detached
+    -- process waits for this mpv instance, then retries deleting our files.
+    local cleanup=([[
+        $files=@(%s)
+        try {
+            $owner=[Diagnostics.Process]::GetProcessById(%d)
+            try { $null=$owner.WaitForExit(5000) } finally { $owner.Dispose() }
+        } catch {}
+        $deadline=[DateTime]::UtcNow.AddSeconds(3)
+        do {
+            $remaining=@()
+            foreach ($file in $files) {
+                try { [IO.File]::Delete($file) } catch { $remaining += $file }
+            }
+            if (!$remaining.Count) { break }
+            $files=$remaining
+            Start-Sleep -Milliseconds 100
+        } while ([DateTime]::UtcNow -lt $deadline)
+    ]]):format(table.concat(files,','),utils.getpid())
+    mp.command_native({name='subprocess',args={'powershell.exe','-NoProfile','-NonInteractive',
+        '-WindowStyle','Hidden','-Command',cleanup},detach=true,playback_only=false})
+end
+
+local function wake_preview()
+    dirty=true
+    if X.wake then X.wake('background') end
+end
+
+function X.timeline_hover_clear()
+    local s=X.timeline_sheet
+    if not s then return end
+    if s.hover_index then s.failed_index=nil end
+    s.hover_index=nil
+    if s.hover_timer then s.hover_timer:kill();s.hover_timer=nil end
+end
+
+local function stop_hover_worker(s)
+    X.timeline_hover_clear()
+    local worker=s.hover_worker
+    if not worker then return end
+    s.hover_worker=nil
+    if worker.deadline then worker.deadline:kill() end
+    pcall(mp.abort_async_command,worker.id)
+end
+
+function X.timeline_hover_leave()
+    local s=X.timeline_sheet
+    if s and s.network then
+        stop_hover_worker(s)
+        s.failed_index=nil
+    else X.timeline_hover_clear() end
+end
 
 function X.timeline_sheet_stop()
     local s=X.timeline_sheet
     if not s then return end
     s.canceled=true
-    if s.id then pcall(mp.abort_async_command,s.id);s.id=nil end
-    if s.tmp then os.remove(s.tmp) end
-    if s.path then os.remove(s.path) end
+    stop_hover_worker(s)
+    for _,file in pairs(s.hover_files) do remove_sheet_file(file) end
+    local running=s.id
+    if running then pcall(mp.abort_async_command,running);s.id=nil end
+    remove_sheet_file(s.tmp)
+    -- Even an absent output may still be created before the abort settles.
+    if sheet_windows and running then sheet_cleanup[s.tmp]=true end
+    remove_sheet_file(s.path)
     X.timeline_sheet=nil
 end
 
+local function http_preview_url(url)
+    if type(url)~='string' or #url>8192 or url:find('[%c%s]') then return end
+    local authority=url:match('^https?://([^/?#]+)')
+    if authority and not authority:find('@',1,true) then return url end
+end
+
+local function web_preview_source()
+    if not gb('seekable',false) or gb('partially-seekable',false) then return end
+    local live=tostring(gp('metadata/by-key/is_live','')):lower()
+    if live=='true' or live=='yes' or live=='1' then return end
+    local target=gp('stream-open-filename','')
+    if http_preview_url(target) then return target end
+    if type(target)~='string' or not target:match('^edl://') then return end
+    -- The ytdl hook may wrap separate video and audio in an EDL. Only use a
+    -- single video rendition mpv actually opened, never individual segments.
+    local result=mp.get_property_native('user-data/mpv/ytdl/json-subprocess-result')
+    if type(result)~='table' or result.status~=0 or type(result.stdout)~='string' or #result.stdout>4*1024*1024 then return end
+    local info=utils.parse_json(result.stdout)
+    if type(info)~='table' or info.is_live or info.live_status=='is_live' or info.live_status=='is_upcoming' then return end
+    local formats=type(info.requested_formats)=='table' and info.requested_formats or {info}
+    for _,format in ipairs(formats) do
+        if type(format)=='table' and type(format.vcodec)=='string' and format.vcodec~='none'
+            and not format.has_drm and not (type(format.fragments)=='table' and #format.fragments>0)
+            and http_preview_url(format.url)
+            and target:find('%'..#format.url..'%'..format.url,1,true) then
+            return format.url
+        end
+    end
+end
+
+function X.timeline_media_key(value)
+    local original=type(value)=='string' and value:gsub('^ytdl://','')
+    if not original or original=='' then return end
+    if original:match('^%a[%w+.-]*://') then return http_preview_url(original) end
+    return absolute(original)
+end
+
 function X.timeline_sheet_start()
+    if X.quitting then return end
     if X.audio_only or prefs.timeline_preview~='yes' or prefs.thumbnails~='yes' then X.timeline_sheet_stop();return end
     if X.buffering or X.preview_wait then return end
     if X.loading_media or X.media_loaded==false then X.timeline_sheet_stop();return end
-    local p=gp('path');if not p or p:match('^%a[%w+.-]*://') then X.timeline_sheet_stop();return end
-    if not mp.get_property_native('video-params') then X.timeline_sheet_stop();return end
+    local media=X.timeline_media_key(gp('path'))
+    if not media or not mp.get_property_native('video-params') then X.timeline_sheet_stop();return end
     local dur=tonumber(gn('duration',0)) or 0
     if not (dur>0 and dur<math.huge) then X.timeline_sheet_stop();return end
-    local abs_p=absolute(p)
-    local info=utils.file_info(abs_p);if not info then X.timeline_sheet_stop();return end
-    local size=tonumber(info.size) or 0
-    if not (size>0 and size<math.huge) then X.timeline_sheet_stop();return end
-    local base_iv=clamp(tonumber(prefs.timeline_interval) or 10,5,60)
-    local iv=math.max(base_iv,math.ceil(dur/240))
-    local limit=math.min(240,math.ceil(dur/iv))
-    local key=X.hash('sheet-v3|'..abs_p..'|'..tostring(info.size or 0)..'|'..tostring(info.mtime or 0)..'|'..tostring(iv)..'|'..tostring(limit))
+    local network=http_preview_url(media)~=nil
     local current=X.timeline_sheet
+    local base_iv=clamp(tonumber(prefs.timeline_interval) or 10,5,60)
+    local input,info
+    if network then
+        if current and current.media==media and current.network and current.interval==base_iv and current.duration==dur then return end
+        if web_probe and web_probe.media==media and mp.get_time()<web_probe.retry_at then return end
+        input=web_preview_source()
+        if not input then
+            X.timeline_sheet_stop()
+            web_probe={media=media,retry_at=mp.get_time()+1}
+            return
+        end
+        web_probe=nil
+    else
+        info=utils.file_info(media)
+        local size=info and tonumber(info.size) or 0
+        if not (size>0 and size<math.huge) then X.timeline_sheet_stop();return end
+        input=media
+    end
+    local iv=network and base_iv or math.max(base_iv,math.ceil(dur/240))
+    local limit=math.min(240,math.ceil(dur/iv))
+    local key=X.hash(table.concat({'sheet-v3',media,info and info.size or 0,info and info.mtime or 0,iv,limit},'|'))
     -- Hovering before the delayed file-loaded hook must not restart its pass.
-    if current and not current.canceled and current.media==abs_p and current.key==key then return end
+    if current and not current.canceled and current.media==media and current.key==key then return end
     X.timeline_sheet_stop()
     sheet_serial=sheet_serial+1
     -- Both files belong to this open, so another player cannot replace/delete them.
-    local file=path('~~/kairo-cache/sheet-'..key..'-'..tostring(utils.getpid())..'-'..tostring(sheet_serial)..'.bgra')
+    sheet_process_token=sheet_process_token or ('%d-%d'):format(os.time(),math.floor(mp.get_time()*1000)%1000000)
+    local file=path('~~/kairo-cache/sheet-'..key..'-'..utils.getpid()..'-'..sheet_process_token..'-'..sheet_serial..'.bgra')
     local tmp=file..'.tmp'
-    local s={media=abs_p,key=key,path=file,tmp=tmp,interval=iv,duration=dur,limit=limit,w=sheet_w,h=sheet_h,stride=sheet_stride,bytes=sheet_bytes,done=false,canceled=false,count=0}
+    local s={media=media,input=input,network=network,key=key,path=file,tmp=tmp,interval=iv,duration=dur,limit=limit,w=sheet_w,h=sheet_h,stride=sheet_stride,bytes=sheet_bytes,done=false,canceled=false,count=0,
+        hover_files={},hover_order={},hover_failed={}}
     X.timeline_sheet=s
     local runtime=read(path('~~/kairo-runtime.json'))
     local binary=type(runtime)=='table' and runtime.ffmpeg
     if type(binary)~='string' or not binary:find('%S') then binary='ffmpeg' end
-    local vf=string.format('fps=1/%d:start_time=0:eof_action=pass,scale=w=%d:h=%d:force_original_aspect_ratio=decrease,setsar=1,pad=%d:%d:(%d-iw)/2:(%d-ih)/2,format=bgra',iv,sheet_w,sheet_h,sheet_pad_w,sheet_h,sheet_w,sheet_h)
-    local args={binary,'-nostdin','-hide_banner','-loglevel','error','-y','-skip_frame','nokey','-threads',prefs.timeline_threads==1 and '1' or '2','-filter_threads','1','-i',abs_p,'-map','0:V:0','-an','-sn','-vf',vf,'-frames:v',tostring(limit),'-pix_fmt','bgra','-threads','1','-f','rawvideo',s.tmp}
-    local function refresh()
-        dirty=true
-        if X.wake then X.wake('background') end
+    s.binary=binary
+    s.filter=string.format('scale=w=%d:h=%d:force_original_aspect_ratio=decrease,setsar=1,pad=%d:%d:(%d-iw)/2:(%d-ih)/2,format=bgra',
+        sheet_w,sheet_h,sheet_pad_w,sheet_h,sheet_w,sheet_h)
+    if network then
+        local agent=gp('user-agent','')
+        if type(agent)=='string' and #agent<=512 and not agent:find('%c') then s.user_agent=agent end
+        return
     end
+    local vf=string.format('fps=1/%d:start_time=0:eof_action=pass,',iv)..s.filter
+    local args={binary,'-nostdin','-hide_banner','-loglevel','error','-y','-skip_frame','nokey','-threads',prefs.timeline_threads==1 and '1' or '2','-filter_threads','1','-i',input,'-map','0:V:0','-an','-sn','-vf',vf,'-frames:v',tostring(limit),'-pix_fmt','bgra','-threads','1','-f','rawvideo',s.tmp}
     s.id=mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=false,capture_stderr=true},function(ok,res)
-        if s.canceled or X.timeline_sheet~=s then os.remove(s.tmp);return end
+        if s.canceled or X.timeline_sheet~=s then remove_sheet_file(s.tmp);return end
         s.id=nil
         local fi=utils.file_info(s.tmp)
         if ok and res and res.status==0 and fi and fi.size>=sheet_bytes and fi.size%sheet_bytes==0 and fi.size<=limit*sheet_bytes then
             os.remove(file)
             if os.rename(s.tmp,file) then
-                s.done=true;s.count=math.floor(fi.size/sheet_bytes);refresh()
+                s.done=true;s.count=math.floor(fi.size/sheet_bytes);wake_preview()
                 return
             end
         end
-        os.remove(s.tmp)
-        s.failed=true;refresh()
+        remove_sheet_file(s.tmp)
+        s.decoder_missing=not ok or (res and (res.status==-1 or res.error_string=='init'))
+        s.failed=true;wake_preview()
     end)
 end
 
@@ -232,11 +363,12 @@ function X.preview_buffer_changed(v)
     X.buffering=v==true;dirty=true
     if v then
         if perf then perf.buffer_events=(perf.buffer_events or 0)+1 end
+        if X.timeline_sheet then stop_hover_worker(X.timeline_sheet) end
         if X.timeline_sheet and X.timeline_sheet.id then
             X.timeline_sheet_stop()
             X.preview_interruptions=(X.preview_interruptions or 0)+1
         end
-        if X.media_loaded and not (X.timeline_sheet and X.timeline_sheet.done) then X.preview_wait={} end
+        if X.media_loaded and not (X.timeline_sheet and (X.timeline_sheet.done or X.timeline_sheet.network)) then X.preview_wait={} end
         if X.wake then X.wake('background') end
     elseif X.preview_wait and (X.preview_interruptions or 0)<2 then
         local wait=X.preview_wait
@@ -246,21 +378,111 @@ function X.preview_buffer_changed(v)
     end
 end
 
-function X.timeline_sheet_frame(abs_p,time)
-    local s=X.timeline_sheet
-    if not s or s.media~=abs_p or s.failed then return nil end
-    -- The endpoint belongs to the final real interval, not a new empty bucket.
-    local t=clamp(tonumber(time) or 0,0,math.max(0,s.duration-.000001))
-    local idx=math.floor(t/s.interval)
+local function preview_index(s,time)
+    -- The endpoint belongs to the final real interval.
+    return math.floor(clamp(tonumber(time) or 0,0,math.max(0,s.duration-.000001))/s.interval)
+end
+
+local function sheet_slice(s,idx)
+    if s.network or s.failed then return end
     if s.done then
-        if idx>=s.count then return nil end
-        return s.path,idx*s.bytes,s.w,s.h,s.stride
+        if idx<s.count then return s.path,idx*s.bytes end
+        return
     end
     local fi=utils.file_info(s.tmp)
-    if not fi or fi.size<s.bytes then return nil end
-    local avail=math.floor(fi.size/s.bytes)
-    if idx>=avail then return nil end
-    return s.tmp,idx*s.bytes,s.w,s.h,s.stride
+    if fi and fi.size>=(idx+1)*s.bytes then return s.tmp,idx*s.bytes end
+end
+
+function X.timeline_sheet_frame(abs_p,time)
+    local s=X.timeline_sheet
+    if not s or s.media~=abs_p then return end
+    local idx=preview_index(s,time)
+    local file,offset=sheet_slice(s,idx)
+    if not file then file,offset=s.hover_files[idx],0 end
+    if file then return file,offset,s.w,s.h,s.stride end
+end
+
+local function start_hover_frame(s,idx)
+    if X.timeline_sheet~=s or s.hover_index~=idx or s.hover_worker
+        or X.buffering or X.preview_wait or s.decoder_missing then return end
+    if sheet_slice(s,idx) then wake_preview();return end
+    -- Input-side seeking jumps to the requested interval instead of waiting
+    -- for the background scan to work its way through a long video.
+    s.hover_serial=(s.hover_serial or 0)+1
+    local worker={path=s.path..'.hover-'..s.hover_serial}
+    local target=string.format('%.6f',idx*s.interval)
+    local args={s.binary,'-nostdin','-hide_banner','-loglevel','error','-y','-ss',target}
+    if s.network then
+        for _,arg in ipairs({'-protocol_whitelist','http,https,tcp,tls,crypto,httpproxy','-rw_timeout','3000000',
+            '-probesize','1048576','-analyzeduration','1500000'}) do args[#args+1]=arg end
+        if s.input:match('^https://') then args[#args+1]='-tls_verify';args[#args+1]='1' end
+        if s.user_agent and s.user_agent~='' then
+            args[#args+1]='-user_agent';args[#args+1]=s.user_agent
+        end
+    end
+    for _,arg in ipairs({'-threads','1','-filter_threads','1','-i',s.input,'-map','0:V:0','-an','-sn',
+        '-vf',s.filter,'-frames:v','1','-pix_fmt','bgra','-threads','1','-f','rawvideo','pipe:1'}) do args[#args+1]=arg end
+    s.hover_worker=worker
+    worker.id=mp.command_native_async({name='subprocess',args=args,playback_only=false,
+        capture_stdout=true,capture_stderr=true,capture_size=s.bytes+4096},function(ok,result)
+        if s.hover_worker~=worker then return end
+        s.hover_worker=nil
+        if worker.deadline then worker.deadline:kill() end
+        local frame=ok and result and result.status==0 and result.stdout
+        local saved=false
+        if type(frame)=='string' and #frame==s.bytes then
+            local file=io.open(worker.path,'wb')
+            if file then
+                local written=file:write(frame)
+                saved=file:close() and written
+            end
+        end
+        if saved then
+            s.hover_files[idx]=worker.path
+            local order=s.hover_order
+            order[#order+1]=idx
+            if #order>12 then
+                local expired=table.remove(order,1)
+                remove_sheet_file(s.hover_files[expired])
+                s.hover_files[expired]=nil
+            end
+        else
+            remove_sheet_file(worker.path)
+            if s.network then
+                s.failed_index=idx
+                s.retry_after=mp.get_time()+3
+            else s.hover_failed[idx]=true end
+        end
+        wake_preview()
+    end)
+    worker.deadline=mp.add_timeout(4,function()
+        if s.hover_worker~=worker then return end
+        stop_hover_worker(s)
+        if s.network then
+            s.failed_index=idx
+            s.retry_after=mp.get_time()+3
+        else s.hover_failed[idx]=true end
+        wake_preview()
+    end)
+end
+
+function X.timeline_hover_request(abs_p,time)
+    local s=X.timeline_sheet
+    if not s or s.media~=abs_p or s.decoder_missing or X.buffering or X.preview_wait then return false end
+    local idx=preview_index(s,time)
+    if s.hover_index~=idx then
+        if s.network then stop_hover_worker(s) else X.timeline_hover_clear() end
+        s.hover_index=idx
+    end
+    if s.network and (s.failed_index==idx or mp.get_time()<(s.retry_after or 0)) then return false end
+    if s.hover_failed[idx] then return not s.done and not s.failed end
+    if not s.hover_worker and not s.hover_timer then
+        s.hover_timer=mp.add_timeout(s.network and .20 or .10,function()
+            s.hover_timer=nil
+            start_hover_frame(s,idx)
+        end)
+    end
+    return true
 end
 
 function X.thumb(item,x,y,w,h,shape)

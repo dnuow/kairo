@@ -63,7 +63,7 @@ function X.menu_pause_transition(from,to)
     end
 end
 
-set_mode=function(m,restoring)
+set_mode=function(m,restoring,forward)
     if X.quitting then return end
     if (m~='setting-search' or X.inline_setting) and X.settings_search_finish then X.settings_search_finish() end
     if m=='panel' and not idle() and X.audio_only and (prefs.music_mode=='yes' or X.music_session) then m='music' end
@@ -88,7 +88,7 @@ set_mode=function(m,restoring)
         mp.set_property_bool('window-dragging',X.window_drag_original);X.window_drag_original=nil
     end
     X.menu_pause_transition(mode,m)
-    X.ui_transition(m,restoring)
+    X.ui_transition(m,restoring,forward)
     if mode=='settings' then X.remember_settings_tab();X.settings_store();X.last_settings_focus=settings_focus end
     X.scroll_drag=nil;X.control_drag=nil;X.list_geometry=nil
     if m~='panel' and m~='music' then X.control_geometry=nil;X.seek_geometry=nil end
@@ -110,19 +110,24 @@ set_mode=function(m,restoring)
     if m~='panel' then panel_pinned=false;X.drag=nil end
     if X.settings_history_keys then X.settings_history_keys() end
     X.apply_video_margins(m)
+    if m~='panel' and X.timeline_hover_leave then X.timeline_hover_leave() end
     if m=='music' then X.music_session=true;X.visualizer_apply() end
     mp.set_property('cursor-autohide',(m=='clean') and '1500' or 'no')
     if X.exit_scene and X.wake then X.wake() end
 end
-local collection_modes={playlist=true,['saved-playlists']=true,bookmarks=true}
+local collection_modes={playlist=true,['saved-playlists']=true,bookmarks=true,['online-media']=true,
+    soulseek=true,['soulseek-folder']=true,['soulseek-downloads']=true,['soulseek-transfer']=true,['soulseek-cancel-download']=true,['soulseek-share']=true,['soulseek-connection']=true}
 function X.collection_tab(step)
     if not collection_modes[mode] then return false end
     if X.editing or X.dialog or X.inline_setting then return true end
     local actions={}
     for _,target in ipairs(hits) do
         local id=target.id
-        if id:match('^soft%d+$') or id:match('^pl%-') or id:match('^saved%-action%d+$')
-            or id:match('^bm%-') or id=='bmren'..sel or id=='bmdel'..sel then
+        local online_action=mode=='online-media' and id:match('^online%-')
+            and (not id:match('^online%-item%-') or id=='online-item-q-'..sel or id=='online-item-remove-'..sel)
+        if online_action or id:match('^soft%d+$') or id:match('^pl%-') or id:match('^saved%-action%d+$')
+            or id:match('^bm%-') or id:match('^soulseek%-action%-') or id==('soulseek-row-action'..sel)
+            or id=='bmren'..sel or id=='bmdel'..sel then
             actions[#actions+1]=target
         end
     end
@@ -165,23 +170,21 @@ activate=function()
     elseif mode=='setting-info' or mode=='font-preview' then back()
     elseif mode=='palette-color' then X.palette_commit()
     elseif mode=='library' and X.browser.focus=='nav' then X.nav_to(X.browser.nav)
+    elseif mode=='library' and X.library_find_soulseek() then return
     elseif mode=='online-input' then X.url_focus()
     elseif mode=='guide-detail' then X.guide_turn(1)
     elseif (mode=='history' and X.history_remove_mode) or (mode=='playlist' and X.playlist_remove_mode) then
         for _,target in ipairs(hits) do
             if target.id=='del'..sel then target.fn();break end
         end
-    elseif list_names[mode] then local r=get_list()[sel];if r then r.fn() end
+    elseif mode=='soulseek' and #get_list()==0 and X.soulseek.configured then X.soulseek_search_prompt()
+    elseif list_names[mode] then local r=get_list()[sel];if r and r.fn then r.fn() end
     elseif mode=='confirm' then if sel==2 then clear_history() else back() end
     elseif mode=='update-confirm' then if sel==3 then X.update_install() elseif sel==2 and X.open_release_page then X.open_release_page() else back() end
     else X.transport_command('cycle pause') end
 end
 function move(dir)
     input_mode='keyboard';hover_id=nil
-    if X.collection_focus then
-        if dir=='left' or dir=='right' then X.collection_tab(dir=='left' and -1 or 1);return end
-        X.collection_focus=nil
-    end
     if X.dropdown then
         local d=X.dropdown;local items=d.items or {};local vis=d.vis or math.min(#items,8)
         if #items>0 and (dir=='up' or dir=='down') then
@@ -202,6 +205,10 @@ function move(dir)
             X.library_popup=nil;X.dropdown=nil;X.history_remove_mode=nil;X.playlist_remove_mode=nil;X.music_cover_zoom=nil;X.inline_search_open=nil;dirty=true
         end
         return
+    end
+    if X.collection_focus then
+        if dir=='left' or dir=='right' then X.collection_tab(dir=='left' and -1 or 1);return end
+        X.collection_focus=nil
     end
     if mode~='clean' and mode~='panel' then X.sound() end
     last_input=mp.get_time();dirty=true

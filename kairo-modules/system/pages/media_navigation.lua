@@ -250,7 +250,10 @@ end
 
 local online_file=path('~~/kairo-online.json')
 X.online=read(online_file);if type(X.online.history)~='table' then X.online.history={} end
-local formats={{'Automatic',nil},{'Best quality','bestvideo+bestaudio/bestaudio/best'},{'Up to 1080p','bestvideo[height<=1080]+bestaudio/best[height<=1080]/bestaudio/best'},{'Up to 720p','bestvideo[height<=720]+bestaudio/best[height<=720]/bestaudio/best'},{'Audio only','bestaudio/best'}}
+local formats={{'Automatic',nil},{'Best quality','bestvideo+bestaudio/best/bestaudio'},
+    {'Up to 1080p','bestvideo[height<=?1080]+bestaudio/best[height<=?1080]/bestaudio/best'},
+    {'Up to 720p','bestvideo[height<=?720]+bestaudio/best[height<=?720]/bestaudio/best'},
+    {'Audio only','bestaudio/best'}}
 local function format_choice() for _,v in ipairs(formats) do if v[1]==X.online.format then return v end end;return formats[1] end
 X.online.metadata=type(X.online.metadata)=='table' and X.online.metadata or {}
 local function online_save() if not write(online_file,{history=X.online.history,format=X.online.format,metadata=X.online.metadata}) then toast(label('履歴を保存できません','Online preferences could not be saved'));return false end;return true end
@@ -540,20 +543,46 @@ local function ensure_flat_playlist()
 end
 ensure_flat_playlist()
 function X.online_open() set_mode('online-media');if not X.online.status then X.online_check() end end
+local function twitch_url(p)
+    local host=p:match('^https?://([^/:?#]+)')
+    host=host and host:lower()
+    return host and (host=='twitch.tv' or host:sub(-10)=='.twitch.tv')
+end
+
+local function twitch_format(choice)
+    if choice[1]=='Audio only' then return choice[2] end
+    local height=choice[1]:match('^Up to (%d+)p$')
+    local cap=height and ('[height<=?'..height..']') or ''
+    -- Twitch usually publishes muxed HLS renditions alongside audio_only.
+    -- Prefer the requested video rendition, even if an audio-only one exists.
+    return 'best'..cap..'/bestvideo'..cap..'+bestaudio/bestvideo'..cap
+end
+
+local function load_online(p,append,format,audio_only)
+    local flag=append and 'append' or 'replace'
+    if not format then return mp.commandv('loadfile',p,flag) end
+    local version=gp('mpv-version','')
+    local major,minor=version:match('(%d+)%.(%d+)')
+    local options='ytdl-format='..format..(audio_only and ',vid=no' or '')
+    if major=='0' and tonumber(minor)<38 then
+        return mp.commandv('loadfile',p,flag,options)
+    end
+    return mp.commandv('loadfile',p,flag,'-1',options)
+end
+
 function X.online_load(p,append)
     if not is_url(p) or #p>4096 or p:find('[%c]') then toast(label('HTTP または HTTPS の URL を入力','Enter a valid HTTP or HTTPS URL'));return false end
     ensure_flat_playlist()
-    if X.online_original_format==nil then X.online_original_format=gp('ytdl-format','') end
-    local f=format_choice();if f[2] then mp.set_property('ytdl-format',f[2]) elseif X.online_original_format~=nil then mp.set_property('ytdl-format',X.online_original_format) end
+    local choice=format_choice()
+    local format=twitch_url(p) and twitch_format(choice) or choice[2]
     if not append then X.return_library=false;update_current();save_history();pending=nil;X.online_pending=p end
-    local ok=mp.commandv('loadfile',p,append and 'append' or 'replace')
+    local ok=load_online(p,append,format,choice[1]=='Audio only')
     if not ok then X.online_pending=nil;toast(label('URL を開けません','Could not open URL'));return false end
     online_record(p)
     X.online_display(p,nil,true)
     if append then toast(label('再生一覧に追加しました','Added to queue')) end;return true
 end
 function X.online_prompt(append)
-    if X.online_original_format==nil then X.online_original_format=gp('ytdl-format','') end
     X.url_entry={append=append,text='',row={}}
     set_mode('online-input')
     X.url_focus()

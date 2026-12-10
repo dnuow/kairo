@@ -58,6 +58,7 @@ function X.online_rows()
 end
 function X.online_deck_focus()
     if X.editing or X.dialog then return end
+    X.collection_focus='online-url-input'
     X.online_deck_text=X.online_deck_text or ''
     X.inline_begin(online_url_row,X.online_deck_text,function(v)
         local u=tostring(v or ''):match('^%s*(.-)%s*$')
@@ -124,7 +125,7 @@ function X.draw_online_deck()
     local active=X.inline_setting and X.inline_setting.row==online_url_row
     local val=active and (X.inline_setting.text or '') or (X.online_deck_text or '')
     local has_val=val~=''
-    local ihot=hover_id=='online-url-input'
+    local ihot=focused('online-url-input',false)
     local border=(active or has_val) and mix(C.edge,C.jade,.45) or (ihot and mix(C.line,C.edge,.45) or C.line)
     rect(ix-1,iy-1,iw+2,ih+2,C.black,'44')
     grad(ix,iy,iw,ih,mix(C.deep,C.black,.28),mix(C.panel,C.deep,.74))
@@ -138,31 +139,31 @@ function X.draw_online_deck()
     end)
     if cw>0 then
         local bx,by_c,bw,bh=ix+iw-cw-3,iy+4,cw,ih-8
-        local chot=hover_id=='online-url-clear'
+        local chot=focused('online-url-clear',false)
         local cfg=X.key_face(bx,by_c,bw,bh,chot and .85 or .14)
         txt(bx+bw/2,by_c+bh/2,'×',11,cfg,5,EN,nil,false,true)
         hit('online-url-clear',bx,by_c,bw,bh,function() X.settings_search_finish();X.online_deck_text='';dirty=true end)
     end
     local by=py+66;local bh=26
-    local ph1=hover_id=='online-play-btn';local fg1=X.key_face(px+12,by,play_w,bh,ph1 and .92 or .34)
+    local ph1=focused('online-play-btn',false);local fg1=X.key_face(px+12,by,play_w,bh,ph1 and .92 or .34)
     rect(px+12,by+bh-1,play_w,1,C.jade)
     txt(px+12+play_w/2,by+bh/2,'▶  '..X.language_text('再生','Play URL'),10,fg1,5,EN,nil,false,true)
     hit('online-play-btn',px+12,by,play_w,bh,function() online_deck_submit(false) end)
     local qx=px+12+play_w+8
-    local ph2=hover_id=='online-queue-btn';local fg2=X.key_face(qx,by,queue_w,bh,ph2 and .88 or .16)
+    local ph2=focused('online-queue-btn',false);local fg2=X.key_face(qx,by,queue_w,bh,ph2 and .88 or .16)
     txt(qx+queue_w/2,by+bh/2,'+  '..X.language_text('追加','Queue'),10,fg2,5,EN,nil,false,true)
     hit('online-queue-btn',qx,by,queue_w,bh,function() online_deck_submit(true) end)
     local qual_x=qx+queue_w+12
-    local ph3=hover_id=='online-qual-btn';local fg3=X.key_face(qual_x,by,qual_w,bh,ph3 and .86 or .14)
+    local ph3=focused('online-qual-btn',false);local fg3=X.key_face(qual_x,by,qual_w,bh,ph3 and .86 or .14)
     txt(qual_x+qual_w/2,by+bh/2,qual_lbl..'  ▾',10,fg3,5,EN,{qual_x+4,by,qual_x+qual_w-4,by+bh},false,true)
     hit('online-qual-btn',qual_x,by,qual_w,bh,function() if X.online_cycle_format then X.online_cycle_format() else set_mode('online-format') end end)
     if wrap then by=by+32 end
     local gx=px+pw-12-guide_w
-    local ph5=hover_id=='online-guide-btn';local fg5=X.key_face(gx,by,guide_w,bh,ph5 and .86 or .12)
+    local ph5=focused('online-guide-btn',false);local fg5=X.key_face(gx,by,guide_w,bh,ph5 and .86 or .12)
     txt(gx+guide_w/2,by+bh/2,X.language_text('ガイド','Guide'),10,fg5,5,EN,nil,false,true)
     hit('online-guide-btn',gx,by,guide_w,bh,function() X.guide_open('online') end)
     local ux=gx-upd_w-6
-    local ph4=hover_id=='online-upd-btn';local fg4=X.key_face(ux,by,upd_w,bh,ph4 and .86 or .12)
+    local ph4=focused('online-upd-btn',false);local fg4=X.key_face(ux,by,upd_w,bh,ph4 and .86 or .12)
     txt(ux+upd_w/2,by+bh/2,X.language_text('yt-dlp 更新','Update yt-dlp'),10,fg4,5,EN,nil,false,true)
     hit('online-upd-btn',ux,by,upd_w,bh,function() X.online_update() end)
     local items=X.online_rows()
@@ -172,7 +173,7 @@ function X.draw_online_deck()
     if #items>0 then
         local clear_label=X.language_text('全消去','Clear all')
         local clw=math.max(56,math.ceil(X.text_width(clear_label,9,EN))+18);local clx=x+w-12-clw-34;local cly=ly+3
-        local chot=hover_id=='online-clear-hist'
+        local chot=focused('online-clear-hist',false)
         local cfg=X.key_face(clx,cly,clw,19,chot and .85 or .16)
         txt(clx+clw/2,cly+9,clear_label,9,cfg,5,EN,nil,false,true)
         hit('online-clear-hist',clx,cly,clw,19,function() set_mode('online-clear') end)
@@ -184,7 +185,7 @@ function X.draw_online_deck()
         rect(x+20,ey,w-40,22,mix(C.deep,C.amber,.14))
         rect(x+20,ey,2,22,C.amber)
         txt(x+28,ey+11,X.online.last_error,9,C.amber,4,EN,{x+26,ey,x+w-50,ey+22},false,true)
-        local dhot=hover_id=='online-err-dismiss'
+        local dhot=focused('online-err-dismiss',false)
         txt(x+w-30,ey+11,'×',11,dhot and C.pearl or C.amber,5,EN)
         hit('online-err-dismiss',x+w-42,ey,22,22,function() X.online.last_error=nil;dirty=true end)
         body_y=body_y+30;body_h=math.max(30,body_h-30)
@@ -236,7 +237,7 @@ function X.draw_online_deck()
             hit('online-item-'..idx,x+18,ry,queue_x-6-(x+18),ch,it.fn,idx)
             local function action(id,bx,bw,text,fn)
                 local by=ry+math.floor((ch-24)/2)
-                local ink=X.key_face(bx,by,bw,24,hover_id==id and .9 or .18)
+                local ink=X.key_face(bx,by,bw,24,focused(id,false) and .9 or .18)
                 X.label(bx+bw/2,by+12,text,10,ink,5,EN,{bx+3,by,bx+bw-3,by+24},false,true)
                 hit(id,bx,by,bw,24,fn,idx)
             end
@@ -248,7 +249,8 @@ function X.draw_online_deck()
     X.role_soft(x+10,y+h-44,w-20,{
         {'戻る','Back',back,false,'nav'},
         {'プレイリスト','Playlists',function() set_mode('saved-playlists') end,false,'nav'},
-        {'お気に入り','Favorites',X.favorites_open,false,'nav'}
+        {'お気に入り','Favorites',X.favorites_open,false,'nav'},
+        {'Soulseek','Soulseek',X.soulseek_open,false,'nav'}
     })
 end
 

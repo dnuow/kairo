@@ -38,7 +38,7 @@ mp.register_event('end-file',function(e) X.cancel_menu_pause();X.loading_media=n
 mp.register_event('shutdown',function()
     if mode=='settings' then X.remember_settings_tab() end
     if X.integration_shutdown then X.integration_shutdown() end;X.begin_shutdown();X.sound_stop();if X.scan_manifest then os.remove(X.scan_manifest) end
-    X.abort_thumbnail();if X.timeline_sheet_stop then X.timeline_sheet_stop() end;write(path('~~/kairo-cache-index.json'),X.cache_index);X.flush_playback_tags();update_current();if X.progress_dirty then X.save_progress() end;save_history();save_prefs()
+    X.abort_thumbnail();if X.timeline_sheet_shutdown then X.timeline_sheet_shutdown() end;write(path('~~/kairo-cache-index.json'),X.cache_index);X.flush_playback_tags();update_current();if X.progress_dirty then X.save_progress() end;save_history();save_prefs()
     if X.relaunch_when_saved then X.relaunch_when_saved() end
 end)
 mp.observe_property('time-pos','number',function(_,v) if v then X.play_pos=v;if current then current.pos=v end;X.timeline_changed() end end)

@@ -175,7 +175,14 @@ function X.settings_search_focus(inline)
         local rows=X.setting_search_rows()
         if rows[sel] then rows[sel].fn() end
     end)
-    bind('TAB','tab',function() X.settings_search_finish();if inline and mode~='online-input' and mode~='online-media' then inline.commit(inline.text) end end)
+    bind('TAB','tab',function()
+        X.settings_search_finish()
+        if mode=='soulseek' or mode=='online-media' then X.collection_tab(1)
+        elseif inline and mode~='online-input' then inline.commit(inline.text) end
+    end)
+    if mode=='soulseek' or mode=='online-media' then
+        bind('Shift+TAB','tab-back',function() X.settings_search_finish();X.collection_tab(-1) end)
+    end
     for c in ('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'):gmatch('.') do
         local char=c;bind(char,'literal-'..char,function() replace(char) end)
     end
@@ -186,8 +193,8 @@ function X.settings_search_focus(inline)
     local blocked={'Ctrl+i','Ctrl+k','Ctrl+f','Ctrl+,','Ctrl+l','Ctrl+m','Ctrl+e','Ctrl+o','Ctrl+w','Ctrl+h','Ctrl+p','Ctrl+j','Ctrl+u','Ctrl+b','Ctrl+d','Ctrl+Shift+r','Ctrl+Shift+p','Ctrl+Shift+l','Ctrl+Shift+f','Ctrl+Shift+b','Ctrl+Alt+b','F1','F2','F3','F4','F9','F11','F12','Shift+F12','Alt+LEFT'}
     for i,k in ipairs(blocked) do bind(k,'block-'..i,function() end) end
     bind('DOWN','down',function()
-        if not inline or mode=='global-search' or mode=='online-media' then
-            X.settings_search_finish();sel=1;offset=0;input_mode='keyboard';hover_id=nil;dirty=true
+        if not inline or mode=='global-search' or mode=='online-media' or mode=='soulseek' then
+            X.settings_search_finish();sel=1;offset=0;X.collection_focus=nil;input_mode='keyboard';hover_id=nil;dirty=true
         end
     end)
     bind('UP','up',function() if not inline then X.settings_search_finish();sel=1;dirty=true end end)

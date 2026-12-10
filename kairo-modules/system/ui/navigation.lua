@@ -3,11 +3,11 @@ X.ui_stack={}
 function X.ui_capture()
     return {mode=mode,pinned=mode=='panel' and panel_pinned,sel=sel,offset=offset,category=category,row=settings_row,focus=settings_focus,cat_offset=X.category_offset,query=X.query,settings_query=X.settings_query,global_query=mode=='global-search' and X.global_query,detail=X.setting_detail,input=input_mode,nav_offset=X.nav_offset,browser=mode=='library' and X.snapshot() or nil}
 end
-function X.ui_transition(target,restoring)
+function X.ui_transition(target,restoring,forward)
     if restoring or mode==target then return end
     if target=='clean' or target=='home' or target=='panel' then X.ui_stack={};return end
     local top=X.ui_stack[#X.ui_stack]
-    if top and top.mode==target then table.remove(X.ui_stack);return end
+    if top and top.mode==target and not forward then table.remove(X.ui_stack);return end
     if mode=='clean' and idle() then return end
     if X.close_target and target==X.close_target then X.ui_stack={};return end
     X.ui_stack[#X.ui_stack+1]=X.ui_capture()
@@ -33,6 +33,7 @@ function X.mouse_back()
     if X.dropdown then X.dropdown=nil;dirty=true;return end
     if mode=='text-entry' then X.text_entry_cancel();return end
     if mode=='online-input' then X.url_cancel();return end
+    if mode=='soulseek' and X.soulseek_cancel_search_edit() then return end
     if X.inline_setting then X.settings_search_finish();return end
     if X.settings_search_edit then X.settings_search_finish() end
     if perf_report then perf_report=nil;dirty=true;return end

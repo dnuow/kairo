@@ -12,19 +12,20 @@ function X.seek_at(x,final)
 end
 function X.timeline_thumb(time,x,y)
     if prefs.timeline_preview~='yes' or prefs.thumbnails~='yes' then return end
-    local p=gp('path');if not p or p:match('^%a[%w+.-]*://') or not mp.get_property_native('video-params') then return end
-    local abs_p=absolute(p)
+    local abs_p=X.timeline_media_key(gp('path'))
+    if not abs_p or not mp.get_property_native('video-params') or X.audio_only then return end
     if X.timeline_sheet_start and (not X.timeline_sheet or X.timeline_sheet.media~=abs_p) then X.timeline_sheet_start() end
+    if not X.timeline_sheet and abs_p:match('^https?://') then return end
     local sf,soff,sw0,sh0,sstr
     if X.timeline_sheet_frame then sf,soff,sw0,sh0,sstr=X.timeline_sheet_frame(abs_p,time) end
     if sf then
+        X.timeline_hover_leave()
         X.thumbs[#X.thumbs+1]={item={path=abs_p,preview_time=time},path=sf,offset=soff,nw=sw0,nh=sh0,stride=sstr,direct=true,x=x,y=y+shift,w=144,h=81}
         rect(x-2,y-2,148,85,C.edge)
         return
     end
-    local s=X.timeline_sheet
     rect(x-2,y-2,148,85,C.edge)
-    local pending=s and s.media==abs_p and not s.done and not s.failed
+    local pending=X.timeline_hover_request(abs_p,time)
     txt(x+72,y+40,pending and 'LOADING' or 'NO PREVIEW',9,C.mute,5,EN)
 end
 
@@ -166,7 +167,7 @@ draw_panel=function()
         X.playback_surface(px-3,y-44,150,40,C.chrome,C.deep,math.max(70,opacity))
         X.timer_text(px+72,y-31,string.format('%s.%03d',clock(time),math.floor((time%1)*1000)),11,C.pearl,5)
         if chapter~='' then txt(px+72,y-15,chapter,10,C.mute,5,EN,{px,y-24,px+144,y-4}) end
-    end
+    else X.timeline_hover_leave() end
 
     -- One compact row: stacked volume/speed sliders, transport, contextual actions.
     local bottom_y=y+math.max(44,math.floor(h*.49));local bh=math.min(32,h-8-(bottom_y-y))

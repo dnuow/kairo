@@ -45,17 +45,17 @@ function X.dialog_script(title,filter,save)
     },'\n')
 end
 local is_windows=package.config:sub(1,1)=='\\'
-local function linux_dialog(title,save,folder,callback)
+local function linux_dialog(title,save,folder,callback,initial)
     local t=X.ui_text(title)
     local cmd
     if folder then
-        cmd='if command -v zenity >/dev/null 2>&1; then zenity --file-selection --directory --title="$1"; elif command -v kdialog >/dev/null 2>&1; then kdialog --getexistingdirectory "$HOME" --title "$1"; else exit 127; fi'
+        cmd='if command -v zenity >/dev/null 2>&1; then zenity --file-selection --directory --title="$1" --filename="${2%/}/"; elif command -v kdialog >/dev/null 2>&1; then kdialog --getexistingdirectory "$2" --title "$1"; else exit 127; fi'
     elseif save then
         cmd='if command -v zenity >/dev/null 2>&1; then zenity --file-selection --save --confirm-overwrite --title="$1"; elif command -v kdialog >/dev/null 2>&1; then kdialog --getsavefilename "$HOME" --title "$1"; else exit 127; fi'
     else
         cmd='if command -v zenity >/dev/null 2>&1; then zenity --file-selection --title="$1"; elif command -v kdialog >/dev/null 2>&1; then kdialog --getopenfilename "$HOME" --title "$1"; else exit 127; fi'
     end
-    return mp.command_native_async({name='subprocess',args={'sh','-c',cmd,'_',t},playback_only=false,capture_stdout=true,capture_stderr=true},function(ok,res)
+    return mp.command_native_async({name='subprocess',args={'sh','-c',cmd,'_',t,initial or os.getenv('HOME') or '/'},playback_only=false,capture_stdout=true,capture_stderr=true},function(ok,res)
         X.dialog=false
         local file=ok and res and res.status==0 and tostring(res.stdout or ''):gsub('[\r\n]+$','') or ''
         if not ok or (res and res.status==127) then
@@ -78,10 +78,10 @@ function X.file_dialog(title,filter,save,callback)
         dirty=true
     end)
 end
-function X.folder_dialog(title,callback)
+function X.folder_dialog(title,callback,initial)
     if X.dialog then toast('Another dialog is already open');return end
     X.dialog=true
-    if not is_windows then return linux_dialog(title,false,true,callback) end
+    if not is_windows then return linux_dialog(title,false,true,callback,initial) end
     local script=table.concat({
         "$ErrorActionPreference='Stop'",
         "Add-Type -AssemblyName System.Windows.Forms",
@@ -95,6 +95,7 @@ function X.folder_dialog(title,callback)
         "$owner.StartPosition='CenterScreen'",
         "$d=New-Object System.Windows.Forms.FolderBrowserDialog",
         "$d.Description="..X.psquote(X.ui_text(title)),
+        initial and "$d.SelectedPath="..X.psquote(initial:gsub('/','\\')) or '',
         "$d.ShowNewFolderButton=$true",
         "try {",
         "    $owner.Show()",

@@ -16,7 +16,7 @@ Obsidian playback controls over *Tsukihi Phoenix, Part 4*.
 | **Video profiles** | **10-band equalizer** |
 | ![KAIRO video profiles](docs/screenshots/profiles.png) | ![KAIRO 10-band equalizer](docs/screenshots/equalizer.png) |
 | **Settings** | **Online Media** |
-| ![KAIRO settings](docs/screenshots/settings.png) | ![KAIRO Online Media](docs/screenshots/online-media.png) |
+| ![KAIRO settings](docs/screenshots/settings.png) | ![Recent Streams and the Soulseek entry in KAIRO Online Media](docs/screenshots/online-media.png) |
 | **Music System** | **File browser** |
 | ![advantage Lucy’s メトロ in the bilingual Teal Music System, with lyrics, queue, and waveform](docs/screenshots/music.png) | ![KAIRO file browser](docs/screenshots/file-browser.png) |
 | **Global Search** | **Album tracks** |
@@ -100,7 +100,28 @@ Music uses the same album-cover image KAIRO displays; videos use a video thumbna
 
 ### Timeline previews
 
-KAIRO uses FFmpeg to prepare video frames in the background. The preview interval sets their spacing. Hover over the timeline to see a prepared frame. KAIRO removes the sheet when playback ends and cancels pending work when previews are switched off. Full includes FFmpeg. For Lite and UI Only, configure FFmpeg in the runtime file or add it to PATH.
+KAIRO uses FFmpeg to prepare video frames in the background. The preview interval sets their spacing. Hover over the timeline to see a preview. If the background pass has not reached that point yet, KAIRO seeks directly to it. Supported seekable web videos generate previews only when you hover. Temporary frames are removed when playback ends. Full includes FFmpeg. For Lite and UI Only, configure FFmpeg in the runtime file or add it to PATH.
+
+### Soulseek
+
+Open **Matrix → Online Media → Soulseek** and choose **Sign in**. Use your Soulseek credentials or choose a username and password if you are new. KAIRO downloads and verifies slskd on first use and reconnects when you reopen Soulseek. Windows protects your sign-in with your Windows account. Linux uses the desktop keyring when available and offers private, user-only storage otherwise. Linux setup uses Python 3.9+, curl, Zenity or KDialog, and the distribution’s ICU runtime.
+
+When a Library music search has no matches, choose **Find on Soulseek** to reuse the query. **Back** returns to the same Library search.
+
+Use **Search** to look up an artist or album and filter by format or free upload slot. Open a result to browse the peer’s folder and download individual tracks or the whole folder’s audio. Open a batch in **Downloads** for per-track progress and choose **Add ready tracks** to index completed files in place, even while others are still transferring. Transfers can continue after the player closes. Use **Pause batch** or **Resume batch** from the album footer, **Actions** for an individual track, and **Manage transfers** for batch cancellation, retry, and opening the album folder. Resuming requeues the track with its peer and reuses the partial file when slskd is set to resume partial downloads.
+
+For a connection set up by KAIRO, use **Connection → Change folder…** to choose where future downloads go once current downloads finish. New album folders go directly inside that location. Use **Choose share…** to offer a folder and its subfolders to Soulseek peers. **Rescan** picks up changes, and **Stop sharing** removes the KAIRO-managed share while keeping its files on disk.
+
+To use an existing [slskd 0.26.2 or newer](https://github.com/slskd/slskd/releases), [create an API key](https://github.com/slskd/slskd/blob/master/docs/config.md#api-keys) with permission to search and queue downloads. In your KAIRO mpv configuration directory, create `kairo-soulseek.json` with the local slskd HTTP port and its completed-download directory. Use forward slashes in Windows paths.
+
+```json
+{
+  "port": 5030,
+  "download_dir": "D:/Soulseek/downloads"
+}
+```
+
+Create `kairo-soulseek-key.txt` beside it as plain UTF-8 text containing a single line, `X-API-Key: YOUR_KEY`. Reopen the Soulseek page to load the configuration. The integration connects only to local slskd. Keep the key file private.
 
 ### Library and music
 

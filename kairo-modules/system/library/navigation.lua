@@ -136,14 +136,33 @@ function X.play(p,force_reload)
 end
 function X.remove_root(root)
     if X.scan_busy then toast('Wait for indexing to finish');return end
-    local roots={}
-    for _,r in ipairs(X.library.roots) do if X.key(r)~=X.key(root) then roots[#roots+1]=r end end
-    X.library.roots=roots
-    local files={}
-    for _,p in ipairs(X.library.files) do
-        for _,r in ipairs(roots) do if X.inside(p,r) then files[#files+1]=p;break end end
+    local library=X.library
+    local roots,found={},false
+    local key=X.key(root)
+    for _,r in ipairs(library.roots) do
+        if X.key(r)==key then found=true else roots[#roots+1]=r end
     end
-    X.library.files=files;X.save_library();X.browser_back();X.invalidate()
+    if not found then return end
+    local files={}
+    for _,p in ipairs(library.files) do
+        local keep=not X.inside(p,root)
+        if not keep then
+            for _,r in ipairs(roots) do
+                if X.inside(p,r) then keep=true;break end
+            end
+        end
+        if keep then files[#files+1]=p end
+    end
+    local old_roots,old_files=library.roots,library.files
+    library.roots,library.files=roots,files
+    if not X.save_library() then
+        library.roots,library.files=old_roots,old_files
+        return
+    end
+    X.bump_index()
+    X.browser_back()
+    if X.browser.view=='root' and X.browser.folder and X.key(X.browser.folder)==key then X.browser_back() end
+    X.invalidate()
     toast('Folder removed from library; files were kept')
 end
 function X.natural(s)

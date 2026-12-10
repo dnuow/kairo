@@ -25,7 +25,7 @@ release_ui_defaults={
     panel_height=18, panel_mode='Overlay', panel_opacity=80, auto_panel='yes', auto_hide='yes',
     hide=2500, ui_refresh='Adaptive', idle_saving='yes', ui_clock='yes', clock_seconds='no',
     clock_24h='yes', timer_visible='yes', timer_style='Classic', material='Metallic', motion=140,
-    motion_style='Fluid', density='Compact', color_theme='Olive', gradient_quality='Smooth',
+    motion_style='Fluid', density='Compact', color_theme='Emerald', gradient_quality='Smooth',
     bevel_strength=75, icon_style='Universal', icon_size=40, icon_color='Original', icon_opacity=100,
     appearance_preview='yes', font_ui='Zen Kaku Gothic New', font_media='Zen Kaku Gothic New',
     font_timer='D-DIN', font_technical='IBM Plex Sans', font_weight='Original', ui_scale=100,
@@ -94,7 +94,7 @@ for _,v in ipairs(icon_themes) do if prefs.icon_style==v then valid_icon=true en
 if not valid_icon then prefs.icon_style='Universal' end
 local valid_theme=false
 for _,v in ipairs(theme_names) do if prefs.color_theme==v then valid_theme=true end end
-if not valid_theme then prefs.color_theme='Emerald' end
+if not valid_theme then prefs.color_theme=release_ui_defaults.color_theme end
 prefs.icon_pack=nil;prefs.detailed_icons=nil;prefs.icon_theme=nil
 function save_prefs()
     local ok=write(pp,{ui=prefs,options=stored})

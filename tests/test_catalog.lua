@@ -98,3 +98,35 @@ X.osd_w,X.osd_h=480,270
 X.portrait_layout=false
 assert(X.library_capacity()==4, 'album cover and headings need space above compact tracks')
 print('Library density, movement and album limits passed')
+
+
+-- Configured folders use the same actions from the ellipsis and management page.
+dofile(root..'library/organization.lua')
+local parent, child, other='/music','/music/Keep','/other'
+X.library.roots={parent,child,other}
+X.library.files={'/music/Remove.flac','/music/Keep/Keep.flac','/other/Other.flac','/Loose.flac'}
+X.browser={view='folders',stack={},focus='content'}
+X.query=''
+X.bump_index()
+X.library_rows();drain()
+local folder
+for _,item in ipairs(X.library_rows()) do if item.folder_path==parent then folder=item end end
+assert(folder and folder.folder_card)
+toast=function() end
+X.wake=function() end
+X.context_open(folder,100,130)
+local remove
+for _,item in ipairs(X.library_popup.rows) do
+    if item.title=='Remove root from index' then remove=item end
+end
+assert(remove and X.library_popup.rows[1].title=='Browse folder')
+remove.fn()
+assert(X.browser.view=='remove' and X.browser.folder==parent and #X.library.roots==3)
+X.save_library=function() return false end
+X.remove_root(parent)
+assert(X.browser.view=='remove' and #X.library.roots==3 and #X.library.files==4)
+X.save_library=function() return true end
+X.remove_root(parent)
+assert(X.browser.view=='folders' and #X.library.roots==2 and #X.library.files==3)
+assert(X.library.files[1]=='/music/Keep/Keep.flac' and X.library.files[3]=='/Loose.flac')
+print('Folder options, removal confirmation, overlapping roots and save rollback passed')

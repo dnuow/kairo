@@ -12,35 +12,58 @@ end
 local bytes=256*128*4
 local function fixture(options)
     options=options or {}
-    local f={jobs={},aborts={},files={},removed={},labels={},wakes=0,path='/video/fixture.mp4',
-        duration=options.duration or 40,video=true,runtime=options.runtime or {}}
+    local f={jobs={},aborts={},files={},removed={},locked={},cleanup={},labels={},timers={},wakes=0,path='/video/fixture.mp4',
+        duration=options.duration or 40,video=true,runtime=options.runtime or {},props={},now=10.7}
     f.files[f.path]={size=40000000,mtime=123,is_file=true}
     local env=setmetatable({X={thumbs={}},prefs={timeline_preview='yes',thumbnails='yes',timeline_interval=10},
         C={edge='333333',mute='888888'},shift=0,EN='test',dirty=false,
-        path=function(p) return p:gsub('^~~/','/config/') end,
+        path=function(p) return p:gsub('^~~/',options.windows and "C:/KAIRO's profile/" or '/config/') end,
+        package=setmetatable({config=options.windows and '\\' or '/'},{__index=package}),
         absolute=function(p) return p end,
-        gp=function(key,default) if key=='path' then return f.path end;return default end,
+        gp=function(key,default) if key=='path' then return f.path end;return f.props[key] or default end,
+        gb=function(key,default) if f.props[key]==nil then return default end;return f.props[key] end,
         gn=function(key,default) if key=='duration' then return f.duration end;return default end,
         clamp=function(value,lo,hi) return math.max(lo,math.min(hi,value)) end,
         read=function() return f.runtime end,
         rect=function() end,
         txt=function(_,_,text) f.labels[#f.labels+1]=text end,
-        os={remove=function(p) f.files[p]=nil;f.removed[#f.removed+1]=p;return true end,
+        io={open=function(p,mode)
+            assert(mode=='wb')
+            return {write=function(_,data) f.files[p]={size=#data,is_file=true};return true end,
+                close=function() return true end}
+        end},
+        os={time=function() return 15000 end,
+            remove=function(p)
+                if f.locked[p] then return nil,'busy' end
+                f.files[p]=nil;f.removed[#f.removed+1]=p;return true
+            end,
             rename=function(from,to)
                 if f.rename_fails then return nil,'fixture failure' end
                 f.files[to]=f.files[from];f.files[from]=nil;return f.files[to]~=nil
             end},
-        utils={file_info=function(p) return f.files[p] end,getpid=function() return options.pid or 42 end},
-        mp={get_property_native=function(key) if key=='video-params' and f.video then return {w=320,h=180} end end,
+        utils={file_info=function(p) return f.files[p] end,getpid=function() return options.pid or 42 end,
+        parse_json=function() return f.web_formats end},
+        mp={get_time=function() return f.now end,
+            command_native=function(spec) f.cleanup[#f.cleanup+1]=spec;return {status=0} end,
+            get_property_native=function(key)
+        if key=='video-params' and f.video then return {w=320,h=180} end
+        return f.props[key]
+    end,
+            add_timeout=function(delay,callback)
+                local timer={delay=delay,callback=callback,kill=function(self) self.cancelled=true end}
+                f.timers[#f.timers+1]=timer
+                return timer
+            end,
             command_native_async=function(spec,callback)
                 local id=#f.jobs+1;f.jobs[id]={spec=spec,callback=callback};return id
             end,
             abort_async_command=function(id) f.aborts[#f.aborts+1]=id end},
     },{__index=_G})
     f.env=env
+    env.X.psquote=function(text) return "'"..text:gsub("'","''").."'" end
     env.X.wake=function(reason) f.wakes=f.wakes+1;f.wake_reason=reason end
-    -- Any return to the legacy per-hover extraction path is a test failure.
-    env.X.thumb_path=function() error('hover must not request a separate thumbnail') end
+    -- Timeline previews do not contend with the Library artwork queue.
+    env.X.thumb_path=function() error('hover must not use the Library thumbnail queue') end
     env.X.cached_info=function() error('hover must not use the legacy thumbnail cache') end
     load_module('media/preview',env)
     load_module('pages/playback',env)
@@ -59,6 +82,23 @@ local function fixture(options)
         return env.X.thumbs,f.labels[#f.labels]
     end
     function f.frame(time) return env.X.timeline_sheet_frame(f.path,time) end
+    function f.fire(delay)
+        for _,timer in ipairs(f.timers) do
+            if timer.delay==delay and not timer.cancelled then
+                timer.cancelled=true
+                timer.callback()
+                return true
+            end
+        end
+        return false
+    end
+    function f.target_complete(id,status,size)
+        local job=f.jobs[id]
+        local s=env.X.timeline_sheet
+        local target=s and s.hover_worker and s.hover_worker.id==id and s.hover_worker.path
+        job.callback(true,{status=status or 0,stdout=string.rep('\0',size or bytes)})
+        return target
+    end
     return f
 end
 local function option(args,key)
@@ -104,9 +144,9 @@ do
     check(s.done and not s.failed and s.count==1,'a complete sparse frame remains usable')
     check(select(2,f.frame(0))==0 and f.frame(10)==nil and f.frame(29)==nil,'short completed sheet returns only available intervals')
     local thumbs,label=f.hover(29)
-    check(#thumbs==0 and label=='NO PREVIEW','short completed sheet shows NO PREVIEW')
+    check(#thumbs==0 and label=='LOADING','short completed sheet can seek to an uncovered interval')
     for _=1,10 do f.start();f.hover(29) end
-    check(#f.jobs==1,'a sparse completed sheet never starts a hover worker or retry loop')
+    check(#f.jobs==1,'stationary re-rendering does not bypass the debounce')
 end
 do
     local f=fixture({duration=18});f.start();f.complete(2)
@@ -120,7 +160,7 @@ for _,case in ipairs({{count=0},{count=1,tail=1},{count=5},{count=1,status=1},{c
     check(s.failed and not s.done and s.id==nil,'invalid/failed output marks one failed pass')
     check(f.files[s.tmp]==nil and f.frame(0)==nil,'failed temporary output is deleted and never displayed')
     local thumbs,label=f.hover(30);f.start()
-    check(#thumbs==0 and label=='NO PREVIEW' and #f.jobs==1,'failure does not fall back to hover extraction or auto-respawn')
+    check(#thumbs==0 and label=='LOADING' and #f.jobs==1,'failed background output still allows a debounced targeted seek')
     check(f.wakes==1,'failure refreshes the placeholder')
 end
 do
@@ -204,7 +244,7 @@ for _,state in ipairs({{loading_media=100,media_loaded=true},{media_loaded=false
     check(#f.jobs==0 and f.env.X.timeline_sheet==nil,'either loading or explicitly not-loaded state independently blocks a pass')
 end
 
--- Command arguments retain the single bounded keyframe-only design.
+-- Background command arguments retain the bounded keyframe-only scan.
 do
     local f=fixture({duration=7200,runtime={ffmpeg='C:/Program Files/KAIRO/ffmpeg.exe'}});local s=f.start()
     local args=f.jobs[1].spec.args
@@ -253,5 +293,156 @@ do
     check(#f.jobs==2,'one retry after recovery')
     X.preview_buffer_changed(true);X.preview_buffer_changed(false);f.start()
     check(#f.jobs==2,'repeated pressure does not restart a scan loop')
+end
+
+-- A stable hover at the end bypasses an unfinished scan, without disturbing it.
+do
+    local f=fixture({duration=7200});local s=f.start()
+    f.partial(2)
+    for _,time in ipairs({7000,7010,7100,7199,7200}) do f.hover(time) end
+    check(#f.jobs==1 and f.fire(.10),'the latest hover is debounced')
+    local args=f.jobs[2].spec.args
+    check(option(args,'-ss')=='7170.000000' and option(args,'-frames:v')=='1','late hover seeks directly to the final interval')
+    check(args[7]=='-ss' and option(args,'-threads')=='1' and option(args,'-map')=='0:V:0',
+        'input-side seek uses a single decoder thread and skips attached artwork')
+    f.hover(4500);f.hover(4200)
+    check(#f.jobs==2 and not f.fire(.10),'rapid retargeting keeps just one extra worker')
+    local late=f.target_complete(2)
+    check(f.frame(7199)==late and not f.frame(4200) and s.id==1,'targeted frame does not overwrite or wait for the background scan')
+    local thumbs=f.hover(7200)
+    check(#thumbs==1 and thumbs[1].path==late,'same interval reuses the frame')
+    f.hover(4200);f.env.X.timeline_hover_clear()
+    check(not f.fire(.10),'leaving the timeline cancels an unstarted seek')
+    f.hover(4200);f.fire(.10)
+    local failed=f.target_complete(3,0,bytes-1)
+    check(not f.files[failed] and not f.frame(4200),'partial output is never displayed')
+    f.hover(4200)
+    check(not f.fire(.10) and #f.jobs==3,'failed interval does not restart every paint')
+    f.env.X.timeline_sheet_stop()
+    check(not f.files[late] and f.aborts[1]==1,'ending playback cleans the extra frame and the scan')
+end
+
+do
+    local f=fixture();local s=f.start();f.complete(1)
+    f.hover(25);f.fire(.10)
+    local old=s.hover_worker.path
+    f.env.X.media_loaded=true
+    f.env.X.preview_buffer_changed(true)
+    check(f.aborts[1]==2 and not s.hover_worker and f.env.X.timeline_sheet==s,'buffering cancels the seek and preserves the finished scan')
+    local _,label=f.hover(25)
+    check(label=='NO PREVIEW' and not f.fire(.10),'no targeted seek during buffering')
+    f.env.X.preview_buffer_changed(false)
+    f.hover(25);f.fire(.10)
+    local next_file=s.hover_worker.path
+    f.target_complete(2)
+    check(old~=next_file and not f.files[old] and s.hover_worker,'old callback cannot delete a restarted request')
+    check(f.fire(4),'a slow seek reaches a bounded deadline')
+    check(f.aborts[2]==3 and not s.hover_worker,'timed-out seek is stopped')
+end
+
+-- A cancelled subprocess can still have the output open when Windows exits.
+do
+    local f=fixture({windows=true,pid=301})
+    local s=f.start();f.partial(1)
+    f.locked[s.tmp]=true
+    f.env.X.timeline_sheet_stop()
+    check(f.files[s.tmp] and #f.aborts==1 and #f.cleanup==0,'locked output survives the first unlink until shutdown')
+    f.env.X.timeline_sheet_shutdown()
+    local command=f.cleanup[1]
+    local script=option(command.args,'-Command')
+    check(command.detach and not command.playback_only,'cleanup is detached so it outlives the player')
+    check(script:find(f.env.X.psquote(s.tmp),1,true) and script:find('GetProcessById(301)',1,true),
+        'cleanup uses the literal owned path and its process ID')
+    check(not script:find(s.path.."'",1,true),'the detached helper only gets paths still needing cleanup')
+end
+
+do
+    local f=fixture({windows=true});local s=f.start()
+    f.env.X.timeline_sheet_shutdown()
+    check(#f.cleanup==1,'a scan stopped before creating output still arms cleanup')
+    check(option(f.cleanup[1].args,'-Command'):find(f.env.X.psquote(s.tmp),1,true),
+        'the helper covers an output created after the first unlink')
+end
+
+do
+    local f=fixture({windows=true});local s=f.start();f.partial(1)
+    f.locked[s.tmp]=true;f.env.X.timeline_sheet_stop()
+    f.locked[s.tmp]=nil;f.jobs[1].callback(false,{status=-1})
+    f.env.X.timeline_sheet_shutdown()
+    check(not f.files[s.tmp] and #f.cleanup==0,'worker settlement clears the file and avoids starting a helper')
+    local next_sheet=f.start();f.complete(4)
+    f.env.X.timeline_sheet_shutdown()
+    check(not f.files[next_sheet.path] and #f.cleanup==0,'completed sheets are removed immediately')
+end
+do
+    local f=fixture({duration=600});local X=f.env.X
+    f.path='https://example.invalid/video.mp4'
+    f.props.seekable=true
+    f.props['stream-open-filename']=f.path
+    local s=f.start()
+    check(s and s.network and #f.jobs==0,'web video starts no background scan')
+    local _,label=f.hover(595)
+    check(label=='LOADING' and not f.fire(.10) and f.fire(.20),'web hover uses a longer debounce')
+    local args=f.jobs[1].spec.args
+    check(option(args,'-ss')=='590.000000' and option(args,'-i')==f.path,'late hover seeks to an interval')
+    check(option(args,'-rw_timeout')=='3000000','the worker bounds network reads')
+    local file=f.target_complete(1)
+    check(select(1,f.frame(599))==file and #f.jobs==1,'hover frame is cached for its interval')
+    f.hover(450);f.fire(.20)
+    X.timeline_hover_leave()
+    check(f.aborts[1]==2 and not s.hover_worker,'leaving the timeline cancels the network request')
+    f.target_complete(2)
+    check(not f.frame(450),'a late callback after leaving the timeline is ignored')
+    f.hover(450);f.fire(.20);f.target_complete(3,1)
+    _,label=f.hover(450)
+    check(label=='NO PREVIEW' and not f.fire(.20),'a failed seek does not restart on every paint')
+    f.now=f.now+4;X.timeline_hover_leave();f.hover(450)
+    check(f.fire(.20),'a new hover can retry after the cooldown')
+    X.preview_buffer_changed(true)
+    check(f.aborts[2]==4 and not s.hover_worker,'buffering cancels the preview worker')
+    X.preview_buffer_changed(false);f.hover(500)
+    check(f.fire(.20),'network previews resume when buffering clears')
+end
+do
+    local f=fixture({duration=600})
+    f.path='https://example.invalid/video.mp4'
+    f.props.seekable=true
+    f.props['stream-open-filename']=f.path
+    local s=f.start()
+    f.hover(20);f.fire(.20)
+    f.hover(590)
+    check(f.aborts[1]==1 and not s.hover_worker,'jumping to a remote interval cancels the old request')
+    check(f.fire(.20) and option(f.jobs[2].spec.args,'-ss')=='590.000000','the new interval needs only its debounce')
+    f.target_complete(1)
+    check(not f.frame(20) and s.hover_worker,'the cancelled response cannot replace the current request')
+    f.target_complete(2)
+    check(f.frame(590),'the replacement request supplies the visible frame')
+end
+do
+    local f=fixture()
+    f.path='https://example.invalid/watch?id=1'
+    local video='https://cdn.example.invalid/selected.mp4'
+    local audio='https://cdn.example.invalid/selected.m4a'
+    local function encoded(url) return '%'..#url..'%'..url end
+    f.props.seekable=true
+    f.props['stream-open-filename']='edl://!new_stream;'..encoded(audio)..';!new_stream;'..encoded(video)
+    f.props['user-data/mpv/ytdl/json-subprocess-result']={status=0,stdout='controlled extractor metadata'}
+    f.web_formats={requested_formats={{url=audio,vcodec='none'},{url=video,vcodec='h264'}}}
+    local s=f.start()
+    check(s and s.input==video,'split A/V uses the video rendition from the current EDL')
+    f.env.X.timeline_sheet_stop()
+    f.web_formats.requested_formats[2].url='https://cdn.example.invalid/stale.mp4'
+    check(not f.start(),'stale extractor metadata is not used')
+    f.web_formats.requested_formats[2].url=video
+    f.web_formats.requested_formats[2].fragments={{}}
+    check(not f.start(),'a fragmented rendition is not sampled as an independent stream')
+end
+
+for _,props in ipairs({{seekable=false},{seekable=true,['partially-seekable']=true},
+    {seekable=true,['metadata/by-key/is_live']='true'}}) do
+    local f=fixture()
+    f.path='https://example.invalid/live.m3u8'
+    f.props=props;f.props['stream-open-filename']=f.path
+    check(not f.start() and #f.jobs==0,'live, partially seekable and unseekable media start no worker')
 end
 print('Timeline preview: '..checks..' checks passed')

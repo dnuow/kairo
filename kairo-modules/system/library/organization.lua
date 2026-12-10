@@ -30,7 +30,7 @@ end
 function X.context_open(target_row,px,py)
     local rows=X.library_rows()
     local row=target_row or rows[sel]
-    if not row or not (row.path or row.members) then toast('Select media or a collection first');return end
+    if not row or not (row.path or row.members or row.folder_path) then toast('Select media or a collection first');return end
     X.context=row
     if px and py and mode=='library' then
         X.library_popup={x=px,y=py,sel=1,rows=X.context_rows(true)}
@@ -48,10 +48,44 @@ function X.library_album_for_track(p)
     if not record or record.kind~='Music' then return nil end
     return {title=record.album,art_key='album:'..record.album_key,members=record.album_members}
 end
+function X.library_root_actions(root)
+    local function return_to_library(fn)
+        return function()
+            if mode=='library-actions' then X.ui_back() end
+            fn()
+        end
+    end
+    local rows={
+        {title='Browse folder',sub=root,fn=return_to_library(function() X.route('folders',root) end),value='>'},
+        {title='Open folder on disk',sub=root,fn=return_to_library(function() X.open_folder(root) end)},
+        {title='Rescan this root',sub=root,fn=return_to_library(function() X.scan(root) end),value='↻'},
+    }
+    if prefs.library_read_tags~='no' then
+        rows[#rows+1]={title='Refresh metadata',sub=root,fn=return_to_library(function()
+            local files={}
+            for _,p in ipairs(X.library.files) do if X.inside(p,root) then files[#files+1]=p end end
+            X.reload_files(files,true)
+        end)}
+    end
+    rows[#rows+1]={title='Remove root from index',sub='Media files are kept',
+        fn=return_to_library(function() X.route('remove',root) end),value='Remove...'}
+    return rows
+end
+
 function X.context_rows(popup_mode)
     local r=X.context;if not r then return {} end
     local rows={}
     local function action(title,sub,fn,value) rows[#rows+1]={title=title,sub=sub,fn=fn,value=value or ''} end
+    if r.folder_path then
+        local root=X.key(r.folder_path)
+        for _,folder in ipairs(X.library.roots) do
+            if X.key(folder)==root then
+                rows=X.library_root_actions(folder)
+                if not popup_mode then action('Back to library','Restore your browsing position',X.ui_back) end
+                return rows
+            end
+        end
+    end
     if r.path then
         action('Play','',function() X.play(r.path) end)
         action('Add to queue','Append without replacing the current playlist',function() mp.commandv('loadfile',r.path,'append');toast('Added to queue') end)
@@ -75,7 +109,14 @@ function X.context_rows(popup_mode)
         action('Edit organization','Title, media type, series, season, episode, artist and album',function() set_mode('metadata-edit') end,'>')
     else
         local is_album=r.art_key and r.art_key:match('^album:')
-        action(is_album and 'Open album' or 'Open collection','',function() X.open_library();r.fn() end)
+        if r.folder_path then
+            action('Browse folder','',function()
+                if mode=='library-actions' then X.ui_back() end
+                r.fn()
+            end)
+        else
+            action(is_album and 'Open album' or 'Open collection','',function() X.open_library();r.fn() end)
+        end
         action(is_album and 'Play album' or 'Play collection','',function() X.collection_queue(r,true) end)
         action(is_album and 'Queue album' or 'Queue collection','',function() X.collection_queue(r,false) end)
     end
@@ -104,9 +145,13 @@ function X.context_rows(popup_mode)
     if r.thumb and r.thumb.library_preview and X.media_kind(r.thumb.path)~='Music' then
         action('Regenerate preview','Pick a fresh random non-black frame from the video',function() X.regenerate_library_preview(r) end)
     end
-    local reveal_target=r.path or r.source or (r.members and r.members[1])
+    local reveal_target=r.folder_path or r.path or r.source or (r.members and r.members[1])
     if reveal_target and reveal_target~='' then
-        action('Open in folder',reveal_target,function() X.reveal_in_folder(reveal_target) end)
+        if r.folder_path then
+            action('Open folder on disk',reveal_target,function() X.open_folder(reveal_target) end)
+        else
+            action('Open in folder',reveal_target,function() X.reveal_in_folder(reveal_target) end)
+        end
     end
     action('Choose cover','Use a local JPG, PNG or supported image',function() X.choose_cover(r.art_key or X.key(r.path or r.source)) end)
     action('Reset cover','Use automatic artwork again',function() X.library.artwork[r.art_key or X.key(r.path or r.source)]=nil;X.cover_cache={};X.thumb_paths={};X.save_library();X.invalidate() end)

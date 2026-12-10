@@ -162,6 +162,11 @@ MISSING=()
 for dep in mpv ffmpeg yt-dlp; do
     command -v "$dep" >/dev/null 2>&1 || MISSING+=("$dep")
 done
+if ! command -v python3 >/dev/null 2>&1; then
+    if command -v pacman >/dev/null 2>&1; then MISSING+=("python")
+    else MISSING+=("python3"); fi
+fi
+command -v curl >/dev/null 2>&1 || MISSING+=("curl")
 if ! command -v zenity >/dev/null 2>&1 && ! command -v kdialog >/dev/null 2>&1; then
     MISSING+=("zenity")
 fi

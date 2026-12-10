@@ -42,6 +42,32 @@ local old=X.online.history
 back=noop;fail=true;X.online_clear_rows()[2].fn();assert(X.online.history==old)
 fail=false;X.online_clear_rows()[2].fn();assert(#X.online_rows()==0 and #history==1)
 
+local commands={}
+local version='mpv 0.42.0'
+gp=function(key,fallback) return key=='mpv-version' and version or fallback end
+mp.set_property=function(key) assert(key~='ytdl-format','online format leaked to the whole player') end
+mp.commandv=function(...)
+    commands[#commands+1]={...}
+    return true
+end
+update_current=noop;save_history=noop;X.online_display=noop
+local twitch='https://www.twitch.tv/sample'
+X.online.format='Audio only'
+assert(X.online_load(twitch,true))
+assert(commands[#commands][3]=='append' and commands[#commands][5]=='ytdl-format=bestaudio/best,vid=no')
+X.online.format='Up to 720p'
+assert(X.online_load(twitch,true))
+local select_format=commands[#commands][5]
+assert(select_format=='ytdl-format=best[height<=?720]/bestvideo[height<=?720]+bestaudio/bestvideo[height<=?720]')
+X.online.format='Automatic'
+assert(X.online_load('https://twitch.tv.example/audio',true))
+assert(#commands[#commands]==3)
+assert(X.online_load('https://clips.twitch.tv/sample',false))
+assert(commands[#commands][3]=='replace' and commands[#commands][5]=='ytdl-format=best/bestvideo+bestaudio/bestvideo')
+version='mpv 0.37.0'
+assert(X.online_load(twitch,true))
+assert(#commands[#commands]==4 and commands[#commands][4]:match('^ytdl%-format=best/'))
+
 dofile(root..'pages/settings.lua')
 allowed,stored={},{}
 dofile(root..'pages/lists.lua')

@@ -440,6 +440,7 @@ local function make_rows(records,checkpoint)
                 local r=root;local rk=X.key(r);local prefix=rk..'/';local count=0
                 for i=1,#records do if checkpoint and i%64==0 then checkpoint() end; local k=records[i].key;if k==rk or k:sub(1,#prefix)==prefix then count=count+1 end end
                 action(X.basename(r),r,function() X.route('root',r) end,count..' files  >')
+                rows[#rows].folder_path=r
             end
         elseif b.group=='Artwork' then
             action(X.cover_batch and 'Stop caching covers' or 'Cache album covers','Prepare album artwork within the cache limit',X.toggle_cover_batch)
@@ -449,17 +450,7 @@ local function make_rows(records,checkpoint)
             action('Import library index','Merge a saved index while keeping existing entries',function() X.transfer('library','import') end)
         end
     elseif b.view=='root' then
-        local root=b.folder
-        action('Browse folder',root,function() X.route('folders',root) end,'>')
-        action('Rescan this root',root,function() X.scan(root) end,'↻')
-        if prefs.library_read_tags~='no' then
-            action('Refresh metadata',root,function()
-                local files={}
-                for _,p in ipairs(X.library.files) do if X.inside(p,root) then files[#files+1]=p end end
-                X.reload_files(files,true)
-            end)
-        end
-        action('Remove root from index','Media files are kept',function() X.route('remove',root) end,'Remove...')
+        rows=X.library_root_actions(b.folder)
     elseif b.view=='remove' then
         action('Keep folder',b.folder,X.browser_back,'Cancel')
         action('Remove from library',b.folder..' / '..X.ui_text('Media files will be kept'),function() X.remove_root(b.folder) end,'Confirm')
@@ -468,6 +459,7 @@ local function make_rows(records,checkpoint)
             local r=root
             action(X.basename(r),r,function() X.route('folders',r) end,'Folder >')
             rows[#rows].folder_card=true
+            rows[#rows].folder_path=r
         end
     else
         local function bucket(key,title,sub,fn,rec,dur,artkey,sort_str)
@@ -546,6 +538,7 @@ local function make_rows(records,checkpoint)
                             else
                                 bucket(fk,child,sub_folder,function() X.route('folders',sub_folder) end,rec,dur,'folder:'..fk)
                                 groups[fk].folder_card=true
+                                groups[fk].folder_path=sub_folder
                             end
                         end
                     elseif view=='artists' and not b.group then
@@ -631,6 +624,25 @@ function X.library_rows()
         end)
     end
     return {}
+end
+
+function X.library_soulseek_query(rows)
+    local view=X.browser.view
+    local filter=prefs.library_filter or 'All'
+    local music=view=='music' or view=='artists' or view=='albums'
+        or (filter=='Music' and (view=='all' or view=='search'))
+    local query=(X.query or ''):match('^%s*(.-)%s*$')
+    if mode~='library' or not music or filter=='Video' or query=='' or X.scan_busy or X.scan_problem then return end
+    rows=rows or X.library_rows()
+    if #rows==0 and not X.library_index_loading() then return query end
+end
+
+function X.library_find_soulseek()
+    if X.dialog or X.editing then return false end
+    local query=X.library_soulseek_query()
+    if not query then return false end
+    X.soulseek_open(query)
+    return true
 end
 
 -- Keep drawing, focus movement and page reload on the same viewport geometry.

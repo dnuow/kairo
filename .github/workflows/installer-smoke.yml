@@ -1,4 +1,4 @@
-name: Verify staged Windows installers
+name: Verify staged release installers
 on:
   workflow_dispatch:
     inputs:
@@ -6,10 +6,10 @@ on:
         description: SHA-256 of the staged SHA256SUMS.txt
         required: true
         type: string
-permissions:
-  contents: read
 jobs:
   install:
+    permissions:
+      contents: write  # GitHub requires push access to read a draft release.
     runs-on: windows-latest
     timeout-minutes: 20
     strategy:
@@ -48,15 +48,12 @@ jobs:
           $ErrorActionPreference = 'Stop'
           if ($env:EXPECTED_SUMS -notmatch '^[0-9a-fA-F]{64}$') { throw 'Invalid checksum' }
           $version = (Get-Content VERSION -Raw).Trim()
-          $prefix = "candidate-$env:GITHUB_SHA-"
           $temp = $env:RUNNER_TEMP
-          foreach ($name in @('SHA256SUMS.txt', $env:PACKAGE)) {
-            gh release download "v$version" --repo $env:GITHUB_REPOSITORY --dir $temp --pattern "$prefix$name"
-            if ($LASTEXITCODE) { throw "Download failed for $name" }
-          }
-          $sums = Join-Path $temp ($prefix + 'SHA256SUMS.txt')
+          gh release download "v$version" --repo $env:GITHUB_REPOSITORY --dir $temp --pattern 'SHA256SUMS.txt' --pattern $env:PACKAGE --pattern 'KAIRO-Patch.tar.gz'
+          if ($LASTEXITCODE) { throw 'Download failed for the staged packages' }
+          $sums = Join-Path $temp 'SHA256SUMS.txt'
           if ((Get-FileHash $sums).Hash -ne $env:EXPECTED_SUMS) { throw 'Checksum manifest mismatch' }
-          $exe = Join-Path $temp ($prefix + $env:PACKAGE)
+          $exe = Join-Path $temp $env:PACKAGE
           $expected = Get-Content $sums | Where-Object { ($_ -split '\s+',2)[1] -ceq $env:PACKAGE }
           if (-not $expected -or (Get-FileHash $exe).Hash -ne ($expected -split '\s+',2)[0]) { throw 'Installer mismatch' }
           $installArgs = '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES /TASKS="keepconf"'
@@ -100,10 +97,12 @@ jobs:
           }
           $log = Join-Path $temp 'kairo-start.log'
           $smoke = Join-Path $temp 'kairo-start.lua'
+          $env:KAIRO_SMOKE_VERSION = $version
           @'
           local c=dofile(mp.command_native({'expand-path','~~/scripts/kairo.lua'}))
           mp.add_timeout(1,function()
-              assert(c.KAIRO_VERSION=='0.6.10' and c.prefs.visualizer=='Off' and c.X.open_library)
+              assert(c.KAIRO_VERSION==os.getenv('KAIRO_SMOKE_VERSION') and c.prefs.visualizer=='Off')
+              assert(c.prefs.color_theme=='Emerald' and c.X.open_library and c.X.soulseek.managed_setup)
               mp.msg.info('KAIRO fresh launch verified')
               mp.commandv('quit',0)
           end)
@@ -122,3 +121,65 @@ jobs:
           foreach ($name in $saved.Keys) {
             if ((Get-FileHash (Join-Path $cfg $name)).Hash -ne $saved[$name]) { throw "Changed user file $name" }
           }
+          if ($env:PACKAGE -eq 'KAIRO-Setup.exe') {
+            $patch = Join-Path $temp 'KAIRO-Patch.tar.gz'
+            $expected = Get-Content $sums | Where-Object { ($_ -split '\s+',2)[1] -ceq 'KAIRO-Patch.tar.gz' }
+            if (-not $expected -or (Get-FileHash $patch).Hash -ne ($expected -split '\s+',2)[0]) { throw 'Patch mismatch' }
+            gh release download v0.6.10 --repo $env:GITHUB_REPOSITORY --dir $temp --pattern 'KAIRO-0.6.10-PC-Update.zip'
+            if ($LASTEXITCODE) { throw 'Could not download the previous release' }
+            $env:KAIRO_PREVIOUS_PC_UPDATE = Join-Path $temp 'KAIRO-0.6.10-PC-Update.zip'
+            $env:KAIRO_CANDIDATE_PATCH = $patch
+            $env:PATH = "$(Split-Path $mpv);$env:PATH"
+            python -m unittest discover -s tests -p test_linux_sync.py -k test_published_previous_version -v
+            if ($LASTEXITCODE) { throw 'Cross-version Sync failed' }
+          }
+  linux:
+    permissions:
+      contents: write  # GitHub requires push access to read a draft release.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y mpv ffmpeg
+      - name: Verify and install the staged Linux archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SUMS: ${{ inputs.checksums }}
+        run: |
+          set -euo pipefail
+          export KAIRO_SMOKE_VERSION="$(tr -d '\r\n' < VERSION)"
+          stage="$(mktemp -d)"
+          gh release download "v$KAIRO_SMOKE_VERSION" --dir "$stage" --pattern 'SHA256SUMS.txt' --pattern 'KAIRO-Linux.tar.gz' --pattern 'KAIRO-Patch.tar.gz'
+          (
+            cd "$stage"
+            printf '%s  SHA256SUMS.txt\n' "$EXPECTED_SUMS" | sha256sum -c
+            grep -E '  KAIRO-(Linux|Patch)\.tar\.gz$' SHA256SUMS.txt | sha256sum -c
+            tar -xzf KAIRO-Linux.tar.gz
+          )
+          export XDG_CONFIG_HOME="$stage/profile" XDG_DATA_HOME="$stage/user-data"
+          cfg="$XDG_CONFIG_HOME/mpv"
+          bash "$stage/KAIRO-Linux/install.sh" --no-prompt
+          git ls-files -z scripts/kairo.lua kairo-modules/system | while IFS= read -r -d '' file; do
+            cmp "$file" "$cfg/$file"
+          done
+          cat > "$stage/start.lua" <<'EOF'
+          local c=dofile(mp.command_native({'expand-path','~~/scripts/kairo.lua'}))
+          mp.add_timeout(1,function()
+              assert(c.KAIRO_VERSION==os.getenv('KAIRO_SMOKE_VERSION') and c.prefs.visualizer=='Off')
+              assert(c.prefs.color_theme=='Emerald' and c.X.open_library and c.X.soulseek.managed_setup)
+              mp.msg.info('KAIRO fresh launch verified')
+              mp.commandv('quit',0)
+          end)
+          EOF
+          timeout 45s mpv --config-dir="$cfg" --load-scripts=no --script="$stage/start.lua" --log-file="$stage/start.log" --idle=yes --vo=null --ao=null --force-window=no
+          grep -F 'KAIRO fresh launch verified' "$stage/start.log"
+          printf '\n# Existing user configuration\n' >> "$cfg/mpv.conf"
+          for name in library playlists history bookmarks soulseek; do
+            printf '{}\n' > "$cfg/kairo-$name.json"
+          done
+          (cd "$cfg" && sha256sum mpv.conf input.conf kairo-{preferences,library,playlists,history,bookmarks,soulseek}.json) > "$stage/profile.sha256"
+          bash "$stage/KAIRO-Linux/install.sh" --no-prompt
+          (cd "$cfg" && sha256sum -c "$stage/profile.sha256")
+          gh release download v0.6.10 --dir "$stage" --pattern 'KAIRO-0.6.10-PC-Update.zip'
+          export KAIRO_PREVIOUS_PC_UPDATE="$stage/KAIRO-0.6.10-PC-Update.zip" KAIRO_CANDIDATE_PATCH="$stage/KAIRO-Patch.tar.gz"
+          python -m unittest discover -s tests -p test_linux_sync.py -k test_published_previous_version -v

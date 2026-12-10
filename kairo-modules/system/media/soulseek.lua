@@ -1,0 +1,1005 @@
+-- A local slskd client. The service owns network sessions and transfers.
+local S={query='',results={},visible_results={},download_status={}}
+X.soulseek=S
+local windows=package.config:sub(1,1)=='\\'
+local jobs_file=path('~~/kairo-soulseek-downloads.json')
+local config_file=path('~~/kairo-soulseek.json')
+local key_file=path('~~/kairo-soulseek-key.txt')
+local platform_setup=windows and 'windows' or 'linux'
+local helper=windows and 'soulseek-windows.ps1' or 'soulseek-linux.py'
+local startup_helper=path('~~/kairo-modules/system/assets/'..helper)
+S.managed_setup=(not windows or os.getenv('LOCALAPPDATA')~=nil) and utils.file_info(startup_helper)~=nil
+local jobs=read(jobs_file)
+local request_serial=0
+local request_files={}
+local curl=windows and 'curl.exe' or 'curl'
+local system_root=windows and os.getenv('SystemRoot')
+if system_root then
+    local native=system_root..'\\System32\\curl.exe'
+    if utils.file_info(native) then curl=native end
+end
+mp.register_event('shutdown',function()
+    for file in pairs(request_files) do os.remove(file) end
+end)
+
+local function uuid(id)
+    return type(id)=='string' and #id==36 and id:match('^%x+%-%x+%-%x+%-%x+%-%x+$')
+end
+local function escape_segment(value)
+    return (value:gsub('[^%w_.~-]',function(c) return string.format('%%%02X',c:byte()) end))
+end
+local function download_root(value)
+    if type(value)~='string' then return end
+    local dir=X.path_slashes(value)
+    local absolute=windows and (dir:match('^%a:/') or dir:match('^//[^/]+/[^/]+')) or not windows and dir:sub(1,1)=='/'
+    if not absolute or dir:find('%c') or ('/'..dir..'/'):find('/../',1,true) then return end
+    if dir=='/' or dir:match('^%a:/$') then return dir end
+    return dir:gsub('/+$','')
+end
+local function batch_folder(root,relative)
+    return root:gsub('/$','')..'/'..relative
+end
+local function config()
+    local c=read(config_file)
+    local port=tonumber(c.port or 5030)
+    if not port or port<1 or port>65535 or port~=math.floor(port) then return end
+    local f=io.open(key_file,'rb')
+    if not f then return end
+    local text=f:read(512) or '';f:close()
+    local key=text:match('^X%-API%-Key: ([!-~]+)\r?\n?$')
+    if not key or #key<16 or #key>255 then return end
+    local dir=download_root(c.download_dir)
+    local managed=S.managed_setup and (c.managed==platform_setup or (windows and c.managed=='windows-preview'))
+    return {port=port,dir=dir,initial_dir=dir,managed=managed}
+end
+local function repaint()
+    dirty=true
+    if X.wake then X.wake('background') end
+end
+local function notify(message)
+    toast(X.ui_text(message))
+    repaint()
+end
+local function stage_request(data)
+    if not data then return end
+    request_serial=request_serial+1
+    local file=path('~~/kairo-soulseek-'..utils.getpid()..'-'..request_serial..'.tmp')
+    local f=io.open(file,'wb')
+    if not f then return end
+    local written,closed=f:write(data),f:close()
+    if not written or not closed then os.remove(file);return end
+    request_files[file]=true
+    return file
+end
+local function discard_request(file)
+    if file then os.remove(file);request_files[file]=nil end
+end
+local function request(c,method,endpoint,body,callback)
+    local args={curl,'--disable','--silent','--noproxy','*','--connect-timeout','3','--max-time','24',
+        '--request',method,'--write-out','\n%{http_code}','--header','@'..key_file}
+    -- curl reads the key from disk so mpv diagnostics never contain its value.
+    local input_file
+    if body then
+        input_file=stage_request(utils.format_json(body))
+        if not input_file then callback(nil,'Soulseek request failed');return end
+        args[#args+1]='--header';args[#args+1]='Content-Type: application/json'
+        args[#args+1]='--data-binary';args[#args+1]='@'..input_file
+    end
+    args[#args+1]='http://127.0.0.1:'..c.port..'/api/v0'..endpoint
+    mp.command_native_async({name='subprocess',args=args,playback_only=false,
+        capture_stdout=true,capture_size=4*1024*1024},function(ok,response)
+        discard_request(input_file)
+        if X.quitting then return end
+        local data,status
+        if ok and response and response.status==0 and type(response.stdout)=='string' then
+            data,status=response.stdout:match('^(.*)\n(%d%d%d)$')
+            status=tonumber(status)
+        end
+        if not status then callback(nil,'Could not reach local slskd')
+        elseif status==401 or status==403 then callback(nil,'slskd denied access',status)
+        elseif status<200 or status>=300 then callback(nil,'Soulseek request failed',status)
+        else callback(data~='' and utils.parse_json(data) or nil,nil,status) end
+    end)
+end
+
+local function remote_parts(file)
+    local raw=file:gsub('\\','/')
+    return raw:match('^(.*)/[^/]+$') or '',raw:match('([^/]+)$') or ''
+end
+local function audio_files(files,prefix)
+    local output,seen={},{}
+    for _,file in ipairs(type(files)=='table' and files or {}) do
+        if type(file)=='table' and type(file.filename)=='string' and #file.filename<=4096
+            and not file.filename:find('%c') and type(file.size)=='number' and file.size>0 then
+            local folder,name=remote_parts(file.filename)
+            local ext=X.library_audio_extension(name)
+            local filename=prefix and folder=='' and (prefix..'\\'..name) or file.filename
+            if ext and not seen[filename] then
+                output[#output+1]={filename=filename,size=file.size,name=name,ext=ext}
+                seen[filename]=true
+            end
+        end
+    end
+    return output
+end
+local lossless={flac=true,alac=true,ape=true,wav=true,wv=true,aiff=true,aif=true,tta=true}
+X.soulseek_formats={'All formats','Lossless','FLAC','MP3'}
+
+local function filter_results()
+    local selected=mode=='soulseek' and S.visible_results[sel]
+    local visible={}
+    for _,group in ipairs(S.results) do
+        local format=S.format
+        if not S.free_slot or group.free_slot then
+            local files,formats={},{}
+            for _,file in ipairs(group.files) do
+                if not format or format=='All formats' or (format=='Lossless' and lossless[file.ext])
+                    or format==file.ext:upper() then
+                    files[#files+1]=file
+                    formats[file.ext:upper()]=true
+                end
+            end
+            if #files>0 then
+                visible[#visible+1]={key=group.key,title=group.title,username=group.username,folder=group.folder,
+                    files=files,formats=formats,free_slot=group.free_slot,queue_length=group.queue_length}
+            end
+        end
+    end
+    S.visible_results=visible
+    if mode=='soulseek' then
+        sel=clamp(sel,1,math.max(1,#visible))
+        if selected then
+            for i,group in ipairs(visible) do
+                if group.key==selected.key then sel=i;break end
+            end
+        end
+    end
+end
+
+function X.soulseek_filter(format,free_slot)
+    S.format=format;S.free_slot=free_slot
+    filter_results()
+    offset=0
+    repaint()
+end
+
+local function group_results(responses)
+    local rows,groups={},{}
+    for _,peer in ipairs(responses) do
+        if type(peer)=='table' and type(peer.username)=='string' and #peer.username<=255 then
+            for _,file in ipairs(audio_files(peer.files)) do
+                local folder=remote_parts(file.filename)
+                local key=peer.username..'\n'..folder
+                local group=groups[key]
+                if not group then
+                    local title=folder:match('([^/]+)$') or file.name
+                    local remote_folder=file.filename:match('^(.*)[/\\][^/\\]+$')
+                    group={key=key,title=title,username=peer.username,folder=remote_folder,files={},
+                        free_slot=peer.hasFreeUploadSlot==true,queue_length=tonumber(peer.queueLength)}
+                    groups[key]=group
+                    rows[#rows+1]=group
+                end
+                group.files[#group.files+1]=file
+            end
+        end
+    end
+    return rows
+end
+local function search_failed(message)
+    S.searching=false
+    S.search_status=message or 'Soulseek request failed'
+    repaint()
+end
+local function poll_search(job)
+    if job~=S.search or X.quitting then return end
+    request(job.config,'GET','/searches/'..job.id..'?includeResponses=true',nil,function(data,err)
+        if job~=S.search then return end
+        if err or type(data)~='table' then search_failed(err);return end
+        if type(data.responses)=='table' then
+            S.results=group_results(data.responses)
+            filter_results()
+        end
+        S.searching=not data.isComplete and mp.get_time()<job.until_time
+        S.search_status=S.searching and 'Searching Soulseek…' or (#S.results==0 and 'No audio matches' or nil)
+        if S.searching then mp.add_timeout(.8,function() poll_search(job) end) end
+        repaint()
+    end)
+end
+function X.soulseek_submit(text)
+    local c=S.config
+    local query=text:match('^%s*(.-)%s*$')
+    if not S.configured or not c then return end
+    if query=='' or #query>256 or query:find('%c') then
+        notify('Enter an artist or album')
+        return
+    end
+    local old=S.search
+    local job={config=c,until_time=mp.get_time()+22}
+    S.search=job
+    S.query=query
+    S.draft=nil
+    S.results={};S.visible_results={}
+    S.searching=true
+    S.search_status='Searching Soulseek…'
+    sel=1;offset=0;repaint()
+    if old and old.id then request(old.config,'DELETE','/searches/'..old.id,nil,function() end) end
+    request(c,'POST','/searches',{searchText=query,fileLimit=1000,responseLimit=100},function(data,err,status)
+        if S.search~=job then
+            if type(data)=='table' and uuid(data.id) then request(c,'DELETE','/searches/'..data.id,nil,function() end) end
+            return
+        end
+        if err or type(data)~='table' or not uuid(data.id) then
+            search_failed(status==409 and 'slskd is not connected to Soulseek' or err);return
+        end
+        job.id=data.id
+        poll_search(job)
+    end)
+end
+function X.soulseek_clear_search()
+    local search=S.search
+    S.search=nil;S.query='';S.draft=nil;S.results={};S.visible_results={};S.searching=false;S.search_status=nil
+    sel=1;offset=0
+    if search and search.id then request(search.config,'DELETE','/searches/'..search.id,nil,function() end) end
+    repaint()
+end
+local function reload_config()
+    local new=config()
+    if S.config and new and new.port==S.config.port and new.dir==S.config.initial_dir and new.managed==S.config.managed then return end
+    if S.config then
+        S.search=nil;S.searching=false;S.search_status=nil;S.query='';S.draft=nil;S.results={};S.visible_results={};S.download_status={}
+    end
+    S.config=new
+    S.configured=new~=nil and not new.managed
+end
+local connection_errors={
+    [3]='Sign in to Soulseek to continue',
+    [5]='Could not sign in to Soulseek',
+    [6]='Soulseek setup is open in another KAIRO window',
+    [7]='Could not download the Soulseek component',
+    [8]='Soulseek sign-in needs Zenity or KDialog',
+    [9]='Soulseek needs your distribution’s ICU runtime',
+    [10]='Finish current Soulseek downloads before changing the folder',
+    [11]='Choose a writable download folder',
+    [12]='Could not change the Soulseek download folder',
+    [13]='Could not update sharing',
+    [14]='Choose a readable folder outside KAIRO’s private configuration',
+    [15]='This folder is already shared by slskd',
+    [16]='Could not create a download folder',
+    [17]='Restore the original download location to resume or retry',
+}
+local function managed_action(action,input,callback)
+    local input_file=stage_request(input)
+    if input and not input_file then callback(4);return end
+    local language=prefs.language
+    local culture=language=='Português' and 'pt' or ((language=='Japanese only' or language=='JP / EN') and 'ja' or 'en')
+    local args
+    if windows then
+        local powershell=(system_root and system_root..'\\System32\\WindowsPowerShell\\v1.0\\' or '')..'powershell.exe'
+        args={powershell,'-NoLogo','-NoProfile','-NonInteractive','-STA','-ExecutionPolicy','Bypass',
+            '-File',startup_helper,'-ConfigDir',path('~~/'),'-Action',action,'-Language',culture}
+    else
+        args={'python3',startup_helper,'--config-dir',path('~~/'),'--action',action,'--language',culture}
+    end
+    if input_file then
+        args[#args+1]=windows and '-InputFile' or '--input-file'
+        args[#args+1]=input_file
+    end
+    mp.command_native_async({name='subprocess',args=args,playback_only=false,
+        capture_stdout=action=='QueueDownload' or action=='SharedFolder' or action=='GetSharedFolder' or action=='RetryDownload'},function(ok,result)
+        discard_request(input_file)
+        if not X.quitting then callback(ok and result and result.status,result and result.stdout) end
+    end)
+end
+local refresh_folder
+local function read_shared(c)
+    managed_action('GetSharedFolder',nil,function(status,stdout)
+        if S.config~=c or S.changing_share then return end
+        local reply=status==0 and type(stdout)=='string' and utils.parse_json(stdout)
+        if type(reply)=='table' then c.share=download_root(reply.shared) or false end
+        repaint()
+    end)
+end
+local function scan_shared(c,attempt)
+    request(c,'PUT','/shares',nil,function(_,err,status)
+        if S.config~=c then return end
+        if status==409 and attempt<8 then
+            mp.add_timeout(1,function() if S.config==c then scan_shared(c,attempt+1) end end)
+            return
+        end
+        S.changing_share=false
+        c.scan_needed=err~=nil
+        notify(err and 'Folder saved. The share scan could not start' or 'Share scan started')
+    end)
+end
+
+function X.soulseek_rescan_share()
+    local c=S.config
+    if not c or not c.managed or not S.configured or S.changing_share then return end
+    S.changing_share=true
+    scan_shared(c,1)
+    repaint()
+end
+
+function X.soulseek_apply_share()
+    local c=S.config
+    local selected=S.share_selection
+    if not c or not c.managed or not S.configured or S.changing_share or selected==nil then return end
+    S.share_selection=nil
+    back()
+    S.changing_share=true;repaint()
+    managed_action('SharedFolder',selected,function(status,stdout)
+        if S.config~=c then S.changing_share=false;return end
+        local reply=status==0 and type(stdout)=='string' and utils.parse_json(stdout)
+        if type(reply)~='table' then
+            S.changing_share=false
+            notify(connection_errors[status] or 'Could not update sharing')
+            return
+        end
+        c.share=download_root(reply.shared) or false
+        refresh_folder(c)
+        scan_shared(c,1)
+    end)
+end
+
+function X.soulseek_choose_share(remove)
+    local c=S.config
+    if not c or not c.managed or not S.configured or S.changing_share then return end
+    local function confirm(selected)
+        if selected==nil or mode~='soulseek-connection' or S.config~=c then return end
+        S.share_selection=selected
+        set_mode('soulseek-share')
+        if input_mode=='keyboard' then X.collection_focus='soft1' end
+    end
+    if remove then confirm('')
+    else X.folder_dialog('Choose folder to share on Soulseek',confirm,c.share or c.dir) end
+end
+refresh_folder=function(c,callback)
+    request(c,'GET','/options',nil,function(data,err)
+        if S.config~=c then if callback then callback() end;return end
+        local dir=type(data)=='table' and type(data.directories)=='table' and download_root(data.directories.downloads)
+        if dir then c.dir=dir end
+        c.has_shares=type(data)=='table' and type(data.shares)=='table'
+            and type(data.shares.directories)=='table' and #data.shares.directories>0 or false
+        if callback then callback(dir,err) end
+        repaint()
+    end)
+end
+local function submit_library_query()
+    if mode~='soulseek' or not S.configured or not S.library_query then return end
+    local query=S.library_query
+    S.library_query=nil
+    X.soulseek_filter('All formats',false)
+    X.soulseek_submit(query)
+end
+function X.soulseek_check_connection()
+    local c=S.config
+    if not c or S.connecting or S.checking_connection then return end
+    if c.managed then read_shared(c) end
+    S.checking_connection=true
+    S.connection_status='Checking Soulseek connection…'
+    request(c,'GET','/server',nil,function(data,err)
+        S.checking_connection=false
+        if S.config~=c or S.connecting then return end
+        local connected=type(data)=='table' and data.isLoggedIn==true
+        if c.managed then S.configured=connected end
+        S.connection_status=connected and 'Connected to Soulseek' or err or 'Soulseek is offline'
+        if connected and c.managed then refresh_folder(c) end
+        repaint()
+    end)
+    repaint()
+end
+function X.soulseek_connect(sign_in)
+    if S.connecting or not S.managed_setup or (S.config and not S.config.managed) then return end
+    S.connecting=true
+    S.configured=false
+    S.connection_status=sign_in and 'Setting up Soulseek…' or 'Connecting to Soulseek…'
+    managed_action(sign_in and 'SignIn' or 'Start',nil,function(status)
+        S.connecting=false
+        reload_config()
+        S.configured=status==0 and S.config~=nil
+        S.connection_status=nil
+        if not S.configured and status~=2 then
+            S.connection_status=connection_errors[status] or (not windows and (not status or status==127 or status==-1)
+                and 'Soulseek setup needs Python 3' or 'Could not start Soulseek')
+        end
+        if S.configured then refresh_folder(S.config);read_shared(S.config) end
+        submit_library_query()
+        repaint()
+    end)
+    repaint()
+end
+function X.soulseek_open(query)
+    reload_config()
+    S.library_query=type(query)=='string' and query or nil
+    set_mode('soulseek',false,S.library_query~=nil)
+    if S.config and S.config.managed then X.soulseek_connect() end
+    submit_library_query()
+    if not S.config and S.managed_setup and input_mode=='keyboard' then X.collection_focus='soulseek-action-sign-in' end
+end
+function X.soulseek_open_folder(group)
+    S.folder={title=group.title,username=group.username,remote=group.folder,files=group.files,complete=false}
+    local view=S.folder
+    set_mode('soulseek-folder')
+    local c=S.config
+    if not c or not group.folder then
+        view.status='Only search matches are available'
+        repaint()
+        return
+    end
+    view.status='Reading peer folder…'
+    request(c,'POST','/users/'..escape_segment(group.username)..'/directory',{directory=group.folder},function(data,err)
+        if view~=S.folder then return end
+        local rows,seen={},{}
+        for _,dir in ipairs(type(data)=='table' and data or {}) do
+            if type(dir)=='table' and type(dir.name)=='string'
+                and dir.name:gsub('\\','/'):gsub('/+$','')==group.folder:gsub('\\','/'):gsub('/+$','') then
+                for _,file in ipairs(audio_files(dir.files,group.folder)) do
+                    if not seen[file.filename] then rows[#rows+1]=file;seen[file.filename]=true end
+                end
+            end
+        end
+        if #rows>0 then
+            table.sort(rows,function(a,b) return X.natural(a.name)<X.natural(b.name) end)
+            view.files=rows
+            view.complete=true
+            view.status=nil
+        else view.status=err or 'Only search matches are available' end
+        repaint()
+    end)
+end
+
+local function save_job(row)
+    table.insert(jobs,1,row)
+    if not write(jobs_file,jobs) then
+        notify('Download queued in slskd; KAIRO could not save it')
+        return false
+    end
+    return true
+end
+local function safe_folder_name(name)
+    return type(name)=='string' and name~='' and #name<=172 and not name:find('[%c<>:"/\\|?*]')
+        and not name:match('[. ]$')
+end
+
+local function external_destination(dir,name)
+    local occupied={}
+    for _,list in ipairs({jobs,read(jobs_file)}) do
+        for _,job in ipairs(list) do
+            if type(job)=='table' and type(job.folder)=='string' then occupied[X.key(job.folder)]=true end
+        end
+    end
+    for i=1,1000 do
+        local candidate=i==1 and name or (name..' ('..i..')')
+        local full=batch_folder(dir,candidate)
+        if not occupied[X.key(full)] and not utils.file_info(full) then return candidate end
+    end
+end
+
+function X.soulseek_download(view,files)
+    local c=S.config
+    if S.queueing or S.changing_folder or S.transfer_busy or #files==0 then return end
+    if not c or not c.dir then notify('Set the slskd download folder first');return end
+    if #files>1000 then notify('Choose a smaller folder');return end
+    local name=view.title:gsub('[%c<>:"/\\|?*]','_'):gsub('[. ]+$',''):gsub('^ +','')
+    if #name>160 or name=='' then name='Album' end
+    if windows then
+        local device=(name:upper():match('^[^.]+') or ''):gsub(' +$','')
+        if device and (device=='CON' or device=='PRN' or device=='AUX' or device=='NUL' or device:match('^[CL][OP][MT]%d$')) then name='_'..name end
+    end
+    local destination=c.managed and name or external_destination(c.dir,name)
+    if not destination then notify(connection_errors[16]);return end
+    local payload={}
+    for _,file in ipairs(files) do payload[#payload+1]={filename=file.filename,size=file.size} end
+    S.queueing=true;repaint()
+    local body={username=view.username,files=payload,options={destination=destination}}
+    local function queued(root,relative,data,err)
+        S.queueing=false
+        local batch=type(data)=='table' and data.batch
+        local rejected={}
+        local failures=type(data)=='table' and type(data.failures)=='table' and #data.failures or 0
+        if err or not root or not safe_folder_name(relative) or type(batch)~='table' or not uuid(batch.id) or failures>=#files then
+            notify(err or 'slskd did not queue any files')
+            return
+        end
+        if failures>0 then
+            for _,failure in ipairs(data.failures) do
+                if type(failure)=='table' and type(failure.filename)=='string' then rejected[failure.filename]=true end
+            end
+        end
+        local job={id=batch.id,port=c.port,relative=relative,root=root,folder=batch_folder(root,relative),layout=2,
+            title=#files==1 and files[1].name or view.title,username=view.username,
+            requested=#files,failed=failures,rejected=rejected,expected={}}
+        for _,file in ipairs(files) do job.expected[file.filename]=file.size end
+        local stored=save_job(job)
+        if stored then notify(failures>0 and 'Some files could not be queued' or 'Queued in Soulseek') end
+        if mode=='soulseek-folder' and view==S.folder then X.soulseek_open_downloads() end
+    end
+    if c.managed then
+        local encoded=utils.format_json(body)
+        if not encoded then queued(nil,nil,nil,'Soulseek request failed');return end
+        managed_action('QueueDownload',encoded,function(status,stdout)
+            local reply=status==0 and type(stdout)=='string' and utils.parse_json(stdout)
+            local root=type(reply)=='table' and download_root(reply.download_dir)
+            if root and S.config==c then c.dir=root end
+            queued(root,type(reply)=='table' and reply.destination,type(reply)=='table' and reply.response,connection_errors[status])
+        end)
+    else
+        local root=c.dir
+        request(c,'POST','/transfers/downloads/batches',body,function(data,err) queued(root,destination,data,err) end)
+    end
+end
+
+local function valid_job(job,c)
+    if type(job)~='table' or not uuid(job.id) or job.port~=c.port
+        or type(job.title)~='string'
+        or type(job.requested)~='number' or job.requested<=0 or job.requested>1000 then return false end
+    if job.layout==2 then
+        if not safe_folder_name(job.relative) then return false end
+    elseif type(job.relative)~='string' or not job.relative:match('^KAIRO/%d+%-%d+%-%d+/[^/\\]+$')
+        or job.relative:match('/[.][.]?$') or job.relative:find('%c') then return false end
+    local root=download_root(job.root or c.initial_dir)
+    return root~=nil and job.folder==batch_folder(root,job.relative)
+end
+function X.soulseek_downloads()
+    local c=S.config
+    local visible={}
+    if c then
+        for _,job in ipairs(jobs) do
+            if valid_job(job,c) then visible[#visible+1]=job end
+        end
+    end
+    return visible
+end
+local function transfer_phase(file)
+    local state=type(file.state)=='string' and file.state or ''
+    local function has(flag)
+        return (', '..state..', '):find(', '..flag..', ',1,true)~=nil
+    end
+    if has('Succeeded') then return 'complete' end
+    if has('Cancelled') or has('Canceled') then return 'cancelled' end
+    if file.nextAttemptAt then return 'retry' end
+    if has('Completed') then return 'failed' end
+    if has('InProgress') then return 'active' end
+    if has('Remotely') then return 'remote' end
+    return 'waiting'
+end
+
+local function transfer_state(job,batches)
+    local state={finished=0,failed=0,bytes=0,size=0,files={},active=0,remote=0,retry=0,paused=0,cancelled=0}
+    local expected=type(job.expected)=='table' and job.expected or {}
+    local known=0
+    for _ in pairs(expected) do known=known+1 end
+    local rejected=type(job.rejected)=='table' and job.rejected or {}
+    local paused=type(job.paused)=='table' and job.paused or {}
+    local attempts=type(job.retry_by_file)=='table' and job.retry_by_file or {}
+    local entries={}
+    local function record(raw,attempt)
+        local remote=type(raw)=='table' and raw.filename
+        local size=remote and tonumber(raw.size)
+        if type(remote)~='string' or #remote>4096 or remote:find('%c') or not size or size<=0
+            or ((known==job.requested or expected[remote]) and expected[remote]~=size) then return end
+        if attempt and attempts[remote]~=attempt then return end
+        local _,name=remote_parts(remote)
+        local phase=transfer_phase(raw)
+        if not attempt and rejected[remote] then phase='rejected' end
+        if phase=='cancelled' and paused[remote]==raw.id and uuid(raw.id) then phase='paused' end
+        entries[remote]={name=name,remote=remote,size=size,bytes=math.max(0,math.min(size,tonumber(raw.bytesTransferred) or 0)),
+            id=uuid(raw.id) and raw.id or nil,phase=phase,speed=tonumber(raw.averageSpeed),position=tonumber(raw.placeInQueue)}
+    end
+    local base=batches[job.id]
+    local peer=job.username or (base and base.username)
+    if not peer then for _,batch in pairs(batches) do if batch.username then peer=batch.username;break end end end
+    if type(peer)=='string' and peer~='' and #peer<=255 and not peer:find('%c') then state.peer=peer end
+    for _,raw in ipairs(base and base.transfers or {}) do record(raw) end
+    for remote in pairs(rejected) do
+        if not entries[remote] then
+            local _,name=remote_parts(remote)
+            entries[remote]={name=name,remote=remote,size=expected[remote] or 0,bytes=0,phase='rejected'}
+        end
+    end
+    -- Later batches only replace the specific tracks requeued by KAIRO.
+    local recovered={}
+    for id,data in pairs(batches) do
+        if id~=job.id then
+            for _,raw in ipairs(data.transfers or {}) do
+                local remote=type(raw)=='table' and raw.filename
+                local attempt=remote and attempts[remote]
+                if type(attempt)=='table' and attempt.id==id and tonumber(raw.size)==attempt.size then
+                    record(raw,attempt)
+                    recovered[remote]=true
+                end
+            end
+        end
+    end
+    for remote,attempt in pairs(attempts) do
+        if not recovered[remote] and type(attempt)=='table' and uuid(attempt.id) and type(attempt.size)=='number' then
+            local _,name=remote_parts(remote)
+            local pending=os.time()-(tonumber(attempt.started) or 0)<90 and not attempt.rejected
+            if pending or batches[attempt.id] or not entries[remote] then
+                entries[remote]={name=name,remote=remote,size=attempt.size,bytes=0,phase=pending and 'waiting' or 'rejected'}
+            end
+        end
+    end
+    for remote,id in pairs(paused) do
+        if not entries[remote] and expected[remote] and uuid(id) then
+            local _,name=remote_parts(remote)
+            entries[remote]={name=name,remote=remote,size=expected[remote],bytes=0,phase='paused',id=id}
+        end
+    end
+    local rejected_total=0
+    for _,file in pairs(entries) do
+        local phase=file.phase
+        if phase=='complete' then state.finished=state.finished+1;file.bytes=file.size
+        elseif phase=='rejected' then rejected_total=rejected_total+1
+        elseif phase=='failed' then state.failed=state.failed+1
+        elseif state[phase]~=nil then state[phase]=state[phase]+1 end
+        state.bytes=state.bytes+file.bytes
+        state.size=state.size+file.size
+        state.files[#state.files+1]=file
+    end
+    local original_rejected=0
+    for _ in pairs(rejected) do original_rejected=original_rejected+1 end
+    local untracked=math.max(0,(tonumber(job.failed) or 0)-original_rejected)
+    state.failed=state.failed+rejected_total+math.min(math.max(0,job.requested-#state.files),untracked)
+    table.sort(state.files,function(a,b)
+        local ka,kb=X.natural(a.name),X.natural(b.name)
+        return ka==kb and a.remote<b.remote or ka<kb
+    end)
+    return state
+end
+
+local function fetch_transfer_batches(c,job,done)
+    local ids,seen={job.id},{[job.id]=true}
+    for _,attempt in pairs(type(job.retry_by_file)=='table' and job.retry_by_file or {}) do
+        if type(attempt)=='table' and uuid(attempt.id) and not seen[attempt.id] then
+            ids[#ids+1]=attempt.id
+            seen[attempt.id]=true
+        end
+    end
+    local batches,index,problem={},1
+    local function next_batch()
+        local id=ids[index]
+        if not id or c~=S.config or X.quitting then done(batches,problem);return end
+        index=index+1
+        request(c,'GET','/transfers/downloads/batches/'..id,nil,function(data,err,status)
+            if type(data)=='table' and type(data.transfers)=='table' then batches[id]=data
+            elseif status~=404 then problem=err or 'Transfer history unavailable' end
+            next_batch()
+        end)
+    end
+    next_batch()
+end
+
+local function ready_tracks(job,state)
+    local ready,counts={},{}
+    local added=type(job.imported_files)=='table' and job.imported_files or {}
+    for _,file in ipairs(state.files or {}) do
+        local name=windows and file.name:gsub('[%c<>:"/\\|?*]','_') or file.name
+        file.local_name=name
+        local key=windows and name:lower() or name
+        counts[key]=(counts[key] or 0)+1
+    end
+    -- slskd can report success just before it moves the file. Match each
+    -- completed track by name and size, and skip ambiguous collision names.
+    for _,file in ipairs(state.files or {}) do
+        local name=file.local_name
+        local key=windows and name:lower() or name
+        if file.phase=='complete' and not added[file.remote] then
+            file.local_status='Completed file not ready on disk'
+            if counts[key]>1 then
+                file.local_status='Downloaded names conflict'
+            elseif X.library_audio_extension(name) then
+                local filename=job.folder..'/'..name
+                local info=utils.file_info(filename)
+                if info and info.is_file and info.size==file.size then
+                    file.local_status=nil
+                    ready[#ready+1]={path=filename,remote=file.remote}
+                end
+            end
+        end
+    end
+    return ready
+end
+
+local function finish_import(job,state)
+    if type(job.imported_files)~='table' or not state.finished then return end
+    local added=0
+    for _ in pairs(job.imported_files) do added=added+1 end
+    job.imported_count=added
+    job.imported=added>0 and state.finished+state.failed+state.cancelled>=job.requested and added==state.finished
+end
+
+local function downloads_visible()
+    return mode=='soulseek-downloads' or mode=='soulseek-transfer' or mode=='soulseek-cancel-download'
+end
+
+local download_timer
+local function refresh_downloads()
+    if download_timer then download_timer:kill();download_timer=nil end
+    if not downloads_visible() or X.quitting or S.download_poll then return end
+    local c=S.config
+    if not c then return end
+    local list={}
+    if mode~='soulseek-downloads' and S.transfer and valid_job(S.transfer,c) then
+        list[1]=S.transfer
+    else
+        for _,job in ipairs(X.soulseek_downloads()) do
+            if not job.imported then list[#list+1]=job end
+        end
+    end
+    local origin,selected=mode,S.transfer
+    local index=1
+    S.download_poll=true
+    local function step()
+        if not downloads_visible() or X.quitting or c~=S.config or mode~=origin or selected~=S.transfer then
+            S.download_poll=false
+            if not X.quitting and downloads_visible() then download_timer=mp.add_timeout(0,refresh_downloads) end
+            return
+        end
+        local job=list[index]
+        if not job then
+            S.download_poll=false
+            if #list>0 then download_timer=mp.add_timeout(3,refresh_downloads) end
+            return
+        end
+        index=index+1
+        if job.imported and origin=='soulseek-downloads' then mp.add_timeout(0,step);return end
+        fetch_transfer_batches(c,job,function(batches,problem)
+            if c~=S.config then step();return end
+            local previous=S.download_status[job.id]
+            local state
+            if problem then
+                state=previous or {files={}}
+                state.error=problem
+            else
+                state=transfer_state(job,batches)
+                if not next(batches) and #state.files==0 then state.error='Transfer history unavailable' end
+                if not job.imported and not S.transfer_busy then
+                    finish_import(job,state)
+                    if job.imported and not write(jobs_file,jobs) then
+                        notify('Library saved; transfer status could not be saved')
+                    end
+                end
+            end
+            state.ready=not job.imported and #ready_tracks(job,state) or 0
+            S.download_status[job.id]=state;repaint()
+            step()
+        end)
+    end
+    step()
+end
+
+local function stoppable(file)
+    return file.id and (file.phase=='active' or file.phase=='waiting' or file.phase=='retry' or file.phase=='remote')
+end
+local transfer_actions={'pause','resume','cancel','retry'}
+local function transfer_available(file,action)
+    if action=='pause' then return stoppable(file) end
+    if action=='cancel' then return stoppable(file) or file.phase=='paused' end
+    if action=='resume' then return file.phase=='paused' and file.size>0 end
+    return action=='retry' and file.size>0
+        and (file.phase=='failed' or file.phase=='rejected' or file.phase=='cancelled')
+end
+
+local function actionable_state(job)
+    local state=S.download_status[job.id]
+    if state and not state.error and state.peer and not S.transfer_busy and not S.queueing and not S.changing_folder then
+        return state
+    end
+end
+
+local function target_tracks(state,remote,action)
+    local files={}
+    for _,file in ipairs(state.files) do
+        if (not remote or remote==file.remote) and transfer_available(file,action) then files[#files+1]=file end
+    end
+    return files
+end
+
+function X.soulseek_transfer_options(job,file)
+    local state=actionable_state(job)
+    local options={}
+    if state then
+        for _,action in ipairs(transfer_actions) do
+            if file then
+                if transfer_available(file,action) then options[#options+1]=action end
+            else
+                for _,track in ipairs(state.files) do
+                    if transfer_available(track,action) then options[#options+1]=action;break end
+                end
+            end
+        end
+    end
+    return options
+end
+
+local function copy_map(old)
+    local out={}
+    for key,value in pairs(type(old)=='table' and old or {}) do out[key]=value end
+    return out
+end
+
+local function controls_done(message)
+    S.transfer_busy=false
+    notify(message)
+    if download_timer then download_timer:kill();download_timer=nil end
+    refresh_downloads()
+end
+
+local function stop_downloads(c,job,files,state,action)
+    local before_pause,before_expected,before_peer=job.paused,job.expected,job.username
+    job.paused,job.expected=copy_map(before_pause),copy_map(before_expected)
+    job.username=state.peer
+    for _,file in ipairs(state.files) do if file.size>0 then job.expected[file.remote]=file.size end end
+    for _,file in ipairs(files) do
+        job.paused[file.remote]=action=='pause' and file.id or nil
+    end
+    if not write(jobs_file,jobs) then
+        job.paused,job.expected,job.username=before_pause,before_expected,before_peer
+        controls_done('Could not save the download change')
+        return
+    end
+    local index,failed=1,false
+    local function cancel_next()
+        local file=files[index]
+        if not file or c~=S.config then
+            if failed and not write(jobs_file,jobs) then controls_done('Could not save the download change');return end
+            controls_done(failed and 'Some downloads could not be stopped' or (action=='pause' and 'Pause requested' or 'Cancellation requested'))
+            return
+        end
+        index=index+1
+        if file.phase=='paused' then mp.add_timeout(0,cancel_next);return end
+        local endpoint='/transfers/downloads/'..escape_segment(state.peer)..'/'..file.id..'?remove=false'
+        request(c,'DELETE',endpoint,nil,function(_,err,status)
+            if err then
+                -- A lost response can follow an accepted cancellation. Keep
+                -- the intent and let the next backend snapshot settle it.
+                if status and status~=404 then job.paused[file.remote]=before_pause and before_pause[file.remote] end
+                failed=true
+            end
+            cancel_next()
+        end)
+    end
+    cancel_next()
+end
+
+local function new_batch_id()
+    request_serial=request_serial+1
+    local function part() return math.random(0,65535) end
+    return ('%08x-%04x-4%03x-8%03x-%04x%04x%04x'):format(os.time(),utils.getpid()%65536,
+        request_serial%4096,part()%4096,part(),part(),part())
+end
+
+local function restart_downloads(c,job,files,state)
+    local id=new_batch_id()
+    local old_attempts,old_expected,old_added=job.retry_by_file,job.expected,job.imported_files
+    local old_imported,old_peer=job.imported,job.username
+    local root=download_root(job.root or c.initial_dir)
+    local body={id=id,username=state.peer,files={},options={destination=job.relative}}
+    job.retry_by_file,job.expected,job.imported_files=copy_map(old_attempts),copy_map(old_expected),copy_map(old_added)
+    job.username=state.peer
+    for _,file in ipairs(state.files) do
+        if file.size>0 then job.expected[file.remote]=file.size end
+        if file.phase=='complete' and old_imported then job.imported_files[file.remote]=true end
+    end
+    for _,file in ipairs(files) do
+        body.files[#body.files+1]={filename=file.remote,size=file.size}
+        job.expected[file.remote]=file.size
+        job.retry_by_file[file.remote]={id=id,size=file.size,started=os.time()}
+    end
+    job.imported=false
+    local function restore()
+        job.retry_by_file,job.expected,job.imported_files=old_attempts,old_expected,old_added
+        job.imported,job.username=old_imported,old_peer
+    end
+    if not write(jobs_file,jobs) then restore();controls_done('Could not save the download change');return end
+    local function done(reply,err,definite)
+        local batch=type(reply)=='table' and reply.batch
+        if err or type(batch)~='table' or batch.id~=id then
+            if definite then
+                restore()
+                if not write(jobs_file,jobs) then controls_done('Could not save the download change');return end
+            end
+            controls_done(err or 'Could not requeue the download')
+            return
+        end
+        local rejected=0
+        for _,failure in ipairs(type(reply.failures)=='table' and reply.failures or {}) do
+            local attempt=type(failure)=='table' and job.retry_by_file[failure.filename]
+            if attempt and attempt.id==id then attempt.rejected=true;rejected=rejected+1 end
+        end
+        local changed=rejected>0
+        if type(job.paused)=='table' then
+            for _,file in ipairs(files) do
+                if not job.retry_by_file[file.remote].rejected and job.paused[file.remote] then
+                    job.paused[file.remote]=nil
+                    changed=true
+                end
+            end
+        end
+        if changed and not write(jobs_file,jobs) then controls_done('Could not save the download change');return end
+        controls_done(rejected>0 and 'Some downloads could not be requeued' or 'Download requeued')
+    end
+    if c.managed then
+        local payload=utils.format_json({download_dir=root,request=body})
+        if not payload then done(nil,'Could not requeue the download',true);return end
+        managed_action('RetryDownload',payload,function(status,stdout)
+            local reply=status==0 and type(stdout)=='string' and utils.parse_json(stdout)
+            done(reply,connection_errors[status],status==17 or status==6)
+        end)
+    else
+        request(c,'GET','/options',nil,function(data,err)
+            local dir=type(data)=='table' and type(data.directories)=='table' and download_root(data.directories.downloads)
+            if not dir or X.key(dir)~=X.key(root) then
+                done(nil,err or connection_errors[17],true);return
+            end
+            request(c,'POST','/transfers/downloads/batches',body,function(reply,problem,status)
+                done(reply,problem,status and status>=400 and status<500 and status~=409)
+            end)
+        end)
+    end
+end
+
+function X.soulseek_control_transfer(job,remote,action)
+    local c=S.config
+    local state=actionable_state(job)
+    if not c or not valid_job(job,c) or not state then return end
+    local files=target_tracks(state,remote,action)
+    if #files==0 then return end
+    S.transfer_busy=true
+    repaint()
+    if action=='pause' or action=='cancel' then stop_downloads(c,job,files,state,action)
+    else restart_downloads(c,job,files,state) end
+end
+
+function X.soulseek_open_downloads()
+    if mode=='soulseek-transfer' then back();refresh_downloads();return end
+    if mode=='soulseek-connection' or mode=='soulseek-folder' then back() end
+    if mode~='soulseek-downloads' then set_mode('soulseek-downloads') end
+    refresh_downloads()
+end
+
+function X.soulseek_open_transfer(job)
+    S.transfer=job
+    set_mode('soulseek-transfer')
+    refresh_downloads()
+end
+function X.soulseek_show_download_folder()
+    local dir=S.config and S.config.dir
+    if dir then X.open_folder(dir) end
+end
+function X.soulseek_change_download_folder()
+    local c=S.config
+    if not c or not c.managed or not S.configured or S.queueing or S.changing_folder or S.transfer_busy then return end
+    X.folder_dialog('Choose Soulseek download folder',function(selected)
+        if not selected or S.config~=c or S.queueing or S.changing_folder or S.transfer_busy then return end
+        S.changing_folder=true;repaint()
+        managed_action('DownloadFolder',selected,function(status)
+            if status~=0 then
+                S.changing_folder=false
+                notify(connection_errors[status] or 'Could not change the Soulseek download folder')
+                return
+            end
+            refresh_folder(c,function(dir)
+                S.changing_folder=false
+                notify(dir and 'Soulseek download folder updated' or 'Could not verify the Soulseek download folder')
+            end)
+        end)
+    end,c.dir)
+end
+function X.soulseek_import(job)
+    local c=S.config
+    local state=S.download_status[job.id]
+    if not c or not valid_job(job,c) or job.imported or not state then return end
+    local ready=ready_tracks(job,state)
+    if #ready==0 then notify('No completed tracks are ready to add');return end
+    local files={}
+    for _,file in ipairs(ready) do files[#files+1]=file.path end
+    if not X.library_add_downloads(job.folder,files) then return end
+    if type(job.imported_files)~='table' then job.imported_files={} end
+    for _,file in ipairs(ready) do job.imported_files[file.remote]=true end
+    finish_import(job,state)
+    state.ready=0
+    if not write(jobs_file,jobs) then notify('Library saved; transfer status could not be saved') end
+    repaint()
+end
