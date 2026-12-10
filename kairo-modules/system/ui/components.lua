@@ -72,7 +72,7 @@ function button(id,x,y,w,h,j,e,fn,focus,index,depth,opacity,minimum_highlight)
     button_labels(x,y,w,h,j,e,fg,sub,sink,opacity)
     hit(id,x,y,w,h,fn,index)
 end
-function frame(w,h,j,e)
+function frame(w,h,j,e,short_title)
     local x,y=math.floor((W-w)/2+.5),math.floor((H-h)/2+.5)
     local flush=w==W and h==H
     if not flush then
@@ -93,8 +93,9 @@ function frame(w,h,j,e)
     local a,b,f,g=names(j,e)
     local title_left=x+(prefs.ui_clock=='yes' and math.max(180,w/2+72) or 180)
     local title_clip={title_left,y+2,x+w-12,y+43}
-    X.label(x+w-15,y+(b and 6 or 12),a,16,C.pearl,9,f,title_clip,false,false,nil,true,nil,C.black)
-    if b then X.label(x+w-15,y+28,b,9,C.mute,9,g,title_clip,false,false,nil,true,nil,C.black) end
+    local draw_title=short_title and title_clip[3]-title_left>=170 and txt or X.label
+    draw_title(x+w-15,y+(b and 6 or 12),a,16,C.pearl,9,f,title_clip,false,false,nil,true,nil,C.black)
+    if b then draw_title(x+w-15,y+28,b,9,C.mute,9,g,title_clip,false,false,nil,true,nil,C.black) end
     if X.header_clock then X.header_clock(x,y,w) end
     return x,y
 end

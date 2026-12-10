@@ -70,6 +70,7 @@ set_mode=function(m,restoring)
     if m==mode and X.mode_initialized and not restoring then dirty=true;return end
     X.mode_initialized=true
     if m~=mode then
+        if mode=='global-search' then X.search_request=nil end
         if X.release_playlist_rows then X.release_playlist_rows() end
         X.exit_scene=nil
         local scene=X.last_scene;local ms=X.motion_ms()
@@ -94,6 +95,7 @@ set_mode=function(m,restoring)
     if mode=='library' and m~='library' then X.browser.saved=X.snapshot();X.library_viewed_at=mp.get_time() end
     if mode~=m then previous=mode;if not (mode=='library' and m=='series') and not (mode=='series' and m=='library') then X.query='' end end
     local keep_home_sel=(m=='home' and X.home_last_sel) or nil
+    X.collection_focus=nil
     mode=m;if X.update_library_right_binding then X.update_library_right_binding() end;X.invalidate();sel=keep_home_sel or 1;offset=0;opened=mp.get_time();last_input=opened;anim={};hits={};hover_id=nil;dirty=true
     if previous=='home' then X.home_last_sel=sel end
     if m=='clean' then collectgarbage('step',160) end
@@ -112,6 +114,26 @@ set_mode=function(m,restoring)
     mp.set_property('cursor-autohide',(m=='clean') and '1500' or 'no')
     if X.exit_scene and X.wake then X.wake() end
 end
+local collection_modes={playlist=true,['saved-playlists']=true,bookmarks=true}
+function X.collection_tab(step)
+    if not collection_modes[mode] then return false end
+    if X.editing or X.dialog or X.inline_setting then return true end
+    local actions={}
+    for _,target in ipairs(hits) do
+        local id=target.id
+        if id:match('^soft%d+$') or id:match('^pl%-') or id:match('^saved%-action%d+$')
+            or id:match('^bm%-') or id=='bmren'..sel or id=='bmdel'..sel then
+            actions[#actions+1]=target
+        end
+    end
+    table.sort(actions,function(a,b) return a.y==b.y and a.x<b.x or a.y<b.y end)
+    local index=0
+    for i,target in ipairs(actions) do if target.id==X.collection_focus then index=i;break end end
+    local target=actions[(index+step)%(#actions+1)]
+    X.collection_focus=target and target.id or nil
+    input_mode='keyboard';hover_id=nil;dirty=true
+    return true
+end
 activate=function()
     if X.dropdown then
         local items=X.dropdown.items or {}
@@ -128,6 +150,11 @@ activate=function()
         return
     end
     X.sound()
+    if X.collection_focus then
+        for _,target in ipairs(hits) do if target.id==X.collection_focus then target.fn();return end end
+        X.collection_focus=nil
+        return
+    end
     if mode=='music' and X.music_queue_focus then X.music_queue_activate()
     elseif mode=='equalizer' then prefs.eq_enabled=prefs.eq_enabled=='yes' and 'no' or 'yes';X.apply_eq();save_prefs()
     elseif mode=='profiles' then local def=X.profile_defs[sel];if def then X.profile(def.name) end
@@ -151,6 +178,10 @@ activate=function()
 end
 function move(dir)
     input_mode='keyboard';hover_id=nil
+    if X.collection_focus then
+        if dir=='left' or dir=='right' then X.collection_tab(dir=='left' and -1 or 1);return end
+        X.collection_focus=nil
+    end
     if X.dropdown then
         local d=X.dropdown;local items=d.items or {};local vis=d.vis or math.min(#items,8)
         if #items>0 and (dir=='up' or dir=='down') then
@@ -209,6 +240,7 @@ function move(dir)
         else local data=X.library_rows();sel=clamp(sel+(dir=='up' and -1 or 1),1,math.max(1,#data));X.scroll_selection(math.max(1,#get_list()),X.list_capacity(),X.list_step()) end
     elseif mode=='confirm' or mode=='online-clear' then sel=3-sel
     elseif mode=='sync-confirm' and (dir=='left' or dir=='right') then sel=dir=='left' and 1 or 2
+    elseif mode=='sync-resume' then sel=clamp(sel+((dir=='left' or dir=='up') and -1 or 1),1,3)
     elseif mode=='update-confirm' then sel=clamp((sel or 3)+(dir=='left' and -1 or dir=='right' and 1 or 0),1,3)
     elseif mode=='saved-options' then
         if dir=='left' and sel%2==0 then sel=sel-1

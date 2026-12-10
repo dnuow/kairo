@@ -1,4 +1,5 @@
 function X.bump_index()
+    if X.release_search_projection then X.release_search_projection() end
     X.index_rev=(X.index_rev or 0)+1
     X.row_job=nil;X.cache=nil
     X.records=nil;X.records_rev=nil;X.records_by_key=nil;X.records_source=nil;X.video_index=nil
@@ -23,14 +24,17 @@ function X.basename(p) return X.path_slashes(p):match('([^/]+)$') or p end
 function X.dirname(p) return X.path_slashes(p):match('^(.*)/[^/]+$') or '' end
 function X.title(p) return X.basename(p):gsub('%.[^%.]+$','') end
 local camera_prefixes={IMG=true,VID=true,DSC=true,DSCF=true,DSCN=true,PXL=true,MVI=true,DJI=true,GOPR=true}
-function X.series(p,title)
+function X.series(p,title,folder)
     local t=(title or X.title(p)):gsub('^%s*%b[]%s*',''):gsub('_',' ')
-    local g,e=t:match('^(.-)%s+[Ss]%d+[Ee](%d+)')
-    if not g then g,e=t:match('^(.-)%s+[Ee][Pp]?%s*(%d+)') end
-    if not g then g,e=t:match('^(.-)%s+%-%s+(%d+)') end
-    if not g then g,e=t:match('^(.-)%s+[Ee]pisode%s+(%d+)') end
-    if not g then g,e=t:match('^(.-)%s+(%d+)%s*%[') end
-    if not g then
+    local g,e
+    local dash=t:find('-',1,true)
+    local episode=t:find('%s[Ee]')
+    if t:find('%s[Ss]%d') then g,e=t:match('^(.-)%s+[Ss]%d+[Ee](%d+)') end
+    if not g and episode then g,e=t:match('^(.-)%s+[Ee][Pp]?%s*(%d+)') end
+    if not g and dash then g,e=t:match('^(.-)%s+%-%s+(%d+)') end
+    if not g and episode then g,e=t:match('^(.-)%s+[Ee]pisode%s+(%d+)') end
+    if not g and t:find('[',1,true) then g,e=t:match('^(.-)%s+(%d+)%s*%[') end
+    if not g and dash then
         local series,number=t:match('^(.-)%s+(%d%d?%d?)%s+%-%s+%S')
         if series and not camera_prefixes[series:upper()] then
             g,e=series,number
@@ -42,6 +46,7 @@ function X.series(p,title)
         if not camera and num and #num<=3 then g,e=prefix,num end
     end
     if g and #g>1 then return g:gsub('%s+$',''),tonumber(e) end
+    if folder then return folder~='' and folder or 'Other',nil end
     local dir=X.dirname(p)
     return dir~='' and X.basename(dir) or 'Other',nil
 end

@@ -30,7 +30,7 @@ tick=function()
     if moved then
         last_input=now;lastmx,lastmy=mx,my
         if input_mode~='mouse' then dirty=true end
-        input_mode='mouse'
+        input_mode='mouse';X.collection_focus=nil
         if mode=='clean' and not X.exit_scene and not idle() and prefs.auto_panel=='yes' and not (X.audio_only and (prefs.music_mode=='yes' or X.music_session)) and X.playback_pointer_zone(mx,my) then set_mode('panel') end
     end
     if input_mode=='mouse' then

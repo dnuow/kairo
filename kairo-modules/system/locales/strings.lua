@@ -1252,5 +1252,5 @@ for e,j in pairs({
     ['Library import could not be saved']='ライブラリの読み込み結果を保存できませんでした',
     ['Preferences imported; video profile unavailable']='設定を読み込みました。映像プロファイルは利用できません',
     ['Sync and restart']='同期して再起動',
-    ['Restart ends playback and clears the unsaved queue.']='再起動すると再生が終了し、未保存のキューは消去されます。',
+    ['Playback stops for the restart. You can restore the queue afterward.']='再起動すると再生を停止します。再起動後にキューを復元できます。',
 }) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end

@@ -47,7 +47,7 @@ allowed,stored={},{}
 dofile(root..'pages/lists.lua')
 mode='global-search';prefs={language='English only'}
 X.library={files={},favorite_metadata={}}
-X.index_records=function() return {} end
+X.visit_search_records=function() end
 local favorite_paths=X.favorite_paths
 X.favorite_paths=function() return {} end
 X.search_text_key=function(v) return v:lower() end
@@ -91,7 +91,9 @@ for i=1,2200 do
 end
 records[2201]={title='Signal',hay='Signal',key='exact',path='/exact'}
 X.library.files=records
-X.index_records=function(done) done(records) end
+X.visit_search_records=function(visit)
+    for _,rec in ipairs(records) do visit(rec.path,rec.key,rec.title,rec.kind,rec.artist,rec.album,rec.hay:lower()) end
+end
 X.schedule_catalog_work=function(work,valid,done)
     assert(valid())
     done(work(noop))

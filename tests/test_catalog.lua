@@ -16,17 +16,31 @@ local function run(separator)
     local files={'/Music/A.FLAC','/Music/a.flac','/Music/OLD.FLAC'}
     for i=1,3000 do files[#files+1]=string.format('/Series/Show S01E%03d.mkv',i) end
     X={library={files=files,media={['/music/old.flac']={title='Restored'}},progress={},favorites={}},
-        browser={view='movies'},query='',ui_text=function(s) return s end}
+        browser={view='movies'},query='',ui_text=function(s) return s end,search_text_key=string.lower}
     dofile(root..'library/paths.lua')
     dofile(root..'library/navigation.lua')
     dofile(root..'library/catalog.lua')
     assert(X.library.media[X.key('/Music/OLD.FLAC')].title=='Restored')
+    local function projection()
+        local output={}
+        X.visit_search_records(function(p,key,title,kind,artist,album,hay)
+            output[key]=table.concat({p,title,kind,artist,album,hay},'\n')
+        end)
+        return output
+    end
+    local cold=projection()
+    assert(not X.records,'cold Search must not build the full catalog')
+    local cached=projection()
+    for key,value in pairs(cold) do assert(cached[key]==value) end
     local ready=false
     X.index_records(function(records) ready=#records end)
     assert(not ready and X.library_index_loading())
     assert(#X.library_rows()==0 and not X.records)
     drain()
     assert(ready==(separator=='/' and 3003 or 3002))
+    local warm=projection()
+    for key,value in pairs(cold) do assert(warm[key]==value) end
+    for key,value in pairs(warm) do assert(cold[key]==value) end
     X.browser.view='all'
     assert(#X.library_rows()==0 and X.row_job)
     X.query='restored';X.invalidate()
@@ -39,6 +53,10 @@ local function run(separator)
     X.library_rows();drain()
     rows=X.library_rows()
     assert(#rows==1 and #rows[1].members==(separator=='/' and 3 or 2))
+    local renamed=X.key('/Music/OLD.FLAC')
+    X.library.media[renamed].title='New tag'
+    X.bump_index()
+    assert(projection()[renamed]:find('New tag',1,true))
     package.config=original
 end
 run('/')

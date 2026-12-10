@@ -3,9 +3,13 @@ function X.deck_heading(hx,hy,hw,jp,en,badge)
     bevel(hx,hy,hw,25,mix(C.panel,C.chrome,.26),C.deep,1)
     rect(hx,hy,hw,1,C.edge)
     local title=jp==en and en or X.language_text(jp,en)
-    local reserve=badge and badge~='' and math.min(hw*.4,X.text_width(tostring(badge),10,NUM,false)+26) or 10
+    local count=type(badge)=='number'
+    local reserve=badge and badge~='' and math.min(hw*.4,count and 67 or X.text_width(tostring(badge),10,NUM,false)+26) or 10
     X.label(hx+10,hy+12,title,10,C.jade,4,EN,{hx+8,hy,hx+hw-reserve,hy+25},true,true)
-    if badge and badge~='' then X.label(hx+hw-10,hy+12,tostring(badge),10,C.mute,6,NUM,{hx+hw-reserve+4,hy,hx+hw-8,hy+25},false,true) end
+    if badge and badge~='' then
+        local draw_badge=count and txt or X.label
+        draw_badge(hx+hw-10,hy+12,tostring(badge),10,C.mute,6,NUM,{hx+hw-reserve+4,hy,hx+hw-8,hy+25},false,true,nil,true)
+    end
 end
 -- Measure visible glyphs, not UTF-8 bytes, and reserve a separate toolbar
 -- row when translated filters would collide with search/action controls.
@@ -262,8 +266,14 @@ function X.draw_playlist_deck()
     local status=cur_title~='' and X.language_text('再生中','Now playing') or X.language_text('キュー','Queue')
     txt(hero_x+14,hero_y+13,status,10,C.mute,4,EN)
     local title=cur_title~='' and cur_title or (#pl>0 and X.language_text('再生待ち','Ready to play') or X.language_text('キューは空です','Queue is empty'))
-    txt(hero_x+14,hero_y+32,title,15,C.pearl,4,'KAIRO_MEDIA_EN',{hero_x+10,hero_y,hero_x+hero_w-68,hero_y+49},false,true)
-    txt(hero_x+hero_w-14,hero_y+25,tostring(#pl),13,C.mute,6,NUM)
+    txt(hero_x+14,hero_y+32,title,15,C.pearl,4,'KAIRO_MEDIA_EN',{hero_x+10,hero_y,hero_x+hero_w-(#pl>0 and math.min(165,hero_w*.35)+18 or 68),hero_y+49},false,true)
+    if #pl>0 then
+        local save_w=math.min(165,hero_w*.35)
+        button('pl-save',hero_x+hero_w-save_w-8,hero_y+6,save_w,37,
+            'プレイリストに保存','Save as playlist',X.save_queue_as_playlist)
+    else
+        txt(hero_x+hero_w-14,hero_y+25,tostring(#pl),13,C.mute,6,NUM)
+    end
     local bar_y=y+106;local bar_h=30
     local lf=gp('loop-file','no');local lp=gp('loop-playlist','no')
     local loop_active=lf=='inf' or lf=='yes' or lp=='inf' or lp=='yes'
@@ -291,7 +301,7 @@ function X.draw_playlist_deck()
         local p=pills[i]
         if #pl>0 then
         px_r=px_r-p.w
-        local hot=hover_id==p.id
+        local hot=focused(p.id,false)
         local fg=X.key_face(px_r,bar_y+4,p.w,bar_h-8,hot and .88 or (p.active and .45 or .14))
 
         X.label(px_r+p.w/2,bar_y+bar_h/2,p.label,9,fg,5,EN,{px_r+3,bar_y,px_r+p.w-3,bar_y+bar_h},false,true)
@@ -346,10 +356,14 @@ function X.draw_playlist_deck()
     end end
     X.scrollbar('scroll-list',x+w-9,y+top,h-66-top,#data,count,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.max(offset+1,math.min(#data,offset+count))) end)
     if #pl==0 then
-        X.role_soft(x+10,y+math.min(h-44,207),math.min(w-20,440),{{'戻る','Back',back,false,'nav'},{'プレイリスト','Playlists',function() set_mode('saved-playlists') end,false,'nav'},{'ファイル追加','Add to queue',function() open_media('queue') end,false,'primary'}})
+        local actions={{'戻る','Back',back,false,'nav'},{'プレイリスト','Playlists',function() set_mode('saved-playlists') end,false,'nav'},{'ファイル追加','Add to queue',function() open_media('queue') end,false,'primary'}}
+        if X.can_restore_sync_queue() then
+            table.insert(actions,2,{'キューを復元','Restore queue',function() set_mode('sync-resume') end,false,'primary'})
+        end
+        X.role_soft(x+10,y+math.min(h-44,207),math.min(w-20,490),actions)
         return
     end
-    X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',function() if X.playlist_remove_mode then X.playlist_remove_mode=nil;dirty=true else back() end end,false,'nav'},{'保存','Save as playlist',X.save_queue_as_playlist,false,'mode'},{'プレイリスト','Playlists',function() set_mode('saved-playlists') end,false,'nav'},{'ファイル追加','Add to queue',function() open_media('queue') end,false,'primary'}})
+    X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',function() if X.playlist_remove_mode then X.playlist_remove_mode=nil;dirty=true else back() end end,false,'nav'},{'プレイリスト','Playlists',function() set_mode('saved-playlists') end,false,'nav'},{'ファイル追加','Add to queue',function() open_media('queue') end,false,'primary'}})
 end
 
 function X.favorites_rows()
@@ -484,18 +498,18 @@ function X.draw_bookmarks_deck()
         local pos_s=clock(gn('time-pos',0))
         local add_lbl='+  '..X.language_text('しおり追加','Add bookmark at')..' '..pos_s
         local aw=math.min(220,math.max(150,math.ceil(X.text_width(add_lbl,10,EN,false))+20))
-        local ahot=hover_id=='bm-add-now';local afg=X.key_face(x+18,bar_y+3,aw,bar_h-6,ahot and .92 or .34)
+        local ahot=focused('bm-add-now',false);local afg=X.key_face(x+18,bar_y+3,aw,bar_h-6,ahot and .92 or .34)
         rect(x+18,bar_y+bar_h-4,aw,1,C.jade)
         X.label(x+18+aw/2,bar_y+bar_h/2,add_lbl,10,afg,5,EN,{x+21,bar_y,x+18+aw-3,bar_y+bar_h},false,true)
         hit('bm-add-now',x+18,bar_y+3,aw,bar_h-6,function() X.bookmark_prompt() end)
         if wrapped then bar_y=bar_y+bar_h end
         local sw1,sw2=106,86
         local sx2=x+w-18-sw2;local sx1=sx2-sw1-6
-        local h1=hover_id=='bm-scope-cur';local f1=X.key_face(sx1,bar_y+4,sw1,bar_h-8,h1 and .86 or (scope=='current' and .45 or .14))
+        local h1=focused('bm-scope-cur',false);local f1=X.key_face(sx1,bar_y+4,sw1,bar_h-8,h1 and .86 or (scope=='current' and .45 or .14))
         if scope=='current' then rect(sx1,bar_y+bar_h-5,sw1,1,C.jade) end
         X.label(sx1+sw1/2,bar_y+bar_h/2,X.language_text('現在のメディア','Current media'),9,X.bm_scope=='current' and C.pearl or f1,5,EN,{sx1+3,bar_y,sx1+sw1-3,bar_y+bar_h},false,true)
         hit('bm-scope-cur',sx1,bar_y+3,sw1,bar_h-6,function() X.bm_scope='current';sel=1;offset=0;dirty=true end)
-        local h2=hover_id=='bm-scope-all';local f2=X.key_face(sx2,bar_y+4,sw2,bar_h-8,h2 and .86 or (scope=='all' and .45 or .14))
+        local h2=focused('bm-scope-all',false);local f2=X.key_face(sx2,bar_y+4,sw2,bar_h-8,h2 and .86 or (scope=='all' and .45 or .14))
         if scope=='all' then rect(sx2,bar_y+bar_h-5,sw2,1,C.jade) end
         X.label(sx2+sw2/2,bar_y+bar_h/2,X.language_text('すべて','All saved'),9,X.bm_scope=='all' and C.pearl or f2,5,EN,{sx2+3,bar_y,sx2+sw2-3,bar_y+bar_h},false,true)
         hit('bm-scope-all',sx2,bar_y+3,sw2,bar_h-6,function() X.bm_scope='all';sel=1;offset=0;dirty=true end)
@@ -512,7 +526,7 @@ function X.draw_bookmarks_deck()
     local cur_dur=cur_p~='' and gn('duration',0) or 0
     for j=1,count do local idx=offset+j;local it=items[idx];if it then
         local by=y+top+(j-1)*rh;local ch=rh-5
-        local hot=hover_id=='bmrow'..idx or hover_id=='bmren'..idx or hover_id=='bmdel'..idx
+        local hot=hover_id=='bmrow'..idx or focused('bmren'..idx,false) or focused('bmdel'..idx,false)
         local sel_here=input_mode=='keyboard' and sel==idx
         local a=tween('bmrow'..idx,(hot or sel_here) and 1 or 0)
         local fg,subfg=X.key_face(x+12,by,w-24,ch,a)
@@ -541,12 +555,12 @@ function X.draw_bookmarks_deck()
             rect(tx+bw_p*frac-2,by+ch-9,4,6,C.pearl)
         end
         local del_x=x+w-42;local ren_x=del_x-56;local btn_y=by+math.floor((ch-22)/2)
-        local rhot=hover_id=='bmren'..idx;local rfg=X.key_face(ren_x,btn_y,50,22,rhot and .88 or .16)
+        local rhot=focused('bmren'..idx,false);local rfg=X.key_face(ren_x,btn_y,50,22,rhot and .88 or .16)
         txt(ren_x+25,btn_y+11,X.language_text('名前','Edit'),9,rfg,5,EN,nil,false,true)
         hit('bmren'..idx,ren_x,btn_y,50,22,function()
             X.text_input('Bookmark name',it.name,function(n) if n~='' and #n<=240 then X.bookmark_modify(it.path,it.index,n:gsub('[\r\n]',' ')) end end)
         end)
-        local dhot=hover_id=='bmdel'..idx;local dfg=X.key_face(del_x,btn_y,24,22,dhot and .88 or .14)
+        local dhot=focused('bmdel'..idx,false);local dfg=X.key_face(del_x,btn_y,24,22,dhot and .88 or .14)
         txt(del_x+12,btn_y+11,'×',11,dfg,5,EN,nil,false,true)
         hit('bmdel'..idx,del_x,btn_y,24,22,function()
             sel=idx

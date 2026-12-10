@@ -71,13 +71,13 @@ function X.draw_global_search()
     local rows=X.global_search_rows()
     local browse=not (X.global_query or ''):find('%S')
     local w,h=X.menu_size(860,450,590)
-    local x,y=frame(w,h,'全体検索','GLOBAL SEARCH')
+    local x,y=frame(w,h,'全体検索','GLOBAL SEARCH',true)
     local left,width=x+12,w-24
-    local back_w=math.max(76,math.ceil(X.text_width(X.language_text('戻る','Back'),11,EN))+18)
+    local back_w=88
     X.draw_inline_search_bar('global-search',left,y+52,width-back_w-8,32,'',X.language_text('すべての項目を検索…','Search all sources…'),true)
     button('global-back',left+width-back_w,y+52,back_w,32,'戻る','Back',back,false)
     local pending=X.search_request~=nil
-    X.deck_heading(left,y+93,width,browse and '検索対象' or '検索結果',browse and 'Browse sources' or 'Results',not pending and tostring(#rows) or nil)
+    X.deck_heading(left,y+93,width,browse and '検索対象' or '検索結果',browse and 'Browse sources' or 'Results',not pending and #rows or nil)
     local top=y+119
     local available=h-131
     bevel(left,top,width,available,mix(C.panel,C.deep,.32),C.deep,1)
@@ -104,15 +104,19 @@ function X.draw_global_search()
         local fg,muted=X.key_face(rx,ry,rw,rh,tween(id,active and .9 or 0))
         local tx=rx+12
         local badge=browse and '›' or X.ui_text(entry.value)
-        local badge_w=math.min(rw*.32,math.max(22,math.ceil(X.text_width(badge,10,EN))+14))
+        local badge_w=browse and 22 or math.min(rw*.32,86)
         local right=rx+rw-badge_w-8
         if browse then
             X.ui_icon(source_icons[idx],rx+23,ry+rh/2,math.min(31,rh-6),active,fg)
             tx=rx+46
         end
-        X.label(tx,ry+rh*(browse and .5 or .34),entry.title,14,fg,4,'KAIRO_MEDIA_EN',{tx,ry,right,ry+rh},false,true)
-        if not browse then X.label(tx,ry+rh*.74,entry.sub,10,muted,4,'KAIRO_MEDIA_EN',{tx,ry,right,ry+rh},false,true) end
-        X.label(rx+rw-8,ry+rh/2,badge,10,muted,6,EN,{right+4,ry,rx+rw-5,ry+rh},false,true)
+        -- Short titles already have room at the largest supported text scale.
+        -- Measure longer titles to keep the existing ellipsis behavior.
+        local title=tostring(entry.title or '')
+        local draw_title=right-tx>=#title*20+4 and txt or X.label
+        draw_title(tx,ry+rh*(browse and .5 or .34),title,14,fg,4,'KAIRO_MEDIA_EN',{tx,ry,right,ry+rh},false,true,nil,true)
+        if not browse then txt(tx,ry+rh*.74,entry.sub,10,muted,4,'KAIRO_MEDIA_EN',{tx,ry,right,ry+rh},false,true,nil,true) end
+        txt(rx+rw-8,ry+rh/2,badge,10,muted,6,EN,{right+4,ry,rx+rw-5,ry+rh},false,true,nil,true)
         hit(id,rx,ry,rw,rh,function() X.settings_search_finish();sel=idx;entry.fn() end,idx)
     end
     X.scrollbar('global-results-scroll',left+width-8,top+4,available-8,#rows,count,offset,function(v)
@@ -165,6 +169,7 @@ function get_list()
     elseif mode=='palette-delete' then return X.palette_delete_rows()
     elseif mode=='import-confirm' then return X.import_rows()
     elseif mode=='sync-confirm' then return X.github_sync_rows()
+    elseif mode=='sync-resume' then return X.sync_resume_rows()
     elseif mode=='music-media-options' then return X.music_option_rows or {}
     elseif mode=='music-details' then return X.music_details_rows()
     elseif mode=='profiles' then return X.profile_rows()
@@ -191,7 +196,7 @@ function get_list()
 end
 allowed['audio-device']=true
 if stored['audio-device'] then setopt('audio-device',stored['audio-device']) end
-list_names={['sync-confirm']={'GitHub 同期','GITHUB SYNC'},['saved-delete']={'削除','DELETE PLAYLIST'},['saved-playlists']={'プレイリスト','PLAYLISTS'},['playlist-picker']={'追加先','ADD TO PLAYLIST'},['saved-tracks']={'曲一覧','PLAYLIST TRACKS'},['saved-options']={'プレイリスト設定','PLAYLIST OPTIONS'},['saved-track-actions']={'楽曲操作','TRACK ACTIONS'},['category-reset']={'カテゴリ初期化','RESET CATEGORY'},['font-presets']={'書体組合せ','TYPOGRAPHY PRESETS'},['palette-color']={'色の編集','EDIT COLOR'},['setting-search']={'設定検索','SETTINGS SEARCH'},['setting-info']={'設定情報','SETTING INFORMATION'},['setting-values']={'値の選択','SELECT VALUE'},['library-actions']={'操作','MEDIA ACTIONS'},['metadata-edit']={'整理','EDIT ORGANIZATION'},cleanup={'索引整理','CLEAN INDEX'},cache={'キャッシュ','PREVIEW CACHE'},palette={'色の編集','CUSTOM PALETTE'},['import-confirm']={'設定読込','CONFIRM IMPORT'},['music-details']={'楽曲情報','MUSIC DETAILS'},profiles={'映像プロファイル','VIDEO PROFILES'},shaders={'シェーダー','SHADER MANAGER'},library={'ライブラリ','MEDIA LIBRARY'},series={'シリーズ','EPISODES'},folders={'フォルダ','LIBRARY FOLDERS'},history={'最近の再生','RECENT MEDIA'},playlist={'再生一覧','PLAYLIST'},chapters={'チャプター','CHAPTERS'},audio={'音声トラック','AUDIO TRACKS'},subtitles={'字幕トラック','SUBTITLE TRACKS'},secondary={'第二字幕','SECONDARY SUBTITLES'},devices={'出力機器','AUDIO DEVICES'}}
+list_names={['sync-resume']={'キューを復元','RESTORE QUEUE'},['sync-confirm']={'GitHub 同期','GITHUB SYNC'},['saved-delete']={'削除','DELETE PLAYLIST'},['saved-playlists']={'プレイリスト','PLAYLISTS'},['playlist-picker']={'追加先','ADD TO PLAYLIST'},['saved-tracks']={'曲一覧','PLAYLIST TRACKS'},['saved-options']={'プレイリスト設定','PLAYLIST OPTIONS'},['saved-track-actions']={'楽曲操作','TRACK ACTIONS'},['category-reset']={'カテゴリ初期化','RESET CATEGORY'},['font-presets']={'書体組合せ','TYPOGRAPHY PRESETS'},['palette-color']={'色の編集','EDIT COLOR'},['setting-search']={'設定検索','SETTINGS SEARCH'},['setting-info']={'設定情報','SETTING INFORMATION'},['setting-values']={'値の選択','SELECT VALUE'},['library-actions']={'操作','MEDIA ACTIONS'},['metadata-edit']={'整理','EDIT ORGANIZATION'},cleanup={'索引整理','CLEAN INDEX'},cache={'キャッシュ','PREVIEW CACHE'},palette={'色の編集','CUSTOM PALETTE'},['import-confirm']={'設定読込','CONFIRM IMPORT'},['music-details']={'楽曲情報','MUSIC DETAILS'},profiles={'映像プロファイル','VIDEO PROFILES'},shaders={'シェーダー','SHADER MANAGER'},library={'ライブラリ','MEDIA LIBRARY'},series={'シリーズ','EPISODES'},folders={'フォルダ','LIBRARY FOLDERS'},history={'最近の再生','RECENT MEDIA'},playlist={'再生一覧','PLAYLIST'},chapters={'チャプター','CHAPTERS'},audio={'音声トラック','AUDIO TRACKS'},subtitles={'字幕トラック','SUBTITLE TRACKS'},secondary={'第二字幕','SECONDARY SUBTITLES'},devices={'出力機器','AUDIO DEVICES'}}
 list_names['subtitle-tools']={'字幕設定','SUBTITLE TOOLS'}
 list_names['secondary-tools']={'第二字幕設定','SECONDARY SUBTITLE TOOLS'}
 list_names['music-media-options']={'メディア操作','MEDIA OPTIONS'}
@@ -574,6 +579,17 @@ local function draw_playlist_options()
     X.role_soft(bx,y+h-38,math.min(135,bw),{{'戻る','Back',back,false,'nav'}},29)
 end
 
+local function draw_sync_resume()
+    local w,h=math.min(600,W-24),math.min(157,H-24)
+    local x,y=frame(w,h,'キューを復元','RESTORE QUEUE')
+    pair(x+16,y+60,'同期前の再生キューを復元できます。','Your queue from before Sync is available.',12,C.pearl,C.mute,7,{x+14,y+53,x+w-14,y+h-53})
+    local actions={}
+    for i,entry in ipairs(X.sync_resume_rows()) do
+        actions[i]={entry.j,entry.title,function() sel=i;entry.fn() end,sel==i,i==2 and 'primary' or nil}
+    end
+    X.role_soft(x+10,y+h-51,w-20,actions,42,nil,true)
+end
+
 function draw_list()
     if mode=='global-search' then X.draw_global_search();return end
     if mode=='online-clear' then X.draw_online_clear();return end
@@ -591,6 +607,7 @@ function draw_list()
     if mode=='history' and X.draw_history_deck then X.draw_history_deck();return end
     if mode=='language-priority-input' then X.draw_language_priority_input();return end
     if mode=='sync-confirm' then X.draw_sync_confirm();return end
+    if mode=='sync-resume' then draw_sync_resume();return end
     local data=get_list()
     local saved=mode=='saved-playlists' or mode=='playlist-picker' or mode:match('^saved%-')
     local wide=(saved or mode=='history' or mode=='favorites' or mode=='bookmarks')

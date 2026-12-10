@@ -6,8 +6,8 @@ local function label(j,e)
     return X.language_text and X.language_text(j,e) or e
 end
 
-local restart_warning_j='再起動すると再生が終了し、未保存のキューは消去されます。'
-local restart_warning_e='Restart ends playback and clears the unsaved queue.'
+local restart_warning_j='再起動すると再生を停止します。再起動後にキューを復元できます。'
+local restart_warning_e='Playback stops for the restart. You can restore the queue afterward.'
 local function has_session()
     return not idle() or gn('playlist-count',0)>0
 end
@@ -140,23 +140,25 @@ local function relaunch_kairo()
         toast(label('KAIRO を再起動できませんでした','Could not restart KAIRO'))
         dirty=true
     end
-    if not is_win then
-        -- Check the executable before quitting. The actual launch belongs after
-        -- shutdown saves so the new process reads their final generations.
-        local probe=mp.command_native({name='subprocess',playback_only=false,
-            args={'sh','-c','exe=$(command -v "$1") && test -f "$exe" && test -x "$exe"','kairo',mpv_bin}})
-        if not probe or probe.status~=0 then restart_failed();return end
-        X.relaunch_when_saved=function()
-            local result=mp.command_native(launch)
-            if not result or result.status~=0 then mp.msg.error('Could not restart KAIRO: '..mpv_bin) end
-        end
-        mp.commandv('quit')
-        return
+    -- Check the executable before quitting. The replacement must read the
+    -- final state written by the outgoing player on either platform.
+    local available
+    if is_win and mpv_bin:find('[\\/]') then
+        local info=utils.file_info(mpv_bin)
+        available=info and not info.is_dir
+    else
+        local args=is_win and {'where.exe',mpv_bin}
+            or {'sh','-c','exe=$(command -v "$1") && test -f "$exe" && test -x "$exe"','kairo',mpv_bin}
+        local probe=mp.command_native({name='subprocess',args=args,playback_only=false,capture_stdout=true})
+        available=probe and probe.status==0
     end
-    mp.command_native_async(launch,function(ok,res)
-        if not ok or not res or res.status~=0 then restart_failed();return end
-        mp.add_timeout(0.35,function() mp.commandv('quit') end)
-    end)
+    if not available then restart_failed();return end
+    if X.save_sync_queue and not X.save_sync_queue() then sync_busy=false;return end
+    X.relaunch_when_saved=function()
+        local result=mp.command_native(launch)
+        if not result or result.status~=0 then mp.msg.error('Could not restart KAIRO: '..mpv_bin) end
+    end
+    mp.commandv('quit')
 end
 
 function X.update_status_text()

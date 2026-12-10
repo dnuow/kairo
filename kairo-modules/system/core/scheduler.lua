@@ -174,6 +174,7 @@ function X.trim_memory(deep)
     if not in_lib then
         X.cache=nil
         if deep or #X.library.files>20000 or mp.get_time()-(X.library_viewed_at or 0)>60 then
+            if X.release_search_projection then X.release_search_projection() end
             X.row_job=nil;X.records=nil;X.records_by_key=nil;X.records_rev=nil;X.records_source=nil;X.video_index=nil
             X.cover_results={};X.cover_cache={}
         end

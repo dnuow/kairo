@@ -1541,5 +1541,12 @@ for e,p in pairs({
     ['GITHUB SYNC']='SINCRONIZAÇÃO GITHUB',
     ['Up']='Subir',
     ['Play a track to see its lyrics']='Reproduza uma faixa para ver a letra',
-    ['Restart ends playback and clears the unsaved queue.']='Ao reiniciar, a reprodução termina e a fila não salva é apagada.',
+    ['Playback stops for the restart. You can restore the queue afterward.']='A reprodução para durante a reinicialização. Você pode restaurar a fila depois.',
+    ['Restore queue']='Restaurar fila',
+    ['Discard']='Descartar',
+    ['Your queue from before Sync is available.']='A fila anterior à sincronização está disponível.',
+    ['Could not restore the queue']='Não foi possível restaurar a fila',
+    ['Could not clear the saved queue']='Não foi possível remover a fila salva',
+    ['Could not save the queue. Restart canceled.']='Não foi possível salvar a fila. Reinicialização cancelada.',
+    ['Invalid saved queue entry']='Item inválido na fila salva',
 }) do X.translations_pt[e]=p;X.translations_pt_caps[e:upper()]=p end

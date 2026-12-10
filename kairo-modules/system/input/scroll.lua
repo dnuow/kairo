@@ -73,6 +73,7 @@ function X.wheel(direction)
     if not mouse or not mouse.x or not sw or sw<=0 or not sh or sh<=0 then return end
     local px,py=mouse.x*W/sw,mouse.y*H/sh
     last_input=mp.get_time();input_mode='mouse'
+    if X.collection_focus then X.collection_focus=nil;dirty=true end
     if mode=='settings' or mode=='setting-search' then
         local g=X.settings_geometry;if not g then return end
         if py<g.y or py>=g.y+g.h then return end

@@ -39,12 +39,12 @@ function X.queue_track_title(entry)
 end
 
 local function episode_metadata(pathname, title, filename_title, folder)
-    local group,episode=X.series(pathname,filename_title)
+    local group,episode=X.series(pathname,filename_title,folder)
     local season=tonumber(filename_title:match('[Ss](%d+)[Ee]%d+'))
     local folder_season=tonumber(folder:match('^[Ss]eason%s*(%d+)') or folder:match('^[Ss](%d+)$') or folder:match('シーズン%s*(%d+)'))
     if folder_season then group=X.basename(X.dirname(X.dirname(pathname))) end
     if not episode and title~=filename_title then
-        local tag_group,tag_episode=X.series(pathname,title)
+        local tag_group,tag_episode=X.series(pathname,title,folder)
         episode=tag_episode
         if not folder_season then group=tag_group end
         season=season or tonumber(title:match('[Ss](%d+)[Ee]%d+'))
@@ -159,63 +159,56 @@ function X.filter_cycle()
     prefs.library_filter=values[index%#values+1];sel=1;offset=0;save_prefs();X.invalidate()
 end
 
+-- The full catalog and cold Search resolve the same titles and grouping
+-- metadata. Cold Search does not need disc numbers or album member lists.
+local function record_fields(p,key)
+    local norm=X.path_slashes(p):gsub('/+$','')
+    local dir=norm:match('^(.*)/[^/]+$') or ''
+    local base=norm:match('([^/]+)$') or norm
+    local stem=base:gsub('%.[^%.]+$','')
+    local folder=dir:match('([^/]+)$') or dir
+    local o,m=X.library.overrides[key],X.library.media[key]
+    local title=(o and o.title and o.title~='' and o.title) or (m and m.title and m.title~='' and m.title) or stem
+    local kind=o and o.kind~='Auto' and o.kind or (audio_extensions[(key:match('%.([^%./]+)$') or ''):lower()] and 'Music' or nil)
+    local series,ep,season
+    if kind=='Music' then
+        series=folder~='' and folder or 'Other'
+        ep=tonumber(o and o.episode)
+        season=tonumber(o and o.season) or 1
+    else
+        local group,number,series_season,season_folder=episode_metadata(norm,title,stem,folder)
+        series=(o and o.series and o.series~='' and o.series) or group
+        ep=tonumber(o and o.episode) or number
+        season=tonumber(o and o.season) or series_season or 1
+        kind=kind or ((ep or (o and o.series and o.series~='') or season_folder~=nil) and 'Series' or 'Movies')
+    end
+    local artist=(o and o.artist and o.artist~='' and o.artist) or (m and m.artist and m.artist~='' and m.artist) or 'Unknown artist'
+    local album=(o and o.album and o.album~='' and o.album) or (m and m.album and m.album~='' and m.album) or (folder~='' and folder or 'Unknown album')
+    local folder_disc=kind=='Music' and disc_folder(folder) or nil
+    local dir_key=key:match('^(.*)/[^/]+$') or ''
+    local album_dir=folder_disc and dir_key:match('^(.*)/[^/]+$')
+    if album_dir and album_dir~=''
+        and not ((o and o.album and o.album~='') or (m and m.album and m.album~='')) then
+        album=X.basename(X.dirname(dir))
+    end
+    return title,kind,series,artist,album,ep,season,folder_disc,norm,dir,o,m,dir_key,album_dir
+end
+
+local search_projection
 local function build_records(files,rev,yield_work)
     local records,by_key,albums={},{},{}
-    local media_map=X.library.media
-    local over_map=X.library.overrides
     local added_map=X.library.added
     for i=1,#files do
         if yield_work and i%64==0 then yield_work() end
         local p=files[i]
         if type(p)=='string' then
-            local norm=X.path_slashes(p):gsub('/+$','')
             local key=X.key(p)
-            local ext=(key:match('%.([^%./]+)$') or ''):lower()
-            local o=over_map[key]
-            local is_audio=audio_extensions[ext]==true
             if not by_key[key] then
-                local dir=norm:match('^(.*)/[^/]+$') or ''
-                local dir_key=key:match('^(.*)/[^/]+$') or ''
-                local base=norm:match('([^/]+)$') or norm
-                local stem=base:gsub('%.[^%.]+$','')
-                local folder=dir:match('([^/]+)$') or dir
-                local m=media_map[key]
-                local raw_title=(o and o.title and o.title~='' and o.title) or (m and m.title and m.title~='' and m.title) or stem
-                local kind,series,ep,season
-                if o and o.kind and o.kind~='Auto' then
-                    kind=o.kind
-                elseif is_audio then
-                    kind='Music'
-                end
-                if kind=='Music' then
-                    series=folder~='' and folder or 'Other'
-                    ep=tonumber(o and o.episode) or nil
-                    season=tonumber(o and o.season) or 1
-                else
-                    local grp,ep_num,s_num,ds=episode_metadata(norm,raw_title,stem,folder)
-                    series=(o and o.series and o.series~='' and o.series) or grp
-                    ep=tonumber(o and o.episode) or ep_num
-                    season=tonumber(o and o.season) or s_num or 1
-                    if not kind then
-                        kind=(ep or (o and o.series and o.series~='') or ds~=nil) and 'Series' or 'Movies'
-                    end
-                end
-                local artist=(o and o.artist and o.artist~='' and o.artist) or (m and m.artist and m.artist~='' and m.artist) or 'Unknown artist'
-                local album=(o and o.album and o.album~='' and o.album) or (m and m.album and m.album~='' and m.album) or (folder~='' and folder or 'Unknown album')
+                local raw_title,kind,series,artist,album,ep,season,folder_disc,norm,dir,o,m,dir_key,album_dir=record_fields(p,key)
                 local year=(o and o.year) or (m and m.year) or ''
                 local track=X.album_number(o and o.track) or X.album_number(m and m.track) or 0
-                local folder_disc=kind=='Music' and disc_folder(folder) or nil
                 local disc=X.album_number(o and o.disc) or X.album_number(m and m.disc) or folder_disc
-                local album_dir=dir_key
-                if folder_disc then
-                    local parent=dir_key:match('^(.*)/[^/]+$')
-                    if parent and parent~='' then
-                        album_dir=parent
-                        if not ((o and o.album and o.album~='') or (m and m.album and m.album~='')) then
-                            album=X.basename(X.dirname(dir))
-                        end
-                    end
-                end
+                if not album_dir or album_dir=='' then album_dir=dir_key end
                 local album_norm=album:lower():gsub('^%s+',''):gsub('%s+$','')
                 local album_key=(album_dir~='' and album_dir or artist:lower())..'\n'..album_norm
                 local hay=(raw_title..' '..key..' '..series..' '..artist..' '..album):lower()
@@ -237,12 +230,54 @@ local function build_records(files,rev,yield_work)
             end
         end
     end
+    search_projection=nil
     X.records=records;X.records_by_key=by_key;X.records_rev=rev;X.records_count=#files;X.records_source=files
     return records
 end
 
+function X.release_search_projection() search_projection=nil end
+
 local function indexed(files,rev)
     return X.records and X.records_rev==rev and X.records_count==#files and X.records_source==files
+end
+
+function X.visit_search_records(visit,checkpoint)
+    local files,rev=X.library.files,X.index_rev or 0
+    local count=#files
+    if indexed(files,rev) then
+        search_projection=nil
+        for i,rec in ipairs(X.records) do
+            if checkpoint and i%64==0 then checkpoint() end
+            rec.global_search_hay=rec.global_search_hay or X.search_text_key(rec.hay)
+            visit(rec.path,rec.key,rec.title,rec.kind,rec.artist,rec.album,rec.global_search_hay)
+        end
+        return
+    end
+    local cached=search_projection
+    if cached and cached.source==files and cached.rev==rev and cached.count==#files then
+        for i,entry in ipairs(cached.entries) do
+            if checkpoint and i%64==0 then checkpoint() end
+            visit(entry[1],entry[2],entry[3],entry[4],entry[5],entry[6],entry[7])
+        end
+        return
+    end
+    local seen,entries={},{}
+    for i,p in ipairs(files) do
+        if checkpoint and i%64==0 then checkpoint() end
+        if type(p)=='string' then
+            local key=X.key(p)
+            if not seen[key] then
+                seen[key]=true
+                local title,kind,series,artist,album=record_fields(p,key)
+                local hay=X.search_text_key(title..' '..key..' '..series..' '..artist..' '..album)
+                entries[#entries+1]={p,key,title,kind,artist,album,hay}
+                visit(p,key,title,kind,artist,album,hay)
+            end
+        end
+    end
+    if X.library.files==files and (X.index_rev or 0)==rev and #files==count then
+        search_projection={source=files,rev=rev,count=count,entries=entries}
+    end
 end
 
 local build
@@ -270,7 +305,7 @@ local function build_records_in_background(files,rev)
             for _,callback in ipairs(job.callbacks) do X.index_records(callback) end
             return
         end
-        if X.loading_media then mp.add_timeout(.10,step);return end
+        if X.loading_media or (X.search_request and #job.callbacks==0) then mp.add_timeout(.10,step);return end
         local records=resume_build(job,mp.get_time()+.004)
         if records then
             X.catalog_build_ms=(mp.get_time()-job.started)*1000
@@ -298,6 +333,7 @@ function X.index_records(callback)
     return records
 end
 local function warm_library_records()
+    if X.search_request then mp.add_timeout(.10,warm_library_records);return end
     local files,rev=X.library.files,X.index_rev or 0
     if #files>=1000 and not indexed(files,rev) then build_records_in_background(files,rev) end
 end
@@ -325,7 +361,7 @@ local function record_to_row(rec,progress,fav,completed_pct,track_label)
         ep=rec.ep,season=rec.season,series=rec.series,kind=kind,
         artist=rec.artist,album=rec.album,album_key=rec.album_key,track=rec.track,disc=rec.disc,year=rec.year,
         progress=ratio,watched=watched,updated=tonumber(progress and progress.updated) or 0,added=rec.added,
-        sort_key=rec.sort_title,
+        sort_key=rec.sort_title or X.natural(rec.title),
         thumb={path=p,duration=rec.duration or dur,library_preview=true},
         value=value,
         fn=function() X.play(p) end
@@ -370,7 +406,7 @@ function X.sort_catalog_rows(rows,cmp,checkpoint)
     return rows
 end
 
-function X.schedule_catalog_work(work,current,finish)
+function X.schedule_catalog_work(work,current,finish,budget)
     local deadline
     local function checkpoint()
         if mp.get_time()>=deadline then coroutine.yield() end
@@ -378,7 +414,7 @@ function X.schedule_catalog_work(work,current,finish)
     local thread=coroutine.create(function() return work(checkpoint) end)
     local function step()
         if not current() then return end
-        deadline=mp.get_time()+.004
+        deadline=mp.get_time()+(budget or .004)
         local ok,result=coroutine.resume(thread)
         if not ok then error(result) end
         if coroutine.status(thread)=='dead' then finish(result)

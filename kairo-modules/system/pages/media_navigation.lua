@@ -66,7 +66,7 @@ function X.favorite_paths(checkpoint)
         if favorites[key] and not seen[key] then paths[#paths+1]=p;seen[key]=true end
     end
     -- Reuse catalog paths (including original casing) when the current index
-    -- is available. Global Search already waits for this index before ranking.
+    -- is available, including when this is called by Global Search.
     if X.records_by_key and X.records_source==X.library.files and X.records_rev==(X.index_rev or 0) then
         for key in pairs(favorites) do
             local rec=X.records_by_key[key]
@@ -635,7 +635,7 @@ function X.online_clear_rows()
     end)}
 end
 
-local function search_results(q,records,checkpoint)
+local function search_results(q,checkpoint)
     if prefs.language=='Português' then X.load_portuguese_help() end
     q=X.search_text_key(q):match('^%s*(.-)%s*$')
     local results,seen,terms={},{},{}
@@ -686,31 +686,30 @@ local function search_results(q,records,checkpoint)
     end,'Queue','queue:'..i) end
     for p,items in pairs(X.bookmarks or {}) do if type(items)=='table' then for i,v in ipairs(items) do if type(v)=='table' and type(v.name)=='string' and type(v.time)=='number' then local file,item,idx=p,v,i;put(item.name,file..' · '..clock(item.time),function() X.bookmark_selected={path=file,index=idx,item=item};set_mode('bookmark-actions') end,'Bookmark','mark:'..p..':'..i) end end end end
     for ci,cat in ipairs(cats) do for ri,s in ipairs(cat.rows) do if not s.system_only then local c,n=ci,ri;put(X.language_text(s.j,s.e),X.language_text(cat.j,cat.e),function() set_mode('settings');X.settings_category(c,'rows');settings_row=n;rowpage(cats[c].rows);dirty=true end,'Setting','setting:'..ci..':'..ri,table.concat({s.e,cat.e,cat.j,s.j,X.ui_text(s.e),X.ui_text(cat.e),X.descriptions[s.e] or '',X.ui_text(X.descriptions[s.e] or '')},' ')) end end end
-    for _,rec in ipairs(records) do
-        tick()
-        if not rec.global_search_hay then rec.global_search_hay=X.search_text_key(rec.hay) end
-        if matches(rec.global_search_hay) then
-            local p=rec.path
-            put(rec.title,rec.kind=='Music' and (rec.artist..' / '..rec.album) or p,function() X.play(p) end,'Library','file:'..rec.key,nil,true)
+    X.visit_search_records(function(p,key,title,kind,artist,album,hay)
+        if matches(hay) then
+            put(title,kind=='Music' and (artist..' / '..album) or p,function() X.play(p) end,'Library','file:'..key,nil,true)
         end
-    end
+    end,checkpoint)
     trim()
     return results
 end
 function X.global_search_build(q)
     X.search_request=nil
     if q:match('^%s*$') then return {} end
-    if #X.library.files<1000 then return search_results(q,X.index_records()) end
+    if #X.library.files<1000 then return search_results(q) end
     local request={}
+    local files,revision=X.library.files,X.index_rev
+    local count=#files
     X.search_request=request
     local function current() return mode=='global-search' and X.search_request==request and X.global_query==q end
-    X.index_records(function(records)
-        if not current() then return end
-        X.schedule_catalog_work(function(checkpoint) return search_results(q,records,checkpoint) end,current,function(rows)
-            X.search_request=nil;X.global_results=rows;dirty=true
-            if X.wake then X.wake() end
-        end)
-    end)
+    X.schedule_catalog_work(function(checkpoint) return search_results(q,checkpoint) end,current,function(rows)
+        if X.library.files~=files or X.index_rev~=revision or #files~=count then
+            X.global_results=X.global_search_build(q);dirty=true;return
+        end
+        X.search_request=nil;X.global_results=rows;dirty=true
+        if X.wake then X.wake() end
+    end,.006)
     return {}
 end
 function X.global_search_prompt()

@@ -76,7 +76,7 @@ For a manual Windows update, close mpv, extract the PC update ZIP, and run Updat
 | Media library | `Ctrl+L`; indexed browsing, albums and tracks, favorites, folders, previews, and search |
 | Global search | `Ctrl+K`; search media, bookmarks, favorites, history, the queue, and settings |
 | Music player | `Ctrl+M`; album art, lyrics, queue controls, and audio visualizers |
-| Queue and playlists | `Ctrl+P`; current queue, saved playlists, and portable M3U8 export |
+| Queue and playlists | `Ctrl+P` opens the queue. Use `Tab` and `Shift+Tab` to reach actions in Queue, Saved Playlists, and Bookmarks. Saved playlists support portable M3U8 export. |
 | Equalizer | `Ctrl+E`; ten bands, draggable faders, presets, and automatic headroom |
 | Video profiles | `Ctrl+Shift+P`; processing profiles and comparison with the original image using `Ctrl+B` |
 | Online media | `Ctrl+U`; open URLs with yt-dlp, choose a quality limit, and remove or clear recent streams |

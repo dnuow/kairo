@@ -15,7 +15,8 @@ function tween(id,target,rate)
     anim[id]=v; return v
 end
 function focused(id,keyboard_focus)
-    return input_mode=='keyboard' and keyboard_focus or input_mode=='mouse' and hover_id==id
+    return input_mode=='keyboard' and (X.collection_focus==id or not X.collection_focus and keyboard_focus)
+        or input_mode=='mouse' and hover_id==id
 end
 function X.item_state(id,selected)
     local hot=input_mode=='mouse' and hover_id==id
