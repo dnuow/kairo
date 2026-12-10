@@ -11,12 +11,12 @@ Capture the native KAIRO window with its installed fonts and icon banks. For ref
 | Equalizer | Glacier | Português | Warm preset | 1920 × 1080 |
 | Settings | Olive | English only | Interface, App presentation and pause setting visible | 1920 × 1080 |
 | Online media | Amethyst | English only | Recent Streams and the Media servers, Soulseek and Watch Together shortcuts | 1202 × 752 |
-| Media servers | Emerald | English only | Library sidebar with saved example connections, Edit, Discover and Add server | 1202 × 752 |
-| Server library | Emerald | English only | Cover cards from a demonstration WebDAV server, with Cards, List and density controls | 1202 × 752 |
+| Media servers | Silver | English only | Library sidebar with saved example connections, Edit, Discover and Add server | 1586 × 893 |
+| Server library | Cobalt | English only | Cover cards from a demonstration WebDAV server, with Cards, List and density controls | 1586 × 893 |
 | Music | Teal | JP / EN | advantage Lucy, メトロ, from ファンファーレ. Show the cover, queue, and Auto DJ | 1202 × 752 |
 | Jams | Emerald | English only | Host view with shared queue, a connected test guest, and Interactive on | 1920 × 1080 |
-| Jams lobby | Emerald | English only | Start Jam and Join Jam cards | 1202 × 752 |
-| Watch Together | Emerald | English only | Start watching and Join room cards with a video loaded on the host | 1202 × 752 |
+| Jams lobby | Sepia | English only | Start Jam and Join Jam cards | 1586 × 893 |
+| Watch Together | Rosewood | English only | Start watching and Join room cards with a video loaded on the host | 1586 × 893 |
 | Watch Together room | Emerald | English only | Paused host, timeline, Playback controls and guest permissions | 1202 × 752 |
 | Watch Together guest | Emerald | English only | Connected guest with Video window and Playback controls visible | 1202 × 752 |
 | Music Jam guest | Emerald | English only | Shared queue, cover art, per-track actions, Add a track and Playing status | 1202 × 752 |
