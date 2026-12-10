@@ -13,8 +13,10 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 if (!globalThis.crypto) globalThis.crypto = crypto.webcrypto;
 const check = (value, message) => { if (!value) throw new Error(message); };
+const phase = name => console.log('Worker phase: ' + name);
 
 async function exercise() {
+    phase('load relay (' + process.version + ')');
     const file = fs.readFileSync('tools/jams-worker/relay.mjs', 'utf8');
     const declaration = 'import { DurableObject } from "cloudflare:workers";';
     check(file.includes(declaration), 'Worker import fixture needs updating');
@@ -53,6 +55,7 @@ async function exercise() {
     const room = await create();
     check((await publish(room, state)).status === 200, 'Video state rejected');
 
+    phase('upload race');
     let pendingBody;
     const pending = put(room, '1', 's00000000.ts', new ReadableStream({
         start(controller) { pendingBody = controller; }
@@ -65,6 +68,7 @@ async function exercise() {
     check(bytes(room) === 0, 'Rejected upload changed stored media');
     await publish(room, state);
 
+    phase('upload timeout and recovery');
     const nativeTimer = globalThis.setTimeout;
     let canceled = false;
     globalThis.setTimeout = (callback, delay, ...args) =>
@@ -83,6 +87,7 @@ async function exercise() {
         globalThis.setTimeout = nativeTimer;
     }
 
+    phase('protected room budget');
     check((await publish(room, { ...state, epoch: '2' })).status === 200, 'New media epoch rejected');
     const large = packet(8 * 1024 * 1024);
     for (let number = 0; number < 4; number++) {
@@ -105,6 +110,7 @@ async function exercise() {
         'An unprotected old segment could not be pruned for a new upload');
     check(!relay.rooms.get(room.room).segments.has('s00000000.ts'), 'Old unprotected segment was retained');
 
+    phase('global media budget');
     const second = await create();
     check((await publish(second, { ...state, epoch: '2' })).status === 200, 'Second video room rejected');
     for (let number = 0; number < 4; number++) {
@@ -119,6 +125,7 @@ async function exercise() {
     check(bytes(room) + bytes(second) + bytes(third) <= 64 * 1024 * 1024,
         'Retained segments exceed the global byte budget');
     check(relay.mediaUploads === 0, 'Capacity rejection leaked the upload slot');
+    phase('complete');
     console.log('Worker upload race, timeout recovery and protected segment budgets passed');
 }
 
@@ -127,13 +134,30 @@ catch (error) { console.error(error.message); process.exitCode = 1; }
 """
 
 
+def output_tail(value, limit=4000):
+    value = (value or "")[-limit:]
+    return value.decode("utf-8", errors="replace") if isinstance(value, bytes) else value
+
+
 @unittest.skipUnless(NODE, "Node is required for the Worker relay regression")
 class WorkerMedia(unittest.TestCase):
     def test_upload_races_timeouts_and_protected_segment_budgets(self):
-        result = subprocess.run(
-            [NODE, "--input-type=module"], input=SCENARIO, cwd=ROOT,
-            text=True, capture_output=True, timeout=20,
-        )
+        try:
+            result = subprocess.run(
+                [NODE, "--input-type=module"], input=SCENARIO, cwd=ROOT,
+                text=True, capture_output=True, timeout=20,
+            )
+        except subprocess.TimeoutExpired as error:
+            try:
+                info = subprocess.run([NODE, "--version"], text=True, capture_output=True, timeout=3)
+                version = output_tail(info.stdout or info.stderr, 160).strip() or f"exit {info.returncode}"
+            except (OSError, subprocess.TimeoutExpired) as version_error:
+                version = f"unavailable ({type(version_error).__name__})"
+            raise self.failureException(
+                f"Worker scenario exceeded 20 seconds; Node {version}\n"
+                f"stdout (tail):\n{output_tail(error.stdout)}\n"
+                f"stderr (tail):\n{output_tail(error.stderr)}"
+            ) from None
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr[-4000:])
         self.assertIn("protected segment budgets passed", result.stdout)
 

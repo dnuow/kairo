@@ -119,7 +119,8 @@ mp.register_event('file-loaded',function()
     if not full then X.media_loaded=true;X.processing_media_loaded() end
     later(0)
 end)
-mp.add_timeout(40,function() finish('GPU processing verification timed out') end)
+mp.add_timeout(tonumber(os.getenv('KAIRO_GPU_TIMEOUT')) or 40,
+    function() finish('GPU processing verification timed out') end)
 """
 
 
@@ -247,13 +248,22 @@ class ProcessingNative(unittest.TestCase):
                         env.update(KAIRO_GPU_ROOT=str(ROOT), KAIRO_GPU_PROFILE=profile, KAIRO_GPU_FULL="1" if full else "0",
                                    KAIRO_GPU_RESULT=str(result), KAIRO_GPU_LOCAL=str(source),
                                    KAIRO_GPU_WEB=f"http://127.0.0.1:{server.server_port}/fixture.mp4")
-                        gpu = ["--gpu-api=d3d11", "--gpu-context=d3d11", "--d3d11-warp=yes"] if os.name == "nt" else (
-                            ["--gpu-api=opengl", "--gpu-context=x11egl"] if env.get("DISPLAY") else ["--gpu-api=opengl"])
+                        if os.name == "nt":
+                            gpu = ["--gpu-api=d3d11", "--gpu-context=d3d11", "--d3d11-warp=yes"]
+                            # A cold WARP runner compiled the display and
+                            # screenshot variants successfully in about 45s.
+                            # Keep the full assertion set inside a bounded
+                            # software-renderer allowance.
+                            gpu_timeout = 90
+                        else:
+                            gpu = ["--gpu-api=opengl", "--gpu-context=x11egl"] if env.get("DISPLAY") else ["--gpu-api=opengl"]
+                            gpu_timeout = 40
+                        env["KAIRO_GPU_TIMEOUT"] = str(gpu_timeout)
                         command = [MPV, "--config-dir=" + str(root), "--load-scripts=no", "--no-osc", "--osd-level=0",
                                    "--script=" + str(driver), "--vo=gpu-next", "--gpu-sw=yes", *gpu, "--ao=null", "--hwdec=no",
                                    "--geometry=256x144", "--force-window=yes", "--idle=yes", "--pause=yes", "--keep-open=yes",
                                    "--log-file=" + str(root / "player.log"), str(source)]
-                        run = subprocess.run(command, env=env, capture_output=True, text=True, timeout=48)
+                        run = subprocess.run(command, env=env, capture_output=True, text=True, timeout=gpu_timeout + 8)
                     log = (root / "player.log").read_text(errors="replace") if (root / "player.log").exists() else ""
                     evidence = json.loads(result.read_text()) if result.exists() else None
                     if evidence and evidence["ok"]:
