@@ -228,7 +228,7 @@ local function migrate_legacy_bridge()
     local marker_text = f:read(128) or ''
     f:close()
     local version = marker_text:match('^(%d+%.%d+%.%d+)%s*$')
-    if not version then error('KAIRO migration marker is invalid; use the PC update package to recover.', 0) end
+    if not version then error('KAIRO migration marker is invalid; rerun the KAIRO installer to recover.', 0) end
     local major, minor, patch = version:match('^(%d+)%.(%d+)%.(%d+)$')
     if tonumber(major)==0 and (tonumber(minor)<6 or (tonumber(minor)==6 and tonumber(patch)<10)) then
         error('KAIRO migration requires version 0.6.10 or later.', 0)
@@ -285,7 +285,7 @@ local function migrate_legacy_bridge()
     end
     local claim_name = '.kairo-system-bridge.claim-'..token
     local claim = legacy..'/'..claim_name
-    if utils.file_info(claim) then error('A KAIRO migration claim already exists. Close other instances and use the PC updater.', 0) end
+    if utils.file_info(claim) then error('A KAIRO migration claim already exists. Close other instances and rerun the KAIRO installer.', 0) end
     local claimed, problem = os.rename(marker, claim)
     if not claimed then error('KAIRO migration is already in progress; reopen after the other instance finishes. '..tostring(problem), 0) end
     local backup

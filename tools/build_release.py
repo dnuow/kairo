@@ -76,8 +76,6 @@ def validate() -> tuple[str, dict[str, bytes]]:
         f"{MODULE_ROOT}/assets/kairo-jams-peer.exe",
         f"{MODULE_ROOT}/assets/kairo-jams-peer",
         f"{MODULE_ROOT}/assets/jams-licenses/SOURCE.txt",
-        "installer/Update-KAIRO.ps1",
-        "installer/Update-KAIRO.cmd",
     ]
     for name in required:
         if not read_file(name):
