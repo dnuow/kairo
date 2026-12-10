@@ -171,6 +171,46 @@ do
         'A buffered forward correction remains available with a readiness reserve')
 end
 
+for _,observed in ipairs({{jump=.469,buffer=.958333},{jump=1.115,buffer=1.333333}}) do
+    local f=fixture();f:load();f.now=12
+    f.room.state.status='buffering';f.room.state.clock.paused=true
+    f.props['demuxer-cache-duration']=observed.buffer
+    f.props['demuxer-cache-state']={['cache-end']=2+observed.buffer+.5}
+    f.X.watch_playback_update(f.room,true)
+    local before=#f.commands
+    f.room.state.status='playing';f.room.state.clock.paused=false
+    f.room.state.clock.presentation_position=34000+observed.jump*1000
+    f.now=12.25;f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before and f.props['time-pos']==2 and not f.props.pause,
+        'Resume correction must retain the demuxer reserve instead of counting frames already in the decoder')
+    assert(#f.sent==0,'Deferring a buffer-consuming correction must not send a shared control')
+    f.room.state.status='buffering';f.room.state.clock.paused=true
+    f.room.state.clock.presentation_position=34000
+    f.now=13;f.X.watch_playback_update(f.room,true)
+    f.props['demuxer-cache-duration']=observed.jump+.65
+    f.props['demuxer-cache-state']={['cache-end']=2+observed.jump+1.15}
+    f.room.state.status='playing';f.room.state.clock.paused=false
+    f.room.state.clock.presentation_position=34000+observed.jump*1000
+    f.now=13.25;f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before+1 and math.abs(f.props['time-pos']-2-observed.jump)<.000001,
+        'A resumed forward correction remains available once the demuxer reserve can survive it')
+end
+
+do
+    local f=fixture();f:load();f.now=12
+    f.room.state.clock.presentation_position=35500
+    f.props['demuxer-cache-duration']=3
+    f.props['demuxer-cache-state']={['cache-end']=2.9}
+    local before=#f.commands
+    f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before,'A shorter known cache edge must still bound a playing correction')
+    f.room.state.clock.presentation_position=32500
+    f.props['demuxer-cache-duration']=0;f.props['demuxer-cache-state']={['cache-end']=2}
+    f.now=12.25;f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before+1 and f.props['time-pos']==.5,
+        'Preserving the forward reserve must not suppress an existing backward correction')
+end
+
 do
     local f=fixture();f:load();f.now=12
     f.room.state.status='buffering';f.room.state.clock.paused=true

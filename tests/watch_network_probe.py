@@ -29,6 +29,8 @@ MAX_JSON = 32 * 1024
 MAX_ARCHIVE = 128 * 1024
 MAX_SEEK_SAMPLES = 50
 MAX_SEEK_DIAGNOSTICS = 24 * 1024
+MAX_HOST_SAMPLES = 100
+MAX_HOST_DIAGNOSTICS = 24 * 1024
 SEEK_WINDOW_SECONDS = 5
 MAX_ALIGNMENT_SECONDS = 1.1
 MAX_PROBE_AGE = .25
@@ -387,6 +389,73 @@ class SeekDiagnostics:
             self.output["dropped"] += 1
 
 
+class HostDiagnostics:
+    """Numeric host-only time series; no cross-runner clock subtraction."""
+    fields = ("seconds", "epoch", "source_seconds", "speed", "physical_pause", "requested_pause", "held",
+              "guests", "feedback_count", "ready_count", "guest_min_seconds", "guest_max_seconds",
+              "guest_buffer_seconds", "guest_starved", "encoder_starts", "encoder_job", "encoder_frozen",
+              "encoder_finished", "upload_job", "produced_end_seconds", "published_end_seconds",
+              "produced_age_seconds")
+    booleans = {"physical_pause", "requested_pause", "held", "guest_starved", "encoder_job",
+                "encoder_frozen", "encoder_finished", "upload_job"}
+    transitions = ("epoch", "physical_pause", "requested_pause", "held", "guests", "feedback_count",
+                   "ready_count", "guest_starved", "encoder_starts", "encoder_job", "encoder_frozen",
+                   "encoder_finished")
+
+    def __init__(self):
+        self.output = {"time_origin": "host_driver_start", "fields": list(self.fields), "samples": [],
+                       "encoder_runs": [], "sample_drops": 0, "encoder_run_drops": 0}
+        self.last_seen = self.last_sample = -1
+        self.last_signature = None
+        self.encoder_starts = 0
+        self.encoder_epoch = None
+        self.encoder_run = None
+
+    def record(self, snapshot):
+        if not isinstance(snapshot, dict):
+            return
+        values = {key: (snapshot.get(key) if type(snapshot.get(key)) is bool else None)
+                  if key in self.booleans else SeekDiagnostics.number(snapshot.get(key)) for key in self.fields}
+        seconds = values["seconds"]
+        if seconds is None or seconds < 0 or seconds <= self.last_seen:
+            return
+        self.last_seen = seconds
+        event = False
+        starts = values["encoder_starts"]
+        started = SeekDiagnostics.number(snapshot.get("encoder_started_seconds"))
+        epoch = SeekDiagnostics.number(snapshot.get("encoder_start_epoch"))
+        if starts is not None and starts > self.encoder_starts and starts == int(starts):
+            if started is not None and 0 <= started <= seconds and epoch is not None:
+                self.encoder_run = {"encoder_start": starts, "epoch": epoch, "started_seconds": started,
+                                    "resume": self.encoder_epoch == epoch,
+                                    "produced_at_start": SeekDiagnostics.number(snapshot.get("start_produced_end_seconds")),
+                                    "published_at_start": SeekDiagnostics.number(snapshot.get("start_published_end_seconds")),
+                                    "first_production_gap_seconds": None, "first_publication_gap_seconds": None}
+                self.encoder_starts, self.encoder_epoch = starts, epoch
+                self.output["encoder_runs"].append(self.encoder_run)
+                event = True
+                if len(self.output["encoder_runs"]) > 12:
+                    self.output["encoder_runs"].pop(0)
+                    self.output["encoder_run_drops"] += 1
+        run = self.encoder_run
+        if run and values["encoder_starts"] == run["encoder_start"] and values["epoch"] == run["epoch"]:
+            for edge, previous, gap in (("produced_end_seconds", "produced_at_start", "first_production_gap_seconds"),
+                                        ("published_end_seconds", "published_at_start", "first_publication_gap_seconds")):
+                if (run[gap] is None and values[edge] is not None
+                        and (run[previous] is None or values[edge] > run[previous])):
+                    run[gap] = round(seconds - run["started_seconds"], 3)
+                    event = True
+        signature = tuple(values[key] for key in self.transitions)
+        if not event and signature == self.last_signature and seconds - self.last_sample < 1:
+            return
+        self.last_signature, self.last_sample = signature, seconds
+        self.output["samples"].append([values[key] for key in self.fields])
+        while (len(self.output["samples"]) > MAX_HOST_SAMPLES
+               or len(json.dumps(self.output).encode("utf-8")) > MAX_HOST_DIAGNOSTICS):
+            self.output["samples"].pop(0)
+            self.output["sample_drops"] += 1
+
+
 def process_tree():
     result = {}
     for path in Path("/proc").iterdir():
@@ -481,6 +550,8 @@ def run_host(args):
     deadline = time.monotonic() + args.timeout
     result = dict(expected, role="host", passed=False, phase="preparing")
     children = {}
+    timing = HostDiagnostics()
+    root = None
     try:
         with private_player_log(work):
             media, setup = make_fixture(work)
@@ -488,26 +559,34 @@ def run_host(args):
             root.mkdir()
             (root / "interactive").touch()
             result["phase"] = "hosting"
-            with player(root, "host", JAM_NATIVE="1", JAM_WATCH="1", JAM_WATCH_PROBE="1",
+            with player(root, "host", JAM_NATIVE="1", JAM_WATCH="1", JAM_WATCH_PROBE="1", JAM_HOST_TIMING="1",
                         JAM_SOURCE_URL=str(media), JAM_SOURCE_SETUP=str(setup)):
                 try:
-                    wait_for((root / "invite").exists, "host manifest and native invite", deadline, 60)
+                    def ready():
+                        timing.record(read_json(root / "host-timing"))
+                        return (root / "invite").exists()
+                    wait_for(ready, "host manifest and native invite", deadline, 60)
                     handoff = dict(expected, role="handoff", invite=(root / "invite").read_text().strip(),
                                    expires_unix=int(time.time() + max(1, deadline - time.monotonic())))
                     validate(handoff, expected, "handoff")
                     atomic_json(args.handoff, handoff)
                     result["phase"] = "waiting-for-guest"
                     while time.monotonic() < deadline and not (work / "stop").exists():
+                        timing.record(read_json(root / "host-timing"))
                         time.sleep(.2)
                     require((work / "stop").exists(), "Host lifetime expired")
                     require((root / "host-sees-guest").exists(), "The host never observed a guest")
                     require((root / "room-ui").exists(), "Host room controls did not initialize")
                     result.update(passed=True, phase="complete", guest_observed=True)
                 finally:
+                    timing.record(read_json(root / "host-timing"))
                     children = descendants()
     except Exception as error:
         result["error"] = str(error) if isinstance(error, ProbeFailure) else type(error).__name__
     finally:
+        if root is not None:
+            timing.record(read_json(root / "host-timing"))
+        result["host_timing"] = timing.output
         result["cleanup"] = cleanup_verified(children)
         result["passed"] = result["passed"] and result["cleanup"]
         atomic_json(args.result, result)
@@ -860,7 +939,55 @@ def self_test():
     assert private not in encoded and "://" not in encoded and '"path"' not in encoded
     assert safe.output["samples"][0]["quality_mode"] is None
     assert safe.output["samples"][0]["cache_seconds"] is None
-    print("Network handoff, sustained aligned seek playback, bounded diagnostics and field-safety checks passed.")
+    host = HostDiagnostics()
+    host_state = dict(seconds=1, epoch=7, source_seconds=10, speed=1, physical_pause=False,
+                      requested_pause=False, held=False, guests=1, feedback_count=1, ready_count=1,
+                      guest_min_seconds=10, guest_max_seconds=10, guest_buffer_seconds=1.2, guest_starved=False,
+                      encoder_starts=1, encoder_job=True, encoder_frozen=False, encoder_finished=False,
+                      upload_job=False, produced_end_seconds=None, published_end_seconds=None,
+                      encoder_started_seconds=.8, encoder_start_epoch=7)
+    host.record(host_state)
+    host.record(dict(host_state, seconds=1.3, produced_end_seconds=11))
+    host.record(dict(host_state, seconds=1.6, produced_end_seconds=11, published_end_seconds=11))
+    assert host.output["encoder_runs"][0]["first_production_gap_seconds"] == .5
+    assert host.output["encoder_runs"][0]["first_publication_gap_seconds"] == .8
+    assert host.output["encoder_runs"][0]["resume"] is False
+    count = len(host.output["samples"])
+    host.record(dict(host_state, seconds=1.7, produced_end_seconds=11, published_end_seconds=11))
+    assert len(host.output["samples"]) == count, "Steady host states were sampled more often than once a second"
+    host.record(dict(host_state, seconds=1.8, held=True, physical_pause=True))
+    assert len(host.output["samples"]) == count + 1, "A host hold transition was not retained"
+    resumed = dict(host_state, seconds=3, encoder_starts=2, encoder_started_seconds=2.8,
+                   start_produced_end_seconds=11, start_published_end_seconds=11,
+                   produced_end_seconds=11, published_end_seconds=11)
+    host.record(resumed)
+    host.record(dict(resumed, seconds=3.5, produced_end_seconds=12))
+    host.record(dict(resumed, seconds=4, produced_end_seconds=12, published_end_seconds=12))
+    run = host.output["encoder_runs"][-1]
+    assert run["resume"] and run["first_production_gap_seconds"] == .7
+    assert run["first_publication_gap_seconds"] == 1.2, "Resume publication was measured from another clock"
+    for index in range(700):
+        generation = index // 20 + 3
+        host.record(dict(host_state, seconds=5 + index / 10, encoder_starts=generation,
+                         encoder_started_seconds=5 + index // 20 * 2,
+                         held=bool(index % 2), source_seconds=20 + index / 10,
+                         produced_end_seconds=21 + index / 10, published_end_seconds=20.5 + index / 10))
+    assert 0 < len(host.output["samples"]) <= MAX_HOST_SAMPLES and host.output["sample_drops"] > 0
+    assert 0 < len(host.output["encoder_runs"]) <= 12 and host.output["encoder_run_drops"] > 0
+    assert len(json.dumps(host.output, allow_nan=False).encode("utf-8")) <= MAX_HOST_DIAGNOSTICS
+    result = dict(expected, role="host", passed=True, cleanup=True, host_timing=host.output)
+    assert len((json.dumps(result, sort_keys=True) + "\n").encode("utf-8")) < MAX_JSON
+    sanitized_host = HostDiagnostics()
+    sanitized_host.record(dict(host_state, epoch=private, source_seconds=float("inf"),
+                               requested_pause=private, held=private, encoder_started_seconds=private,
+                               start_published_end_seconds=private, path="https://example.invalid/" + private,
+                               invite=private, args=[private]))
+    sanitized = json.dumps(sanitized_host.output, allow_nan=False)
+    assert private not in sanitized and "://" not in sanitized and '"path"' not in sanitized
+    row = dict(zip(sanitized_host.fields, sanitized_host.output["samples"][0]))
+    assert row["source_seconds"] is None and row["requested_pause"] is None and row["held"] is None
+    assert all(type(value) in (int, float, bool, type(None)) for value in row.values())
+    print("Network handoff, sustained aligned seek playback, bounded host/guest timing and field-safety checks passed.")
     return 0
 
 

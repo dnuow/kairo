@@ -302,7 +302,12 @@ local function correction_ready(s,target,position)
     local cache=mp.get_property_native('demuxer-cache-state')
     local edge=type(cache)=='table' and finite(cache['cache-end'])
     local current=mp.get_property_number('time-pos')
-    if edge and current then available=math.max(0,edge-current) end
+    if edge and current then
+        local forward=math.max(0,edge-current)
+        -- Decoder lead can locate a held frame, but cannot satisfy mpv's
+        -- demuxer-cache-duration reserve when playback is running.
+        available=held and forward or math.min(available,forward)
+    end
     return available>=target-position+reserve
 end
 

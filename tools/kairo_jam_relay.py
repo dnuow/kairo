@@ -327,6 +327,7 @@ class Relay(ThreadingHTTPServer):
         self.guest_only = guest_of is not None
         self.peer_invite = None
         self.slots = threading.BoundedSemaphore(32)
+        self.keep_alive_slots = threading.BoundedSemaphore(24)
         self.media_slots = guest_of.media_slots if guest_of is not None else threading.BoundedSemaphore(1)
         super().__init__(address, Handler)
 
@@ -358,19 +359,36 @@ class Handler(BaseHTTPRequestHandler):
     def send_payload(self, status, data=b"", content_type="application/json"):
         if isinstance(data, dict):
             data = json.dumps(data, ensure_ascii=True).encode("ascii")
+        connection_tokens = {token.strip().lower() for value in self.headers.get_all("Connection", [])
+                             for token in value.split(",")}
+        keep_alive = (status == 200 and self.command == "GET" and getattr(self, "hls_response", False)
+                      and self.request_version == "HTTP/1.1" and not self.close_connection
+                      and "close" not in connection_tokens and "Content-Length" not in self.headers
+                      and "Transfer-Encoding" not in self.headers)
+        if keep_alive and not getattr(self, "keep_alive_slot", False):
+            self.keep_alive_slot = self.server.keep_alive_slots.acquire(blocking=False)
+            keep_alive = self.keep_alive_slot
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Connection", "close")
+        self.send_header("Connection", "keep-alive" if keep_alive else "close")
         self.end_headers()
-        self.close_connection = True
+        self.close_connection = not keep_alive
         if content_type == "audio/mp4":
             for start in range(0, len(data), 64 * 1024):
                 self.wfile.write(data[start:start + 64 * 1024])
         else:
             self.wfile.write(data)
+
+    def finish(self):
+        try:
+            super().finish()
+        finally:
+            if getattr(self, "keep_alive_slot", False):
+                self.keep_alive_slot = False
+                self.server.keep_alive_slots.release()
 
     def body(self, limit):
         if self.headers.get("Transfer-Encoding", "").lower() == "chunked":
@@ -659,6 +677,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "GET" and not host:
             data = room.playlist if name == PLAYLIST else room.segments.get(name)
             if data:
+                self.hls_response = True
                 return 200, data, "application/vnd.apple.mpegurl" if name == PLAYLIST else "video/mp2t"
         raise RequestError(404)
 
@@ -681,6 +700,7 @@ class Handler(BaseHTTPRequestHandler):
         room.segments = segments
 
     def handle_api(self):
+        self.hls_response = False
         try:
             self.send_payload(*self.dispatch())
         except RequestError as error:

@@ -46,6 +46,9 @@ local watch=os.getenv('JAM_WATCH')=='1'
 local host_loads=0
 local watch_menu_pause
 local encoder_starts=0
+local host_timing_enabled=role=='host' and os.getenv('JAM_HOST_TIMING')=='1'
+local host_timing_origin=mp.get_time()
+local host_timing_X,host_encoder_start
 local fixture_setup
 local subtitle_properties={'speed','sid','secondary-sid','sub-visibility','secondary-sub-visibility',
     'sub-delay','secondary-sub-delay','sub-pos','secondary-sub-pos'}
@@ -88,6 +91,13 @@ mp.command_native_async=function(spec,callback)
             if arg=='-hls_segment_filename' then
                 encoder_starts=encoder_starts+1
                 encoder_index=encoder_starts
+                if host_timing_enabled then
+                    local room=host_timing_X and host_timing_X.jam_room()
+                    local encoder=room and room.encoder or {}
+                    host_encoder_start={seconds=mp.get_time()-host_timing_origin,
+                        epoch=room and room.epoch,produced_end=encoder.produced_end,
+                        published_end=encoder.published_end}
+                end
                 mark('encoder-'..encoder_starts,util.format_json(args))
                 break
             end
@@ -123,6 +133,7 @@ mp.command_native_async=function(spec,callback)
 end
 local c=dofile(mp.command_native({'expand-path','~~/scripts/kairo.lua'}))
 local X=c.X
+host_timing_X=X
 local prior_watch_session,restore_probe
 local passed={}
 if role=='guest' then
@@ -229,9 +240,43 @@ local function inspect_room_modes(r)
     if r.watch and role=='guest' then X.jam_show_video() end
     once('room-ui')
 end
+local function record_host_timing(room)
+    if not host_timing_enabled or not room.watch then return end
+    local function number(value,divisor)
+        if type(value)=='number' and value==value and math.abs(value)<1e9 then
+            return value/(divisor or 1)
+        end
+    end
+    local sync,encoder=room.watch_sync or {},room.encoder or {}
+    local feedback=sync.feedback or {}
+    local started=host_encoder_start or {}
+    local snapshot={seconds=number(mp.get_time()-host_timing_origin),epoch=number(room.epoch),
+        source_seconds=number(mp.get_property_number('time-pos')),speed=number(mp.get_property_number('speed')),
+        physical_pause=mp.get_property_bool('pause',false),requested_pause=sync.paused==true,held=sync.held==true,
+        guests=number(room.guest_count),feedback_count=number(feedback.count),ready_count=number(feedback.ready),
+        guest_min_seconds=number(feedback.min_position,1000),guest_max_seconds=number(feedback.max_position,1000),
+        guest_buffer_seconds=number(feedback.min_buffer_ms,1000),guest_starved=feedback.starved==true,
+        encoder_starts=encoder_starts,encoder_job=encoder.job~=nil,encoder_frozen=encoder.frozen==true,
+        encoder_finished=encoder.finished==true,upload_job=encoder.upload~=nil and encoder.upload~=false,
+        produced_end_seconds=number(encoder.produced_end),published_end_seconds=number(encoder.published_end),
+        produced_age_seconds=encoder.produced_at and number(mp.get_time()-encoder.produced_at),
+        encoder_started_seconds=number(started.seconds),encoder_start_epoch=number(started.epoch),
+        start_produced_end_seconds=number(started.produced_end),start_published_end_seconds=number(started.published_end)}
+    local data=util.format_json(snapshot)
+    if not data then return end
+    local target=root..'/host-timing'
+    local file=io.open(target..'.tmp','wb')
+    if not file then return end
+    local written=file:write(data)
+    local closed=file:close()
+    if written and closed and not os.rename(target..'.tmp',target) then
+        if os.remove(target) then os.rename(target..'.tmp',target) end
+    end
+end
 local function serve()
     local room=X.jam_room()
     if not room then return end
+    record_host_timing(room)
     if watch_menu_pause then
         assert(not mp.get_property_bool('pause') and not X.menu_paused_path,
             'Opening Watch Together must keep video playing when menu pausing is enabled')
