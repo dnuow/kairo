@@ -10,6 +10,7 @@ end
 local function save(p,rows)
     local old=X.bookmarks[p];X.bookmarks[p]=rows
     if not write(bookmark_file,X.bookmarks) then X.bookmarks[p]=old;toast('Bookmark could not be saved');return false end
+    if #rows==0 and X.online_media_url(p) then X.online_cleanup() end
     X.invalidate();dirty=true;return true
 end
 function X.bookmark_add(name,p,t)
@@ -34,9 +35,16 @@ function X.bookmark_rows()
     if scope=='current' then paths[1]=current_path
     else for file in pairs(X.bookmarks) do paths[#paths+1]=file end;table.sort(paths) end
     local rows={}
+    local stream_titles=X.saved_stream_titles()
     for _,file in ipairs(paths) do
+        local url=X.online_media_url(file)
+        local title
+        if url then
+            local stored=file==current_path and gp('media-title') or X.favorite_saved_metadata(url).title
+            title=X.saved_stream_title(url,stored,stream_titles)
+        else title=(X.tags(file) or {}).title or X.title(file) end
         for index,mark in ipairs(entries(file)) do
-            local row={path=file,index=index,name=mark.name,time=mark.time,title=X.title(file),is_cur=file==current_path}
+            local row={path=file,index=index,name=mark.name,time=mark.time,title=title,stream_url=url,is_cur=file==current_path}
             row.fn=function()
                 if row.is_cur then mp.commandv('seek',tostring(row.time),'absolute','exact')
                 else

@@ -80,8 +80,31 @@ do
     assert(title=='Resolved track' and art.path==jpg and art.preview_shape=='music-cover')
     assert(X.favorites_rows()[1].title=='Resolved track' and #requests==2 and online.metadata[url].cached_art)
     X.query='resolved track';assert(#X.favorites_rows()==1);X.query='missing';assert(#X.favorites_rows()==0);X.query=nil
+    local bookmark='ytdl://'..url
+    local saved_bookmarks={[bookmark]={{name='Saved moment',time=42}}}
+    local old_read,old_write=read,write
+    read=function(p) if p=='~~/kairo-bookmarks.json' then return saved_bookmarks end;return old_read(p) end
+    write=function(p,value)
+        if p=='~~/kairo-bookmarks.json' then return not fail end
+        return old_write(p,value)
+    end
+    idle=function() return true end
+    dofile(root..'media/bookmarks.lua')
     X.library.favorites[url]=nil
+    assert(X.online_art_keys().abcdef,'an old wrapped bookmark must retain its stream artwork')
+    local mark=X.bookmark_rows()[1]
+    assert(mark.name=='Saved moment' and mark.time==42 and mark.title=='Resolved track' and mark.stream_url==url)
+    online.metadata[url]=nil;file_ready=false
+    X.online_display(mark.stream_url,mark.title,true)
+    assert(#requests==3 and requests[3].spec.args[#requests[3].spec.args]==url,'bookmark alone must allow a fetch')
+    requests[3].finish(true,{status=0,stdout='fixture response'})
+    requests[4].finish(true,{status=0})
+    fail=true
+    assert(not X.bookmark_modify(bookmark,1,nil,nil,true) and X.online_art_keys().abcdef)
+    fail=false
+    assert(X.bookmark_modify(bookmark,1,nil,nil,true))
     assert(not X.online_art_keys().abcdef and not online.metadata[url],'last reference must release cached metadata')
+    read,write=old_read,old_write
     os.remove,os.rename=remove,rename
     X.favorite_paths=original_paths
 end

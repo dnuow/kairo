@@ -312,7 +312,12 @@ local function stream_title(title,url)
         and not is_url(title) then return title end
 end
 
-function X.favorite_stream_titles()
+function X.online_media_url(p)
+    local url=type(p)=='string' and p:gsub('^ytdl://','')
+    if stream_url(url) then return url end
+end
+
+function X.saved_stream_titles()
     local titles={}
     for _,item in ipairs(history) do
         local url=item.path
@@ -326,14 +331,18 @@ function X.favorite_stream_titles()
     return titles
 end
 
+function X.saved_stream_title(url,stored,stream_titles)
+    local fallback=stream_title(stored,url) or stream_titles[url] or url:match('^https?://([^/?#]+)')
+    return X.online_display(url,fallback,false)
+end
+
 function X.favorite_display_title(p,meta,stream_titles)
     if not is_url(p) then
         local title=meta.title
         if type(title)=='string' and title:match('%S') and title~=p then return title end
         return (X.tags(p) or {}).title or X.title(p)
     end
-    local fallback=stream_title(meta.title,p) or stream_titles[p] or p:match('^https?://([^/?#]+)')
-    return X.online_display(p,fallback,false)
+    return X.saved_stream_title(p,meta.title,stream_titles)
 end
 
 local function online_meta(url)
@@ -368,6 +377,9 @@ local function stream_art_keys()
     for _,item in ipairs(history) do keep(item.path) end
     for _,item in ipairs(X.online.history) do keep(type(item)=='table' and item.url or item) end
     for url,favorite in pairs((X.library or {}).favorites or {}) do if favorite then keep(url) end end
+    for p,marks in pairs(X.bookmarks or {}) do
+        if type(marks)=='table' and #marks>0 then keep(X.online_media_url(p)) end
+    end
     return urls,hashes
 end
 
@@ -395,6 +407,10 @@ local function run_online_request()
     local url=request.url
     local function retained()
         if ((X.library or {}).favorites or {})[url] then return true end
+        local bookmarks=X.bookmarks or {}
+        for _,p in ipairs({url,'ytdl://'..url}) do
+            if type(bookmarks[p])=='table' and #bookmarks[p]>0 then return true end
+        end
         for _,item in ipairs(history) do if item.path==url then return true end end
         for _,item in ipairs(X.online.history) do if (type(item)=='table' and item.url or item)==url then return true end end
         return false
@@ -741,10 +757,10 @@ local function search_results(q,checkpoint)
         results[#results+1]=result
         if #results>=limit*2 then cutoff=trim() end
     end
-    local favorite_titles=X.favorite_stream_titles()
+    local stream_titles=X.saved_stream_titles()
     for _,v in ipairs(X.favorite_paths(checkpoint)) do
         local p=v;local key=favorite_key(p);local meta=X.favorite_saved_metadata(p)
-        put(X.favorite_display_title(p,meta,favorite_titles),p,function() X.favorite_selected=p;set_mode('favorite-actions') end,'Favorite','fav:'..key)
+        put(X.favorite_display_title(p,meta,stream_titles),p,function() X.favorite_selected=p;set_mode('favorite-actions') end,'Favorite','fav:'..key)
     end
     for _,v in ipairs(history) do local item=v;put(item.title or item.path,item.path,function() recent(item) end,'History','history:'..favorite_key(item.path)) end
     for i,v in ipairs(mp.get_property_native('playlist') or {}) do local id=v.id;local p=v.filename or '';put(v.title or p,p,function()
@@ -755,7 +771,20 @@ local function search_results(q,checkpoint)
         end
         X.global_results=X.global_search_build(X.global_query or '');X.invalidate()
     end,'Queue','queue:'..i) end
-    for p,items in pairs(X.bookmarks or {}) do if type(items)=='table' then for i,v in ipairs(items) do if type(v)=='table' and type(v.name)=='string' and type(v.time)=='number' then local file,item,idx=p,v,i;put(item.name,file..' · '..clock(item.time),function() X.bookmark_selected={path=file,index=idx,item=item};set_mode('bookmark-actions') end,'Bookmark','mark:'..p..':'..i) end end end end
+    for file,items in pairs(X.bookmarks or {}) do
+        if type(items)=='table' then
+            local url=X.online_media_url(file)
+            local title=url and X.saved_stream_title(url,X.favorite_saved_metadata(url).title,stream_titles) or file
+            for idx,item in ipairs(items) do
+                if type(item)=='table' and type(item.name)=='string' and type(item.time)=='number' then
+                    local subtitle=title..' · '..clock(item.time)
+                    put(item.name,subtitle,function()
+                        X.bookmark_selected={path=file,index=idx,item=item};set_mode('bookmark-actions')
+                    end,'Bookmark','mark:'..file..':'..idx,item.name..' '..subtitle..' '..file)
+                end
+            end
+        end
+    end
     for ci,cat in ipairs(cats) do for ri,s in ipairs(cat.rows) do if not s.system_only then local c,n=ci,ri;put(X.language_text(s.j,s.e),X.language_text(cat.j,cat.e),function() set_mode('settings');X.settings_category(c,'rows');settings_row=n;rowpage(cats[c].rows);dirty=true end,'Setting','setting:'..ci..':'..ri,table.concat({s.e,cat.e,cat.j,s.j,X.ui_text(s.e),X.ui_text(cat.e),X.descriptions[s.e] or '',X.ui_text(X.descriptions[s.e] or '')},' ')) end end end
     X.visit_search_records(function(p,key,title,kind,artist,album,hay)
         if matches(hay) then

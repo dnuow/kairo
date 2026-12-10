@@ -371,7 +371,7 @@ end
 function X.favorites_rows()
     X.fav_filter=X.fav_filter or 'All'
     local all_paths=X.favorite_paths and X.favorite_paths() or {}
-    local stream_titles=X.favorite_stream_titles()
+    local stream_titles=X.saved_stream_titles()
     local counts={All=0,Music=0,Videos=0,Online=0}
     local filtered={}
     local q=tostring(X.query or ''):lower():match('^%s*(.-)%s*$')
@@ -526,10 +526,13 @@ function X.draw_bookmarks_deck()
     else
         txt(x+22,bar_y+bar_h/2,tostring(#items)..' '..X.language_text('件のしおり','saved bookmarks')..'   ·   '..X.language_text('再生中にしおりを追加できます','Play media to add new bookmarks'),10,C.mute,4,EN,{x+20,bar_y,x+w-20,bar_y+bar_h},false,true)
     end
-    local top=wrapped and 120 or 90;local count=6;local rh=math.min(72,(h-66-top)/count)
+    local top=wrapped and 120 or 90
+    local available=h-66-top
+    local count=clamp(math.floor(available/52),1,6)
+    local rh=math.min(72,available/count)
     sel=clamp(sel,1,math.max(1,#items));offset=clamp(offset,0,math.max(0,#items-count))
     if input_mode=='keyboard' then X.scroll_selection(#items,count) end
-    X.list_geometry={x=x+12,y=y+top,w=w-24,h=h-66-top}
+    X.list_geometry={x=x+12,y=y+top,w=w-24,h=available,mode=mode,count=count}
     if #items==0 then
         pair(x+w/2,y+top+30,'しおりがありません',cur_p~='' and 'Click "Add bookmark" above to save a timestamp in this media' or 'No saved bookmarks yet',15,C.mute,C.mute,8,{x+20,y+70,x+w-20,y+h-70})
     end
@@ -541,12 +544,19 @@ function X.draw_bookmarks_deck()
         local a=tween('bmrow'..idx,(hot or sel_here) and 1 or 0)
         local fg,subfg=X.key_face(x+12,by,w-24,ch,a)
         local tx=x+22
-        if not it.path:match('^%a[%w+.-]*://') and prefs.thumbnails=='yes' then
-            local is_sq=X.media_kind(it.path)=='Music'
+        local title,art=it.title,nil
+        if it.stream_url then
+            title,art=X.online_display(it.stream_url,title,true)
+        elseif not it.path:match('^%a[%w+.-]*://') and prefs.thumbnails=='yes' then
+            local music=X.media_kind(it.path)=='Music'
+            art={path=it.path,preview_time=not music and it.time or nil,preview_shape=music and 'music-cover' or nil}
+        end
+        if art then
+            local is_sq=art.preview_shape=='music-cover'
             local th=math.min(38,ch-8);local tw=math.floor(th*(is_sq and 1 or 16/9))
             rect(tx-1,by+math.floor((ch-th)/2)-1,tw+2,th+2,C.line)
             rect(tx,by+math.floor((ch-th)/2),tw,th,C.black)
-            X.thumb({path=it.path,preview_time=is_sq and nil or it.time,preview_shape=is_sq and 'music-cover' or nil},tx,by+math.floor((ch-th)/2),tw,th,is_sq and 'music-cover' or nil)
+            X.thumb(art,tx,by+math.floor((ch-th)/2),tw,th)
             tx=tx+tw+10
         end
         local badge_w=64;local badge_y=by+math.floor((ch-22)/2)
@@ -556,7 +566,7 @@ function X.draw_bookmarks_deck()
         tx=tx+badge_w+12
         local right_lim=x+w-116
         txt(tx,by+7,it.name,13,fg,7,'KAIRO_MEDIA_EN',{tx,by+2,right_lim,by+25},sel_here,true)
-        txt(tx,by+25,it.title,10,subfg,7,'KAIRO_MEDIA_EN',{tx,by+22,right_lim,by+ch-9},false,true)
+        X.label(tx,by+25,title,10,subfg,7,'KAIRO_MEDIA_EN',{tx,by+22,right_lim,by+ch-9},false,true)
         if it.is_cur and cur_dur>0 then
             local bw_p=math.min(220,math.max(60,right_lim-tx-8))
             local frac=clamp(it.time/cur_dur,0,1)
@@ -581,7 +591,7 @@ function X.draw_bookmarks_deck()
             sel=idx;it.fn()
         end,idx)
     end end
-    X.scrollbar('scroll-bm',x+w-9,y+top,h-66-top,#items,count,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.min(#items,offset+count)) end)
+    X.scrollbar('scroll-bm',x+w-9,y+top,available,#items,count,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.min(#items,offset+count)) end)
     local action=cur_p~='' and {'クイック追加','Quick bookmark',X.bookmark_quick,false,'primary'}
         or {'ファイル','Open media',function() open_media() end,false,'primary'}
     X.role_soft(x+10,y+(#items==0 and math.min(h-44,top+68) or h-44),w-20,{{'戻る','Back',back,false,'nav'},action})
