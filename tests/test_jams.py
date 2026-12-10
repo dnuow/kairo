@@ -49,6 +49,9 @@ local encoder_starts=0
 local host_timing_enabled=role=='host' and os.getenv('JAM_HOST_TIMING')=='1'
 local host_timing_origin=mp.get_time()
 local host_timing_X,host_encoder_start
+local observe_watch_state=role=='guest' and os.getenv('JAM_WATCH_STATE_PROBE')=='1'
+local state_request_sequence,state_reply,observed_watch_state=0,nil,nil
+local function packed(...) return {n=select('#',...),...} end
 local fixture_setup
 local subtitle_properties={'speed','sid','secondary-sid','sub-visibility','secondary-sub-visibility',
     'sub-delay','secondary-sub-delay','sub-pos','secondary-sub-pos'}
@@ -83,6 +86,24 @@ end
 mp.command_native_async=function(spec,callback)
     local args=spec.args or {}
     local encoder_index
+    if observe_watch_state and spec.name=='subprocess' and args[#args]
+        and args[#args]:match('/state$') then
+        local method
+        for i,arg in ipairs(args) do if arg=='--request' then method=args[i+1] end end
+        if method=='GET' then
+            state_request_sequence=state_request_sequence+1
+            local request={started=mp.get_time(),sequence=state_request_sequence}
+            local done=callback
+            callback=function(...)
+                request.received=mp.get_time()
+                local previous=state_reply;state_reply=request
+                local result=packed(pcall(done,...))
+                state_reply=previous
+                if not result[1] then error(result[2],0) end
+                return (table.unpack or unpack)(result,2,result.n)
+            end
+        end
+    end
     if fixture_setup and args[1]==fixture_setup.resolver_executable then
         table.insert(args,2,fixture_setup.resolver_script)
     end
@@ -134,6 +155,53 @@ end
 local c=dofile(mp.command_native({'expand-path','~~/scripts/kairo.lua'}))
 local X=c.X
 host_timing_X=X
+if observe_watch_state then
+    local function fields(source,names)
+        if type(source)~='table' then return end
+        local result={}
+        for _,name in ipairs(names) do
+            local value=source[name]
+            if type(value)=='string' or type(value)=='boolean' or type(value)=='number'
+                and value==value and math.abs(value)<1e9 then result[name]=value end
+        end
+        return result
+    end
+    local update=X.watch_playback_update
+    X.watch_playback_update=function(room,received,...)
+        if received and state_reply and type(room.state)=='table' then
+            local state=room.state
+            local safe=fields(state,{'epoch','status','state_age_ms'})
+            safe.clock=fields(state.clock,{'source_start','offset','presentation_position','paused','version'})
+            safe.track=fields(state.track,{'duration'})
+            safe.watch=fields(state.watch,{'speed'})
+            safe.quality=fields(state.quality,{'mode','profile','reason','width','height','fps','video_kbps','audio_kbps'})
+            observed_watch_state={room=room,raw=state,state=safe,received=state_reply.received,
+                request_seconds=state_reply.received-state_reply.started,sequence=state_reply.sequence}
+        end
+        return update(room,received,...)
+    end
+    _G.kairo_watch_probe_observation=function()
+        local seen=observed_watch_state
+        local room=X.jam_room()
+        if not seen or room~=seen.room or room.state~=seen.raw then return end
+        local now=mp.get_time()
+        local state,clock=room.state,room.state.clock or {}
+        local target=tonumber(clock.presentation_position)
+        if target then
+            target=target/1000
+            if clock.paused~=true and state.status=='playing' and not room.offline then
+                local speed=math.max(.25,math.min(4,(tonumber((state.watch or {}).speed) or 1000)/1000))
+                target=target+math.max(0,math.min(2,now-(room.track_at or now)
+                    +(tonumber(state.state_age_ms) or 0)/1000))*speed
+            end
+            local duration=(tonumber((state.track or {}).duration) or 0)/1000
+            target=duration>0 and math.max(0,math.min(duration,target)) or math.max(0,target)
+        end
+        return {state=seen.state,request_seconds=seen.request_seconds,
+            receipt_age_seconds=now-seen.received,request_sequence=seen.sequence,
+            predicted_target_seconds=target}
+    end
+end
 local prior_watch_session,restore_probe
 local passed={}
 if role=='guest' then
@@ -587,6 +655,8 @@ if os.getenv('JAM_SUBTITLE_PROBE')=='1' or os.getenv('JAM_WATCH_PROBE')=='1' or 
                 snapshot[name]=value
             end
         end
+        local observe=rawget(_G,'kairo_watch_probe_observation')
+        if observe then snapshot['watch-observation']=observe() end
         local payload=require('mp.utils').format_json(snapshot)
         if not payload then return end
         local target=root..'/subtitle-state-'..index

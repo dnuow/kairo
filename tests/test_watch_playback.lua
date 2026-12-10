@@ -197,6 +197,61 @@ for _,observed in ipairs({{jump=.469,buffer=.958333},{jump=1.115,buffer=1.333333
 end
 
 do
+    local f=fixture();f.room.state.watch.speed=1000;f:load();f.now=12
+    f.props['demuxer-cache-duration']=.9
+    f.room.state.clock.presentation_position=35200
+    local before=#f.commands
+    for _=1,80 do
+        f.X.watch_playback_update(f.room,true)
+        assert(f.props.speed==1.025,'A buffered guest beyond the hard-seek threshold must retain bounded soft catch-up')
+        f.props['time-pos']=f.props['time-pos']+f.props.speed*.25
+        f.room.state.clock.presentation_position=f.room.state.clock.presentation_position+250
+        f.now=f.now+.25
+    end
+    local _,_,position=f.X.watch_media()
+    assert(math.abs(f.room.state.clock.presentation_position/1000-position-.7)<.000001
+        and #f.commands==before and #f.sent==0,
+        'A 1.2-second lag must improve over twenty seconds without consuming the cache in a hard seek or forwarding controls')
+end
+
+for _,blocked in ipairs({'low_buffer','seeking','cache_pause','pause','pending_seek'}) do
+    local f=fixture();f.room.state.watch.speed=1000;f:load();f.now=12
+    f.room.state.clock.presentation_position=35200
+    f.props['demuxer-cache-duration']=blocked=='low_buffer' and .599 or .9
+    f.props.seeking=blocked=='seeking';f.props['paused-for-cache']=blocked=='cache_pause'
+    if blocked=='pause' then f.room.state.clock.paused=true end
+    if blocked=='pending_seek' then f.X.watch_command('seek',70) end
+    local before=#f.commands
+    f.X.watch_playback_update(f.room,true)
+    assert(f.props.speed==1 and #f.commands==before,
+        'Large-drift catch-up must wait for cache, decoder recovery and shared controls: '..blocked)
+    assert(f.props.pause==(blocked=='pause'),'Soft correction must preserve the authoritative pause state')
+end
+
+do
+    local f=fixture();f:load();f.now=12
+    f.props['demuxer-cache-duration']=.9
+    f.room.state.clock.presentation_position=34500
+    f.X.watch_playback_update(f.room,true)
+    assert(math.abs(f.props.speed-1.5*1.025)<.000001,
+        'Small forward drift keeps the existing correction relative to shared speed')
+    f.props['demuxer-cache-duration']=.2
+    f.now=12.1;f.X.watch_playback_update(f.room,true)
+    assert(math.abs(f.props.speed-1.5*1.025)<.000001,
+        'Extending large-drift correction must not add a new cache threshold to existing small-drift behavior')
+    f.room.state.clock.presentation_position=33500;f.props['demuxer-cache-duration']=0
+    f.now=12.25;f.X.watch_playback_update(f.room,true)
+    assert(math.abs(f.props.speed-1.5*.975)<.000001,
+        'Slowing a slightly ahead guest keeps the existing backward correction')
+    f.room.state.clock.presentation_position=34000
+    f.now=12.5;f.X.watch_playback_update(f.room,true)
+    assert(f.props.speed==1.5,'An aligned guest returns to the exact shared speed')
+    f.room.state.track.live=true;f.room.state.clock.presentation_position=35500
+    f.now=12.75;f.X.watch_playback_update(f.room,true)
+    assert(f.props.speed==1.5,'Live playback does not acquire source-position catch-up')
+end
+
+do
     local f=fixture();f:load();f.now=12
     f.room.state.clock.presentation_position=35500
     f.props['demuxer-cache-duration']=3

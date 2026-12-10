@@ -202,6 +202,35 @@ def finite_number(value):
     return type(value) in (int, float) and math.isfinite(value)
 
 
+def app_watch_observation(decoded, observation):
+    """Map one actual app reply using local elapsed times, not clock origins."""
+    sample = decoded.get("watch-observation") if isinstance(decoded, dict) else None
+    if not isinstance(sample, dict) or not isinstance(observation, dict):
+        return None
+    state = sample.get("state")
+    if not isinstance(state, dict):
+        return None
+    values = (observation.get("observed"), observation.get("probe_age"),
+              sample.get("request_seconds"), sample.get("receipt_age_seconds"),
+              state.get("state_age_ms"), sample.get("request_sequence"))
+    if not all(finite_number(value) for value in values):
+        return None
+    observed, age, elapsed, received_age, state_age, sequence = values
+    if (not 0 <= age <= MAX_PROBE_AGE or not 0 <= elapsed <= 5 or received_age < 0
+            or state_age < 0 or sequence < 1 or sequence != int(sequence)
+            or state_age / 1000 + received_age + age + .1 > 2):
+        return None
+    # The decoded properties precede the Lua timing snapshot by at most the
+    # existing 100 ms allowance. These relative times retain that allowance
+    # in watch_alignment and conservatively add the file age to its upper
+    # bound. No mpv/Python or cross-runner clock origins are compared.
+    responded = observed - age - received_age
+    timing = dict(observation, request_started=responded - elapsed,
+                  response_ended=responded, app_receipt_age_seconds=received_age,
+                  app_request_sequence=sequence)
+    return state, timing
+
+
 def watch_alignment(state, decoded, observation):
     """Bound source minus host without assuming symmetric network transit."""
     from test_jams_web import watch_source_position
@@ -307,6 +336,9 @@ class SeekDiagnostics:
             self.epoch_changes += 1
         clock = state.get("clock") or {}
         quality = state.get("quality") or {}
+        app = decoded.get("watch-observation") or {}
+        if not isinstance(app, dict):
+            app = {}
         stream = decoded.get("path", "")
         current_stream = isinstance(stream, str) and bool(epoch) \
             and stream.endswith("/audio/" + str(epoch) + "/live.m3u8")
@@ -367,6 +399,12 @@ class SeekDiagnostics:
             "probe_age_seconds": self.number((observation or {}).get("probe_age")),
             "request_seconds": self.number(observation["response_ended"] - observation["request_started"])
                 if observation else None,
+            "app_receipt_age_seconds": self.number((observation or {}).get("app_receipt_age_seconds")),
+            "app_request_sequence": self.number((observation or {}).get("app_request_sequence")),
+            "client_target_seconds": self.number(app.get("predicted_target_seconds")),
+            "client_target_drift_seconds": self.number(app["predicted_target_seconds"] - source)
+                if source is not None and finite_number(app.get("predicted_target_seconds")) else None,
+            "native_speed": self.number(decoded.get("speed")),
             "qualified_seconds": self.number(baseline.last_observed - baseline.started) if baseline else 0,
             "decoder_seek_count": self.number(decoded.get("decoder-seek-count")),
             "quality_mode": self.choice(quality.get("mode"), {"Auto", "High", "Balanced", "Low", "Economy"}),
@@ -666,7 +704,7 @@ def run_guest(args):
             root = args.work / "player"
             result["phase"] = "joining"
             with player(root, "guest", JAM_NATIVE="1", JAM_INVITE=handoff["invite"],
-                        JAM_WATCH_PROBE="1", JAM_SUBTITLE_PROBE="1"):
+                        JAM_WATCH_PROBE="1", JAM_SUBTITLE_PROBE="1", JAM_WATCH_STATE_PROBE="1"):
                 try:
                     wait_for((root / "native-watch-player").exists, "native main player attachment", deadline, 70)
                     main_pid = (root / "native-watch-player").read_text().strip()
@@ -714,24 +752,26 @@ def run_guest(args):
                     (root / "control-seek").touch()
                     seek_baseline = None
                     seek_phases = {}
+                    rejected_observations = 0
                     seek_diagnostics = SeekDiagnostics(epoch)
-                    result["source_seek"] = {"phase_seconds": seek_phases, "diagnostics": seek_diagnostics.output}
+                    result["source_seek"] = {"phase_seconds": seek_phases, "diagnostics": seek_diagnostics.output,
+                                             "rejected_app_observations": rejected_observations}
                     def sought():
-                        nonlocal seek_baseline
-                        requested = time.monotonic()
-                        try:
-                            current = state()
-                        except (OSError, ValueError, HTTPError, URLError):
+                        nonlocal seek_baseline, rejected_observations
+                        decoded, observation = read_timed_probe(root / "subtitle-state-1")
+                        captured = app_watch_observation(decoded, observation)
+                        if captured is None:
+                            rejected_observations += 1
+                            result["source_seek"]["rejected_app_observations"] = rejected_observations
                             seek_baseline = None
                             return False
-                        responded = time.monotonic()
-                        decoded, observation = read_timed_probe(root / "subtitle-state-1")
+                        current, observation = captured
                         observed = observation["observed"]
                         sampled_seconds = round(observed - started, 3)
                         new_epoch = current.get("epoch")
                         load_count = len(list(root.glob("video-info-1-*")))
                         loaded = load_count > loads
-                        observation.update(request_started=requested, response_ended=responded, loads=load_count)
+                        observation["loads"] = load_count
                         running = process_tree().get(int(main_pid))
                         require((root / "native-watch-player").read_text().strip() == main_pid
                                 and running and running[1] == main_process[1] and running[2] != "Z",
@@ -758,7 +798,8 @@ def run_guest(args):
                             return False
                         seek_phases["advancing_playback"] = round(observed - started, 3)
                         return dict(progress, seconds=round(observed - started, 3),
-                                    phase_seconds=seek_phases, diagnostics=seek_diagnostics.output)
+                                    phase_seconds=seek_phases, diagnostics=seek_diagnostics.output,
+                                    rejected_app_observations=rejected_observations)
                     result["source_seek"] = wait_for(sought, "sustained aligned playback at the requested source time", deadline, 70)
                     wait_for(lambda: "Network primary" in probe().get("sub-text", "")
                              and "Network secondary" in probe().get("secondary-sub-text", ""),
@@ -816,6 +857,47 @@ def self_test():
         return state, decoded, observation
 
     state, decoded, observation = sample(0)
+    passive = dict(decoded, **{"watch-observation": {
+        "state": state, "request_seconds": .3, "receipt_age_seconds": .2,
+        "request_sequence": 1, "predicted_target_seconds": 300,
+    }})
+    captured, timing = app_watch_observation(passive, observation)
+    assert captured is state and captured["clock"] is state["clock"], \
+        "The app observer must preserve the independent server clock without adjusting it"
+    low, high = watch_alignment(captured, passive, timing)
+    assert abs(low + .4) < 1e-6 and abs(high - .05) < 1e-6, \
+        "The app timing adapter must conservatively include receipt, request and writer uncertainty"
+    for lua_origin, python_origin in ((10, 9000000), (8000000, 20)):
+        began, received, collected = lua_origin, lua_origin + .5, lua_origin + .75
+        different = dict(passive, **{"watch-observation": dict(passive["watch-observation"],
+            request_seconds=received-began, receipt_age_seconds=collected-received)})
+        host, measured = app_watch_observation(different, dict(observation, observed=python_origin))
+        bounds = watch_alignment(host, different, measured)
+        assert abs(bounds[0] + .65) < 1e-6 and abs(bounds[1]) < 1e-6, \
+            "Unrelated mpv and Python clock origins must not affect the host clock bounds"
+    for changes in ({"request_seconds": -.1}, {"request_seconds": float("nan")},
+                    {"receipt_age_seconds": -.1}, {"receipt_age_seconds": 1.8},
+                    {"request_sequence": 0}, {"request_sequence": 1.5}):
+        invalid = dict(passive, **{"watch-observation": dict(passive["watch-observation"], **changes)})
+        assert app_watch_observation(invalid, observation) is None, \
+            "Future, stale or invalid app timing must not become a fresh clock observation"
+    for missing in ("request_seconds", "receipt_age_seconds", "request_sequence", "state"):
+        invalid = dict(passive["watch-observation"])
+        invalid.pop(missing)
+        assert app_watch_observation(dict(passive, **{"watch-observation": invalid}), observation) is None
+    assert app_watch_observation(decoded, observation) is None
+    assert app_watch_observation(passive, dict(observation, probe_age=MAX_PROBE_AGE + .01)) is None
+    assert app_watch_observation(passive, dict(observation, probe_age=-.01)) is None
+    lagged_app = dict(passive, **{"time-pos": decoded["time-pos"] - 2.8})
+    host, measured = app_watch_observation(lagged_app, observation)
+    assert watch_seek_progress(host, lagged_app, "1", observation=measured) == (None, None), \
+        "Observing the app must not allow a genuinely lagging decoded stream to pass"
+    false_target = dict(passive, **{"watch-observation": dict(passive["watch-observation"],
+        predicted_target_seconds=300, state=dict(state,
+            clock=dict(state["clock"], presentation_position=305000)))})
+    host, measured = app_watch_observation(false_target, observation)
+    assert watch_seek_progress(host, false_target, "1", observation=measured) == (None, None), \
+        "The client's predicted target must never replace the independent host clock in the gate"
     baseline, progress = watch_seek_progress(state, decoded, "1", observation=observation)
     assert baseline and progress is None, "A newly loaded frame must not prove playback progress"
     error_low, error_high = watch_alignment(state, decoded, observation)

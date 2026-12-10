@@ -337,8 +337,12 @@ local function apply_state(s,force)
     end
     put(s,'pause',paused)
     local speed=watch_speed(s)
-    if not paused and not s.pending_seek and math.abs(drift)>.12 and math.abs(drift)<1.1 then
-        speed=speed*(drift>0 and 1.025 or .975)
+    if not paused and not s.pending_seek and math.abs(drift)>.12 then
+        if math.abs(drift)<1.1 then speed=speed*(drift>0 and 1.025 or .975)
+        -- A large forward jump may not fit the cache. Keep the same bounded
+        -- catch-up available while a readiness reserve can support playback.
+        elseif drift>0 and not gb('seeking',false) and not gb('paused-for-cache',false)
+            and (gn('demuxer-cache-duration',0))>=.6 then speed=speed*1.025 end
     end
     put(s,'speed',speed)
     mp.set_property_native('user-data/kairo-watch-interactive',X.jam_can_control(r) and true or false)
