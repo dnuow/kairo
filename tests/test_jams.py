@@ -437,7 +437,7 @@ if os.getenv('JAM_SUBTITLE_PROBE')=='1' or os.getenv('JAM_WATCH_PROBE')=='1' the
         local names={'path','time-pos','demuxer-start-time','sid','secondary-sid','sub-text',
             'secondary-sub-text','sub-start','sub-end','secondary-sub-start','secondary-sub-end',
             'sub-visibility','secondary-sub-visibility','sub-delay','secondary-sub-delay',
-            'sub-pos','secondary-sub-pos','pause','speed'}
+            'sub-pos','secondary-sub-pos','pause','speed','user-data/kairo-watch-interactive'}
         local snapshot={}
         for _,name in ipairs(names) do snapshot[name]=mp.get_property_native(name) end
         local file=assert(io.open(root..'/subtitle-state-'..index..'.tmp','wb'))

@@ -25,9 +25,10 @@ local sequence,ignore_seek,last_position=0,0,0
 local subtitle_properties={sub_visibility='sub-visibility',secondary_sub_visibility='secondary-sub-visibility',
     sub_delay='sub-delay',secondary_sub_delay='secondary-sub-delay',sub_pos='sub-pos',secondary_sub_pos='secondary-sub-pos'}
 
-local function set_value(property,value)
+local function set_value(property,value,force)
+    local changed=expected[property]~=value
     expected[property]=value
-    if mp.get_property_native(property)~=value then mp.set_property_native(property,value) end
+    if (changed or force) and mp.get_property_native(property)~=value then mp.set_property_native(property,value) end
 end
 
 local function send(action,values)
@@ -61,20 +62,21 @@ local function setting_value(key)
     return state and state.watch and state.watch[key]
 end
 
-local function apply_state()
+local function apply_state(force)
     if not state then return end
     local watch=state.watch or {}
     for key,pending in pairs(wanted) do
         if pending.track~=state.track_id or pending.until_at<=mp.get_time() or watch[key]==pending.value then wanted[key]=nil end
     end
-    set_value('pause',state.paused==true)
-    set_value('speed',state.speed or 1)
+    set_value('pause',state.paused==true,force)
+    set_value('speed',state.speed or 1,force)
+    set_value('user-data/kairo-watch-interactive',state.interactive==true)
     if loaded_at and watch.aid~=nil then
         local selection=watch.aid==0 and 'no' or nil
         for _,track in ipairs(mp.get_property_native('track-list') or {}) do
             if watch.aid~=0 and track.type=='audio' then selection=track.id;break end
         end
-        if selection~=nil then set_value('aid',selection) end
+        if selection~=nil then set_value('aid',selection,force) end
     end
     for key,property in pairs(subtitle_properties) do
         local value=watch[key]
@@ -82,7 +84,7 @@ local function apply_state()
             -- Timing is baked into each role's cues before clamping WebVTT's
             -- nonnegative timestamps. Native adjustments are sent as deltas.
             if key:match('_delay$') then value=0 end
-            set_value(property,value)
+            set_value(property,value,force)
         end
     end
     mp.commandv('script-message','kairo-watch-subtitles',utils.format_json(state))
@@ -124,7 +126,7 @@ end
 mp.register_event('file-loaded',function()
     loaded_at=mp.get_time()
     ignore_seek=loaded_at+.6
-    apply_state()
+    apply_state(true)
 end)
 mp.register_event('end-file',function(event)
     loaded_at=nil
@@ -141,12 +143,12 @@ mp.observe_property('pause','bool',function(_,value)
     if not state or not loaded_at or value and mp.get_property_bool('eof-reached',false)
         or expected.pause==nil or value==expected.pause then return end
     send(value and 'pause' or 'play')
-    set_value('pause',expected.pause)
+    set_value('pause',expected.pause,true)
 end)
 mp.observe_property('speed','number',function(_,value)
     if not state or not value or expected.speed==nil or math.abs(value-expected.speed)<.0001 then return end
     settings({speed=math.floor(math.max(.25,math.min(4,value))*1000+.5)})
-    set_value('speed',expected.speed)
+    set_value('speed',expected.speed,true)
 end)
 mp.observe_property('aid','native',function()
     if not state or not loaded_at or expected.aid==nil then return end
@@ -166,7 +168,7 @@ for key,property in pairs(subtitle_properties) do
             wire=math.floor(wire+.5)
         end
         settings({[setting]=wire})
-        set_value(property_name,expected[property_name])
+        set_value(property_name,expected[property_name],true)
     end)
 end
 mp.register_script_message('kairo-watch-subtitle-control',function(key,id)

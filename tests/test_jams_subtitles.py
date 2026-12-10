@@ -144,6 +144,8 @@ Dialogue: 0,0:01:00.00,0:02:00.00,Default,,0,0,0,,Secondary ending 日本語
                 self.assertEqual(state["watch"]["secondary_sub_delay"], -500)
                 (host / "interactive").touch()
                 wait_until(lambda: (read_json(guest / "watch-state") or {}).get("can_control"), "guest control permission")
+                wait_until(lambda: (read_json(guest / "subtitle-state-1") or {}).get("user-data/kairo-watch-interactive") is True,
+                           "native guest received control permission")
                 marker(guest / "child-command", ["add", "sub-delay", "0.25"])
                 wait_until(lambda: api(url + "/state")["watch"]["sub_delay"] == 1500, "native primary delay sent to host")
                 marker(guest / "child-command", ["add", "secondary-sub-delay", "-0.25"])
@@ -167,6 +169,8 @@ Dialogue: 0,0:01:00.00,0:02:00.00,Default,,0,0,0,,Secondary ending 日本語
                 self.subtitles(guest, "Primary opening", "Secondary opening 日本語")
                 (host / "interactive").touch()
                 wait_until(lambda: (read_json(guest / "watch-state") or {}).get("can_control"), "guest seek control permission")
+                wait_until(lambda: (read_json(guest / "subtitle-state-1") or {}).get("user-data/kairo-watch-interactive") is True,
+                           "native guest received seek control permission")
                 for target, word in ((35, "middle"), (8, "opening")):
                     old_epoch = api(url + "/state")["epoch"]
                     marker(host / "seek-to", target)

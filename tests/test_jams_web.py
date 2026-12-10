@@ -146,7 +146,7 @@ def make_video(path, dimensions="640x360", fps="24", seconds="90", noisy=False):
 
 def read_json(path):
     try:
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(encoding="utf-8"))
     except (FileNotFoundError, ValueError):
         return None
 

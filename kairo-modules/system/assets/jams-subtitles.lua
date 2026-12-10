@@ -33,15 +33,16 @@ end
 local function remove(role)
     local entry=roles[role]
     roles[role]=nil
-    if entry and entry.id then mp.commandv('sub-remove',tostring(entry.id)) end
+    if entry and entry.id then mp.commandv('sub-remove',tostring(entry.id));return true end
+    return false
 end
 
 local function load(role,track,offset)
-    if type(track)~='table' then remove(role);return end
+    if type(track)~='table' then return remove(role) end
     local text=document(role,track,offset)
-    if not text then remove(role);return end
+    if not text then return remove(role) end
     local previous=roles[role]
-    if previous and previous.text==text and previous.host_id==track.id then return end
+    if previous and previous.text==text and previous.host_id==track.id then return false end
     local uri='memory://'..text
     -- The listener forces HLS for its video input; this external file is WebVTT.
     local format=mp.get_property('demuxer-lavf-format','')
@@ -56,6 +57,14 @@ local function load(role,track,offset)
     if not id then return end
     roles[role]={id=id,host_id=track.id,text=text}
     if previous and previous.id and previous.id~=id then mp.commandv('sub-remove',tostring(previous.id)) end
+    return true
+end
+
+local function select(name,value,force)
+    if force or expected[name]~=value then
+        expected[name]=value
+        mp.set_property(name,value)
+    end
 end
 
 local function apply()
@@ -66,9 +75,10 @@ local function apply()
     local subtitles=state.subtitles
     if type(subtitles)~='table' then
         applying=true
-        expected={sid='no',['secondary-sid']='no'}
-        remove('primary');remove('secondary')
-        mp.set_property('sid','no');mp.set_property('secondary-sid','no')
+        local primary=remove('primary')
+        local secondary=remove('secondary')
+        select('sid','no',primary or secondary)
+        select('secondary-sid','no',primary or secondary)
         applying=false
         return
     end
@@ -82,12 +92,10 @@ local function apply()
     -- Apply shared delays before WebVTT's nonnegative timestamp clamp, so a
     -- delayed cue already visible at a seek stays visible in the new stream.
     applying=true
-    load('primary',subtitles.primary,offset+(tonumber(watch.sub_delay) or 0))
-    load('secondary',subtitles.secondary,offset+(tonumber(watch.secondary_sub_delay) or 0))
-    expected={sid=roles.primary and tostring(roles.primary.id) or 'no',
-        ['secondary-sid']=roles.secondary and tostring(roles.secondary.id) or 'no'}
-    mp.set_property('sid',expected.sid)
-    mp.set_property('secondary-sid',expected['secondary-sid'])
+    local primary=load('primary',subtitles.primary,offset+(tonumber(watch.sub_delay) or 0))
+    local secondary=load('secondary',subtitles.secondary,offset+(tonumber(watch.secondary_sub_delay) or 0))
+    select('sid',roles.primary and tostring(roles.primary.id) or 'no',primary or secondary)
+    select('secondary-sid',roles.secondary and tostring(roles.secondary.id) or 'no',primary or secondary)
     applying=false
 end
 
@@ -109,7 +117,8 @@ for _,name in ipairs({'sid','secondary-sid'}) do
         end
         if host_id and state.interactive then
             mp.commandv('script-message','kairo-watch-subtitle-control',name:gsub('-','_'),tostring(host_id))
-        else mp.set_property(name,expected[name]) end
+        end
+        mp.set_property(name,expected[name])
     end)
 end
 mp.register_event('start-file',function() loaded=false;roles={};expected={} end)

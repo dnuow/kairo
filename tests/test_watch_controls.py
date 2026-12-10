@@ -254,7 +254,7 @@ class WatchControls(unittest.TestCase):
         validations, commands = validation_cases(), command_cases()
         source = "const fixture = " + json.dumps({"validations": validations, "commands": commands}, ensure_ascii=False) + ";\n"
         scenario = SCENARIO.replace("const payload = JSON.parse(fs.readFileSync(0, 'utf8'));", "const payload = fixture;")
-        result = subprocess.run([NODE, "--input-type=module"], input=source + scenario,
+        result = subprocess.run([NODE, "--input-type=module"], input=source + scenario, encoding="utf-8",
                                 cwd=ROOT, text=True, capture_output=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stderr[-4000:])
         worker = json.loads(result.stdout)
