@@ -129,6 +129,69 @@ do
         'Normal end-of-source completion must not restart the stream')
 end
 
+local function options(args,key)
+    local found={}
+    for i,value in ipairs(args) do if value==key then found[#found+1]=args[i+1] end end
+    return found
+end
+
+do
+    local f=fixture();local args=f.calls[1].spec.args
+    assert(#options(args,'-readrate')==0 and #options(args,'-af')==0,
+        'Video-only Watch must not pace discarded input preroll or add an unmapped audio filter')
+    assert(options(args,'-vf')[1]=='null,realtime=speed=1.000'
+        and options(args,'-ss')[1]=='3.523',
+        'Watch must retain accurate source seeking and pace decoded frames after its existing video filters')
+    assert(options(args,'-hls_time')[1]=='0.5' and options(args,'-hls_list_size')[1]=='6',
+        'Frame pacing must retain the established segment duration and bounded media window')
+    f.props.speed=1.25;f.source.audio=f.source.video
+    local plan=f.X.watch_quality_plan
+    f.X.watch_quality_plan=function(...)
+        local value=plan(...);value.vf='fps=30,null';return value
+    end
+    f.begin(f.room,f.room.path)
+    args=f.calls[#f.calls].spec.args
+    assert(options(args,'-vf')[1]=='fps=30,null,realtime=speed=1.250'
+        and options(args,'-af')[1]=='arealtime=speed=1.250' and #options(args,'-readrate')==0,
+        'Economy frame selection must precede pacing and audio/video must use the same shared speed')
+    for _,arg in ipairs(args) do
+        assert(not arg:find('setpts',1,true) and not arg:find('atempo',1,true),
+            'Wall-clock pacing must not rewrite source timestamps or audio tempo')
+    end
+    f.props.aid='no';f.begin(f.room,f.room.path)
+    assert(#options(f.calls[#f.calls].spec.args,'-af')==0,
+        'Disabled Watch audio must not install an audio pacing filter')
+end
+
+do
+    local f=fixture();f.props.speed=1.25
+    f.source.video.headers='X-Fixture-Video: 1\r\n'
+    f.source.audio={url='https://fixture.invalid/audio',headers='X-Fixture-Audio: 1\r\n',cookies=''}
+    f.source.audio_index=0;f.source.video_index=1
+    f.begin(f.room,f.room.path)
+    local args=f.calls[#f.calls].spec.args
+    assert(#options(args,'-i')==2 and #options(args,'-ss')==2 and #options(args,'-readrate')==0,
+        'Split Watch inputs must both seek accurately without input preroll pacing')
+    local headers=options(args,'-headers');local maps=options(args,'-map')
+    assert(headers[1]=='X-Fixture-Video: 1\r\n' and headers[2]=='X-Fixture-Audio: 1\r\n'
+        and maps[1]=='1:0' and maps[2]=='0:1',
+        'Output pacing must retain per-input credentials and selected audio/video stream mapping')
+    assert(options(args,'-vf')[1]=='null,realtime=speed=1.250'
+        and options(args,'-af')[1]=='arealtime=speed=1.250',
+        'Split outputs must share the same pacing speed without changing their clocks')
+end
+
+do
+    local f=fixture();f.room.watch=false;f.room.path='/fixture/music.flac';f.props.speed=1.25
+    f.env.absolute=function(value) return value end
+    f.X.media_kind=function() return 'Music' end
+    f.env.utils.file_info=function() return {is_file=true} end
+    f.begin(f.room,f.room.path)
+    local args=f.calls[#f.calls].spec.args
+    assert(options(args,'-readrate')[1]=='1.250' and #options(args,'-vf')==0 and #options(args,'-af')==0,
+        'Music Jams must retain its existing input pacing and audio path')
+end
+
 for _,case in ipairs({{watch=true,target=0,want=1},{watch=true,target=1,want=1},
     {watch=true,target=2,want=2},{watch=false,target=0,want=0}}) do
     local f=fixture();local e=f.encoder

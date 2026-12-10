@@ -454,6 +454,7 @@ local function begin_encoder(r,p,resume)
     r.encoder=e
     r.source=source
     if r.watch then r.source_start=e.start_position;r.clock_offset=e.clock_offset;r.next_poll=0 end
+    local speed=string.format('%.3f',clamp(gn('speed',1),.25,4))
     local args={ffmpeg(),'-nostdin','-hide_banner','-loglevel','error','-y'}
     local split_audio=source and source.audio and (source.audio.url~=source.video.url
         or source.audio.headers~=source.video.headers or source.audio.cookies~=source.video.cookies)
@@ -466,7 +467,7 @@ local function begin_encoder(r,p,resume)
             if value.headers~='' then args[#args+1]='-headers';args[#args+1]=value.headers end
             if value.cookies~='' then args[#args+1]='-cookies';args[#args+1]=value.cookies end
         end
-        args[#args+1]='-readrate';args[#args+1]=string.format('%.3f',clamp(gn('speed',1),.25,4))
+        if not r.watch then args[#args+1]='-readrate';args[#args+1]=speed end
         if not source or source.can_seek then
             args[#args+1]='-ss';args[#args+1]=string.format('%.3f',input_start)
         end
@@ -482,11 +483,16 @@ local function begin_encoder(r,p,resume)
         or split_audio and '1:a:0' or '0:a:0?'
     if source and not source.audio then audio_map=nil end
     if r.watch and gp('aid')=='no' then audio_map=nil end
-    if r.watch and audio_map then args[#args+1]='-map';args[#args+1]=audio_map end
+    if r.watch and audio_map then
+        args[#args+1]='-map';args[#args+1]=audio_map
+        args[#args+1]='-af';args[#args+1]='arealtime=speed='..speed
+    end
     local fps=gn('container-fps',0)
     if fps<=0 then fps=gn('estimated-vf-fps',30) end
     local plan=r.watch and X.watch_quality_plan(r,fps)
-    local stream_opts=r.watch and {'-map',video_map,'-vf',plan.vf,
+    -- Pace decoded Watch frames after accurate input seeking has discarded
+    -- preroll. Input readrate can otherwise replay that discarded interval.
+    local stream_opts=r.watch and {'-map',video_map,'-vf',plan.vf..',realtime=speed='..speed,
         '-pix_fmt','yuv420p','-c:v','libx264','-preset',plan.preset,'-tune','zerolatency',
         '-threads','4','-fps_mode','passthrough','-crf',tostring(plan.crf),'-force_key_frames','expr:gte(t,n_forced*0.5)',
         '-g',tostring(plan.gop),'-keyint_min','1','-sc_threshold','0',
