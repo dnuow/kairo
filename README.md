@@ -89,7 +89,7 @@ To update with KAIRO closed, run the Windows installer with **Keep existing mpv.
 | Last.fm | Scrobble music and queue eligible listens while offline. |
 | Discord on Windows | Show music and video activity with customizable details and artwork. |
 | Queue and playlists | `Ctrl+P` opens the queue. Use `Tab` and `Shift+Tab` to reach actions in Queue, Saved Playlists, and Bookmarks. Saved playlists support portable M3U8 export. |
-| Auto DJ | Turn it on in the Music queue to keep playing from your local Library when the queue runs out. |
+| Auto DJ | Turn it on in the Music queue or **Settings → Music** to keep playing from your local Library when the queue runs out. |
 | Equalizer | `Ctrl+E`; ten bands, draggable faders, presets, and automatic headroom |
 | Video profiles | `Ctrl+Shift+P`; processing profiles and comparison with the original image using `Ctrl+B` |
 | Web audio and video | `Ctrl+U`; play or queue URLs, choose a quality limit, and revisit recent streams. |

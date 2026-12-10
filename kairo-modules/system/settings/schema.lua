@@ -164,6 +164,7 @@ cats={
     act('索引の読込','Import library',function() X.transfer('library','import') end)}},
  {j='音楽',e='Music',rows={
     ui('音楽画面を自動で開く','Open music player automatically','music_mode',yn,'yes'),
+    ui('自動選曲','Auto DJ','music_auto_dj',yn,'no'),
     act('音楽プレーヤー','Open music player',function() set_mode('music') end),
     ui('可視化','Visualizer','visualizer',{'Off','Spectrum','Waveform','Spectrogram'},'Off'),
     ui('描画品質','Visualizer quality','visualizer_quality',{'Balanced','High'},'Balanced'),
@@ -345,7 +346,6 @@ end
 for _,key in ipairs(X.font_roles) do X.setting_specs[key].font=true end
 X.setting_specs['audio-device']={ui=false,default='auto'}
 X.setting_specs.eq_enabled={ui=true,values={'no','yes'},default='no'}
-X.setting_specs.music_auto_dj=ui('自動選曲','Auto DJ','music_auto_dj',yn,release_ui_defaults.music_auto_dj)
 X.setting_specs.av_profile={ui=true,values={},default='Original'};for _,p in ipairs(X.profile_defs) do X.setting_specs.av_profile.values[#X.setting_specs.av_profile.values+1]=p.name end
 allowed={}; for _,cat in ipairs(cats) do for _,r in ipairs(cat.rows) do if r.k and r.persist and not r.ui then allowed[r.k]=true end end end
 -- Let mpv apply its configuration and command-line options. Only explicit
