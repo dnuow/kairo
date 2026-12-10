@@ -35,6 +35,9 @@ end
 function X.is_favorite(p)
     return type(p)=='string' and p~='' and X.library.favorites[favorite_key(media_path(p))]==true or false
 end
+function X.favorite_saved_metadata(p)
+    return (X.library.favorite_metadata or {})[favorite_key(p)] or {}
+end
 function X.favorite_current_active() return X.is_favorite(current_path()) end
 function X.favorite(p)
     if not p or p=='' then toast(label('メディアを選択してください','Select a media file first'));return false end
@@ -48,6 +51,9 @@ function X.favorite(p)
         X.library.favorite_metadata[k]=meta
     end
     if not X.save_library() then X.library.favorites[k]=old;X.library.favorite_paths[k]=oldp;X.library.favorite_metadata[k]=oldmeta;return false end
+    if is_url(p) then
+        if old then X.online_cleanup() else X.online_display(p,nil,true) end
+    end
     X.invalidate();toast(old and label('お気に入りから削除','Removed from favorites') or label('お気に入りに追加','Added to favorites'));return true
 end
 function X.favorite_paths(checkpoint)
@@ -301,6 +307,35 @@ local function stream_url(url)
     return type(url)=='string' and url:match('^https?://[^%s]+$') and not url:match('^https?://[^/]*@')
 end
 
+local function stream_title(title,url)
+    if type(title)=='string' and title:match('%S') and title~=url and title~=url:match('/([^/]+)$')
+        and not is_url(title) then return title end
+end
+
+function X.favorite_stream_titles()
+    local titles={}
+    for _,item in ipairs(history) do
+        local url=item.path
+        if is_url(url) and not titles[url] then titles[url]=stream_title(item.title,url) end
+    end
+    for _,item in ipairs(X.online.history) do
+        if type(item)=='table' and is_url(item.url) and not titles[item.url] then
+            titles[item.url]=stream_title(item.title,item.url)
+        end
+    end
+    return titles
+end
+
+function X.favorite_display_title(p,meta,stream_titles)
+    if not is_url(p) then
+        local title=meta.title
+        if type(title)=='string' and title:match('%S') and title~=p then return title end
+        return (X.tags(p) or {}).title or X.title(p)
+    end
+    local fallback=stream_title(meta.title,p) or stream_titles[p] or p:match('^https?://([^/?#]+)')
+    return X.online_display(p,fallback,false)
+end
+
 local function online_meta(url)
     local entry=X.online.metadata[url]
     return type(entry)=='table' and entry or {}
@@ -332,6 +367,7 @@ local function stream_art_keys()
     end
     for _,item in ipairs(history) do keep(item.path) end
     for _,item in ipairs(X.online.history) do keep(type(item)=='table' and item.url or item) end
+    for url,favorite in pairs((X.library or {}).favorites or {}) do if favorite then keep(url) end end
     return urls,hashes
 end
 
@@ -358,6 +394,7 @@ local function run_online_request()
     local request=table.remove(online_requests,1)
     local url=request.url
     local function retained()
+        if ((X.library or {}).favorites or {})[url] then return true end
         for _,item in ipairs(history) do if item.path==url then return true end end
         for _,item in ipairs(X.online.history) do if (type(item)=='table' and item.url or item)==url then return true end end
         return false
@@ -380,7 +417,7 @@ local function run_online_request()
         entry.checked=os.time()
         if request.art then entry.art_checked=entry.checked;entry.cached_art=nil end
         if type(data)~='table' then finish(entry);return end
-        if type(data.title)=='string' and data.title:match('%S') and not stream_url(data.title) then entry.title=data.title end
+        entry.title=stream_title(data.title,url) or stream_title(entry.title,url)
         if type(data.vcodec)=='string' then entry.audio=data.vcodec=='none' end
         local image=data.thumbnail
         if not request.art or not stream_url(image) or X.quitting then finish(entry);return end
@@ -419,7 +456,8 @@ end
 function X.online_display(url,fallback,request)
     if not stream_url(url) then return fallback end
     local entry=online_meta(url)
-    local title=type(entry.title)=='string' and entry.title or fallback
+    local known_title=stream_title(entry.title,url)
+    local title=known_title or fallback
     if not request then return title end
     local art
     local wants_art=prefs.thumbnails=='yes'
@@ -434,7 +472,7 @@ function X.online_display(url,fallback,request)
     end
     local now=os.time()
     local fetch_art=wants_art and not art and (entry.cached_art or now-(tonumber(entry.art_checked) or 0)>86400)
-    local fetch_info=(not entry.title or type(entry.audio)~='boolean') and now-(tonumber(entry.checked) or 0)>86400
+    local fetch_info=(not known_title or type(entry.audio)~='boolean') and now-(tonumber(entry.checked) or 0)>86400
     if fetch_art or fetch_info then request_online_meta(url,fetch_art) end
     return title,art
 end
@@ -619,7 +657,7 @@ function X.online_loaded()
     local urls=stream_art_keys();if not urls[url] then return end
     local title=gp('media-title','')
     local entry=online_meta(url)
-    if type(title)~='string' or title=='' or title==url then title=entry.title end
+    title=stream_title(title,url) or stream_title(entry.title,url)
     if title~=entry.title or X.audio_only~=entry.audio then
         entry.title=title
         entry.audio=X.audio_only
@@ -703,7 +741,11 @@ local function search_results(q,checkpoint)
         results[#results+1]=result
         if #results>=limit*2 then cutoff=trim() end
     end
-    for _,v in ipairs(X.favorite_paths(checkpoint)) do local p=v;local meta=(X.library.favorite_metadata or {})[favorite_key(p)] or {};put(meta.title or X.title(p),p,function() X.favorite_selected=p;set_mode('favorite-actions') end,'Favorite','fav:'..favorite_key(p)) end
+    local favorite_titles=X.favorite_stream_titles()
+    for _,v in ipairs(X.favorite_paths(checkpoint)) do
+        local p=v;local key=favorite_key(p);local meta=X.favorite_saved_metadata(p)
+        put(X.favorite_display_title(p,meta,favorite_titles),p,function() X.favorite_selected=p;set_mode('favorite-actions') end,'Favorite','fav:'..key)
+    end
     for _,v in ipairs(history) do local item=v;put(item.title or item.path,item.path,function() recent(item) end,'History','history:'..favorite_key(item.path)) end
     for i,v in ipairs(mp.get_property_native('playlist') or {}) do local id=v.id;local p=v.filename or '';put(v.title or p,p,function()
         for n,item in ipairs(mp.get_property_native('playlist') or {}) do

@@ -50,7 +50,7 @@ local function config()
     if not key or #key<16 or #key>255 then return end
     local dir=download_root(c.download_dir)
     local managed=S.managed_setup and (c.managed==platform_setup or (windows and c.managed=='windows-preview'))
-    return {port=port,dir=dir,initial_dir=dir,managed=managed}
+    return {port=port,dir=dir,initial_dir=dir,managed=managed,signed_out=c.signed_out==true}
 end
 local function repaint()
     dirty=true
@@ -208,7 +208,7 @@ end
 function X.soulseek_submit(text)
     local c=S.config
     local query=text:match('^%s*(.-)%s*$')
-    if not S.configured or not c then return end
+    if not S.configured or not c or S.signing_out then return end
     if query=='' or #query>256 or query:find('%c') then
         notify('Enter an artist or album')
         return
@@ -244,7 +244,8 @@ function X.soulseek_clear_search()
 end
 local function reload_config()
     local new=config()
-    if S.config and new and new.port==S.config.port and new.dir==S.config.initial_dir and new.managed==S.config.managed then return end
+    if S.config and new and new.port==S.config.port and new.dir==S.config.initial_dir
+        and new.managed==S.config.managed and new.signed_out==S.config.signed_out then return end
     if S.config then
         S.search=nil;S.searching=false;S.search_status=nil;S.query='';S.draft=nil;S.results={};S.visible_results={};S.download_status={}
     end
@@ -266,6 +267,8 @@ local connection_errors={
     [15]='This folder is already shared by slskd',
     [16]='Could not create a download folder',
     [17]='Restore the original download location to resume or retry',
+    [18]='Finish active Soulseek transfers before signing out',
+    [19]='Could not sign out of Soulseek',
 }
 local function managed_action(action,input,callback)
     local input_file=stage_request(input)
@@ -285,7 +288,7 @@ local function managed_action(action,input,callback)
         args[#args+1]=input_file
     end
     mp.command_native_async({name='subprocess',args=args,playback_only=false,
-        capture_stdout=action=='QueueDownload' or action=='SharedFolder' or action=='GetSharedFolder' or action=='RetryDownload'},function(ok,result)
+        capture_stdout=action~='DownloadFolder' and action~='SignOut'},function(ok,result)
         discard_request(input_file)
         if not X.quitting then callback(ok and result and result.status,result and result.stdout) end
     end)
@@ -371,16 +374,20 @@ local function submit_library_query()
     X.soulseek_filter('All formats',false)
     X.soulseek_submit(query)
 end
+local function set_account(c,name)
+    c.username=type(name)=='string' and name~='' and #name<=255 and not name:find('%c') and name or nil
+end
 function X.soulseek_check_connection()
     local c=S.config
-    if not c or S.connecting or S.checking_connection then return end
+    if not c or c.signed_out or S.connecting or S.checking_connection or S.signing_out then return end
     if c.managed then read_shared(c) end
     S.checking_connection=true
     S.connection_status='Checking Soulseek connection…'
     request(c,'GET','/server',nil,function(data,err)
         S.checking_connection=false
-        if S.config~=c or S.connecting then return end
+        if S.config~=c or S.connecting or S.signing_out then return end
         local connected=type(data)=='table' and data.isLoggedIn==true
+        set_account(c,connected and data.username or (c.managed and c.username))
         if c.managed then S.configured=connected end
         S.connection_status=connected and 'Connected to Soulseek' or err or 'Soulseek is offline'
         if connected and c.managed then refresh_folder(c) end
@@ -389,11 +396,12 @@ function X.soulseek_check_connection()
     repaint()
 end
 function X.soulseek_connect(sign_in)
-    if S.connecting or not S.managed_setup or (S.config and not S.config.managed) then return end
+    if S.connecting or S.signing_out or not S.managed_setup
+        or (S.config and (not S.config.managed or (S.config.signed_out and not sign_in))) then return end
     S.connecting=true
     S.configured=false
     S.connection_status=sign_in and 'Setting up Soulseek…' or 'Connecting to Soulseek…'
-    managed_action(sign_in and 'SignIn' or 'Start',nil,function(status)
+    managed_action(sign_in and 'SignIn' or 'Start',nil,function(status,stdout)
         S.connecting=false
         reload_config()
         S.configured=status==0 and S.config~=nil
@@ -402,11 +410,39 @@ function X.soulseek_connect(sign_in)
             S.connection_status=connection_errors[status] or (not windows and (not status or status==127 or status==-1)
                 and 'Soulseek setup needs Python 3' or 'Could not start Soulseek')
         end
-        if S.configured then refresh_folder(S.config);read_shared(S.config) end
+        if S.configured then
+            local reply=type(stdout)=='string' and utils.parse_json(stdout)
+            set_account(S.config,type(reply)=='table' and reply.username)
+            refresh_folder(S.config);read_shared(S.config)
+        end
         submit_library_query()
         repaint()
     end)
     repaint()
+end
+function X.soulseek_can_sign_out()
+    local c=S.config
+    return c and c.managed and not c.signed_out and not S.connecting and not S.signing_out
+        and not S.queueing and not S.transfer_busy and not S.changing_folder and not S.changing_share
+end
+function X.soulseek_sign_out()
+    if not X.soulseek_can_sign_out() then return end
+    S.signing_out=true
+    S.connection_status='Signing out…'
+    repaint()
+    managed_action('SignOut',nil,function(status)
+        S.signing_out=false
+        if status==0 then
+            reload_config()
+            S.configured=false
+            S.connection_status=nil
+            notify('Signed out of Soulseek')
+        else
+            S.connection_status=nil
+            if status~=18 then X.soulseek_check_connection() end
+            notify(connection_errors[status] or 'Could not sign out of Soulseek')
+        end
+    end)
 end
 function X.soulseek_open(query)
     reload_config()
@@ -477,7 +513,7 @@ end
 
 function X.soulseek_download(view,files)
     local c=S.config
-    if S.queueing or S.changing_folder or S.transfer_busy or #files==0 then return end
+    if not S.configured or S.signing_out or S.queueing or S.changing_folder or S.transfer_busy or #files==0 then return end
     if not c or not c.dir then notify('Set the slskd download folder first');return end
     if #files>1000 then notify('Choose a smaller folder');return end
     local name=view.title:gsub('[%c<>:"/\\|?*]','_'):gsub('[. ]+$',''):gsub('^ +','')
@@ -783,7 +819,8 @@ end
 
 local function actionable_state(job)
     local state=S.download_status[job.id]
-    if state and not state.error and state.peer and not S.transfer_busy and not S.queueing and not S.changing_folder then
+    if S.configured and not S.signing_out and state and not state.error and state.peer
+        and not S.transfer_busy and not S.queueing and not S.changing_folder then
         return state
     end
 end

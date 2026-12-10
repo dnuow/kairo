@@ -116,7 +116,8 @@ set_mode=function(m,restoring,forward)
     if X.exit_scene and X.wake then X.wake() end
 end
 local collection_modes={playlist=true,['saved-playlists']=true,bookmarks=true,['online-media']=true,
-    soulseek=true,['soulseek-folder']=true,['soulseek-downloads']=true,['soulseek-transfer']=true,['soulseek-cancel-download']=true,['soulseek-share']=true,['soulseek-connection']=true}
+    soulseek=true,['soulseek-folder']=true,['soulseek-downloads']=true,['soulseek-transfer']=true,
+    ['soulseek-cancel-download']=true,['soulseek-share']=true,['soulseek-connection']=true,['soulseek-sign-out']=true}
 function X.collection_tab(step)
     if not collection_modes[mode] then return false end
     if X.editing or X.dialog or X.inline_setting then return true end

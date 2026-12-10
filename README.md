@@ -108,6 +108,8 @@ Open **Matrix → Online Media → Soulseek** and choose **Sign in**. Use your S
 
 When a Library music search has no matches, choose **Find on Soulseek** to reuse the query. **Back** returns to the same Library search.
 
+**Connection** shows the signed-in account. Choose **Sign out** to remove a login saved by KAIRO. Sign out after active transfers finish. Your downloads, download location, and shared folders are kept.
+
 Use **Search** to look up an artist or album and filter by format or free upload slot. Open a result to browse the peer’s folder and download individual tracks or the whole folder’s audio. Open a batch in **Downloads** for per-track progress and choose **Add ready tracks** to index completed files in place, even while others are still transferring. Transfers can continue after the player closes. Use **Pause batch** or **Resume batch** from the album footer, **Actions** for an individual track, and **Manage transfers** for batch cancellation, retry, and opening the album folder. Resuming requeues the track with its peer and reuses the partial file when slskd is set to resume partial downloads.
 
 For a connection set up by KAIRO, use **Connection → Change folder…** to choose where future downloads go once current downloads finish. New album folders go directly inside that location. Use **Choose share…** to offer a folder and its subfolders to Soulseek peers. **Rescan** picks up changes, and **Stop sharing** removes the KAIRO-managed share while keeping its files on disk.

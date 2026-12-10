@@ -42,6 +42,50 @@ local old=X.online.history
 back=noop;fail=true;X.online_clear_rows()[2].fn();assert(X.online.history==old)
 fail=false;X.online_clear_rows()[2].fn();assert(#X.online_rows()==0 and #history==1)
 
+do
+    local url='https://www.youtube.com/watch?v=FavoriteCase'
+    local jpg='cache/stream-art-abcdef.jpg'
+    local file_ready=false
+    local requests={}
+    local original_paths=X.favorite_paths
+    local remove,rename=os.remove,os.rename
+    X.library={favorites={[url]=true},favorite_metadata={[url]={title='watch?v=FavoriteCase'}}}
+    X.favorite_paths=function() return {url} end
+    X.key=function(p) return p:lower() end
+    X.hash=function(p) assert(p==url or p==a);return p==url and 'abcdef' or '2222' end
+    X.cache_dir='cache';X.info_cache={};X.cache_touch=noop
+    X.cached_info=function(p) if file_ready and p==jpg then return {size=160} end end
+    prefs={thumbnails='yes'}
+    utils={getpid=function() return 42 end,join_path=function(a,b) return a..'/'..b end,
+        file_info=function(p) if p==jpg..'.42.part' then return {size=160} end end,
+        parse_json=function() return {title='Resolved track',thumbnail='https://image.test/art.jpg',vcodec='none'} end}
+    mp.command_native_async=function(spec,fn) requests[#requests+1]={spec=spec,finish=fn} end
+    os.remove=noop
+    os.rename=function(from,to) assert(from==jpg..'.42.part' and to==jpg);file_ready=true;return true end
+    X.library.favorite_metadata[url].title='Saved favorite title'
+    assert(X.favorites_rows()[1].title=='Saved favorite title','URL key must preserve case on Windows')
+    X.library.favorite_metadata[url].title='watch?v=FavoriteCase'
+    assert(X.favorites_rows()[1].title=='www.youtube.com','URL fragment leaked into Favorites title')
+    history[2]={path=url,title='Known playback title'}
+    assert(X.favorites_rows()[1].title=='Known playback title')
+    history[2]=nil
+    assert(X.online_art_keys().abcdef,'favorite alone must retain its artwork')
+    X.online_display(url,nil,true)
+    X.online_display(url,nil,true)
+    assert(#requests==1 and requests[1].spec.args[#requests[1].spec.args]==url)
+    requests[1].finish(true,{status=0,stdout='fixture response'})
+    assert(#requests==2 and requests[2].spec.args[#requests[2].spec.args]=='https://image.test/art.jpg')
+    requests[2].finish(true,{status=0})
+    local title,art=X.online_display(url,nil,true)
+    assert(title=='Resolved track' and art.path==jpg and art.preview_shape=='music-cover')
+    assert(X.favorites_rows()[1].title=='Resolved track' and #requests==2 and online.metadata[url].cached_art)
+    X.query='resolved track';assert(#X.favorites_rows()==1);X.query='missing';assert(#X.favorites_rows()==0);X.query=nil
+    X.library.favorites[url]=nil
+    assert(not X.online_art_keys().abcdef and not online.metadata[url],'last reference must release cached metadata')
+    os.remove,os.rename=remove,rename
+    X.favorite_paths=original_paths
+end
+
 local commands={}
 local version='mpv 0.42.0'
 gp=function(key,fallback) return key=='mpv-version' and version or fallback end

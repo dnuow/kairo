@@ -371,15 +371,16 @@ end
 function X.favorites_rows()
     X.fav_filter=X.fav_filter or 'All'
     local all_paths=X.favorite_paths and X.favorite_paths() or {}
+    local stream_titles=X.favorite_stream_titles()
     local counts={All=0,Music=0,Videos=0,Online=0}
     local filtered={}
     local q=tostring(X.query or ''):lower():match('^%s*(.-)%s*$')
     for _,p in ipairs(all_paths) do
         local is_web=p:match('^https?://')~=nil
-        local meta=(X.library.favorite_metadata or {})[X.key(p)] or {}
+        local meta=X.favorite_saved_metadata(p)
         local kind=is_web and 'Online' or ((meta.kind=='music' or X.media_kind(p)=='Music') and 'Music' or 'Videos')
         counts.All=counts.All+1;counts[kind]=counts[kind]+1
-        local title=meta.title or X.title(p)
+        local title=X.favorite_display_title(p,meta,stream_titles)
         local sub=is_web and online_source_tag(p) or (kind=='Music' and ((meta.artist or '')..(meta.album and meta.album~='' and (' · '..meta.album) or '')) or X.basename(X.dirname(p)))
         if sub=='' then sub=kind end
         local hay=(title..' '..sub..' '..p):lower()
@@ -457,18 +458,23 @@ function X.draw_favorites_deck()
         local mid=mix(C.panel,C.lcd,a*.48);local fg=X.legible(mid)
         local subfg=fg=='000000' and mix(C.ink,'000000',.35) or C.mute
         local pad=7;local th=math.max(28,ch-48)
-        if it.is_web then
+        local title,art=it.title,it.thumb
+        if it.is_web then title,art=X.online_display(it.path,title,true) end
+        if it.is_web and not art then
             rect(cx+pad,cy+pad,cw-pad*2,th,C.deep)
             rect(cx+pad,cy+pad,cw-pad*2,1,C.line)
             txt(cx+cw/2,cy+pad+th/2,it.sub,11,C.jade,5,NUM,nil,true,true)
         else
-            local ratio=it.kind=='Music' and 1 or 16/9
+            local ratio=art and art.preview_shape=='music-cover' and 1 or 16/9
             local dw=math.min(cw-pad*2,th*ratio);local dh=dw/ratio
             local dx=cx+(cw-dw)/2;local dy=cy+pad+(th-dh)/2
             rect(dx-1,dy-1,dw+2,dh+2,C.line);rect(dx,dy,dw,dh,C.black)
-            if it.thumb and prefs.thumbnails=='yes' then X.thumb(it.thumb,dx,dy,dw,dh,it.kind=='Music' and 'library-square' or 'library-frame') end
+            if art and prefs.thumbnails=='yes' then
+                local shape=not it.is_web and (it.kind=='Music' and 'library-square' or 'library-frame') or nil
+                X.thumb(art,dx,dy,dw,dh,shape)
+            end
         end
-        txt(cx+pad+2,cy+th+12,it.title,12,fg,7,'KAIRO_MEDIA_EN',{cx+pad,cy+th+8,cx+cw-28,cy+th+28},sel_here,true)
+        X.label(cx+pad+2,cy+th+12,title,12,fg,7,'KAIRO_MEDIA_EN',{cx+pad,cy+th+8,cx+cw-28,cy+th+28},sel_here,true)
         txt(cx+pad+2,cy+ch-18,it.sub,9,subfg,7,EN,{cx+pad,cy+ch-21,cx+cw-28,cy+ch-4},false,true)
         if hot or sel_here then
             local mx_b,my_b=cx+cw-25,cy+th+11

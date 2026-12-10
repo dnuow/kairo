@@ -88,6 +88,7 @@ local work=coroutine.create(function()
         wait_for(function() return not X.soulseek.connecting end)
     end
     assert(X.soulseek.configured,X.soulseek.connection_status)
+    if managed then assert(X.soulseek.config.username=='Fixture Account') end
     if reopen then
         local jobs=X.soulseek_downloads()
         if managed then
@@ -170,6 +171,25 @@ local work=coroutine.create(function()
         c.back()
         assert(c.mode=='soulseek')
         c.set_mode('soulseek-connection')
+        for _,layout in ipairs({{432,768},{540,350},{1000,600}}) do
+            for _,language in ipairs({'English only','Japanese only','JP / EN','EN / JP','Português'}) do
+                c.prefs.language=language
+                assert(c.layout(layout[1],layout[2]))
+                c.hits={};X.draw_soulseek()
+                local sign_out
+                for _,target in ipairs(c.hits) do
+                    if target.id=='soulseek-action-sign-out' then sign_out=target;break end
+                end
+                assert(sign_out and sign_out.x>=0 and sign_out.y>=0
+                    and sign_out.x+sign_out.w<=c.W and sign_out.y+sign_out.h<=c.H)
+                c.input_mode='keyboard'
+                X.collection_focus=sign_out.id
+                c.activate()
+                assert(c.mode=='soulseek-sign-out' and X.collection_focus=='soft1')
+                c.back()
+                assert(c.mode=='soulseek-connection' and X.soulseek.configured)
+            end
+        end
         local own=os.getenv('KAIRO_SHARE')
         X.folder_dialog=function(_,callback) callback(own) end
         X.soulseek_choose_share(false)
@@ -292,7 +312,7 @@ class Fixture(BaseHTTPRequestHandler):
         state = self.server.state
         if self.path == '/api/v0/server':
             state['connections'] += 1
-            self.respond({'isConnected': True, 'isLoggedIn': True})
+            self.respond({'isConnected': True, 'isLoggedIn': True, 'username': 'Fixture Account'})
         elif self.path == '/api/v0/options':
             self.respond({'directories': {'downloads': self.download_location().as_posix()},
                           'shares': {'directories': self.shared_locations()}})

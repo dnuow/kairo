@@ -7,7 +7,7 @@ import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import platform
 import re
 import secrets
@@ -45,6 +45,7 @@ PROMPTS = {
 CANCELLED, SIGN_IN_REQUIRED, START_FAILED, LOGIN_FAILED, BUSY, INSTALL_FAILED, NO_DIALOG = range(2, 9)
 NO_ICU = 9
 DOWNLOADS_ACTIVE, BAD_FOLDER, FOLDER_FAILED = range(10, 13)
+TRANSFERS_ACTIVE, SIGN_OUT_FAILED = 18, 19
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
@@ -177,11 +178,11 @@ def free_port():
         return server.getsockname()[1]
 
 
-def local_api(port, key, endpoint, payload=None):
+def local_api(port, key, endpoint, payload=None, method=None):
     request = urllib.request.Request(f'http://127.0.0.1:{port}/api/v0/{endpoint}', data=payload,
-                                     headers={'X-API-Key': key, 'Content-Type': 'application/json'})
+                                     method=method, headers={'X-API-Key': key, 'Content-Type': 'application/json'})
     with HTTP.open(request, timeout=5) as response:
-        return json.load(response)
+        return None if response.status == 204 else json.load(response)
 
 
 def server_state(port, key):
@@ -412,9 +413,68 @@ def wait_for_login(process, port, key, errors):
             raise StopSetup(START_FAILED)
         state = server_state(port, key)
         if state and state.get('isLoggedIn'):
-            return
+            return state
         time.sleep(0.3)
     raise StopSetup(LOGIN_FAILED)
+
+
+def owned_backend(root, directory, port):
+    # Existing installations did not record a PID. Match the executable and
+    # the exact arguments used by our launcher before signaling a process.
+    root = root.resolve()
+    directory = directory.resolve()
+    api_args = [b'--http-ip-address', b'127.0.0.1', b'--http-port', str(port).encode()]
+    for process in Path('/proc').iterdir():
+        if not process.name.isdigit():
+            continue
+        try:
+            if process.stat().st_uid != os.getuid():
+                continue
+            exe = (process / 'exe').resolve(strict=True)
+            if exe.name != 'slskd' or exe.parent.parent != root or not exe.parent.name.startswith('slskd-'):
+                continue
+            args = (process / 'cmdline').read_bytes().split(b'\0')
+            if args[1:2] == [b'--app-dir'] and args[3:7] == api_args and Path(os.fsdecode(args[2])).resolve() == directory:
+                return int(process.name)
+        except OSError:
+            continue
+    return None
+
+
+def sign_out(root, directory, profile, settings, settings_file, port, key):
+    try:
+        pid = owned_backend(root, directory, port)
+        if pid is not None:
+            for direction in ('downloads', 'uploads'):
+                users = local_api(port, key, f'transfers/{direction}')
+                if not isinstance(users, list):
+                    raise StopSetup(SIGN_OUT_FAILED)
+                if any('Completed' not in transfer['state'].split(', ') or transfer.get('nextAttemptAt')
+                       for user in users for folder in user['directories'] for transfer in folder['files']):
+                    raise StopSetup(TRANSFERS_ACTIVE)
+            download_dir = local_api(port, key, 'options')['directories']['downloads']
+            if isinstance(download_dir, str) and PurePosixPath(download_dir).is_absolute():
+                settings = {**settings, 'download_dir': download_dir}
+            local_api(port, key, 'server', b'"KAIRO signed out"', method='DELETE')
+            if owned_backend(root, directory, port) == pid:
+                os.kill(pid, signal.SIGTERM)
+            deadline = time.monotonic() + 5
+            while owned_backend(root, directory, port) == pid:
+                if time.monotonic() >= deadline:
+                    raise StopSetup(SIGN_OUT_FAILED)
+                time.sleep(.1)
+        elif server_state(port, key) is not None:
+            raise StopSetup(SIGN_OUT_FAILED)
+
+        credentials = directory / 'login.json'
+        if credentials.exists():
+            saved = json.loads(credentials.read_text('utf-8'))
+            if saved.get('username') and not saved.get('password') and not keyring('clear', profile):
+                raise StopSetup(SIGN_OUT_FAILED)
+            credentials.unlink()
+        save_private(settings_file, json.dumps({**settings, 'signed_out': True}))
+    except (OSError, ValueError, AttributeError, TypeError, KeyError):
+        raise StopSetup(SIGN_OUT_FAILED) from None
 
 
 def connect(config, root, profile, sign_in, labels, action=None, input_file=None):
@@ -426,6 +486,11 @@ def connect(config, root, profile, sign_in, labels, action=None, input_file=None
     port = settings.get('port')
     key = key_file.read_text('utf-8').strip().removeprefix('X-API-Key: ') if key_file.exists() else None
     directory = root / profile
+    if action == 'SignOut':
+        if not settings or not port or not key:
+            raise StopSetup(SIGN_OUT_FAILED)
+        sign_out(root, directory, profile, settings, settings_file, port, key)
+        return
     if action == 'DownloadFolder':
         configure_download_folder(port, key, directory / 'slskd.yml', input_file.read_text('utf-8'))
         return
@@ -460,11 +525,19 @@ def connect(config, root, profile, sign_in, labels, action=None, input_file=None
                 folder.rmdir()
         print(json.dumps({'download_dir': str(root), 'destination': folder.name, 'response': reply}))
         return
+    if settings.get('signed_out') and not sign_in:
+        raise StopSetup(SIGN_IN_REQUIRED)
+    credentials_file = directory / 'login.json'
+    try:
+        saved = json.loads(credentials_file.read_text('utf-8')) if credentials_file.exists() else {}
+    except (OSError, ValueError):
+        saved = {}
+    if not isinstance(saved, dict):
+        saved = {}
     state = server_state(port, key)
     if state and state.get('isLoggedIn'):
+        print(json.dumps({'username': state.get('username') or saved.get('username')}))
         return
-    credentials_file = directory / 'login.json'
-    saved = json.loads(credentials_file.read_text('utf-8')) if credentials_file.exists() else {}
     if sign_in:
         if state:
             # Give the running client its chance to reconnect without interrupting transfers.
@@ -484,7 +557,7 @@ def connect(config, root, profile, sign_in, labels, action=None, input_file=None
             port = port or free_port()
             key = key or secrets.token_hex(32)
             process = start_backend(binary, directory, port, key, username, password, errors)
-        wait_for_login(process, port, key, errors)
+        state = wait_for_login(process, port, key, errors)
         if sign_in:
             credentials = {'username': username}
             if not keyring('store', profile, password):
@@ -496,9 +569,12 @@ def connect(config, root, profile, sign_in, labels, action=None, input_file=None
                 save_private(credentials_file, json.dumps(credentials))
         if not settings:
             save_private(key_file, f'X-API-Key: {key}\n')
-            save_private(settings_file, json.dumps({'managed': 'linux', 'port': port,
-                                                    'download_dir': str(directory / 'downloads')}))
+            settings = {'managed': 'linux', 'port': port, 'download_dir': str(directory / 'downloads')}
+            save_private(settings_file, json.dumps(settings))
+        elif settings.pop('signed_out', None):
+            save_private(settings_file, json.dumps(settings))
         ready = True
+        print(json.dumps({'username': (state or {}).get('username') or username}))
     finally:
         errors.close()
         if not ready and process is not None and process.poll() is None:
@@ -510,7 +586,7 @@ def connect(config, root, profile, sign_in, labels, action=None, input_file=None
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--config-dir', type=Path, required=True)
-    parser.add_argument('--action', choices=('Start', 'SignIn', 'DownloadFolder', 'QueueDownload', 'SharedFolder', 'GetSharedFolder', 'RetryDownload'), default='Start')
+    parser.add_argument('--action', choices=('Start', 'SignIn', 'SignOut', 'DownloadFolder', 'QueueDownload', 'SharedFolder', 'GetSharedFolder', 'RetryDownload'), default='Start')
     parser.add_argument('--input-file', type=Path)
     parser.add_argument('--language', choices=PROMPTS, default='en')
     args = parser.parse_args()

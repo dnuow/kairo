@@ -7,6 +7,7 @@ local connection_page='soulseek-connection'
 local transfer_page='soulseek-transfer'
 local share_page='soulseek-share'
 local cancel_page='soulseek-cancel-download'
+local sign_out_page='soulseek-sign-out'
 local transfer_anchors={}
 local format_picker={}
 list_names[search_page]={'ソウルシーク','Soulseek'}
@@ -16,6 +17,7 @@ list_names[share_page]={'フォルダーの共有','Folder sharing'}
 list_names[cancel_page]={'ダウンロードの中止','Cancel downloads'}
 list_names[transfer_page]={'転送の詳細','Transfer details'}
 list_names[connection_page]={'接続','Connection'}
+list_names[sign_out_page]={'サインアウト','Sign out'}
 
 local function tracks(n)
     return tostring(n)..' '..X.ui_text(n==1 and 'track' or 'tracks')
@@ -223,27 +225,39 @@ local function draw_connection(left,top,width,bottom)
     bevel(left,y,width,height,mix(C.panel,C.deep,.28),C.deep,1)
     local pad=12
     local rx,rw=left+pad,width-pad*2
-    X.label(rx,y+18,X.ui_text(state),14,S.configured and C.jade or C.pearl,4,EN,{rx,y,rx+rw,y+36},true,true)
+    local bw=math.min(179,math.floor(rw*.43))
+    local ax=rx+rw-bw
+    local sign_out=X.soulseek_can_sign_out()
+    local heading_right=sign_out and ax-9 or rx+rw
+    X.label(rx,y+18,X.ui_text(state),14,S.configured and C.jade or C.pearl,4,EN,{rx,y,heading_right,y+36},true,true)
+    if sign_out then
+        button('soulseek-action-sign-out',ax,y+5,bw,27,'サインアウト','Sign out',function()
+            set_mode(sign_out_page)
+            if input_mode=='keyboard' then X.collection_focus='soft1' end
+        end)
+    end
     local detail
     if S.connecting then detail='You can return to playback while Soulseek connects.'
     elseif can_set_up then
         detail=S.configured and 'KAIRO reconnects when you open Soulseek.' or 'Use your Soulseek login, or choose a username and password if you are new.'
     else detail='Use a local slskd instance and its API key.' end
-    if S.library_query and not S.configured then
+    local account=S.configured and S.config and S.config.username
+    if account then
+        detail=X.ui_text('Signed in as')..'  ·  '..account
+    elseif S.library_query and not S.configured then
         detail=X.ui_text('Search after connecting')..'  ·  '..S.library_query
     else detail=X.ui_text(detail) end
     local line_y=y+33
-    for _,line in ipairs(X.wrap_readable(detail,rw,11,EN,false)) do
+    local detail_size=account and 12 or 11
+    for _,line in ipairs(X.wrap_readable(detail,rw,detail_size,EN,false)) do
         if line_y+13>y+height-40 then break end
-        txt(rx,line_y,line,11,C.mute,7,EN,{rx,line_y,rx+rw,line_y+14},false,true)
+        txt(rx,line_y,line,detail_size,account and C.pearl or C.mute,7,EN,{rx,line_y,rx+rw,line_y+14},false,true)
         line_y=line_y+14
     end
     if S.configured and S.config then
         local c=S.config
         local editable=c.managed
         local dy=math.max(line_y+4,y+61)
-        local bw=math.min(179,math.floor(rw*.43))
-        local ax=rx+rw-bw
         local tr=editable and ax-9 or rx+rw
         X.label(rx,dy,X.ui_text('Download location'),10,C.jade,7,EN,{rx,dy,tr,dy+13},false,true)
         local location=c.dir or X.ui_text('Unknown')
@@ -277,7 +291,7 @@ local function draw_connection(left,top,width,bottom)
             X.label(ax+bw/2,sy+14,X.ui_text('Updating share…'),10,C.mute,5,EN,{ax,sy,ax+bw,sy+29},false,true)
         end
     end
-    if can_set_up and not S.configured and not S.connecting then
+    if can_set_up and not S.configured and not S.connecting and not S.signing_out then
         button('soulseek-action-sign-in',rx,y+height-37,math.min(172,rw),30,'サインイン','Sign in',
             function() X.soulseek_connect(true) end,false,nil,1,nil,.40)
     end
@@ -425,9 +439,29 @@ local function draw_cancel_confirmation()
         end}})
 end
 
+local function draw_sign_out_confirmation()
+    local w,h=math.min(625,W-24),X.adaptive_height(192,210)
+    local x,y=frame(w,h,'サインアウト','Sign out')
+    local left,right=x+18,x+w-18
+    local line_y=y+60
+    local account=S.config and S.config.username
+    if account then
+        X.label(left,line_y,account,14,C.pearl,7,EN,{left,line_y,right,line_y+18},true,true)
+        line_y=line_y+23
+    end
+    for _,line in ipairs(X.wrap_readable(X.ui_text('Sign out and remove the saved Soulseek login? Downloads and shared folders are kept.'),right-left,12,EN,false)) do
+        if line_y+15>y+h-48 then break end
+        X.label(left,line_y,line,12,C.mute,7,EN,{left,line_y,right,line_y+15},false,true)
+        line_y=line_y+16
+    end
+    soft(x+8,y+h-43,w-16,{{'取消','Cancel',back},
+        {'サインアウト','Sign out',function() back();X.soulseek_sign_out() end}})
+end
+
 function X.draw_soulseek()
     if mode==share_page then draw_share_confirmation();return end
     if mode==cancel_page then draw_cancel_confirmation();return end
+    if mode==sign_out_page then draw_sign_out_confirmation();return end
     transfer_anchors={}
     local connect=mode==connection_page or (mode==search_page and not S.configured)
     local first_use=connect and not S.config and S.managed_setup
@@ -442,11 +476,13 @@ function X.draw_soulseek()
         if S.config and S.config.dir then
             actions[#actions+1]={'保存先を開く','Open download folder',X.soulseek_show_download_folder,false,'nav'}
         end
-        if not S.connecting then
+        if not S.connecting and not S.signing_out then
             if S.managed_setup and (not S.config or S.config.managed) then
                 if S.configured then
                     actions[#actions+1]={'接続を確認','Check connection',X.soulseek_check_connection,false,'nav'}
-                elseif S.config then actions[#actions+1]={'再接続','Reconnect',function() X.soulseek_connect() end,false,'nav'} end
+                elseif S.config and not S.config.signed_out then
+                    actions[#actions+1]={'再接続','Reconnect',function() X.soulseek_connect() end,false,'nav'}
+                end
             else
                 actions[#actions+1]={'設定フォルダー','Configuration folder',function() X.open_folder(path('~~/')) end,false,'nav'}
                 actions[#actions+1]={'設定ガイド','slskd setup',function() X.open_url('https://github.com/slskd/slskd/blob/master/docs/config.md#api-keys') end,false,'nav'}

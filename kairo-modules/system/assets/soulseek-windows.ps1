@@ -1,6 +1,6 @@
 ﻿param(
     [Parameter(Mandatory=$true)][string]$ConfigDir,
-    [ValidateSet('Start','SignIn','DownloadFolder','QueueDownload','SharedFolder','GetSharedFolder','RetryDownload')][string]$Action = 'Start',
+    [ValidateSet('Start','SignIn','SignOut','DownloadFolder','QueueDownload','SharedFolder','GetSharedFolder','RetryDownload')][string]$Action = 'Start',
     [string]$InputFile,
     [ValidateSet('en','ja','pt')][string]$Language = 'en'
 )
@@ -139,6 +139,49 @@ function Invoke-LocalApi($endpoint, $method='Get', $body=$null) {
     $apiArgs = @{ Uri="http://127.0.0.1:$port/api/v0/$endpoint"; Method=$method; Headers=@{'X-API-Key'=$key}; TimeoutSec=5 }
     if ($null -ne $body) { $apiArgs.Body=$body; $apiArgs.ContentType='application/json; charset=utf-8' }
     Invoke-RestMethod @apiArgs
+}
+
+function Clear-ManagedSignIn {
+    # Match only the app directory, executable and loopback port KAIRO owns.
+    $expected = Join-Path $programDir 'slskd.exe'
+    $appArg = '(?<!\S)--app-dir\s+"' + [Regex]::Escape($dataDir) + '"(?=\s|$)'
+    $apiArg = '(?<!\S)--http-ip-address\s+127\.0\.0\.1\s+--http-port\s+' + $port + '(?=\s|$)'
+    $candidates = @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'slskd.exe'" | Where-Object {
+        $_.ExecutablePath -ieq $expected -and $_.CommandLine -match $appArg -and $_.CommandLine -match $apiArg
+    })
+    if ($candidates.Count -gt 1) { return 19 }
+    if ($candidates.Count -eq 1) {
+        $daemon = [Diagnostics.Process]::GetProcessById($candidates[0].ProcessId)
+        try {
+            $null = $daemon.Handle
+            if ($daemon.MainModule.FileName -ine $expected -or
+                [Math]::Abs(($daemon.StartTime - $candidates[0].CreationDate).TotalSeconds) -ge 2) { return 19 }
+            foreach ($direction in 'downloads','uploads') {
+                $users = Invoke-LocalApi "transfers/$direction"
+                foreach ($user in $users) {
+                    if ($null -eq $user.directories) { return 19 }
+                    foreach ($folder in $user.directories) {
+                        if ($null -eq $folder.files) { return 19 }
+                        foreach ($item in $folder.files) {
+                            if (($item.state -split ', ') -notcontains 'Completed' -or $item.nextAttemptAt) { return 18 }
+                        }
+                    }
+                }
+            }
+            $downloadDir = (Invoke-LocalApi 'options').directories.downloads
+            if ($downloadDir -match '^(?:[a-z]:[/\\]|[/\\]{2}[^/\\]+[/\\][^/\\]+)') {
+                $settings | Add-Member -NotePropertyName download_dir -NotePropertyValue $downloadDir -Force
+            }
+            $null = Invoke-LocalApi 'server' 'Delete' '"KAIRO signed out"'
+            if (!$daemon.HasExited) { $daemon.Kill() }
+            if (!$daemon.WaitForExit(5000)) { return 19 }
+        } finally { $daemon.Dispose() }
+    } elseif (Get-ServerState) { return 19 }
+
+    [IO.File]::Delete($credentialFile)
+    $settings | Add-Member -NotePropertyName signed_out -NotePropertyValue $true -Force
+    Save-PrivateFile $config ($settings | ConvertTo-Json -Depth 20)
+    return 0
 }
 
 function Set-DownloadFolderYaml([string]$text,[string]$selected) {
@@ -436,6 +479,10 @@ try {
     $credentialFile = Join-Path $dataDir 'kairo-soulseek-login.clixml'
     $port = [int]$settings.port
     $key = if (Test-Path -LiteralPath $keyFile) { [IO.File]::ReadAllText($keyFile).TrimEnd() -replace '^X-API-Key: ','' }
+    if ($Action -eq 'SignOut') {
+        if (!$port -or !$key -or !$settings.managed) { exit 19 }
+        try { exit (Clear-ManagedSignIn) } catch { exit 19 }
+    }
     if ($Action -eq 'DownloadFolder') {
         if (!$port -or !$key -or !$settings.managed) { exit 12 }
         try { exit (Set-DownloadFolder ([IO.File]::ReadAllText($InputFile,$utf8))) } catch { exit 12 }
@@ -482,8 +529,20 @@ try {
         [Console]::WriteLine((@{download_dir=$downloadDir;destination=$destination;response=$reply} | ConvertTo-Json -Depth 30 -Compress))
         exit 0
     }
+    if ($Action -eq 'Start' -and $settings.signed_out) { exit 3 }
     $state = Get-ServerState
-    if ($state.isLoggedIn) { exit 0 }
+    if ($state.isLoggedIn) {
+        $account = $state.username
+        if (!$account -and (Test-Path -LiteralPath $credentialFile -PathType Leaf)) {
+            # Older slskd builds report connection state without the account name.
+            try {
+                $saved = Import-Clixml -LiteralPath $credentialFile
+                if ($saved -is [Management.Automation.PSCredential]) { $account = $saved.UserName }
+            } catch {}
+        }
+        [Console]::WriteLine((@{username=$account} | ConvertTo-Json -Compress))
+        exit 0
+    }
     if ($state -and $Action -eq 'SignIn') {
         # A running connection may be retrying. Never replace it under an active transfer.
         exit 5
@@ -519,9 +578,14 @@ try {
         $settings = @{managed='windows';port=$port;download_dir=(Join-Path $dataDir 'downloads').Replace('\','/')}
         Save-PrivateFile $keyFile "X-API-Key: $key`n"
         Save-PrivateFile $config ($settings | ConvertTo-Json)
+    } elseif ($settings.signed_out) {
+        $settings.PSObject.Properties.Remove('signed_out')
+        Save-PrivateFile $config ($settings | ConvertTo-Json -Depth 20)
     }
     $keepRunning = $true
     $status = 0
+    $account = if ($state.username) { $state.username } else { $credential.UserName }
+    [Console]::WriteLine((@{username=$account} | ConvertTo-Json -Compress))
 } catch {
     # Status alone crosses into mpv. An exception may refer to private profile data.
     $status = 4
