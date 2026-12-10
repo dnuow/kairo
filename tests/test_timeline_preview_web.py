@@ -159,21 +159,29 @@ class TimelinePreviewWeb(unittest.TestCase):
                 self.assertEqual((endpoint.scheme, endpoint.hostname), ('http', '127.0.0.1'))
                 self.assertIsNotNone(endpoint.port)
                 stopped = False
-                deadline = time.monotonic() + 3
+                connection_checks = []
+                check_started = time.monotonic()
+                deadline = check_started + 3
                 while True:
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
                         break
                     try:
                         with socket.create_connection((endpoint.hostname, endpoint.port),
-                                                      timeout=min(.5, remaining)):
+                                                      timeout=remaining):
                             pass
+                        connection_checks.append({'result': 'connected',
+                                                  'elapsed': round(time.monotonic() - check_started, 3)})
                     except OSError as error:
+                        connection_checks.append({'result': type(error).__name__, 'errno': error.errno,
+                                                  'winerror': getattr(error, 'winerror', None),
+                                                  'elapsed': round(time.monotonic() - check_started, 3)})
                         if isinstance(error, ConnectionRefusedError) or error.errno == errno.ECONNREFUSED:
                             stopped = True
                             break
                     time.sleep(max(0, min(.05, deadline - time.monotonic())))
-                self.assertTrue(stopped, 'The private preview helper did not stop after hover leave')
+                self.assertTrue(stopped, 'The private preview helper did not stop after hover leave: ' +
+                                json.dumps(connection_checks))
                 authorized = [request for request in server.requests if all(
                     request["headers"].get(key.lower()) == value for key, value in required.items())]
                 self.assertGreaterEqual(len(authorized), 3, "Playback and both preview seeks must keep required credentials")

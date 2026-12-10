@@ -2,6 +2,9 @@ name: Player regressions
 on: [push, pull_request]
 permissions:
   contents: read
+env:
+  PYTHONUTF8: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
 jobs:
   regressions:
     strategy:
