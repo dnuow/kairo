@@ -74,6 +74,8 @@ end
 
 function X.context_rows(popup_mode)
     local r=X.context;if not r then return {} end
+    local source=r.path or r.source
+    local remote=source and X.media_server_is_uri and X.media_server_is_uri(source)
     local rows={}
     local function action(title,sub,fn,value) rows[#rows+1]={title=title,sub=sub,fn=fn,value=value or ''} end
     if r.folder_path then
@@ -98,6 +100,9 @@ function X.context_rows(popup_mode)
             end
             action('Play album',r.artist..' / '..r.album,function() queue_album(true) end)
             action('Queue album',r.artist..' / '..r.album,function() queue_album(false) end)
+        end
+        if remote and (X.library.server_media or {})[r.path] then
+            action('Remove from library','Keep the original media on the server',function() X.media_server_library_remove(r.path) end)
         end
         action('Favorite','Toggle favorite status',function() X.favorite(r.path) end,X.library.favorites[X.key(r.path)] and 'ON' or 'OFF')
         action('Mark watched','Store completion without changing the media file',function()
@@ -126,10 +131,10 @@ function X.context_rows(popup_mode)
     if r.members and r.art_key and not r.art_key:match('^folder:') then
         action('Edit collection grouping','',function() X.rename_collection(r) end)
     end
-    if r.path or r.members then
+    if not remote and (r.path or r.members) then
         action(r.members and 'Reload collection' or 'Reload file','Reload tags and artwork for this selection',function() X.reload_files(r.members or {r.path},true) end)
     end
-    if r.path then
+    if r.path and not remote then
         action(X.reload_marks[X.key(r.path)] and 'Unmark file' or 'Mark for reload','',function()
             X.toggle_reload_mark(r.path)
             if mode=='library-actions' then X.ui_back() end
@@ -146,7 +151,7 @@ function X.context_rows(popup_mode)
         action('Regenerate preview','Pick a fresh random non-black frame from the video',function() X.regenerate_library_preview(r) end)
     end
     local reveal_target=r.folder_path or r.path or r.source or (r.members and r.members[1])
-    if reveal_target and reveal_target~='' then
+    if not remote and reveal_target and reveal_target~='' then
         if r.folder_path then
             action('Open folder on disk',reveal_target,function() X.open_folder(reveal_target) end)
         else

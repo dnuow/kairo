@@ -278,12 +278,12 @@ function move(dir)
         elseif dir=='right' and sel%2==1 then sel=sel+1
         elseif dir=='up' and sel>2 then sel=sel-2
         elseif dir=='down' and sel<=2 then sel=sel+2 end
-    elseif mode=='favorites' and X.list_geometry and X.list_geometry.columns then
-        local data=X.favorites_rows()
+    elseif (mode=='favorites' or mode=='media-server-browser') and X.list_geometry and X.list_geometry.mode==mode and X.list_geometry.columns then
+        local data=get_list()
         local cols=X.list_geometry.columns
         local delta=({left=-1,right=1,up=-cols,down=cols})[dir]
         sel=clamp(sel+delta,1,math.max(1,#data))
-        X.scroll_selection(#data,X.list_geometry.count)
+        X.scroll_selection(#data,X.list_geometry.count,X.list_step())
     elseif list_names[mode] then local a=get_list();local count=X.list_capacity();local d=({left=-count,right=count,up=-1,down=1})[dir];sel=clamp(sel+d,1,math.max(1,#a));X.scroll_selection(math.max(1,#get_list()),X.list_capacity(),X.list_step())
     elseif mode=='music' and X.jam_music_media() then
         if dir=='up' or dir=='down' then mp.commandv('add','volume',tostring((dir=='down' and -1 or 1)*(tonumber(prefs.volume_step) or 2))) end

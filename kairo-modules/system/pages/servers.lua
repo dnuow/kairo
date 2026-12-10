@@ -8,6 +8,7 @@ local protocols={
     {id='http',label='HTTP / playlists',hint='Open a direct media URL or an M3U, M3U8 or PLS playlist.'},
 }
 local protocol_picker={}
+local media_item_picker={}
 local search_field={id='media-search'}
 local fields={
     name={id='name',label='Server name',limit=160},
@@ -123,7 +124,7 @@ local function apply_edit(test)
         edit.busy=false;edit.status=nil
         if err then edit.error=err
         elseif test then edit.status='Connection successful'
-        else finish_edit(data.source) end
+        else X.media_server_clear_pages();finish_edit(data.source) end
         repaint()
     end)
 end
@@ -285,6 +286,7 @@ local function draw_remove()
                 if S.edit~=edit then return end
                 edit.busy=false
                 if err then edit.error=err;repaint();return end
+                X.media_server_clear_pages()
                 S.edit=nil;S.source=nil;S.items={};S.trail={}
                 for i=#X.ui_stack,1,-1 do
                     if X.ui_stack[i].mode:match('^media%-server') then table.remove(X.ui_stack,i) end
@@ -332,6 +334,26 @@ local function draw_search(left,top,width,height)
     end,false,nil,1,nil,.2,'search')
 end
 
+local function item_actions(source,item,container,x,y)
+    local choices={}
+    local function add(label,fn,selected)
+        choices[#choices+1]={label=tr(label),selected=selected,fn=function() X.dropdown=nil;fn() end}
+    end
+    if container then
+        add('Add playable items to Library',function() X.media_server_save_folder(source,item) end)
+    else
+        local uri=X.media_server_uri(source,item.id)
+        if uri and X.library.server_media[uri] then
+            add('Remove from library',function() X.media_server_library_remove(uri) end)
+        else
+            add('Add to Library',function() X.media_server_library_add(source,{item}) end)
+        end
+        add('Add to queue',function() X.media_server_play(source,item,true) end)
+    end
+    X.dropdown={row=media_item_picker,x=x,y=y,w=156,h=0,items=choices,sel=1,offset=0,vis=#choices}
+    dirty=true
+end
+
 local function metadata(item)
     local parts={}
     for _,key in ipairs({'artist','album'}) do
@@ -365,7 +387,12 @@ function X.media_server_rows()
     elseif mode=='media-server-browser' then
         for _,item in ipairs(S.items) do
             local container=item.kind=='folder' or item.kind=='playlist'
-            rows[#rows+1]={title=item.title or '',sub=metadata(item),item=item,
+            local detail=metadata(item)
+            rows[#rows+1]={title=item.title or '',sub=detail,value=detail,item=item,
+                card_shape=item.kind=='video' and 'poster' or 'square',
+                card_icon=({audio='music',video='chapter',playlist='playlist'})[item.kind] or 'file',
+                thumb=X.media_server_art(S.source.id,item,X.hash(S.source.url or '')),
+                actions=not S.loading and function(x,y) item_actions(S.source,item,container,x,y) end or nil,
                 key=container and 'Open' or 'Play',
                 queue=not container and not S.loading and function() X.media_server_play(S.source,item,true) end or nil,
                 fn=function() X.media_server_enter(item) end}
@@ -391,7 +418,9 @@ local function draw_rows(rows,left,top,width,height,empty)
         local fg,muted=X.key_face(rx,ry,rw,rh,tween(id,focused(id,selected) and .72 or selected and .24 or 0))
         if selected then rect(rx+1,ry+3,2,rh-6,C.jade) end
         local action=entry.edit or entry.queue
-        local reserve=action and math.min(106,rw*.29) or 28
+        local action_width=action and math.min(106,rw*.26) or 0
+        local more_width=entry.actions and 26 or 0
+        local reserve=math.max(28,action_width+more_width+(more_width>0 and 5 or 0))
         local tx=rx+11
         if entry.item then
             local ax,ay=rx+8,ry+5
@@ -400,21 +429,25 @@ local function draw_rows(rows,left,top,width,height,empty)
             local kind=entry.item.kind
             icon(ax+edge/2,ay+edge/2,kind=='audio' and 'music' or kind=='video' and 'chapter'
                 or kind=='playlist' and 'playlist' or 'file',muted,C.deep,edge-8)
-            if type(entry.item.cover)=='string' and S.source then
-                local art={source=S.source.id,address=S.source.url,cover=entry.item.cover}
-                X.thumb({path='server-cover',server_art=art,silent_preview=true},ax+1,ay+1,edge-2,edge-2,'square')
-            end
+            if entry.thumb then X.thumb(entry.thumb,ax+1,ay+1,edge-2,edge-2,'square') end
             tx=ax+edge+10
         end
         X.label(tx,ry+rh*.34,entry.title,13,fg,4,'KAIRO_MEDIA_EN',{tx-2,ry,rx+rw-reserve-10,ry+rh*.65},false,true)
         X.label(tx,ry+rh*.76,entry.sub,10,muted,4,EN,{tx-2,ry+rh*.5,rx+rw-reserve-10,ry+rh},false,true)
         if action then
             local id=entry.edit and 'media-row-edit-' or 'media-row-queue-'
-            button(id..index,rx+rw-reserve-4,ry+5,reserve,rh-10,
+            button(id..index,rx+rw-reserve-4,ry+5,action_width,rh-10,
                 entry.edit and '編集' or 'キュー追加',entry.edit and 'Edit' or 'Queue',
                 function() sel=index;action() end,false,nil,nil,nil,nil,entry.queue and 'queue' or nil)
-        else X.label(rx+rw-14,ry+rh/2,'›',17,fg,6,EN) end
-        hit(id,rx,ry,rw-(action and reserve+8 or 0),rh,function()
+        elseif not entry.actions then X.label(rx+rw-14,ry+rh/2,'›',17,fg,6,EN) end
+        if entry.actions then
+            local bx=rx+rw-more_width-4
+            local more_id='media-action-item-'..index
+            local ink,_,sink=X.button_face(more_id,bx,ry+5,more_width,rh-10,false,nil,.16)
+            X.action_glyph('dots',bx+more_width/2,ry+rh/2+sink,12,ink)
+            hit(more_id,bx,ry+5,more_width,rh-10,function(px,py) sel=index;entry.actions(px or bx,py or (ry+rh)) end)
+        end
+        hit(id,rx,ry,rw-((action or entry.actions) and reserve+8 or 0),rh,function()
             sel=index
             if mode=='library' then X.browser.focus='content' end
             entry.fn()
@@ -423,6 +456,72 @@ local function draw_rows(rows,left,top,width,height,empty)
     if height>28 then X.scrollbar('media-scroll',left+width-8,top+4,height-8,#rows,count,offset,function(value)
         offset=value;sel=clamp(sel,value+1,math.max(1,math.min(#rows,value+count)))
     end) end
+end
+
+local function server_grid(size,width,height)
+    local cols,rows=X.library_grid(size,width,height)
+    local scale=math.max(1,(tonumber(prefs.text_scale) or 100)/100)
+    cols=math.min(cols,math.max(1,math.floor(width/(86*scale))))
+    rows=math.min(rows,math.max(1,math.floor(height/(71*scale))))
+    return cols,rows
+end
+
+local function draw_server_grid(rows,left,top,width,height,empty)
+    if #rows==0 then draw_rows(rows,left,top,width,height,empty);return end
+    local grid_width=width-14
+    local cols,grid_rows=server_grid(nil,grid_width,height)
+    local count=cols*grid_rows
+    sel=clamp(sel,1,#rows)
+    local function set_offset(value)
+        offset=clamp(value,0,math.max(0,(math.ceil(#rows/cols)-grid_rows)*cols))
+        sel=clamp(sel,offset+1,math.min(#rows,offset+count))
+    end
+    if input_mode=='keyboard' then X.scroll_selection(#rows,count,cols) end
+    set_offset(math.floor(offset/cols)*cols)
+    X.list_geometry={mode=mode,x=left,y=top,w=width,h=height,columns=cols,step=cols,count=count,
+        scroll=function(direction) set_offset(offset+direction*cols) end}
+    X.draw_cards(rows,left,top,grid_width,height,top,{columns=cols,rows=grid_rows,height=height})
+    X.scrollbar('media-scroll',left+width-6,top+3,height-6,math.ceil(#rows/cols),grid_rows,offset/cols,
+        function(value) set_offset(value*cols) end)
+end
+
+local function server_view_controls(left,top,width,height,showing,detail)
+    local cards=prefs.media_server_layout~='List'
+    local tab_w=math.min(62,math.max(40,width*.16))
+    local function set_view(value)
+        if prefs.media_server_layout==value then return end
+        if X.commit_preference_values({media_server_layout=value}) then offset=0;repaint() end
+    end
+    button('media-action-cards',left,top,tab_w,22,'カード','Cards',function() set_view('Cards') end,false,nil,1,nil,cards and .37 or .12)
+    button('media-action-list',left+tab_w+4,top,tab_w,22,'一覧','List',function() set_view('List') end,false,nil,1,nil,cards and .12 or .37)
+    local detail_x=left+tab_w*2+12
+    if cards then
+        local x=detail_x
+        local function density(size)
+            local cols,rows=server_grid(size,width-14,height)
+            return cols..'×'..rows
+        end
+        rect(x,top,62,22,hover_id=='media-action-density' and C.chrome or C.deep)
+        rect(x,top+21,62,1,hover_id=='media-action-density' and C.jade or C.line)
+        txt(x+31,top+11,density()..'  ▾',10,C.jade,5,NUM)
+        hit('media-action-density',x,top,62,22,function() X.dropdown_open(X.library_preview_setting,x,top,62,22) end)
+        local picker=X.dropdown
+        if picker and picker.row==X.library_preview_setting then
+            picker.x,picker.y=x,top
+            local geometry=width..':'..height
+            if geometry~=picker.server_geometry then
+                for _,item in ipairs(picker.items) do
+                    item.label=X.setting_value_label(picker.row,item.value)..'  ·  '..density(item.value)
+                end
+                picker.server_geometry=geometry;picker.width_sig=nil
+            end
+        end
+        detail_x=x+69
+    end
+    local right=left+width-3
+    local detail_end=right-math.ceil(X.text_width(showing,10,EN))-8
+    if detail_end>detail_x+20 then X.label(detail_x,top+11,detail,10,C.mute,4,EN,{detail_x,top,detail_end,top+22},false,true) end
+    if detail_end>=detail_x then X.label(right,top+11,showing,10,C.mute,6,NUM) end
 end
 
 local function footer(x,y,width,actions)
@@ -439,7 +538,7 @@ function X.draw_media_servers(embedded)
     if mode=='media-server-remove' then draw_remove();return end
     local browsing=mode=='media-server-browser'
     local discovery=mode=='media-server-discover'
-    local left,width,y,footer_y
+    local left,width,y,footer_y,frame_x,frame_w,frame_h
     if embedded then
         left,width,y,footer_y=embedded.left,embedded.width,embedded.top-51,embedded.footer
     else
@@ -448,6 +547,7 @@ function X.draw_media_servers(embedded)
         local x
         x,y=frame(w,h,title[1],title[2])
         left,width,footer_y=x+13,w-26,y+h-43
+        frame_x,frame_w,frame_h=x,w,h
     end
     local rows=X.media_server_rows()
     local top=y+99
@@ -474,14 +574,13 @@ function X.draw_media_servers(embedded)
         local breadcrumb=#crumbs>0 and table.concat(crumbs,'  /  ') or tr('Server library')
         X.label(left+2,y+88,breadcrumb,11,C.mute,4,EN,{left,y+78,left+width,y+99},false,true)
         draw_search(left,y+105,width,31)
-        top=y+157
+        top=y+168
         local showing=#rows>0 and ((S.page_offset or 0)+1)..'–'..((S.page_offset or 0)+#rows) or '0'
         if S.total then showing=showing..' / '..S.total end
         local scope=S.query~='' and ({page='Current page only',folder='Current folder only',playlist='This playlist only'})[S.search_scope]
         local detail=protocol(S.source.type).label..(scope and ('  ·  '..tr(scope)) or '')
         if S.query~='' and S.search_scope=='page' then showing=#rows..' '..tr('matches on this page') end
-        X.label(left+2,y+147,detail,10,C.mute,4,EN,{left,y+139,left+width*.7,y+156},false,true)
-        X.label(left+width-3,y+147,showing,10,C.mute,6,NUM)
+        server_view_controls(left,y+141,width,math.max(26,footer_y-9-top-(S.error and 40 or 0)),showing,detail)
         empty=S.loading and 'Loading server library…'
             or S.query~='' and S.search_scope=='page' and 'No matching media on this page. Try another page or folder.'
             or S.query~='' and 'No matching media.' or 'This folder has no playable media.'
@@ -518,6 +617,9 @@ function X.draw_media_servers(embedded)
             actions[#actions+1]={'再試行','Retry',X.media_servers_reload}
         end
     end
-    draw_rows(rows,left,top,width,math.max(26,bottom-top),empty)
+    local height=math.max(26,bottom-top)
+    if browsing and prefs.media_server_layout~='List' then draw_server_grid(rows,left,top,width,height,empty)
+    else draw_rows(rows,left,top,width,height,empty) end
     footer(left,footer_y,width,actions)
+    if browsing then X.draw_choice_dropdown(frame_x,y,frame_w,frame_h) end
 end

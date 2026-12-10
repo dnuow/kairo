@@ -81,7 +81,7 @@ def release_notes(version: str, source: str) -> str:
     return f"""## Media Servers in Library
 
 - Open **Library → Media servers** to browse, add, and edit multiple saved connections. Online Media opens the same section.
-- Browse server folders, play a row directly, or use **Queue** to add an item. Supported servers show available artwork, including folder covers on WebDAV.
+- Open server content in **Cards** or **List**. Use the item menu to queue a title or save it to the regular Library. KAIRO caches recently viewed pages and supported artwork.
 - Online Media keeps its stream and integration actions. Playlists and Favorites remain accessible from Matrix.
 
 ## Watch Together and Music Jams

@@ -20,6 +20,7 @@ mp={get_property_native=function() return {} end,get_property_number=function() 
     commandv=noop,set_property=noop,remove_key_binding=noop,add_forced_key_binding=function(k,_,fn) keys[k]=fn end}
 X={language_text=function(_,en) return en end,list_capacity=function() return 2 end,
     cache_prune=function() prunes=prunes+1 end,invalidate=noop,wake=noop}
+X.catalog_files=function() return X.library.files end
 dofile(root..'pages/media_navigation.lua')
 dofile(root..'pages/decks.lua')
 sel,offset=4,2

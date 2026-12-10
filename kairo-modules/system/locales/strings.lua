@@ -1426,6 +1426,13 @@ for e,j in pairs({
 for e,j in pairs({
     ['Media servers']='メディアサーバー',
     ['All servers']='サーバー一覧',
+    ['Add to Library']='ライブラリに追加',
+    ['Added to Library']='ライブラリに追加しました',
+    ['Already in Library']='ライブラリに追加済み',
+    ['Removed from Library']='ライブラリから削除しました',
+    ['Add playable items to Library']='再生できる項目をライブラリに追加',
+    ['Added playable items from the first five pages']='最初の5ページから再生できる項目を追加しました',
+    ['Keep the original media on the server']='元のメディアはサーバーに残します',
     ['Browse a server or add another connection.']='サーバーを開くか、新しい接続を追加できます。',
     ['Open a video to host']='動画を開いて視聴を開始',
     ['Guests can control playback']='ゲストも再生を操作できます',

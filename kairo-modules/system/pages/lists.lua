@@ -297,7 +297,7 @@ function X.draw_browser()
     end
     X.scrollbar('scroll-library-nav',x+side+4,nav_top,nav_height,#X.nav,7,X.nav_offset,function(value) X.nav_offset=value end,3)
     rect(x+16,status_y,side-12,1,C.line)
-    local status_str=X.scan_busy and (X.scan_stage=='tags' and X.scan_tag_total and ('TAGS '..tostring(X.scan_tag_done or 0)..' / '..tostring(X.scan_tag_total)) or X.scan_discovered and ('INDEXING '..tostring(X.scan_discovered)..'...') or 'INDEXING...') or (tostring(#X.library.files)..' '..X.language_text('件のメディア','media'))
+    local status_str=X.scan_busy and (X.scan_stage=='tags' and X.scan_tag_total and ('TAGS '..tostring(X.scan_tag_done or 0)..' / '..tostring(X.scan_tag_total)) or X.scan_discovered and ('INDEXING '..tostring(X.scan_discovered)..'...') or 'INDEXING...') or (tostring(#X.catalog_files())..' '..X.language_text('件のメディア','media'))
     txt(x+20,y+h-66,status_str,11,C.jade,7,NUM)
 
     if b.view=='servers' then

@@ -63,7 +63,7 @@ function X.library_data(data)
     if type(data)~='table' or data.kind and data.kind~='kairo-library' then return nil,'Invalid library export' end
     data=data.library or data
     if type(data.roots)~='table' or type(data.files)~='table' or #data.files>100000 or #data.roots>500 then return nil,'Invalid library index' end
-    local result={path_key_revision=data.path_key_revision==1 and 1 or nil,roots={},files={},added={},overrides={},artwork={},media={},favorites={},favorite_paths={},favorite_metadata={},progress={}}
+    local result={path_key_revision=data.path_key_revision==1 and 1 or nil,roots={},files={},added={},overrides={},artwork={},media={},favorites={},favorite_paths={},favorite_metadata={},progress={},server_media={}}
     local function number(v) local n=tonumber(v);return n and n==n and n>=0 and n<1000000000000 and n or 0 end
     for _,k in ipairs({'roots','files'}) do
         for _,p in ipairs(data[k]) do
@@ -100,6 +100,11 @@ function X.library_data(data)
                 result[k][key]=entry
             end
         end end
+    end
+    if data.server_media and type(data.server_media)~='table' then return nil,'Invalid server media' end
+    for uri,item in pairs(data.server_media or {}) do
+        local entry=X.media_server_library_record and X.media_server_library_record(uri,item)
+        if entry then result.server_media[uri]=entry end
     end
     return result
 end
@@ -150,7 +155,7 @@ function X.import_rows()
                     for _,p in ipairs(data[k]) do if not seen[X.key(p)] then values[#values+1]=p;seen[X.key(p)]=true end end
                     merged[k]=values
                 end
-                for _,k in ipairs({'added','overrides','artwork','media','favorites','favorite_paths','favorite_metadata','progress'}) do
+                for _,k in ipairs({'added','overrides','artwork','media','favorites','favorite_paths','favorite_metadata','progress','server_media'}) do
                     local values=copy(X.library[k] or {})
                     for key,v in pairs(data[k]) do if values[key]==nil then values[key]=v end end
                     merged[k]=values

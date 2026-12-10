@@ -89,8 +89,16 @@ function X.wheel(direction)
     elseif mode=='library' then
         local nav=X.library_nav_geometry
         if nav and py>=nav.y and py<nav.y+nav.h and px>=nav.x-4 and px<nav.x+nav.w+8 then X.nav_offset=clamp(X.nav_offset+direction,0,math.max(0,#X.nav-7));dirty=true;return end
-        local g=X.library_geometry;if not g or not contains(g,px,py) then return end
+        local servers=X.browser.view=='servers'
+        local g=servers and X.list_geometry or X.library_geometry
+        if not g or not contains(g,px,py) then return end
         local total=#X.library_rows()
+        if servers then
+            offset=clamp(offset+direction,0,math.max(0,total-g.count))
+            sel=clamp(sel,offset+1,math.max(offset+1,math.min(total,offset+g.count)))
+            dirty=true
+            return
+        end
         if X.coverflow_view() then
             if total>0 and px>=g.x and px<=g.x+g.w and py>=g.y and py<=g.y+g.h then
                 sel=clamp(sel+direction,1,total)

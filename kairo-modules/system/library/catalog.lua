@@ -4,6 +4,17 @@ for _,key in ipairs({'added','overrides','artwork','media'}) do if type(X.librar
 function X.ensure_library()
     for _,key in ipairs({'roots','files','favorites','progress','added','overrides','artwork','media'}) do if type(X.library[key])~='table' then X.library[key]={} end end
 end
+function X.catalog_files()
+    local files=X.library.files
+    local remote=X.library.server_media
+    if not remote or not next(remote) then return files end
+    if X.catalog_paths and X.catalog_local_paths==files then return X.catalog_paths end
+    local paths={}
+    for i,value in ipairs(files) do paths[i]=value end
+    for uri in pairs(remote) do paths[#paths+1]=uri end
+    X.catalog_paths,X.catalog_local_paths=paths,files
+    return paths
+end
 function X.nav_index(view)
     for i,v in ipairs(X.nav) do if v[2]==view then return i end end
     return 1
@@ -108,7 +119,7 @@ end
 function X.tags(p,key)
     local remote=X.media_server_metadata and X.media_server_metadata(p)
     if remote then return {title=remote.title,artist=remote.artist or 'Unknown artist',
-        album=remote.album or 'Unknown album',year='',track=0} end
+        album=remote.album or 'Unknown album',year='',track=remote.track or 0,disc=remote.disc} end
     if not key then X.ensure_library();key=X.key(p) end
     local rec=X.records_by_key and X.records_by_key[key]
     if rec and X.records_rev==(X.index_rev or 0) then
@@ -172,6 +183,18 @@ end
 -- The full catalog and cold Search resolve the same titles and grouping
 -- metadata. Cold Search does not need disc numbers or album member lists.
 local function record_fields(p,key)
+    local saved=(X.library.server_media or {})[p]
+    if saved then
+        local o=X.library.overrides[key]
+        local source=X.media_server_parse(p)
+        local title=o and o.title or saved.title
+        local kind=o and o.kind~='Auto' and o.kind or (saved.kind=='audio' and 'Music' or 'Movies')
+        local artist=o and o.artist or saved.artist or 'Unknown artist'
+        local album=o and o.album or saved.album or title
+        local group='server:'..source
+        return title,kind,o and o.series or saved.source_name,artist,album,
+            tonumber(o and o.episode),tonumber(o and o.season) or 1,nil,p,saved.source_name,o,saved,group,group..':'..artist:lower()
+    end
     local norm=X.path_slashes(p):gsub('/+$','')
     local dir=norm:match('^(.*)/[^/]+$') or ''
     local base=norm:match('([^/]+)$') or norm
@@ -223,10 +246,10 @@ local function build_records(files,rev,yield_work)
                 local album_key=(album_dir~='' and album_dir or artist:lower())..'\n'..album_norm
                 local hay=(raw_title..' '..key..' '..series..' '..artist..' '..album):lower()
                 local rec={
-                    path=p,norm=norm,key=key,dir=dir,dir_key=dir_key,
+                    path=p,norm=norm,key=key,dir=dir,dir_key=dir_key,server=(X.library.server_media or {})[p]~=nil,
                     kind=kind,title=raw_title,series=series,ep=ep,season=season,
                     artist=artist,album=album,album_key=album_key,year=year,track=track,disc=disc,duration=tonumber(m and m.duration),
-                    added=tonumber(added_map[key]) or 0,
+                    added=tonumber(added_map[key] or (m and m.added)) or 0,
                     hay=hay,sort_title=X.natural(raw_title)
                 }
                 if kind=='Music' then
@@ -252,7 +275,7 @@ local function indexed(files,rev)
 end
 
 function X.visit_search_records(visit,checkpoint)
-    local files,rev=X.library.files,X.index_rev or 0
+    local files,rev=X.catalog_files(),X.index_rev or 0
     local count=#files
     if indexed(files,rev) then
         search_projection=nil
@@ -285,7 +308,7 @@ function X.visit_search_records(visit,checkpoint)
             end
         end
     end
-    if X.library.files==files and (X.index_rev or 0)==rev and #files==count then
+    if X.catalog_files()==files and (X.index_rev or 0)==rev and #files==count then
         search_projection={source=files,rev=rev,count=count,entries=entries}
     end
 end
@@ -310,7 +333,7 @@ local function build_records_in_background(files,rev)
     build=job
     local function step()
         if build~=job then return end
-        if files~=X.library.files or rev~=(X.index_rev or 0) or job.count~=#files or indexed(files,rev) then
+        if files~=X.catalog_files() or rev~=(X.index_rev or 0) or job.count~=#files or indexed(files,rev) then
             build=nil
             for _,callback in ipairs(job.callbacks) do X.index_records(callback) end
             return
@@ -329,7 +352,7 @@ end
 
 function X.index_records(callback)
     X.ensure_library()
-    local files,rev=X.library.files,X.index_rev or 0
+    local files,rev=X.catalog_files(),X.index_rev or 0
     local records=X.records
     if not indexed(files,rev) then
         if #files>=1000 then
@@ -344,11 +367,11 @@ function X.index_records(callback)
 end
 local function warm_library_records()
     if X.search_request then mp.add_timeout(.10,warm_library_records);return end
-    local files,rev=X.library.files,X.index_rev or 0
+    local files,rev=X.catalog_files(),X.index_rev or 0
     if #files>=1000 and not indexed(files,rev) then build_records_in_background(files,rev) end
 end
 function X.library_index_loading()
-    return X.row_job~=nil or build~=nil and build.files==X.library.files and build.count==#X.library.files and build.rev==(X.index_rev or 0)
+    return X.row_job~=nil or build~=nil and build.files==X.catalog_files() and build.count==#X.catalog_files() and build.rev==(X.index_rev or 0)
 end
 mp.add_timeout(.25,warm_library_records)
 
@@ -364,15 +387,21 @@ local function record_to_row(rec,progress,fav,completed_pct,track_label)
     elseif ratio>0 then value=clock(pos)..' / '..clock(dur)
     elseif kind=='Music' then value=rec.track>0 and string.format('%s %02d',track_label,rec.track) or 'AUDIO'
     else value=rec.ep and string.format('S%02d E%02d',rec.season,rec.ep) or 'VIDEO' end
+    local saved=(X.library.server_media or {})[p]
+    local thumbnail
+    if saved then thumbnail=X.media_server_library_thumb(p)
+    else thumbnail={path=p,duration=rec.duration or dur,library_preview=true} end
     return {
         path=p,
+        card_icon=saved and (kind=='Music' and 'music' or 'chapter') or nil,
+        card_shape=saved and (kind=='Music' and 'square' or 'poster') or nil,
         title=(fav and '★  ' or '')..rec.title,
         sub=kind=='Music' and (rec.artist..' / '..rec.album) or rec.dir,
         ep=rec.ep,season=rec.season,series=rec.series,kind=kind,
         artist=rec.artist,album=rec.album,album_key=rec.album_key,track=rec.track,disc=rec.disc,year=rec.year,
         progress=ratio,watched=watched,updated=tonumber(progress and progress.updated) or 0,added=rec.added,
         sort_key=rec.sort_title or X.natural(rec.title),
-        thumb={path=p,duration=rec.duration or dur,library_preview=true},
+        thumb=thumbnail,
         value=value,
         fn=function() X.play(p) end
     }
@@ -476,6 +505,10 @@ local function make_rows(records,checkpoint)
             local g=groups[key]
             if not g then
                 g={title=title,sub=sub,count=0,fn=fn,art_key=artkey,source=rec.path,sort_key=sort_str or X.natural(title),members={},added=0,updated=0,progress=0,thumb={path=rec.path,art_key=artkey,duration=dur,library_preview=true}}
+                if (X.library.server_media or {})[rec.path] then
+                    g.thumb=X.media_server_library_thumb(rec.path,artkey)
+                    g.card_icon=rec.kind=='Music' and 'music' or 'chapter'
+                end
                 groups[key]=g;rows[#rows+1]=g
             end
             local m=g.members;m[#m+1]=rec.path
@@ -665,16 +698,18 @@ end
 function X.library_split_header()
     return X.portrait_layout and X.browser.view~='manage' and X.browser.view~='remove' and X.browser.view~='root'
 end
-function X.library_grid(size)
+function X.library_grid(size,viewport_width,viewport_height)
     size=size or prefs.library_preview_size
     if size=='Dense' or size=='Extra Dense' then
         local _,h,_,width=X.library_area()
+        local height=viewport_height or (h-182-(X.library_split_header() and 30 or 0))
+        width=viewport_width or width
         local scale=math.max(1,(tonumber(prefs.text_scale) or 100)/100)
         local extra=size=='Extra Dense'
         local cols=X.portrait_layout and (extra and 4 or 3) or (extra and 7 or 6)
         local rows=X.portrait_layout and (extra and 6 or 5) or 4
         local min_width=math.max(86*scale,78*W/(X.osd_w or W))
-        return clamp(math.floor(width/min_width),1,cols),clamp(math.floor((h-182-(X.library_split_header() and 30 or 0))/(60*scale)),1,rows)
+        return clamp(math.floor(width/min_width),1,cols),clamp(math.floor(height/(60*scale)),1,rows)
     end
     if X.portrait_layout then
         if size=='Compact' then return 3,3 elseif size=='Small' then return 3,2 elseif size=='Medium' then return 2,2 elseif size=='Extra Large' then return 1,1 end
@@ -722,5 +757,7 @@ function X.list_capacity()
     return mode=='media-info' and 14 or mode=='music-details' and 8 or mode=='setting-search' and X.settings_capacity() or mode=='library' and X.library_capacity() or mode=='file-browser' and X.file_browser_capacity() or 6
 end
 function X.list_step()
-    return mode=='library' and X.library_step() or 1
+    if mode=='library' then return X.library_step() end
+    local geometry=X.list_geometry
+    return geometry and geometry.mode==mode and geometry.step or 1
 end

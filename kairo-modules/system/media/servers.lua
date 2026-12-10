@@ -2,6 +2,7 @@ local S={sources={},items={},trail={},page_history={},generation=0,limit=100}
 X.media_servers=S
 local windows=package.config:sub(1,1)=='\\'
 local requests={}
+local pages,page_age={},0
 
 local function repaint()
     dirty=true
@@ -130,17 +131,41 @@ local function search_scope()
     return ({webdav='folder',upnp='page',http='playlist'})[S.source.type] or 'server'
 end
 
-local function browse_request()
+function X.media_server_clear_pages()
+    pages={}
+end
+
+local function browse_request(force)
     if not S.source then return end
     local search=S.query and S.query~=''
-    run_read({action=search and 'search' or 'browse',source_id=S.source.id,
-        container=S.container,query=search and S.query or nil,offset=S.page_offset or 0,limit=S.limit},function(data)
+    local request={action=search and 'search' or 'browse',source_id=S.source.id,
+        container=S.container,query=search and S.query or nil,offset=S.page_offset or 0,limit=S.limit}
+    local key=table.concat({request.source_id,S.source.url or '',request.container or '',request.query or '',request.offset},'\000')
+    local function show(data)
         S.items=type(data.items)=='table' and data.items or {}
         S.next_offset=tonumber(data.next_offset)
         S.total=tonumber(data.total)
         S.search_scope=data.search_scope or search_scope()
         S.page_offset=tonumber(data.offset) or S.page_offset or 0
         sel=clamp(sel,1,math.max(1,#S.items))
+    end
+    local cached=pages[key]
+    page_age=page_age+1
+    if not force and cached and os.time()-cached.at<45 then
+        cancel_read()
+        cached.order=page_age
+        show(cached.data);repaint()
+        return
+    end
+    run_read(request,function(data)
+        pages[key]={data=data,at=os.time(),order=page_age}
+        local count,oldest,first=0,nil,math.huge
+        for index,page in pairs(pages) do
+            count=count+1
+            if page.order<first then oldest,first=index,page.order end
+        end
+        if count>24 then pages[oldest]=nil end
+        show(data)
     end)
 end
 
@@ -205,7 +230,7 @@ function X.media_server_search(query)
 end
 
 function X.media_server_refresh()
-    if mode=='media-server-browser' then browse_request()
+    if mode=='media-server-browser' then browse_request(true)
     elseif mode=='media-server-discover' then X.media_servers_discover()
     else X.media_servers_reload() end
 end
@@ -218,6 +243,29 @@ function X.media_server_page(direction)
     else S.page_history[#S.page_history+1]=S.page_offset or 0 end
     S.page_offset=next_page;S.items={};sel=1;offset=0
     browse_request()
+end
+
+function X.media_server_save_folder(source,item)
+    if S.library_job then return end
+    local job={items={},pages=0}
+    S.library_job=job
+    local function next_page(page)
+        job.pages=job.pages+1
+        X.media_server_request({action='browse',source_id=source.id,container=item.id,offset=page,limit=100},function(data,err)
+            if S.library_job~=job then return end
+            if not data then S.library_job=nil;toast(X.ui_text(err or 'Could not open media'));return end
+            for _,entry in ipairs(data.items or {}) do
+                if entry.kind=='audio' or entry.kind=='video' then job.items[#job.items+1]=entry end
+            end
+            local following=tonumber(data.next_offset)
+            if following and following>page and job.pages<5 then next_page(following);return end
+            S.library_job=nil
+            if #job.items==0 then toast(X.ui_text('This folder has no playable media.'));return end
+            if X.media_server_library_add(source,job.items) and following then toast(X.ui_text('Added playable items from the first five pages')) end
+            repaint()
+        end)
+    end
+    next_page(0)
 end
 
 local function discover_request()

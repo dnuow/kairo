@@ -12,7 +12,7 @@ Capture the native KAIRO window with its installed fonts and icon banks. For ref
 | Settings | Olive | English only | Interface, App presentation and pause setting visible | 1920 × 1080 |
 | Online media | Amethyst | English only | Recent Streams and the Media servers, Soulseek and Watch Together shortcuts | 1202 × 752 |
 | Media servers | Emerald | English only | Library sidebar with saved example connections, Edit, Discover and Add server | 1202 × 752 |
-| Server library | Emerald | English only | Folders and media from a demonstration WebDAV server, with cover art and per-item Queue actions | 1202 × 752 |
+| Server library | Emerald | English only | Cover cards from a demonstration WebDAV server, with Cards, List and density controls | 1202 × 752 |
 | Music | Teal | JP / EN | advantage Lucy, メトロ, from ファンファーレ. Show the cover, queue, and Auto DJ | 1202 × 752 |
 | Jams | Emerald | English only | Host view with shared queue, a connected test guest, and Interactive on | 1920 × 1080 |
 | Jams lobby | Emerald | English only | Start Jam and Join Jam cards | 1202 × 752 |

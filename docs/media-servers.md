@@ -2,7 +2,9 @@
 
 Open **Library → Media servers → Add server** to connect a music library, video
 server, network folder, or stream playlist. Save each server as a separate
-connection. All saved connections appear in the Library's Media servers section.
+connection. All saved connections appear in the Library's Media servers section. Server content opens as cover cards. Switch to **List** anytime. Recently opened pages are cached, and **Refresh** fetches a fresh page.
+
+Use an item's **… → Add to Library** to show it in the regular Library. For a folder or playlist, the menu can add playable items directly inside it from up to five pages. KAIRO stores the links and metadata, caches the artwork, and plays the original files from the server.
 Online Media also links there. Open a server, then select a folder or album.
 Click a media row to play it, or use **Queue** beside it.
 

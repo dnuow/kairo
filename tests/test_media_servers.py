@@ -225,6 +225,8 @@ class Fixture:
         auth = "Basic " + base64.b64encode("listener:pässword".encode("utf-8")).decode("ascii")
         if not self.require(h, r["headers"].get("Authorization") == auth):
             return
+        if getattr(self, "dav_artwork", False) and r["method"] == "GET" and r["path"] in {"/dav/cover.jpg", "/dav/movie.jpg"}:
+            return h.reply(b"\xff\xd8\xff" + r["path"].encode(), mime="image/jpeg")
         if r["method"] == "GET" and self.dav_playlists:
             if r["path"] == "/dav/list.m3u":
                 if not self.require(h, r["query"].get("token") == [self.signature]):
@@ -251,6 +253,10 @@ class Fixture:
                        ("/dav/notes.txt", "Notes", False, "text/plain", "123"),
                        ("/dav/%2E%2E/private.mp3", "Escape", False, "audio/mpeg", "123"),
                        ("http://127.0.0.2:9000/dav/stolen.mp3", "Foreign", False, "audio/mpeg", "123")]
+            if getattr(self, "dav_artwork", False):
+                entries.extend([("/dav/cover.jpg", "Folder cover", False, "image/jpeg", "300"),
+                                ("/dav/movie.jpg", "Movie cover", False, "image/jpeg", "300"),
+                                ("/dav/other.mp4", "Other movie", False, "video/mp4", "400")])
             if self.dav_playlists:
                 entries.extend([("/dav/list.m3u?token=" + self.signature, "Playlist", False, "audio/x-mpegurl", "300"),
                                 ("/dav/loop.m3u", "Loop", False, "audio/x-mpegurl", "20"),
@@ -541,6 +547,20 @@ class MediaServers(unittest.TestCase):
         page = self.success("search", source_id=source["id"], query="CAFÉ", limit=1)
         self.assertEqual(page["total"], 1)
         self.assertEqual(page["items"][0]["title"], "Café & Song")
+
+    def test_webdav_keeps_album_art_and_uses_per_video_sidecars(self):
+        self.fixture.dav_artwork = True
+        source = self.save("webdav", "/dav/", username="listener", password="pässword")
+        entries = {item["title"]: item for item in self.success("browse", source_id=source["id"])["items"]}
+        self.assertEqual(parse_id(entries["Café & Song"]["cover"], ("dav-cover",))["i"], "/dav/cover.jpg")
+        self.assertEqual(parse_id(entries["Movie"]["cover"], ("dav-cover",))["i"], "/dav/movie.jpg")
+        self.assertNotIn("cover", entries["Other movie"])
+        for title, path in (("Café & Song", "/dav/cover.jpg"), ("Movie", "/dav/movie.jpg")):
+            artwork = self.success("artwork", source_id=source["id"], cover_id=entries[title]["cover"])
+            self.assertEqual(bytes.fromhex(artwork["cover"]), b"\xff\xd8\xff" + path.encode())
+        for path in ("/private.jpg", "/dav/%2e%2e/private.jpg", "/dav/movie.mkv"):
+            cover = self.call("artwork", source_id=source["id"], cover_id=item_id("dav-cover", path))
+            self.assertFalse(cover["ok"])
 
     def test_webdav_rejects_forged_outside_folder_identifier(self):
         source = self.save("webdav", "/dav/", username="listener", password="pässword")

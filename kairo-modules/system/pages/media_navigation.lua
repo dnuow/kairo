@@ -812,7 +812,7 @@ end
 function X.global_search_build(q)
     X.search_request=nil
     if q:match('^%s*$') then return {} end
-    if #X.library.files<1000 then return search_results(q) end
+    if #X.catalog_files()<1000 then return search_results(q) end
     local request={}
     local files,revision=X.library.files,X.index_rev
     local count=#files

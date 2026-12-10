@@ -20,7 +20,7 @@ Obsidian playback controls over *Tsukihi Phoenix, Part 4*.
 | **Settings** | **Online Media** |
 | ![KAIRO settings](docs/screenshots/settings.png) | ![Recent Streams, Media servers, Soulseek and Watch Together in KAIRO Online Media](docs/screenshots/online-media.png) |
 | **Media servers in Library** | **Browsing a server** |
-| ![Multiple saved media servers in the Library sidebar](docs/screenshots/media-servers.png) | ![Browsing WebDAV folders, music and video with cover art and per-item queue controls](docs/screenshots/server-library.png) |
+| ![Multiple saved media servers in the Library sidebar](docs/screenshots/media-servers.png) | ![Browsing WebDAV folders, music and video as cover cards](docs/screenshots/server-library.png) |
 | **Music System** | **File browser** |
 | ![advantage Lucy’s メトロ in the bilingual Teal Music System, with cover art, the queue, and Auto DJ](docs/screenshots/music.png) | ![KAIRO file browser](docs/screenshots/file-browser.png) |
 | **Music Jams** | **Watch Together** |
@@ -146,7 +146,7 @@ Open **Online Media** and paste a direct stream URL or a link from a supported s
 
 ### Media servers
 
-Open **Library → Media servers → Add server**. Each saved server appears in the Library's Media servers section. Click a server to browse it, click a media row to play it, or use **Queue** to keep the current playback. The shortcut in Online Media opens the same Library section.
+Open **Library → Media servers → Add server**. Each saved server appears in the Library's Media servers section. Open a server to browse cover cards, or choose **List** for rows. Use the item menu to queue a title or add it to your regular Library. Added items play from the server. The shortcut in Online Media opens the same Library section.
 
 Choose a protocol, add the server address, and use **Sign in** for credentials or an API key. **Advanced** supports custom request headers and a media URL override for tunneled UPnP servers. **Discover** finds UPnP/DLNA media servers on the local network.
 

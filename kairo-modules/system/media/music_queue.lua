@@ -98,7 +98,7 @@ local function continue_music()
             X.schedule_catalog_work(function(checkpoint)
                 local chosen={}
                 for i,row in ipairs(records) do
-                    if row.kind=='Music' and not excluded[row.key] then
+                    if row.kind=='Music' and not row.server and not excluded[row.key] then
                         local score=(recent[row.key] and 0 or 8)
                         if artist~='' and artist~='unknown artist' and row.artist:lower()==artist then
                             score=score+(row.album:lower()==album and 3 or 4)

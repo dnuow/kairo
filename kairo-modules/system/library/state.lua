@@ -6,7 +6,7 @@ local map_meta=getmetatable(utils.parse_json('{}'))
 if #X.library.files>0 and type(X.library.media)=='table' and next(X.library.media)==nil and getmetatable(X.library.media)==getmetatable(utils.parse_json('[]')) then
     X.library.tag_repair_pending=true
 end
-for _,key in ipairs({'favorites','progress','media','added','artwork','overrides','favorite_paths','favorite_metadata'}) do
+for _,key in ipairs({'favorites','progress','media','added','artwork','overrides','favorite_paths','favorite_metadata','server_media'}) do
     local values=X.library[key]
     X.library[key]=setmetatable(type(values)=='table' and values or {},map_meta)
 end

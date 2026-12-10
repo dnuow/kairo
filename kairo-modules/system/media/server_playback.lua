@@ -38,11 +38,12 @@ local function remember_metadata(uri,item)
         order[#order+1]=uri
         if #order>MAX_METADATA then metadata[table.remove(order,1)]=nil end
     end
-    local old=metadata[uri] or {}
+    local old=metadata[uri] or (X.library.server_media or {})[uri] or {}
     metadata[uri]={title=text(item.title,old.title or 'Media server item'),
         artist=text(item.artist,old.artist),album=text(item.album,old.album),
         kind=item.kind=='audio' and 'audio' or item.kind=='video' and 'video' or old.kind,
-        duration=tonumber(item.duration) or old.duration,music_scope=old.music_scope}
+        duration=tonumber(item.duration) or old.duration,music_scope=old.music_scope,
+        track=X.album_number(item.track) or old.track,disc=X.album_number(item.disc) or old.disc}
     return metadata[uri]
 end
 
@@ -59,6 +60,8 @@ end
 function X.media_server_metadata(uri)
     if not X.media_server_is_uri(uri) then return end
     if metadata[uri] then return metadata[uri] end
+    local library_entry=(X.library.server_media or {})[uri]
+    if library_entry then return remember_metadata(uri,library_entry) end
     for _,item in ipairs(history or {}) do
         if item.path==uri then
             return remember_metadata(uri,{title=item.title,kind=item.audio and 'audio' or 'video',
@@ -69,6 +72,77 @@ function X.media_server_metadata(uri)
     if saved then return remember_metadata(uri,{title=saved.title,artist=saved.artist,album=saved.album,
         kind=saved.kind=='music' and 'audio' or 'video'}) end
     return {title='Media server item'}
+end
+
+local function bounded_number(value,limit)
+    local n=tonumber(value)
+    return n and n==n and n>=0 and n<=limit and n or nil
+end
+
+function X.media_server_library_record(uri,item)
+    if not X.media_server_parse(uri) or type(item)~='table' or (item.kind~='audio' and item.kind~='video') then return end
+    local cover=type(item.cover)=='string' and #item.cover<=16384 and item.cover:match('^[%w_%-]+$') or nil
+    local scope=type(item.cover_scope)=='string' and item.cover_scope:match('^%x+$') or nil
+    return {kind=item.kind,title=text(item.title,'Media server item'),artist=text(item.artist),album=text(item.album),
+        source_name=text(item.source_name,'Media server'),cover=cover,cover_scope=scope and scope:sub(1,64),
+        duration=bounded_number(item.duration,604800),added=bounded_number(item.added,1000000000000),
+        track=bounded_number(item.track,9999),disc=bounded_number(item.disc,999)}
+end
+
+function X.media_server_library_add(source,items)
+    if not source then return false end
+    local library=X.library
+    local new_entries={}
+    local count=0
+    for _,item in ipairs(items) do
+        if item.kind=='audio' or item.kind=='video' then
+            local uri=X.media_server_uri(source,item)
+            if uri and not library.server_media[uri] then
+                local record=X.media_server_library_record(uri,item)
+                record.source_name=text(source.name,'Media server')
+                record.cover_scope=X.hash(source.url or '')
+                record.added=os.time()
+                library.server_media[uri]=record
+                new_entries[uri]=true
+                count=count+1
+            end
+        end
+    end
+    if count==0 then toast(X.ui_text('Already in Library'));return true end
+    if not X.save_library(true) then
+        for uri in pairs(new_entries) do library.server_media[uri]=nil end
+        return false
+    end
+    X.bump_index();X.invalidate()
+    if X.search_index_reset then X.search_index_reset() end
+    toast(X.ui_text('Added to Library')..'  ·  '..count)
+    return true
+end
+
+function X.media_server_library_remove(uri)
+    local entry=X.library.server_media[uri]
+    if not entry then return end
+    X.library.server_media[uri]=nil
+    if not X.save_library(true) then X.library.server_media[uri]=entry;return end
+    X.bump_index();X.invalidate()
+    if X.search_index_reset then X.search_index_reset() end
+    X.library_popup=nil
+    if mode=='library-actions' then X.ui_back() end
+    toast(X.ui_text('Removed from Library'))
+end
+
+function X.media_server_art(source_id,item,scope)
+    if type(item.cover)~='string' or prefs.library_covers~='yes' then return end
+    return {path='server-cover',server_art={source=source_id,address=scope or '',cover=item.cover},silent_preview=true}
+end
+
+function X.media_server_library_thumb(uri,art_key)
+    local source_id=X.media_server_parse(uri)
+    local saved=(X.library.server_media or {})[uri]
+    if not saved then return end
+    local chosen=X.library.artwork[art_key or uri]
+    if chosen and X.cached_info(chosen) then return {path=chosen,still_image=true} end
+    return X.media_server_art(source_id,saved,saved.cover_scope)
 end
 
 local function validate_stream(result)
@@ -206,11 +280,25 @@ function X.media_server_proxy_input(uri,url,callback)
     end)
 end
 
+local function remove_proxy_state(record,retries)
+    local state=record.state_path
+    if not state then return end
+    local function remove(file)
+        return os.remove(file) or not utils.file_info(file)
+    end
+    local removed_ready=remove(state)
+    local removed_temp=remove(state..'.tmp')
+    -- The helper can be reading the ready file when Windows denies deletion.
+    if (not removed_ready or not removed_temp) and retries>0 and not X.quitting then
+        mp.add_timeout(.05,function() remove_proxy_state(record,retries-1) end)
+    end
+end
+
 local function stop_proxy(record)
     if record.proxy_watch then record.proxy_watch:kill();record.proxy_watch=nil end
     local job=record.proxy_job
     record.proxy_job=nil
-    if record.state_path then os.remove(record.state_path);os.remove(record.state_path..'.tmp') end
+    remove_proxy_state(record,10)
     if job then mp.abort_async_command(job) end
 end
 
@@ -277,8 +365,7 @@ local function start_proxy(attempt)
         state_path=attempt.state_path,owner=owner},function(_,err)
         exited=true;attempt.proxy_job=nil
         if attempt.proxy_watch then attempt.proxy_watch:kill();attempt.proxy_watch=nil end
-        os.remove(attempt.state_path)
-        os.remove(attempt.state_path..'.tmp')
+        remove_proxy_state(attempt,10)
         if loading==attempt then
             finish_load(attempt,nil,err or 'Could not start authenticated media playback.')
         elseif active==attempt then

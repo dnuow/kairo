@@ -14,7 +14,7 @@ function X.draw_album_tracks(data,x,y,w,h,count)
     grad(x,y,w,head,C.panel,C.deep)
     local tx=x+12
     if prefs.thumbnails=='yes' and prefs.library_covers=='yes' and first.thumb then
-        local cover={path=first.path,art_key='album:'..X.browser.album,library_preview=true}
+        local cover=first.thumb.server_art and first.thumb or {path=first.path,art_key='album:'..X.browser.album,library_preview=true}
         X.thumb(cover,x+5,y+4,head-8,head-8,'library-square')
         tx=x+head+6
     end
@@ -66,13 +66,14 @@ function X.draw_album_tracks(data,x,y,w,h,count)
     end
 end
 function X.card_shape(v)
+    if v.card_shape then return v.card_shape end
     local key=v.art_key or ''
     if key:match('^album:') or key:match('^artist:') or v.kind=='Music' then return 'square' end
     if (key:match('^series:') or key:match('^season:') or v.kind=='Movies') and v.thumb and X.cover_source(v.thumb) then return 'poster' end
     return nil
 end
 local function show_card_image(v)
-    return prefs.thumbnails=='yes' and (not v.folder_card or (v.thumb and X.cover_source(v.thumb)~=nil))
+    return (prefs.thumbnails=='yes' or v.card_icon) and (not v.folder_card or (v.thumb and X.cover_source(v.thumb)~=nil))
 end
 function X.card_image(v,x,y,w,h)
     local shape=X.card_shape(v);local ratio=shape=='poster' and 2/3 or shape=='square' and 1 or 16/9
@@ -81,6 +82,7 @@ function X.card_image(v,x,y,w,h)
     rect(dx-1,dy-1,dw+2,dh+2,C.line)
     rect(dx,dy,dw,dh,C.black)
     if v.thumb and prefs.thumbnails=='yes' then X.thumb(v.thumb,dx,dy,dw,dh,shape and ('library-'..shape) or 'library-frame')
+    elseif v.card_icon then icon(x+w/2,y+h/2,v.card_icon,C.mute,C.deep,math.floor(math.min(42,dw*.55,dh*.55)))
     else txt(x+w/2,y+h/2,v.path and 'MEDIA' or 'COLLECTION',10,C.mute,5,EN) end
 end
 local function preload_album_covers(data,first,last)
@@ -99,10 +101,11 @@ local function preload_album_covers(data,first,last)
     end
 end
 
-function X.draw_cards(data,rx,y,rw,h,top_y)
-    local cols,rows=X.library_grid()
+function X.draw_cards(data,rx,y,rw,h,top_y,options)
+    local cols,rows
+    if options then cols,rows=options.columns,options.rows else cols,rows=X.library_grid() end
     local cy0=top_y or (y+106)
-    local avail=h-75-(cy0-y)
+    local avail=options and options.height or (h-75-(cy0-y))
     local rh=avail/rows
     local tight=prefs.library_preview_size=='Dense' or prefs.library_preview_size=='Extra Dense'
     local gap=tight and 5 or 8
@@ -112,9 +115,11 @@ function X.draw_cards(data,rx,y,rw,h,top_y)
         local cw=math.floor(rx+(column+1)*(rw+gap)/cols+.5)-gap-cx
         local cy=math.floor(cy0+row*rh+.5)
         local ch=math.floor(cy0+(row+1)*rh+.5)-(tight and 5 or 7)-cy
-        local sel_here=input_mode=='keyboard' and X.browser.focus=='content' and sel==i
-        local hot=hover_id=='libcard'..i or hover_id=='cardact'..i
-        local a=tween('libcard'..i,(sel_here or hot) and 1 or 0)
+        local id=(options and 'media-row-' or 'libcard')..i
+        local action_id=(options and 'media-action-item-' or 'cardact')..i
+        local sel_here=input_mode=='keyboard' and (options or X.browser.focus=='content') and sel==i
+        local hot=hover_id==id or hover_id==action_id
+        local a=tween(id,(sel_here or hot) and 1 or 0)
         X.shadow(cx,cy,cw,ch,.65)
         rect(cx-1,cy-1,cw+2,ch+2,C.black,'54')
         grad(cx,cy,cw,ch,C.panel,C.deep)
@@ -131,31 +136,39 @@ function X.draw_cards(data,rx,y,rw,h,top_y)
         local low=mix(C.deep,mix(C.panel,C.jade,.28),a*.82)
         local fg=X.legible(low)
         local subfg=mix(fg,low,.20)
-        if show_card_image(v) then
+        if options or show_card_image(v) then
             X.card_image(v,cx+pad,content_y+pad,cw-pad*2,th)
         else
             title_y=cy+math.floor((ch-footer_h)/2)+5
             value_y=title_y+(dense and 17 or 23)
         end
         -- Reserve the action column only while its button is visible.
-        local title_right=cx+cw-((sel_here or hot) and (dense and 28 or 34) or pad)
+        local show_action=(options and v.actions) or (not options and (sel_here or hot))
+        local title_right=cx+cw-(show_action and (dense and 28 or 34) or pad)
         txt(cx+pad+2,title_y,v.title,dense and 11 or 13,fg,7,'KAIRO_MEDIA_EN',{cx+pad,title_y-4,title_right,title_y+(dense and 15 or 19)},sel_here,v.path or v.source)
         txt(cx+pad+2,value_y,v.value or '',dense and 9 or 10,subfg,7,NUM,{cx+pad,value_y-4,cx+cw-(dense and 28 or 34),value_y+(dense and 12 or 14)})
         if v.progress and v.progress>0 then rect(cx+pad+2,cy+ch-(dense and 6 or 8),cw-(pad+2)*2,3,C.line);rect(cx+pad+2,cy+ch-(dense and 6 or 8),(cw-(pad+2)*2)*v.progress,3,C.jade) end
         X.mark_badge(v,cx+6,cy+5)
         local mx_btn=cx+cw-(dense and 24 or 28)
         local my_btn=math.min(title_y+3,cy+ch-(dense and 28 or 30))
-        local act_hot=hover_id=='cardact'..i
-        if sel_here or hot then
+        local act_hot=hover_id==action_id
+        if show_action then
             local dot_color=X.key_face(mx_btn,my_btn,20,20,act_hot and .85 or .12)
             X.action_glyph('dots',mx_btn+10,my_btn+10,12,dot_color)
-            hit('cardact'..i,mx_btn-2,my_btn-2,24,24,function(px,py)
-                sel=i;X.browser.focus='content';X.context_open(v,px or (mx_btn+10),py or (my_btn+20))
+            hit(action_id,mx_btn-2,my_btn-2,24,24,function(px,py)
+                sel=i
+                if options then v.actions(px or mx_btn,py or (my_btn+20))
+                else X.browser.focus='content';X.context_open(v,px or (mx_btn+10),py or (my_btn+20)) end
             end)
         end
-        hit('libcard'..i,cx,cy,cw,ch,function() sel=i;X.browser.focus='content';v.fn() end,i);hits[#hits].library_row=v
+        hit(id,cx,cy,cw,ch,function()
+            sel=i
+            if not options then X.browser.focus='content' end
+            v.fn()
+        end,i)
+        if not options then hits[#hits].library_row=v end
     end end
-    preload_album_covers(data,offset+1,offset+cols*rows)
+    if not options then preload_album_covers(data,offset+1,offset+cols*rows) end
 end
 
 function X.draw_coverflow(data,rx,y,rw,h,top_y)

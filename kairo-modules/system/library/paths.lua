@@ -2,6 +2,7 @@ function X.bump_index()
     if X.release_search_projection then X.release_search_projection() end
     X.index_rev=(X.index_rev or 0)+1
     X.row_job=nil;X.cache=nil
+    X.catalog_paths=nil;X.catalog_local_paths=nil
     X.records=nil;X.records_rev=nil;X.records_by_key=nil;X.records_source=nil;X.video_index=nil
     X.cover_results={}
 end

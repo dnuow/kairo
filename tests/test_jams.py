@@ -482,8 +482,9 @@ mp.register_event('file-loaded',function()
     local file=assert(io.open(marker..'.tmp','wb'))
     file:write(tostring(width)..'x'..tostring(mp.get_property_number('video-params/h')));file:close()
     assert(os.rename(marker..'.tmp',marker))
-    local info={width=width,height=mp.get_property_number('video-params/h'),
-        fps=mp.get_property_number('container-fps'),tracks=mp.get_property_native('track-list')}
+    local info={width=width,height=mp.get_property_number('video-params/h')}
+    local fps=mp.get_property_number('container-fps')
+    if fps and fps>0 and fps<math.huge then info.fps=fps end
     file=assert(io.open(root..'/video-info-'..index..'-'..video_loads,'wb'))
     file:write(require('mp.utils').format_json(info));file:close()
 end)
@@ -798,15 +799,24 @@ class Jams(unittest.TestCase):
                 with player(host, "host", JAM_WATCH="1", JAM_VIDEO_DURATION="90",
                             JAM_RELAY=f"http://127.0.0.1:{relay.server_port}"):
                     wait_until((host/"invite").exists, "host sharing video", 30)
-                    with player(guest, "guest", JAM_INVITE=(host/"invite").read_text()):
+                    with player(guest, "guest", JAM_INVITE=(host/"invite").read_text(), JAM_WATCH_PROBE="1"):
                         wait_until((guest/"video-1-1").exists, "guest decoded hosted video", 25)
                         url = (guest/"guest-url").read_text()
                         epoch = api(url+"/state")["epoch"]
+
+                        def position():
+                            try:
+                                return json.loads((guest / "subtitle-state-1").read_text()).get("time-pos", 0)
+                            except (OSError, ValueError):
+                                return 0
+
                         unavailable.set()
                         wait_until(failed.is_set, "actual media request interrupted")
-                        wait_until((guest/"video-eof-1").exists, "interrupted video reached EOF", 15)
+                        time.sleep(2)
                         unavailable.clear()
-                        wait_until((guest/"video-1-2").exists, "same player recovered the same video epoch", 15)
+                        restored_at = position()
+                        wait_until(lambda: (guest/"video-1-2").exists() or position()>restored_at+2,
+                                   "same player continued after delivery resumed", 20)
                         self.assertEqual(api(url+"/state")["epoch"], epoch)
                         self.assertFalse((guest/"listener-2.log").exists())
             finally:

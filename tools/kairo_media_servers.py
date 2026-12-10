@@ -672,6 +672,7 @@ class Client:
             raise MediaError("This URL did not return a WebDAV folder.")
         entries = []
         cover = None
+        sidecars = {}
         current = unquote(urlsplit(final).path).rstrip("/")
         for response in tree:
             if local_name(response.tag) != "response":
@@ -699,21 +700,30 @@ class Client:
                 continue
             resource = child(prop, "resourcetype")
             folder = resource is not None and any(local_name(x.tag) == "collection" for x in resource)
-            if not folder and decoded.rsplit("/", 1)[-1].casefold() in self.dav_cover_names:
-                cover = cover or item_id("dav-cover", raw_path)
+            if not folder:
+                name = decoded.rsplit("/", 1)[-1]
+                stem, dot, suffix = name.rpartition(".")
+                if dot and "." + suffix.casefold() in self.dav_image_extensions:
+                    image = item_id("dav-cover", raw_path)
+                    sidecars.setdefault(stem, image)
+                    if name.casefold() in self.dav_cover_names:
+                        cover = cover or image
             kind = "folder" if folder else media_kind(raw_path, child_text(prop, "getcontenttype"))
             if not kind:
                 continue
             identity = raw_path.rstrip("/") + ("/" if folder else "")
             entries.append({"id": item_id(kind, identity), "title": safe_label(child_text(prop, "displayname"), unquote(raw_path.rstrip("/").rsplit("/", 1)[-1])),
                             "kind": kind, "size": number(child_text(prop, "getcontentlength")), "_url": target})
-        if cover:
-            for entry in entries:
-                if entry["kind"] in {"audio", "video"}:
-                    entry["cover"] = cover
+        for entry in entries:
+            if entry["kind"] in {"audio", "video"}:
+                stem = unquote(urlsplit(entry["_url"]).path).rsplit("/", 1)[-1].rpartition(".")[0]
+                selected = sidecars.get(stem) or (cover if entry["kind"] == "audio" else None)
+                if selected:
+                    entry["cover"] = selected
         return sorted(entries, key=lambda x: (x["kind"] != "folder", x["title"].casefold()))
 
-    dav_cover_names = {stem + ext for stem in ("cover", "folder", "front") for ext in (".jpg", ".jpeg", ".png", ".webp")}
+    dav_image_extensions = (".jpg", ".jpeg", ".png", ".webp")
+    dav_cover_names = {stem + ext for ext in dav_image_extensions for stem in ("cover", "folder", "front")}
 
     def artwork(self, cover):
         ref = parse_id(cover, ("sub-cover", "jelly-cover", "dav-cover", "upnp-cover"))
@@ -724,7 +734,7 @@ class Client:
         elif self.type in {"jellyfin", "emby"} and kind == "jelly-cover" and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", identity):
             url = append_url(self.base, "Items/" + identity + "/Images/Primary", {"maxWidth": 192, "maxHeight": 192})
             headers = self.jelly_header(self.jelly_login())
-        elif self.type == "webdav" and kind == "dav-cover" and unquote(identity).rsplit("/", 1)[-1].casefold() in self.dav_cover_names:
+        elif self.type == "webdav" and kind == "dav-cover" and unquote(identity).casefold().endswith(self.dav_image_extensions):
             url = self.dav_url(identity)
             headers = self.basic_headers(url)
         elif self.type == "upnp" and kind == "upnp-cover":
