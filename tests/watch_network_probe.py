@@ -433,21 +433,36 @@ def run_guest(args):
                     loads = len(list(root.glob("video-info-1-*")))
                     (root / "control-seek").touch()
                     seek_baseline, progress_started = None, None
+                    seek_phases = {}
+                    result["source_seek"] = {"phase_seconds": seek_phases}
                     def sought():
                         nonlocal seek_baseline, progress_started
                         current, decoded = state(), probe()
-                        if len(list(root.glob("video-info-1-*"))) <= loads:
+                        sampled_seconds = round(time.monotonic() - started, 3)
+                        new_epoch = current.get("epoch")
+                        loaded = len(list(root.glob("video-info-1-*"))) > loads
+                        # These are first observed phases from existing polls,
+                        # not extra requests or private endpoint diagnostics.
+                        if new_epoch and new_epoch != epoch:
+                            seek_phases.setdefault("host_epoch", sampled_seconds)
+                            if loaded and decoded.get("path", "").endswith("/audio/" + str(new_epoch) + "/live.m3u8"):
+                                seek_phases.setdefault("native_stream", sampled_seconds)
+                        if not loaded:
                             seek_baseline, progress_started = None, None
                             return False
                         previous_baseline = seek_baseline
                         seek_baseline, progress = watch_seek_progress(current, decoded, epoch, seek_baseline)
                         observed = time.monotonic()
+                        if seek_baseline is not None:
+                            seek_phases.setdefault("shared_playback", round(observed - started, 3))
                         if seek_baseline != previous_baseline:
                             progress_started = observed if seek_baseline else None
                         if not progress:
                             return False
+                        seek_phases["advancing_playback"] = round(observed - started, 3)
                         return dict(progress, seconds=round(observed - started, 3),
-                                    progress_observation_seconds=round(observed - progress_started, 3))
+                                    progress_observation_seconds=round(observed - progress_started, 3),
+                                    phase_seconds=seek_phases)
                     result["source_seek"] = wait_for(sought, "advancing playback at the requested source time", deadline, 70)
                     wait_for(lambda: "Network primary" in probe().get("sub-text", "")
                              and "Network secondary" in probe().get("secondary-sub-text", ""),

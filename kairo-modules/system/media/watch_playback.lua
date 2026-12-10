@@ -30,6 +30,17 @@ function X.watch_internal_seek()
 end
 function X.watch_restoring() return restoring~=nil end
 
+function X.watch_saved_session()
+    local saved=active and active.snapshot or restoring
+    if not saved then return end
+    local queue={}
+    for i,entry in ipairs(saved.queue) do
+        queue[i]={filename=entry.filename,title=entry.title}
+    end
+    -- Recovery callers receive a detached view of the user's original session.
+    return {queue=queue,index=saved.index,position=saved.position,idle=saved.idle,paused=true}
+end
+
 local choices={aid=true,sid=true,['secondary-sid']=true}
 local function put(s,key,value)
     local expected=value

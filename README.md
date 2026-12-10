@@ -72,7 +72,7 @@ FFmpeg and ffprobe support media inspection, previews, and processing. Online pl
 
 ## Update an existing installation
 
-On **0.6.10 or later**, open **Settings → System → Sync from GitHub → Sync now**. KAIRO downloads the current patch and restarts. **KAIRO version** in the same menu shows the package version and source revision. On **0.6.9**, use the update check in the same menu. The update migrates the application modules to the system directory on the next start.
+On **0.6.10 or later**, open **Settings → System** and select **Sync from GitHub** (shown as **Sync now**). If playback or a queue is active, choose **Sync and restart**. KAIRO downloads the latest published application patch and restarts. Choose **Restore queue** afterward to recover the saved order, current item, and position. If you were a Watch Together guest, this restores your queue from before joining, paused; the room itself is not resumed. **KAIRO version** in the same menu shows the package version and source revision. Sync keeps your installed player and external tools. On **0.6.9**, use the update check in the same menu. The update migrates the application modules to the system directory on the next start.
 
 To update with KAIRO closed, run the Windows installer with **Keep existing mpv.conf and input.conf** selected, or rerun the Linux installer. Both retain your library and personal data.
 

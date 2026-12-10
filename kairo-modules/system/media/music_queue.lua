@@ -143,10 +143,19 @@ local function empty_player()
     return idle() and gn('playlist-count',0)==0
 end
 function X.save_sync_queue()
-    local playlist=mp.get_property_native('playlist') or {}
+    local saved=X.watch_saved_session and X.watch_saved_session()
+    local playlist=saved and saved.queue or mp.get_property_native('playlist') or {}
     if #playlist==0 then return true end
     local files,index={},0
-    local playing=not idle() and gn('playlist-pos',-1)+1 or 0
+    local playing,position,paused
+    if saved then
+        playing=not saved.idle and saved.index+1 or 0
+        position,paused=saved.position,true
+    else
+        playing=not idle() and gn('playlist-pos',-1)+1 or 0
+        position=gn('time-pos',0)
+        paused=gb('pause',false) and not X.menu_paused_path
+    end
     for i,item in ipairs(playlist) do
         if not (X.jam_shared_title and X.jam_shared_title(item.filename)) then
             local source=queue_source(item.filename)
@@ -159,8 +168,7 @@ function X.save_sync_queue()
         end
     end
     if #files==0 then return true end
-    local state={files=files,index=index,position=index>0 and gn('time-pos',0) or 0,
-        paused=index>0 and gb('pause',false) and not X.menu_paused_path or false}
+    local state={files=files,index=index,position=index>0 and position or 0,paused=index>0 and paused or false}
     if not write(sync_queue_path,state) then
         toast(X.language_text('キューを保存できません。再起動を中止しました。','Could not save the queue. Restart canceled.'))
         return false
