@@ -1,4 +1,4 @@
-local S={sources={},items={},trail={},generation=0,limit=100}
+local S={sources={},items={},trail={},page_history={},generation=0,limit=100}
 X.media_servers=S
 local windows=package.config:sub(1,1)=='\\'
 local requests={}
@@ -49,6 +49,9 @@ function X.media_server_request(request,callback)
             end
         end
         env[#env+1]='KAIRO_MEDIA_REQUEST='..body
+        -- mpv 0.41 leaves the final UTF-16 environment terminator uninitialized.
+        -- An empty final entry supplies that NUL without adding a variable.
+        env[#env+1]=''
         spec.env=env
     else spec.stdin_data=body end
     local job
@@ -134,15 +137,21 @@ end
 function X.media_server_open(source)
     cancel_read()
     S.source=source;S.items={};S.trail={};S.container=nil;S.container_kind=nil;S.query='';S.search_draft=nil
-    S.heading=source.name;S.page_offset=0;S.next_offset=nil;S.total=nil
+    S.heading=source.name;S.page_offset=0;S.page_history={};S.next_offset=nil;S.total=nil
     S.search_scope=search_scope()
     set_mode('media-server-browser')
     browse_request()
 end
 
+local function page_history()
+    local result={}
+    for i,value in ipairs(S.page_history) do result[i]=value end
+    return result
+end
+
 local function snapshot()
     return {container=S.container,container_kind=S.container_kind,query=S.query,heading=S.heading,page_offset=S.page_offset,
-        selected=sel,scroll=offset}
+        page_history=page_history(),selected=sel,scroll=offset}
 end
 
 function X.media_server_enter(item)
@@ -153,7 +162,7 @@ function X.media_server_enter(item)
     S.trail[#S.trail+1]=snapshot()
     S.container=item.id;S.container_kind=item.kind;S.query='';S.search_draft=nil;S.heading=item.title
     S.search_scope=search_scope()
-    S.items={};S.page_offset=0;S.next_offset=nil;S.total=nil
+    S.items={};S.page_offset=0;S.page_history={};S.next_offset=nil;S.total=nil
     sel=1;offset=0;X.collection_focus=nil
     browse_request()
 end
@@ -164,6 +173,7 @@ function X.media_servers_back()
     local state=table.remove(S.trail)
     if not state then cancel_read();return false end
     S.container=state.container;S.container_kind=state.container_kind;S.query=state.query;S.heading=state.heading;S.page_offset=state.page_offset
+    S.page_history=state.page_history or {}
     S.search_scope=search_scope()
     S.items={};S.search_draft=nil;sel=state.selected;offset=state.scroll;X.collection_focus=nil
     browse_request()
@@ -178,6 +188,7 @@ function X.media_server_search(query)
     S.trail[#S.trail+1]=snapshot()
     S.query=query;S.search_draft=nil;S.items={}
     S.page_offset=S.search_scope=='page' and S.page_offset or 0
+    S.page_history=S.search_scope=='page' and page_history() or {}
     S.total=nil;S.next_offset=nil
     S.heading=query~='' and query or S.source.name
     sel=1;offset=0;X.collection_focus=nil
@@ -192,26 +203,42 @@ end
 
 function X.media_server_page(direction)
     if S.loading then return end
-    local next_page=direction<0 and math.max(0,(S.page_offset or 0)-S.limit) or S.next_offset
+    local next_page=direction<0 and (S.page_history[#S.page_history] or 0) or S.next_offset
     if not next_page or next_page==S.page_offset then return end
+    if direction<0 then table.remove(S.page_history)
+    else S.page_history[#S.page_history+1]=S.page_offset or 0 end
     S.page_offset=next_page;S.items={};sel=1;offset=0
     browse_request()
 end
 
-function X.media_servers_discover()
-    S.discovered={}
-    set_mode('media-server-discover')
+local function discover_request()
     run_read({action='discover'},function(data)
         S.discovered=type(data.sources)=='table' and data.sources or type(data.devices)=='table' and data.devices or {}
         sel=1;offset=0
     end)
 end
 
+function X.media_servers_discover()
+    S.discovered={}
+    set_mode('media-server-discover')
+    discover_request()
+end
+
 function X.media_servers_leave(target)
+    local leaving_editor=(mode=='media-server-edit' or mode=='media-server-remove')
+        and target~='media-server-edit' and target~='media-server-remove'
     if mode=='media-server-edit' and target~=mode and target~='media-server-remove' then S.edit=nil end
     if mode=='media-server-remove' and target~='media-server-edit' then S.edit=nil end
     if (mode=='media-servers' or mode=='media-server-browser' or mode=='media-server-discover') and target~=mode then
+        S.resume_mode=target=='media-server-edit' and S.loading and mode or nil
         cancel_read()
+    elseif leaving_editor then
+        local resume=S.resume_mode;S.resume_mode=nil
+        if resume==target then
+            if target=='media-servers' then X.media_servers_reload()
+            elseif target=='media-server-browser' then browse_request()
+            elseif target=='media-server-discover' then discover_request() end
+        end
     end
 end
 

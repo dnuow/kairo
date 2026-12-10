@@ -68,6 +68,20 @@ for _,windows in ipairs({false,true}) do
             if value:match('^KAIRO_MEDIA_REQUEST=') then count=count+1;assert(value~='KAIRO_MEDIA_REQUEST=stale') end
         end
         assert(count==1 and spec.env[1]=='PATH=/fixture/bin','Environment handoff must replace only the request variable')
+        -- mpv 0.41's convert_environ() writes each UTF-16 string terminator,
+        -- but leaves its final allocated code unit uninitialized. Model that
+        -- nonzero allocator tail so this test cannot pass by heap luck.
+        local wide={}
+        for _,entry in ipairs(spec.env) do
+            for i=1,#entry do wide[#wide+1]=entry:byte(i) end
+            wide[#wide+1]=0
+        end
+        wide[#wide+1]=0xA5A5
+        local terminated=false
+        for i=1,#wide-1 do
+            if wide[i]==0 and wide[i+1]==0 then terminated=true;break end
+        end
+        assert(terminated,'Windows helper environment must end in two explicit NUL code units')
     else assert(spec.stdin_data and spec.env==nil,'Linux requests should use stdin') end
     f:reply(1,{ok=true,connected=true})
     assert(response.connected,'Successful requests must return structured data')
@@ -130,6 +144,85 @@ do
     f:reply(3,{ok=true,items={video},offset=0,total=1,search_scope='playlist'})
     f.X.media_server_enter(video)
     assert(f.played and f.played.item==video and f.serial==3,'Resolved HLS video rows must play directly')
+end
+
+do
+    local f=fixture(false)
+    f.X.media_server_open({id='small-pages',name='Stereo',type='upnp'})
+    local folder={id='album',kind='folder',title='Album'}
+    f:reply(1,{ok=true,items={folder},offset=0,total=250,next_offset=20})
+    f.X.media_server_page(1)
+    assert(f:request(2).offset==20,'Next page must use the server offset')
+    f:reply(2,{ok=true,items={folder},offset=20,total=250,next_offset=40})
+    f.X.media_server_page(1)
+    f:reply(3,{ok=true,items={folder},offset=40,total=250,next_offset=60})
+    f.X.media_server_page(-1)
+    assert(f:request(4).offset==20,'Previous must revisit the actual page when the server caps page size')
+    f:reply(4,{ok=true,items={folder},offset=20,total=250,next_offset=40})
+    f.X.media_server_enter(folder)
+    assert(f:request(5).offset==0 and #f.X.media_servers.page_history==0,'Folder pages need their own offset history')
+    f:reply(5,{ok=true,items={},offset=0,total=0})
+    assert(f.X.media_servers_back())
+    assert(f:request(6).offset==20,'Back from a folder must restore the parent page')
+    f:reply(6,{ok=true,items={folder},offset=20,total=250,next_offset=40})
+    f.X.media_server_search('Evening')
+    assert(f:request(7).offset==20,'Filtering a UPnP page must preserve its offset')
+    f:reply(7,{ok=true,items={},offset=20,total=250,next_offset=40,search_scope='page'})
+    f.X.media_server_page(-1)
+    assert(f:request(8).offset==0,'Filtering a page must preserve its previous page')
+    f:reply(8,{ok=true,items={},offset=0,total=250,next_offset=20,search_scope='page'})
+    assert(f.X.media_servers_back())
+    f:reply(9,{ok=true,items={folder},offset=20,total=250,next_offset=40})
+    f.X.media_server_page(-1)
+    assert(f:request(10).offset==0,'Back from search must restore an independent parent offset history')
+end
+
+do
+    local f=fixture(false)
+    f.X.media_server_open({id='paged-search',name='Videos',type='jellyfin'})
+    f:reply(1,{ok=true,items={},offset=0,total=80,next_offset=20})
+    f.X.media_server_page(1)
+    f:reply(2,{ok=true,items={},offset=20,total=80,next_offset=40})
+    f.X.media_server_search('Evening')
+    assert(f:request(3).offset==0 and #f.X.media_servers.page_history==0,'A new server search must reset page history')
+    f:reply(3,{ok=true,items={},offset=0,total=0})
+    assert(f.X.media_servers_back())
+    f:reply(4,{ok=true,items={},offset=20,total=80,next_offset=40})
+    f.X.media_server_page(-1)
+    assert(f:request(5).offset==0,'Returning from search must restore the source page history')
+end
+
+for _,target in ipairs({'media-servers','media-server-browser','media-server-discover'}) do
+    local f=fixture(false)
+    if target=='media-servers' then f.X.media_servers_open()
+    elseif target=='media-server-discover' then f.X.media_servers_discover()
+    else f.X.media_server_open({id='source',name='Library',type='webdav'}) end
+    local initial=f:request(1)
+    f.env.set_mode('media-server-edit')
+    assert(f.jobs[1].aborted,'Opening an editor must cancel its parent read')
+    f.env.set_mode('media-server-remove')
+    f.env.set_mode('media-server-edit')
+    assert(f.serial==1,'A nested remove dialog must not restart the parent read')
+    f.env.set_mode(target)
+    assert(f.serial==2 and f.X.media_servers.loading,'Cancelling an editor must resume its interrupted parent read')
+    assert(f:request(2).action==initial.action and f:request(2).source_id==initial.source_id,
+        'Resuming must request the original list, source or discovery')
+    f:reply(1,{ok=true,sources={{id='stale'}},items={{id='stale'}}})
+    assert(f.X.media_servers.loading and #f.X.media_servers.sources==0 and #f.X.media_servers.items==0,
+        'An aborted read must not overwrite its replacement')
+    f:reply(2,{ok=true,sources={{id='fresh'}},items={{id='fresh'}},offset=0})
+    local rows=target=='media-servers' and f.X.media_servers.sources
+        or target=='media-server-discover' and f.X.media_servers.discovered or f.X.media_servers.items
+    assert(not f.X.media_servers.loading and rows[1].id=='fresh','The resumed result must populate the restored view')
+end
+
+do
+    local f=fixture(false)
+    f.X.media_servers_open()
+    f:reply(1,{ok=true,sources={{id='source'}}})
+    f.env.set_mode('media-server-edit')
+    f.env.set_mode('media-servers')
+    assert(f.serial==1,'Closing an editor must retain an already loaded source list without another helper')
 end
 
 print('Media-server request and navigation checks passed')

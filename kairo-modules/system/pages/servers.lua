@@ -107,6 +107,7 @@ local function draft_source()
 end
 
 local function finish_edit(saved)
+    if saved then S.resume_mode=nil end
     back()
     if saved then
         if mode=='media-server-browser' then

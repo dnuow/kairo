@@ -1496,3 +1496,14 @@ for e,j in pairs({
     ['matches on this page']='件（このページ）',
     ['No matching media on this page. Try another page or folder.']='このページに一致するメディアはありません。他のページやフォルダーをお試しください。',
 }) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+
+for e,j in pairs({
+    ["Playback speed"]="再生速度",
+    ["Primary subtitles"]="主字幕",
+    ["Host controls playback"]="ホストが再生を操作します",
+    ["The host can enable Guest controls"]="ホストはゲストの操作を許可できます",
+    ["Subtitle visibility"]="字幕の表示",
+    ["Reset delay"]="遅延をリセット",
+    ["Subtitles at top"]="字幕を上に表示",
+    ["Subtitles at bottom"]="字幕を下に表示",
+}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end

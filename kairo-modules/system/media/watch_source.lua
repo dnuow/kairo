@@ -37,16 +37,18 @@ local function options(name)
     return value
 end
 
-local function live_info(info)
+local function live_info(info,hls_live)
     if info and (info.is_live==true or info.live_status=='is_live' or info.live_status=='is_upcoming') then return true end
     local value=tostring(gp('metadata/by-key/ytdl_is_live',gp('metadata/by-key/is_live',''))):lower()
-    return value=='true' or value=='yes' or value=='1' or not gb('seekable',false)
+    if value=='true' or value=='yes' or value=='1' then return true end
+    if hls_live~=nil then return hls_live end
+    return not gb('seekable',false)
 end
 
 function X.watch_source_capabilities()
-    local live=live_info(current and current.info)
+    local live=live_info(current and current.info,current and current.hls_live)
     return not live and gb('seekable',false) and not gb('partially-seekable',false)
-        and gn('duration',0)>0,live
+        and gn('duration',0)>0 and not (current and current.hls_pending),live
 end
 
 local function header_set(headers,name,value)
@@ -289,20 +291,6 @@ local function belongs(info,original,target)
     return false
 end
 
-local function http_origin(url)
-    if type(url)~='string' then return end
-    local scheme,authority=url:match('^(https?)://([^/?#]+)')
-    if not scheme or authority:find('@',1,true) then return end
-    local host,port
-    if authority:sub(1,1)=='[' then
-        host,port=authority:match('^(%[[^%]]+%]):?(%d*)$')
-    else host,port=authority:match('^([^:]+):?(%d*)$') end
-    if not host then return end
-    port=port~='' and tonumber(port) or scheme=='https' and 443 or 80
-    if not port or port<1 or port>65535 then return end
-    return scheme..'://'..host:lower()..':'..port
-end
-
 local function descriptor(record,info,refresh)
     if info and (info.has_drm or info._type=='playlist' or info.entries) then return end
     local target=record.refreshed and record.refreshed.url or record.stream
@@ -337,12 +325,9 @@ local function descriptor(record,info,refresh)
     if audio and audio.external then
         local url=audio['external-filename']
         if record.server then
-            local external_info={kairo_media_server=true}
-            local target_origin=http_origin(target)
-            if target_origin and http_origin(url)==target_origin then
-                external_info.http_headers=info and info.http_headers
-            end
-            source.audio=input(url,external_info)
+            local registered=record.external_audio
+            if not registered then return end
+            source.audio=input(registered.url,{kairo_media_server=true,http_headers=registered.headers})
         else
             local format
             if info then for _,f in ipairs(formats(info)) do if f.url==url then format=f;break end end end
@@ -359,14 +344,24 @@ local function descriptor(record,info,refresh)
             source.audio_index=record.source.audio_index
         end
     end
-    source.live=live_info(info)
+    source.live=live_info(info,record.hls_live)
     source.can_seek=not source.live and gb('seekable',false) and not gb('partially-seekable',false) and gn('duration',0)>0
     source.title=X.watch_source_title(record.original,info and info.title or gp('media-title',''))
     return source
 end
 
+local function needs_hls_check(record,source)
+    if record.hls_checked or not source then return false end
+    local info=record.info
+    if info and (type(info.is_live)=='boolean' or info.live_status=='is_live' or info.live_status=='is_upcoming'
+        or info.live_status=='not_live' or info.live_status=='was_live') then return false end
+    local target=source.video.url:match('^[^?#]+') or ''
+    return target:lower():match('%.m3u8$')~=nil or gp('file-format',''):lower():find('hls',1,true)~=nil
+end
+
 local function cancel(record)
     if not record then return end
+    record.request=nil
     if record.timeout then record.timeout:kill();record.timeout=nil end
     if record.job then mp.abort_async_command(record.job);record.job=nil end
 end
@@ -398,7 +393,9 @@ local function source_record(p)
     if active then info={title=active.source.title,http_headers=active.source.headers,kairo_media_server=true} end
     current={original=original,id=id,stream=stream,selection=selection,video=video,audio=audio,json=json,info=info,
         server=X.media_server_is_uri and X.media_server_is_uri(original)}
-    current.source=descriptor(current,info)
+    local source=descriptor(current,info)
+    if needs_hls_check(current,source) then current.probe_source=source;current.hls_pending=true
+    else current.source=source end
     return current
 end
 
@@ -425,23 +422,92 @@ local function resolver_path()
     return name
 end
 
+local function source_request(record,start,callback)
+    local token={}
+    record.request=token
+    local completed=false
+    local function finish(result,err)
+        completed=true
+        if current~=record or record.request~=token then return end
+        record.request=nil;record.job=nil
+        if record.timeout then record.timeout:kill();record.timeout=nil end
+        callback(result,err)
+    end
+    local job=start(finish)
+    if completed then return end
+    record.job=job
+    record.timeout=mp.add_timeout(25,function()
+        if current~=record or record.request~=token then return end
+        if record.job then mp.abort_async_command(record.job) end
+        finish(nil,'The media server did not respond in time.')
+    end)
+end
+
+local function finish_source(record,source,callback)
+    if not source then callback(nil,'unsupported');return end
+    if not needs_hls_check(record,source) then
+        record.source=source;record.probe_source=nil;record.hls_pending=nil
+        callback(source);return
+    end
+    record.hls_pending=true
+    local headers={}
+    for line in source.video.headers:gmatch('[^\r\n]+') do
+        local name,value=line:match('^([^:]+):%s*(.*)$')
+        if name then headers[name]=value end
+    end
+    local cookies={}
+    for line in source.video.cookies:gmatch('[^\n]+') do cookies[#cookies+1]=line:match('^[^;]+') end
+    if #cookies>0 then
+        local key='Cookie'
+        for name in pairs(headers) do if name:lower()=='cookie' then key=name;break end end
+        headers[key]=(headers[key] and headers[key]..'; ' or '')..table.concat(cookies,'; ')
+    end
+    source_request(record,function(done)
+        return X.media_server_request({action='inspect-media',url=source.video.url,headers=headers},done)
+    end,function(result,err)
+        if not result then callback(nil,err);return end
+        if result.is_hls and type(result.is_live)~='boolean' then callback(nil,'unsupported');return end
+        record.hls_checked=true;record.hls_live=nil
+        if result.is_hls then record.hls_live=result.is_live end
+        record.probe_source=nil;record.hls_pending=nil
+        source.live=live_info(record.info,record.hls_live)
+        source.can_seek=not source.live and gb('seekable',false) and not gb('partially-seekable',false) and gn('duration',0)>0
+        record.source=source
+        callback(source)
+    end)
+end
+
+local function server_source(record,callback)
+    local audio=record.audio
+    if not audio or not audio.external or record.external_audio then
+        finish_source(record,descriptor(record,nil),callback);return
+    end
+    local url=X.watch_source_url(audio['external-filename'])
+    if not url then callback(nil,'unsupported');return end
+    source_request(record,function(done)
+        return X.media_server_proxy_input(record.original,url,done)
+    end,function(result,err)
+        if not result then callback(nil,err);return end
+        record.external_audio=result
+        finish_source(record,descriptor(record,nil),callback)
+    end)
+end
+
 function X.watch_source_refresh(p,callback)
     local record=source_record(p)
     if not record or record.info and record.info.has_drm then callback(nil,'unsupported');return end
-    if record.job then callback(nil,'busy');return end
+    if record.job or record.request then callback(nil,'busy');return end
     if record.server then
-        record.job=X.media_server_resolve(p,function(result,err)
-            if current~=record then return end
-            record.job=nil
+        source_request(record,function(done) return X.media_server_resolve(p,done) end,function(result,err)
             if not result then callback(nil,err);return end
             record.refreshed=result
-            record.source=descriptor(record,nil)
-            callback(record.source,record.source and nil or 'unsupported')
+            server_source(record,callback)
         end)
         return
     end
+    if record.probe_source then finish_source(record,record.probe_source,callback);return end
     if not record.info and X.watch_source_url(record.stream) then
-        record.source=descriptor(record,nil);callback(record.source);return
+        finish_source(record,descriptor(record,nil),callback);return
     end
     local args={resolver_path(),'--ignore-config','--no-cache-dir','--no-playlist','--simulate',
         '--dump-single-json','--no-warnings','--socket-timeout','10','--retries','1','--extractor-retries','1'}
@@ -488,8 +554,8 @@ function X.watch_source_refresh(p,callback)
         if type(info)=='table' and (not record.info or not record.info.id or info.id==record.info.id) then
             source=descriptor(record,info,true)
         end
-        if source then record.source=source;record.info=info end
-        callback(source)
+        if source then record.info=info;finish_source(record,source,callback)
+        else callback(nil) end
     end)
     record.job=job
     record.timeout=mp.add_timeout(25,function()

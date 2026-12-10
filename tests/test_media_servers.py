@@ -67,6 +67,8 @@ class Fixture:
         self.admin_key = False
         self.dav_playlists = False
         self.upnp_playlist = False
+        self.upnp_same_origin = False
+        self.overfull_pages = False
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), FixtureHandler)
         self.server.fixture = self
         self.server.calls = self.calls
@@ -95,11 +97,17 @@ class Fixture:
         if path.startswith("/dav/"):
             return self.webdav(h, request)
         if path == "/tunnel/device.xml":
+            if self.upnp_same_origin and not self.require(h, query.get("access") == ["tunnel+key"]):
+                return
+            root_url = self.base + "/tunnel/" if self.upnp_same_origin else "http://192.168.50.20:8888/"
+            control_url = "ContentDirectory/control" if self.upnp_same_origin else "/ContentDirectory/control"
             return h.reply('''<?xml version="1.0"?><root xmlns="urn:schemas-upnp-org:device-1-0">
-                <URLBase>http://192.168.50.20:8888/</URLBase><device><friendlyName>Foobar Library</friendlyName>
+                <URLBase>''' + root_url + '''</URLBase><device><friendlyName>Foobar Library</friendlyName>
                 <serviceList><service><serviceType>urn:schemas-upnp-org:service:ContentDirectory:1</serviceType>
-                <controlURL>/ContentDirectory/control</controlURL></service></serviceList></device></root>''', mime="text/xml")
+                <controlURL>''' + control_url + '''</controlURL></service></serviceList></device></root>''', mime="text/xml")
         if path == "/tunnel/ContentDirectory/control":
+            if self.upnp_same_origin and not self.require(h, query.get("access") == ["tunnel+key"]):
+                return
             return self.upnp(h, request)
         if path == "/tunnel/media/list.m3u":
             return h.reply("#EXTM3U\n#EXTINF:180,Tunneled song\nsong.flac?id=1&token=" + self.signature + "\n", mime="audio/x-mpegurl")
@@ -142,6 +150,8 @@ class Fixture:
         track = lambda i: {"id": "song/" + str(i), "title": "Song " + str(i), "artist": "Artist", "album": "Album", "duration": 180, "size": 123456}
         if endpoint == "getAlbumList2":
             offset, size = int(q["offset"][0]), int(q["size"][0])
+            if self.overfull_pages:
+                size = 5
             result["albumList2"] = {"album": [{"id": str(i), "name": "Album " + str(i)} for i in range(offset, min(5, offset + size))]}
         elif endpoint == "getAlbum":
             result["album"] = {"song": [track(i) for i in range(5)]}
@@ -161,6 +171,8 @@ class Fixture:
             result["playlist"] = {"entry": [track(1)]}
         elif endpoint == "search3":
             start, count = int(q["songOffset"][0]), int(q["songCount"][0])
+            if self.overfull_pages:
+                count = 5
             result["searchResult3"] = {"song": [track(i) for i in range(start, min(5, start + count))]}
         elif endpoint == "getSong":
             result["song"] = track(q["id"][0].rsplit("/", 1)[-1])
@@ -199,6 +211,8 @@ class Fixture:
             start = int(r["query"].get("StartIndex", [0])[0])
             limit = int(r["query"].get("Limit", [100])[0])
             selected = [entry for entry in tracks if entry["Id"] in r["query"].get("Ids", [""])[0].split(",")] if "Ids" in r["query"] else tracks
+            if self.overfull_pages:
+                limit = len(selected)
             return h.reply({"Items": selected[start:start + limit], "TotalRecordCount": len(selected)})
         if endpoint.endswith("/PlaybackInfo"):
             return h.reply({"MediaSources": [{"Id": "original", "SupportsDirectPlay": True}, {"Id": "transcoded", "SupportsDirectPlay": False}], "PlaySessionId": "play-session"})
@@ -270,6 +284,8 @@ class Fixture:
         objects = [("folder", "0/1", "Collection"), ("audio", "0/song", "Original song"), ("video", "0/movie", "Movie")]
         if self.upnp_playlist:
             objects.append(("playlist", "0/list", "Device playlist"))
+        if self.overfull_pages:
+            count = len(objects)
         selected = [x for x in objects if x[1] == values["ObjectID"]] if metadata else objects[offset:offset + count]
         for kind, identity, title in selected:
             entry = ET.SubElement(didl, "container" if kind == "folder" else "item", {"id": identity, "parentID": "0"})
@@ -279,7 +295,8 @@ class Fixture:
                 ET.SubElement(entry, "res", {"protocolInfo": "http-get:*:image/jpeg:*", "size": "999999999"}).text = "http://192.168.50.20:8888/thumb.jpg"
                 ET.SubElement(entry, "res", {"protocolInfo": "http-get:*:audio/mpeg:DLNA.ORG_CI=1", "bitrate": "100000"}).text = "http://192.168.50.20:8888/transcoded.mp3"
                 mime, name = ("audio/x-mpegurl", "list.m3u") if kind == "playlist" else ("audio/flac", "song.flac") if kind == "audio" else ("video/mp4", "movie.mp4")
-                ET.SubElement(entry, "res", {"protocolInfo": "http-get:*:" + mime + ":DLNA.ORG_CI=0", "bitrate": "50000", "duration": "0:03:20.5"}).text = "http://192.168.50.20:8888/media/" + name
+                resource = self.base + "/tunnel/media/" + name + "?id=1&sig=a%2Bb%20c" if self.upnp_same_origin else "http://192.168.50.20:8888/media/" + name
+                ET.SubElement(entry, "res", {"protocolInfo": "http-get:*:" + mime + ":DLNA.ORG_CI=0", "bitrate": "50000", "duration": "0:03:20.5"}).text = resource
         response = ET.Element("{http://schemas.xmlsoap.org/soap/envelope/}Envelope")
         soap_body = ET.SubElement(response, "{http://schemas.xmlsoap.org/soap/envelope/}Body")
         result = ET.SubElement(soap_body, "{urn:schemas-upnp-org:service:ContentDirectory:1}BrowseResponse")
@@ -312,6 +329,8 @@ class MediaServers(unittest.TestCase):
         self.fixture.admin_key = False
         self.fixture.dav_playlists = False
         self.fixture.upnp_playlist = False
+        self.fixture.upnp_same_origin = False
+        self.fixture.overfull_pages = False
 
     def tearDown(self):
         self.assertEqual(self.fixture.failures, [])
@@ -404,6 +423,31 @@ class MediaServers(unittest.TestCase):
         self.success("test", source_id=source["id"])
         self.assertEqual(self.fixture.calls[-1]["query"]["apiKey"], ["fixture-api-key"])
         self.assertFalse(any(key in self.fixture.calls[-1]["query"] for key in ("u", "p", "t", "s")))
+
+    def test_catalog_pages_remain_bounded_when_servers_ignore_the_requested_limit(self):
+        self.fixture.overfull_pages = True
+        sub = self.sub()
+        albums = self.success("browse", source_id=sub["id"])["items"][0]["id"]
+        routes = [("browse", sub["id"], {"container": albums}, "Album "),
+                  ("search", sub["id"], {"query": "Song"}, "Song ")]
+        for vendor, path in (("jellyfin", "/jelly/"), ("emby", "/emby/")):
+            source = self.save(vendor, path, username="listener", password="secret")
+            routes.append(("browse", source["id"], {"container": item_id("folder", "view0")}, "Track "))
+        for action, source_id, values, prefix in routes:
+            with self.subTest(source=source_id, action=action):
+                titles, offset = [], 0
+                for _ in range(4):
+                    page = self.success(action, source_id=source_id, offset=offset, limit=2, **values)
+                    self.assertLessEqual(len(page["items"]), 2)
+                    self.assertEqual(page["offset"], offset)
+                    titles.extend(row["title"] for row in page["items"])
+                    if page["next_offset"] is None:
+                        break
+                    self.assertEqual(page["next_offset"], offset + 2)
+                    offset = page["next_offset"]
+                else:
+                    self.fail("The bounded catalog did not reach its final page")
+                self.assertEqual(titles, [prefix + str(i) for i in range(5)])
 
     def test_json_api_errors_are_sanitized_and_bounded(self):
         for prefix in ("/bad-json/", "/failed/", "/oversized/"):
@@ -601,12 +645,50 @@ class MediaServers(unittest.TestCase):
                 finished = self.success("browse", source_id=source["id"], offset=3, limit=1)
                 self.assertIsNone(finished["next_offset"])
 
+    def test_upnp_overfull_pages_preserve_offsets_and_filter_only_the_bounded_page(self):
+        self.fixture.overfull_pages = True
+        source = self.save("upnp", "/tunnel/device.xml", media_base_url=self.fixture.base + "/tunnel/")
+        titles = []
+        for offset in range(3):
+            page = self.success("browse", source_id=source["id"], offset=offset, limit=1)
+            self.assertEqual(len(page["items"]), 1)
+            self.assertEqual(page["total"], 3)
+            self.assertEqual(page["next_offset"], offset + 1 if offset < 2 else None)
+            titles.append(page["items"][0]["title"])
+        self.assertEqual(titles, ["Collection", "Original song", "Movie"])
+        first = self.success("search", source_id=source["id"], query="song", limit=1)
+        self.assertEqual(first["items"], [])
+        self.assertEqual(first["search_scope"], "page")
+        self.assertEqual(first["next_offset"], 1)
+        second = self.success("search", source_id=source["id"], query="song", offset=1, limit=1)
+        self.assertEqual(second["items"][0]["title"], "Original song")
+
+    def test_upnp_same_origin_control_and_media_keep_tunnel_queries(self):
+        self.fixture.upnp_same_origin = True
+        source = self.save("upnp", "/tunnel/device.xml?access=tunnel%2Bkey&route=device")
+        rows = self.success("browse", source_id=source["id"])["items"]
+        audio = next(row for row in rows if row["kind"] == "audio")
+        resolved = self.success("resolve", source_id=source["id"], item_id=audio["id"])
+        self.assertEqual(urlsplit(resolved["url"]).query, "access=tunnel%2Bkey&route=device&id=1&sig=a%2Bb%20c")
+        controls = [request for request in self.fixture.calls if request["method"] == "POST"]
+        self.assertTrue(controls)
+        self.assertTrue(all(request["query"] == {"access": ["tunnel+key"], "route": ["device"]} for request in controls))
+        self.assertNotIn("tunnel", json.dumps(rows))
+        client = Client(Store(self.config).snapshot()["sources"][0])
+        foreign = "http://127.0.0.2:9000/media/song.flac?sig=foreign"
+        self.assertEqual(client.rewrite_upnp(foreign), foreign)
+        own_query = client.rewrite_upnp(self.fixture.base + "/media/song.flac?access=resource")
+        self.assertEqual(parse_qs(urlsplit(own_query).query), {"route": ["device"], "access": ["resource"]})
+
     def test_upnp_override_preserves_signed_resource_queries(self):
-        source = self.save("upnp", "/tunnel/device.xml", media_base_url=self.fixture.base + "/tunnel/?access=tunnel%2Bkey")
+        source = self.save("upnp", "/tunnel/device.xml?device=one&access=source-secret", media_base_url=self.fixture.base + "/tunnel/?access=tunnel%2Bkey")
         stored = Store(self.config).snapshot()["sources"][0]
         target = Client(stored).rewrite_upnp("http://192.168.50.20:8888/stream?id=123&sig=a%2Bb%20c")
         self.assertEqual(urlsplit(target).path, "/tunnel/stream")
-        self.assertEqual(urlsplit(target).query, "access=tunnel%2Bkey&id=123&sig=a%2Bb%20c")
+        self.assertEqual(urlsplit(target).query, "device=one&access=tunnel%2Bkey&id=123&sig=a%2Bb%20c")
+        foreign = Client({**stored, "media_base_url": "http://127.0.0.2:9000/tunnel/?override=allowed"})
+        target = foreign.rewrite_upnp("http://192.168.50.20:8888/stream?id=123&sig=a%2Bb%20c")
+        self.assertEqual(urlsplit(target).query, "override=allowed&id=123&sig=a%2Bb%20c")
 
     def test_upnp_playlist_children_keep_tunnel_queries(self):
         self.fixture.upnp_playlist = True

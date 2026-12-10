@@ -91,7 +91,14 @@ whole-library synchronization, or background server scan. Catalog requests are
 paged where the server supports paging. WebDAV reads one folder at a time.
 WebDAV search filters the current folder; UPnP search filters the current page.
 Playlist and UPnP results have bounded response sizes. The player retains at most
-256 recent media labels in memory, and the helper exits after each request.
+256 recent media labels in memory. Catalog helpers exit after each request.
+
+Authenticated playback uses a small, temporary loopback streaming helper for the
+active item. It streams bounded chunks, supports range requests and HLS, and exits
+when playback is replaced, canceled, or closed. Authentication is attached only to
+the saved source's exact origin; redirects and HLS resources on another origin do
+not receive the saved credentials. The player and Watch Together encoder receive
+opaque local playback URLs. There is no idle proxy service or disk media cache.
 
 The existing packaged helper includes the protocol clients, so installed builds
 do not require an additional Python installation. Windows protects saved

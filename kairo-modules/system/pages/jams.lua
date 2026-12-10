@@ -2,6 +2,11 @@ list_names.jams={'ジャム','Jams'}
 list_names['watch-together']={'一緒に観る','Watch Together'}
 list_names['jam-track']={'キュー操作','Queue actions'}
 list_names['jam-switch']={'ルームを切り替えますか？','Change room?'}
+list_names['watch-controls']={'ルームの再生設定','Room playback controls'}
+list_names['watch-speed']={'再生速度','Playback speed'}
+list_names['watch-audio']={'共有音声トラック','Shared audio track'}
+list_names['watch-subtitles']={'共有字幕','Shared primary subtitles'}
+list_names['watch-secondary']={'共有第二字幕','Shared secondary subtitles'}
 
 local selected_id
 local switch_action
@@ -441,7 +446,10 @@ function X.draw_jams()
             local live=r.state and r.state.track and r.state.track.live
             local text_y=top+123
             bevel(left,text_y,width,math.max(30,foot-10-text_y),mix(C.panel,C.deep,.57),C.deep,0)
-            empty_message(left,text_y,width,foot-10-text_y,
+            local control_width=math.min(160,math.floor(width*.30))
+            button('jam-watch-controls',left+width-control_width-8,text_y+7,control_width,30,
+                '再生設定','Playback controls',function() set_mode('watch-controls') end,false,nil,nil,nil,.2)
+            empty_message(left,text_y,width-control_width-12,foot-10-text_y,
                 live and '再開すると全員がライブ位置に戻ります' or 'ゲストは別ウィンドウで動画を視聴します',
                 live and 'Resume returns everyone to the live edge' or 'Guests watch the video in a separate window')
         else

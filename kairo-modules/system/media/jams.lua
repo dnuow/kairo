@@ -18,7 +18,7 @@ local PLAYER_OPTS={'--no-config','--no-terminal','--no-video','--force-window=no
 local shared_files={}
 
 local function repaint()
-    if mode=='jams' or mode=='jam-track' or mode=='watch-together' or mode=='music' and room and room.role=='guest' then dirty=true;X.wake('background') end
+    if mode=='jams' or mode=='jam-track' or mode:match('^watch%-') or mode=='music' and room and room.role=='guest' then dirty=true;X.wake('background') end
 end
 
 local function room_text(r,j,e,wj,we)
@@ -245,7 +245,7 @@ local function finish(r,keep_transport)
         if r.cover.job then mp.abort_async_command(r.cover.job) end
         os.remove(r.cover.path)
     end
-    if r.volume_path then os.remove(r.volume_path) end
+    if r.volume_path then os.remove(r.volume_path);os.remove(r.volume_path..'.control') end
     if r.watch_path then os.remove(r.watch_path) end
     if not keep_transport then stop_transport(r.transport) end
     if mode=='music' then dirty=true;X.wake('background') else repaint() end
@@ -291,7 +291,7 @@ local function playback_snapshot(r)
     local state='waiting'
     if id and X.media_loaded and not X.loading_media and not r.live_reload then
         if not source or (r.watch and not X.playing_video_track()) or (not r.watch and not X.audio_only)
-            or gn('speed',1)~=1 then state='unsupported'
+            or (not r.watch and gn('speed',1)~=1) or (r.watch and (gn('speed',1)<.25 or gn('speed',1)>4)) then state='unsupported'
         elseif gb('pause',false) then state='paused'
         elseif not gb('seeking',false) then state='playing' end
     end
@@ -301,9 +301,10 @@ end
 local function snapshot(r)
     local pl=mp.get_property_native('playlist') or {}
     local pos=gn('playlist-pos',-1)+1
-    local first=math.max(1,pos-math.floor(MAX_QUEUE/4))
+    local first=r.watch and math.max(1,pos) or math.max(1,pos-math.floor(MAX_QUEUE/4))
+    local last=r.watch and math.min(#pl,pos) or math.min(#pl,first+MAX_QUEUE-1)
     local queue,paths,indices={}, {}, {}
-    for i=first,math.min(#pl,first+MAX_QUEUE-1) do
+    for i=first,last do
         local item=pl[i]
         local p=shared_source(r,item.filename)
         if item.id then
@@ -327,14 +328,20 @@ local function apply_guest(r,command,epoch)
     if type(command)~='table' or type(command.sequence)~='number' or command.sequence<=r.ack then return end
     r.ack=command.sequence
     if not r.interactive then return end
-    if r.watch and command.action~='play' and command.action~='pause' and command.action~='seek' then return end
+    if r.watch and command.action~='play' and command.action~='pause' and command.action~='seek' and command.action~='settings' then return end
     local _,paths,indices,pl,pos=snapshot(r)
     local i=indices[command.id]
     if not i or command.revision~=r.revision or not shared_source(r,paths[command.id],true) then return end
     local action=command.action
+    if r.watch and action=='settings' then
+        local status,_,id=playback_snapshot(r)
+        if id~=command.id or (status~='playing' and status~='paused' and status~='unsupported') then return end
+        if X.jam_watch_apply(command.settings) then r.next_poll=0 end
+        return
+    end
     if playback_actions[action] then
         local status,_,id=playback_snapshot(r)
-        if epoch~=r.epoch or r.seek or id~=command.id or (status~='playing' and status~='paused') then return end
+        if id~=command.id or (status~='playing' and status~='paused') then return end
         if action=='pause' or action=='play' then
             X.transport_command(action=='pause' and 'set pause yes' or 'set pause no')
         elseif action=='seek' then
@@ -358,6 +365,13 @@ local function apply_guest(r,command,epoch)
         mp.commandv('playlist-move',i-1,i-2)
     elseif command.action=='down' and i>pos and i<#pl then
         mp.commandv('playlist-move',i-1,i+1)
+    end
+end
+
+local function local_stream_index(kind)
+    for _,track in ipairs(mp.get_property_native('track-list') or {}) do
+        if track.type==kind and track.selected and not track.external and not track.image and not track.albumart
+            and type(track['ff-index'])=='number' then return track['ff-index'] end
     end
 end
 
@@ -388,9 +402,10 @@ local function begin_encoder(r,p)
     -- Each encoder owns just its prefix. Use a literal filename prefix for
     -- cleanup and a separate numeric format for FFmpeg's segment suffix.
     local stem='kairo-jam-'..tostring(utils.getpid())..'-'..r.id..'-'..tostring(r.epoch)..'-'
-    local e={dir=dir,stem=stem,sent={},upload=false,network=network}
+    local e={dir=dir,stem=stem,sent={},upload=false,network=network,start_position=gn('time-pos',0),clock_offset=10}
     r.encoder=e
     r.source=source
+    if r.watch then r.source_start=e.start_position;r.clock_offset=e.clock_offset;r.next_poll=0 end
     local args={ffmpeg(),'-nostdin','-hide_banner','-loglevel','error','-y'}
     local split_audio=source and source.audio and (source.audio.url~=source.video.url
         or source.audio.headers~=source.video.headers or source.audio.cookies~=source.video.cookies)
@@ -403,19 +418,23 @@ local function begin_encoder(r,p)
             if value.headers~='' then args[#args+1]='-headers';args[#args+1]=value.headers end
             if value.cookies~='' then args[#args+1]='-cookies';args[#args+1]=value.cookies end
         end
-        args[#args+1]='-re'
+        if r.watch then args[#args+1]='-readrate';args[#args+1]=string.format('%.3f',gn('speed',1))
+        else args[#args+1]='-re' end
         if not source or source.can_seek then
-            args[#args+1]='-ss';args[#args+1]=string.format('%.3f',gn('time-pos',0))
+            args[#args+1]='-ss';args[#args+1]=string.format('%.3f',e.start_position)
         end
         args[#args+1]='-i';args[#args+1]=network and value.url or p
     end
     add_input(source and source.video)
     if split_audio then add_input(source.audio) end
     for _,arg in ipairs({'-sn','-dn','-map_metadata','-1'}) do args[#args+1]=arg end
-    local video_map=source and type(source.video_index)=='number' and '0:'..source.video_index or '0:V:0'
-    local audio_map=source and type(source.audio_index)=='number' and (split_audio and '1:' or '0:')..source.audio_index
+    local video_index=source and source.video_index or not network and local_stream_index('video')
+    local audio_index=source and source.audio_index or not network and local_stream_index('audio')
+    local video_map=type(video_index)=='number' and '0:'..video_index or '0:V:0'
+    local audio_map=type(audio_index)=='number' and (split_audio and '1:' or '0:')..audio_index
         or split_audio and '1:a:0' or '0:a:0?'
     if source and not source.audio then audio_map=nil end
+    if r.watch and gp('aid')=='no' then audio_map=nil end
     if r.watch and audio_map then args[#args+1]='-map';args[#args+1]=audio_map end
     local fps=gn('container-fps',0)
     if fps<=0 then fps=gn('estimated-vf-fps',30) end
@@ -428,6 +447,10 @@ local function begin_encoder(r,p)
         '-maxrate','48M','-bufsize','24M'}
         or {'-map',audio_map or '0:a:0','-vn'}
     for _,arg in ipairs(stream_opts) do args[#args+1]=arg end
+    if r.watch then
+        args[#args+1]='-output_ts_offset';args[#args+1]=tostring(e.clock_offset)
+        args[#args+1]='-hls_segment_options';args[#args+1]='mpegts_copyts=1'
+    end
     for _,arg in ipairs({
         '-c:a','aac','-b:a',r.watch and '192k' or '128k','-ac','2','-ar','48000','-f','hls','-hls_time',r.watch and '0.5' or '1',
         '-hls_list_size','4','-hls_flags','temp_file+omit_endlist+delete_segments',
@@ -529,8 +552,24 @@ end
 
 local function share_cover(r,track,p)
     local cover=set_cover(r,track and track.id)
-    if not cover or cover.started or prefs.thumbnails~='yes' or (X.media_server_is_uri and X.media_server_is_uri(p)) then return end
-    cover.started=true
+    if not cover or cover.sent or cover.failed or cover.job or mp.get_time()<(cover.retry_at or 0)
+        or prefs.thumbnails~='yes' or (X.media_server_is_uri and X.media_server_is_uri(p)) then return end
+    local function failed(attempts)
+        if attempts>=3 then cover.failed=true;os.remove(cover.path)
+        else cover.retry_at=mp.get_time()+math.min(4,2^(attempts-1)) end
+    end
+    local function upload()
+        cover.uploads=(cover.uploads or 0)+1
+        cover.job=request(r.url..'/cover/'..cover.id,'PUT',cover.path,function(code)
+            cover.job=nil
+            if room~=r or r.cover~=cover then os.remove(cover.path);return end
+            if code==200 then cover.sent=true;os.remove(cover.path)
+            else failed(cover.uploads) end
+        end)
+    end
+    if cover.prepared and X.thumb_ok(cover.path,COVER_EDGE,COVER_EDGE) then upload();return end
+    cover.renders=(cover.renders or 0)+1
+    if cover.renders>3 then cover.failed=true;os.remove(cover.path);return end
     local source=X.cover_source({path=p}) or p
     local edge=tostring(COVER_EDGE)
     local filter='scale='..edge..':'..edge..':force_original_aspect_ratio=decrease,pad='..edge..':'..edge..':(ow-iw)/2:(oh-ih)/2'
@@ -538,12 +577,12 @@ local function share_cover(r,track,p)
         '-y','-threads','2','-i',source,'-map','0:v:0','-frames:v','1','-an','-sn','-vf',filter,
         '-pix_fmt','bgra','-threads','1','-f','rawvideo',cover.path},function(ok)
         cover.job=nil
-        if room~=r or r.cover~=cover or not ok or not X.thumb_ok(cover.path,COVER_EDGE,COVER_EDGE) then
-            os.remove(cover.path);return
+        if room~=r or r.cover~=cover then os.remove(cover.path);return end
+        if not ok or not X.thumb_ok(cover.path,COVER_EDGE,COVER_EDGE) then
+            os.remove(cover.path);failed(cover.renders);return
         end
-        request(r.url..'/cover/'..cover.id,'PUT',cover.path,function()
-            os.remove(cover.path)
-        end)
+        cover.prepared=true
+        upload()
     end)
 end
 
@@ -571,7 +610,7 @@ function X.jam_guest_media()
     local timestamp=track and track.position and track.position/1000 or nil
     local duration=track and track.duration and track.duration/1000 or nil
     if timestamp and state.status=='playing' and not r.offline and r.listener and r.track_at then
-        timestamp=timestamp+clamp(mp.get_time()-r.track_at,0,1)
+        timestamp=timestamp+clamp(mp.get_time()-r.track_at,0,1)*(state.watch and state.watch.speed/1000 or 1)
     end
     if duration and duration>0 and timestamp then timestamp=math.min(timestamp,duration) end
     return r,track,timestamp,duration
@@ -674,6 +713,8 @@ local function host_tick(r)
     local source,source_identity
     if (r.watch and X.watch_source_identity(p)) or (X.media_server_is_uri and X.media_server_is_uri(p)) then
         source,source_identity=X.watch_source_get(p)
+    elseif p then
+        source_identity='local:'..gp('vid','')..'/'..gp('aid','')
     end
     if source_identity~=r.source_identity then r.resolving=nil end
     if source and source.live and status=='paused' then r.live_paused=true end
@@ -689,10 +730,12 @@ local function host_tick(r)
         toast(X.language_text('ライブ配信の最新位置に戻ります','Returning to the live edge'))
         status='waiting'
     end
-    local reset=status~=r.playback or changed or r.seek or source~=r.source or source_identity~=r.source_identity
+    local speed=r.watch and gn('speed',1) or 1
+    local reset=status~=r.playback or changed or r.seek or source~=r.source or source_identity~=r.source_identity or speed~=r.watch_speed
     if reset then
         r.track,r.path,r.playback,r.seek,r.source=id,p,status,false,source
         r.source_identity=source_identity
+        r.watch_speed=speed
         stop_encoder(r)
         r.encoder_error=false
         r.epoch=r.epoch+1
@@ -703,7 +746,10 @@ local function host_tick(r)
     local shared_status=r.encoder_error and 'unsupported' or status=='playing' and (r.resolving or r.refresh_source) and 'buffering' or status
     r.state={status=shared_status,epoch=shared_status=='playing' and tostring(r.epoch) or '',
         revision=r.revision,interactive=r.interactive,playback_controls=true,queue=queue,ack=r.ack,track=media_track(r,id,p),
-        media_kind=r.watch and 'video' or nil}
+        media_kind=r.watch and 'video' or nil,
+        watch=r.watch and X.jam_watch_state() or nil,
+        clock=r.watch and {source_start=math.floor((r.source_start or gn('time-pos',0))*1000+.5),offset=10000} or nil,
+        subtitles=r.watch and X.jam_subtitle_snapshot and X.jam_subtitle_snapshot(r) or nil}
     r.polling=true
     local epoch=r.epoch
     request(r.url..'/state','POST',r.state,function(code,result)
@@ -741,6 +787,8 @@ end
 
 local function listen(r,epoch)
     stop_listener(r)
+    r.child_sequence=nil;r.child_seek_epoch=nil;r.child_seek_target=nil
+    os.remove(r.volume_path..'.control')
     local runtime=read(path('~~/kairo-runtime.json'))
     local args={runtime.mpv or (win and 'mpv.exe' or 'mpv')}
     for _,value in ipairs(PLAYER_OPTS) do
@@ -755,6 +803,7 @@ local function listen(r,epoch)
     sync_guest_volume()
     local stream=r.url..'/audio/'
     if r.watch then
+        args[#args+1]='--script='..path('~~/kairo-modules/system/assets/jams-subtitles.lua')
         args[#args+1]='--force-window=immediate'
         args[#args+1]='--idle=yes'
         args[#args+1]='--keep-open=yes'
@@ -779,6 +828,15 @@ end
 
 local function watch_status(r,value)
     r.watch_path=r.volume_path..'.watch'
+    local state=r.state or {}
+    local timing=state.clock or {}
+    value=utils.format_json({epoch=value~='paused' and value or '',paused=value=='paused',
+        speed=(state.watch and state.watch.speed or 1000)/1000,watch=state.watch,
+        subtitles=state.subtitles,source_start=(timing.source_start or 0)/1000,
+        clock_offset=(timing.offset or 10000)/1000,interactive=X.jam_can_control(r),
+        track_id=state.track and state.track.id,position=state.track and state.track.position,
+        can_seek=state.track and state.track.can_seek~=false and state.track.live~=true})
+    if not value then return end
     if r.watch_value==value then return end
     local file=io.open(r.watch_path,'wb')
     if not file then return end
@@ -787,6 +845,7 @@ local function watch_status(r,value)
 end
 
 local function guest_tick(r)
+    if r.watch and X.jam_watch_child_commands then X.jam_watch_child_commands(r) end
     if r.polling or mp.get_time()<r.next_poll then return end
     r.polling=true
     request(r.url..'/state','GET',nil,function(code,state)
@@ -805,6 +864,15 @@ local function guest_tick(r)
             r.offline_since=nil
             r.state=state
             r.track_at=mp.get_time()
+            if not r.settings_job and not r.editing then
+                if r.pending_control then
+                    local command=r.pending_control;r.pending_control=nil
+                    if state.track and command.id==state.track.id then X.jam_control(command.action,command.seconds) end
+                elseif r.pending_settings then
+                    local settings=r.pending_settings;r.pending_settings=nil
+                    if state.track and r.pending_settings_track==state.track.id then X.jam_settings(settings) end
+                end
+            end
             if not state.interactive and (state.status=='paused' or state.status=='waiting') then
                 r.next_poll=r.track_at+1.1
             end
@@ -937,7 +1005,10 @@ end
 
 function X.jam_control(action,seconds)
     local r=room
-    if not X.jam_can_control(r) or r.editing then return end
+    if not X.jam_can_control(r) then return end
+    if r.editing or r.settings_job then
+        r.pending_control={action=action,seconds=seconds,id=r.state.track.id};return
+    end
     local state=r.state
     if action=='toggle' then action=state.status=='paused' and 'play' or 'pause' end
     if not playback_actions[action] then return end
@@ -961,13 +1032,44 @@ function X.jam_queue(action,id,position)
         r.editing=false
         r.next_poll=0
         if playback_actions[action] then
-            if code~=202 then toast(X.language_text('再生操作を送信できませんでした','Could not send playback control')) end
+            if code==409 and not r.pending_control then
+                r.pending_control={action=action,seconds=position and position/1000,id=id}
+            end
+            if code~=202 and code~=409 then toast(X.language_text('再生操作を送信できませんでした','Could not send playback control')) end
         else
             toast(code==202 and X.language_text('キューの変更を送信しました','Queue change sent')
                 or X.language_text('キューが変更されました。もう一度お試しください','Queue changed. Try again.'))
         end
         repaint()
     end)
+end
+
+function X.jam_settings(settings)
+    local r=room
+    if not r or not r.watch or not X.jam_can_control(r) then return false end
+    local patch=X.jam_watch_validate(settings,r.state.watch or {})
+    if not patch then return false end
+    if r.settings_job or r.editing then
+        r.pending_settings=r.pending_settings or {}
+        for key,value in pairs(patch) do r.pending_settings[key]=value end
+        r.pending_settings_track=r.state.track.id
+        return true
+    end
+    r.settings_job=true
+    local track_id=r.state.track.id
+    request(r.url..'/queue','POST',{action='settings',id=track_id,revision=r.state.revision,settings=patch},function(code)
+        if room~=r then return end
+        r.settings_job=nil;r.next_poll=0
+        if not r.state.track or r.state.track.id~=track_id then return end
+        if code==409 then
+            local pending=r.pending_settings_track==track_id and r.pending_settings or {}
+            for key,value in pairs(patch) do if pending[key]==nil then pending[key]=value end end
+            r.pending_settings=pending
+            r.pending_settings_track=track_id
+        elseif code~=202 then toast(X.language_text('再生操作を送信できませんでした','Could not send playback control')) end
+        repaint()
+    end)
+    return true
 end
 
 function X.jam_leave()

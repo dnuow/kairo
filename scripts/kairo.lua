@@ -176,7 +176,7 @@ local modules = {
     'media/soulseek',
     'media/servers',
     'media/server_playback',
-    'media/watch_source','media/jams',
+    'media/watch_source','media/jams','media/watch_controls','media/jam_subtitles',
     'media/preview_cache',
     'settings/schema',
     'settings/descriptions',

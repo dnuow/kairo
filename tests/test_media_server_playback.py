@@ -7,10 +7,12 @@ import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from urllib.parse import quote, urlsplit
 from xml.sax.saxutils import escape
@@ -80,12 +82,20 @@ class MediaHandler(BaseHTTPRequestHandler):
     def serve(self, include_body):
         headers = self.record()
         path = urlsplit(self.path).path
-        if path in (MEDIA_PATH, "/music.m4a") or path in self.server.hls_files:
+        if path in self.server.redirects:
             if not self.authorized(headers):
                 return
-        elif path == "/public.mp4":
+            self.send_response(302)
+            self.send_header("Location", self.server.redirects[path])
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if path in self.server.public_paths:
             if "authorization" in headers or "x-tunnel-token" in headers:
                 self.send_error(403, "Unexpected connection credentials")
+                return
+        elif path in (MEDIA_PATH, "/music.m4a") or path in self.server.hls_files:
+            if not self.authorized(headers):
                 return
         else:
             self.send_error(404)
@@ -133,6 +143,8 @@ def media_server(media, audio=None, hls=None):
         server.dav_media_path = HLS_PATH if hls else MEDIA_PATH
         server.dav_media_type = "application/vnd.apple.mpegurl" if hls else "video/mp4"
         server.requests = []
+        server.redirects = {}
+        server.public_paths = {"/public.mp4"}
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
@@ -147,6 +159,16 @@ local c=dofile(os.getenv('KAIRO_ROOT')..'/scripts/kairo.lua')
 local X=c.X
 local fixture=c.read(c.path('~~/media-fixture.json'))
 local loads,ended=0,{}
+local proxy_started,proxy_exited=0,0
+local request=X.media_server_request
+X.media_server_request=function(data,callback)
+    if data.action~='proxy' then return request(data,callback) end
+    proxy_started=proxy_started+1
+    return request(data,function(...)
+        proxy_exited=proxy_exited+1
+        callback(...)
+    end)
+end
 mp.register_event('file-loaded',function() loads=loads+1 end)
 mp.register_event('end-file',function(event) ended[#ended+1]=event end)
 local function wait(seconds) coroutine.yield(seconds or .05) end
@@ -231,6 +253,22 @@ local function run()
         c.write(c.path('~~/media-result.json'),{cancel_seconds=elapsed,loads=loads})
         return
     end
+    if fixture.cancel_proxy then
+        mp.commandv('loadfile',uri,'replace')
+        until_true(function() return proxy_started==1 and c.read(fixture.cancel_proxy).pid~=nil end,
+            'The proxy startup helper was not entered')
+        local started=mp.get_time()
+        mp.commandv('loadfile',fixture.local_file,'replace')
+        until_true(function() return loads==1 and mp.get_property('path')==fixture.local_file end,
+            'Replacing pending proxy startup blocked local playback',1)
+        local elapsed=mp.get_time()-started
+        until_true(function() return proxy_exited==1 end,'Cancelled proxy startup left its helper alive',1)
+        assert(not X.media_server_active(),'Cancelled proxy startup retained an active source')
+        assert(#(mp.get_property_native('file-local-options/http-header-fields') or {})==0,
+            'Cancelled proxy startup installed server credentials')
+        c.write(c.path('~~/media-result.json'),{cancel_seconds=elapsed,loads=loads})
+        return
+    end
     X.media_servers_open()
     until_true(function() return not X.media_servers.loading end,'Saved servers did not load')
     assert(not X.media_servers.error,X.media_servers.error)
@@ -267,13 +305,52 @@ local function run()
     expect_loaded(uri,previous)
     assert(mp.get_property('media-title')=='Clip one','Resolved server title was not applied')
     assert(mp.get_property_number('video-params/w')==320,'Authenticated media did not decode')
-    assert(mp.get_property('stream-open-filename')==fixture.media_url,'Playback did not use resolved media URL')
-    assert(X.media_server_active(uri),'Active server source missing')
+    local active=assert(X.media_server_active(uri),'Active server source missing')
+    local proxy_url=mp.get_property('stream-open-filename')
+    assert(active.proxy_job and proxy_url:match('^http://127%.0%.0%.1:%d+/[%w_-]+/root$')
+        and proxy_url~=fixture.media_url,'Authenticated playback did not use its private local proxy')
+    assert(#(mp.get_property_native('file-local-options/http-header-fields') or {})==0,
+        'Saved server credentials reached the player HTTP client')
+    local refreshed
+    X.media_server_resolve(uri,function(value) refreshed=value end)
+    assert(refreshed and refreshed.url==proxy_url and next(refreshed.headers)==nil,
+        'Refreshing an active source exposed its upstream URL or credentials')
     assert(X.media_server_metadata(uri).title=='Clip one','Metadata cache lost resolved title')
     assert(mp.get_property_native('playlist')[1].filename==uri,'Resolved address replaced stable queue ID')
     mp.set_property_bool('pause',true)
     mp.commandv('seek','17','absolute+exact')
     until_true(function() return mp.get_property_number('time-pos',0)>=16.9 end,'Authenticated stream could not seek')
+    if fixture.external_audio then
+        local routed,route_error
+        X.media_server_proxy_input(uri,fixture.external_audio,function(value,err) routed=value;route_error=err end)
+        until_true(function() return routed or route_error end,'External audio registration did not finish')
+        assert(routed,route_error)
+        assert(routed.url~=fixture.external_audio and next(routed.headers)==nil,'External audio registration exposed upstream credentials')
+        mp.commandv('audio-add',routed.url,'select')
+        until_true(function()
+            for _,track in ipairs(mp.get_property_native('track-list') or {}) do
+                if track.type=='audio' and track.external and track.selected then return true end
+            end
+        end,'The protected external audio track did not load')
+        assert(not X.watch_source_get(uri),'An unregistered external encoder input became ready synchronously')
+        local source,source_error
+        X.watch_source_refresh(uri,function(value,err) source=value;source_error=err end)
+        until_true(function() return source or source_error end,'External encoder audio did not resolve')
+        assert(source,source_error)
+        assert(source.audio and source.audio.url:match('^http://127%.0%.0%.1:')
+            and not source.audio.headers:lower():find('authorization',1,true)
+            and not source.audio.headers:lower():find('x%-tunnel%-token') and source.audio.cookies=='',
+            'External audio encoder input contained saved credentials')
+        local decoded,decode_error
+        mp.command_native_async({name='subprocess',args={fixture.ffmpeg,'-nostdin','-v','error',
+            '-protocol_whitelist','http,https,tcp,tls,crypto,httpproxy','-i',source.audio.url,'-t','0.1','-vn','-sn','-f','null','-'},
+            playback_only=false,capture_stdout=true,capture_stderr=true},function(ok,result)
+                decoded=ok and result and result.status==0
+                decode_error=not decoded and ('The external encoder audio did not decode: '..tostring(result and result.stderr)) or nil
+            end)
+        until_true(function() return decoded or decode_error end,'The external encoder audio stalled')
+        assert(decoded,decode_error)
+    end
     c.update_current();c.save_history()
     local extra_uri
     if fixture.extra_item then
@@ -314,8 +391,15 @@ local function run()
     expect_loaded(fixture.local_file,previous)
     fields=mp.get_property_native('file-local-options/http-header-fields') or {}
     assert(#fields==0,'Server credentials remained on local media')
+    until_true(function() return proxy_exited==proxy_started end,'Leaving server playback kept its proxy helper alive',2)
+    c.write(c.path('~~/proxy-idle.json'),{proxy_url=proxy_url})
+    until_true(function()
+        local file=io.open(c.path('~~/proxy-closed.json'),'rb')
+        if not file then return false end
+        file:close();return true
+    end,'The playback proxy did not stop while the player stayed open',2)
     c.update_current();c.save_history()
-    c.write(c.path('~~/media-result.json'),{uri=uri,extra_uri=extra_uri,loads=loads,seek=true,ui=true})
+    c.write(c.path('~~/media-result.json'),{uri=uri,extra_uri=extra_uri,loads=loads,seek=true,ui=true,proxy_url=proxy_url})
 end
 local test=coroutine.create(run)
 local function step()
@@ -326,6 +410,71 @@ local function step()
 end
 mp.add_timeout(.2,step)
 """
+
+
+@unittest.skipUnless(MPV, "mpv required")
+class MediaHelperTransport(unittest.TestCase):
+    def test_repeated_helper_requests_preserve_unicode_and_private_transport(self):
+        driver = r"""
+utils=require('mp.utils')
+X={}
+function path(value) return mp.command_native({'expand-path',value}) end
+function read(file)
+    local handle=io.open(file,'rb')
+    if not handle then return {} end
+    local raw=handle:read('*a');handle:close()
+    return utils.parse_json(raw) or {}
+end
+dofile(os.getenv('KAIRO_ROOT')..'/kairo-modules/system/media/servers.lua')
+local sizes={0,32,256,4096,8192,16384}
+local index,source_id=0,nil
+local name='音楽 · música'
+local function step()
+    index=index+1
+    if index>#sizes*2 then
+        local file=assert(io.open(path('~~/transport-result.json'),'wb'))
+        file:write(utils.format_json({requests=index-1}));file:close()
+        mp.commandv('quit','0');return
+    end
+    local save=index%2==1
+    local request={action=save and 'save' or 'list',
+        padding='日本語 '..string.rep('x',sizes[math.ceil(index/2)])}
+    if save then
+        request.source={id=source_id,name=name,type='http',url='http://127.0.0.1:65534/song.mp3',
+            username='fixture-user',password='fixture-private-音楽-"-\\'}
+    end
+    X.media_server_request(request,function(data,err)
+        local ok,message=pcall(function()
+            assert(data,err)
+            local source=save and data.source or data.sources and data.sources[1]
+            assert(source and source.name==name,'Helper transport changed Unicode source metadata')
+            assert(source.has_password and source.password==nil,'Helper response exposed a stored password')
+            source_id=source.id
+        end)
+        if not ok then mp.msg.error(message);mp.commandv('quit','1');return end
+        mp.add_timeout(0,step)
+    end)
+end
+mp.add_timeout(0,step)
+"""
+        with tempfile.TemporaryDirectory(prefix="kairo-helper-transport-") as tmp:
+            config = Path(tmp)
+            helper = os.getenv("KAIRO_MEDIA_TEST_HELPER")
+            argv = [helper] if helper else [sys.executable, str(ROOT / "tools/kairo_jams_peer.py")]
+            (config / "kairo-runtime.json").write_text(json.dumps({"media_helper": argv}), encoding="utf-8")
+            script = config / "transport-driver.lua"
+            script.write_text(driver, encoding="utf-8")
+            env = dict(os.environ, KAIRO_ROOT=str(ROOT))
+            if os.name == "nt":
+                env["KAIRO_MEDIA_REQUEST"] = "stale-parent-request"
+            result = subprocess.run(
+                [MPV, "--config-dir=" + str(config), "--load-scripts=no", "--no-osc", "--idle=yes",
+                 "--force-window=no", "--vo=null", "--ao=null", "--script=" + str(script)],
+                env=env, capture_output=True, timeout=45)
+            output = (result.stdout + result.stderr).decode(errors="replace")
+            self.assertEqual(result.returncode, 0, output)
+            self.assertNotIn("fixture-private-", output)
+            self.assertEqual(json.loads((config / "transport-result.json").read_text()), {"requests": 12})
 
 
 @unittest.skipUnless(MPV and FFMPEG, "mpv and FFmpeg required")
@@ -403,13 +552,51 @@ class MediaServerPlayback(unittest.TestCase):
         return fixture
 
     def run_player(self, config):
-        result = subprocess.run(
-            [MPV, "--config-dir=" + str(config), "--load-scripts=no", "--no-osc", "--idle=yes",
-             "--force-window=no", "--vo=null", "--ao=null", "--keep-open=yes", "--cache=no",
-             "--demuxer-readahead-secs=0", "--stream-buffer-size=4096", "--demuxer-max-bytes=64KiB",
-             "--script=" + str(config / "media-driver.lua")],
-            env=dict(os.environ, KAIRO_ROOT=str(ROOT)), capture_output=True, timeout=55)
-        self.assertEqual(result.returncode, 0, (result.stdout + result.stderr).decode(errors="replace"))
+        with tempfile.TemporaryFile() as output:
+            with subprocess.Popen(
+                [MPV, "--config-dir=" + str(config), "--load-scripts=no", "--no-osc", "--idle=yes",
+                 "--force-window=no", "--vo=null", "--ao=null", "--keep-open=yes", "--cache=no",
+                 "--demuxer-readahead-secs=0", "--stream-buffer-size=4096", "--demuxer-max-bytes=64KiB",
+                 "--script=" + str(config / "media-driver.lua")],
+                env=dict(os.environ, KAIRO_ROOT=str(ROOT)), stdout=output, stderr=subprocess.STDOUT) as process:
+                marker, acknowledgment = config / "proxy-idle.json", config / "proxy-closed.json"
+                deadline = time.monotonic() + 55
+                try:
+                    while process.poll() is None:
+                        if marker.exists() and not acknowledgment.exists():
+                            try:
+                                state = json.loads(marker.read_text())
+                            except json.JSONDecodeError:
+                                state = None
+                            if state:
+                                self.assert_proxy_closed(state["proxy_url"])
+                                self.assertIsNone(process.poll(), "Player exited before idle proxy cleanup was verified")
+                                acknowledgment.write_text("{}", encoding="utf-8")
+                        if time.monotonic() >= deadline:
+                            self.fail("Media playback regression timed out")
+                        time.sleep(.02)
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+                    process.wait(timeout=5)
+                output.seek(0)
+                self.assertEqual(process.returncode, 0, output.read().decode(errors="replace"))
+        self.assertEqual(list((config / "kairo-cache").glob("media-proxy-*")), [], "Temporary playback state was not removed")
+        state_path = config / "media-result.json"
+        state = json.loads(state_path.read_text()) if state_path.exists() else {}
+        if state.get("proxy_url"):
+            self.assertTrue((config / "proxy-closed.json").exists(), "Idle proxy cleanup was not checked before player exit")
+            self.assert_proxy_closed(state["proxy_url"])
+
+    def assert_proxy_closed(self, url):
+        proxy = urlsplit(url)
+        def closed():
+            try:
+                with socket.create_connection((proxy.hostname, proxy.port), timeout=.05):
+                    return False
+            except OSError:
+                return True
+        wait_until(closed, "the idle playback proxy to stop listening", timeout=1)
 
     def test_authenticated_playback_seek_mixed_queue_and_portable_history(self):
         with tempfile.TemporaryDirectory(prefix="kairo-media-profile-") as tmp, media_server(self.video) as (server, base):
@@ -426,7 +613,7 @@ class MediaServerPlayback(unittest.TestCase):
             export = (config / "server-queue.m3u8").read_text()
             self.assertIn(result["uri"], export)
             persisted = json.dumps(history) + json.dumps(playlists) + export
-            for private in (PASSWORD, TUNNEL_TOKEN, AUTHORIZATION, fixture["media_url"], base + DAV_PATH):
+            for private in (PASSWORD, TUNNEL_TOKEN, AUTHORIZATION, fixture["media_url"], base + DAV_PATH, result["proxy_url"]):
                 self.assertNotIn(private, persisted)
             playback = [row for row in server.requests if row["method"] == "GET" and row["path"] == MEDIA_PATH]
             self.assertTrue(playback, server.requests)
@@ -454,6 +641,85 @@ class MediaServerPlayback(unittest.TestCase):
             self.assertLess(result["cancel_seconds"], 1)
             self.assertEqual(result["loads"], 1)
             self.assertFalse(any(row["method"] == "GET" for row in server.requests), server.requests)
+
+    def test_replacing_pending_proxy_startup_stops_helper_promptly(self):
+        with tempfile.TemporaryDirectory(prefix="kairo-media-proxy-cancel-") as tmp, media_server(self.video) as (server, base):
+            config = Path(tmp)
+            fixture = self.prepare(config, base)
+            marker = config / "proxy-started.json"
+            wrapper = config / "slow-proxy-helper.py"
+            wrapper.write_text(
+                "import json, os, pathlib, subprocess, sys, time\n"
+                "raw = os.environ.pop('KAIRO_MEDIA_REQUEST', '') or sys.stdin.read()\n"
+                "request = json.loads(raw)\n"
+                "if request['action'] == 'proxy':\n"
+                f"    pathlib.Path({str(marker)!r}).write_text(json.dumps({{'pid': os.getpid()}}))\n"
+                "    time.sleep(30)\n"
+                "else:\n"
+                f"    result = subprocess.run({self.helper()!r} + ['--media-request'], input=raw, text=True, capture_output=True)\n"
+                "    sys.stdout.write(result.stdout)\n"
+                "    sys.stderr.write(result.stderr)\n"
+                "    sys.exit(result.returncode)\n", encoding="utf-8")
+            runtime = config / "kairo-runtime.json"
+            settings = json.loads(runtime.read_text())
+            settings["media_helper"] = [sys.executable, str(wrapper)]
+            runtime.write_text(json.dumps(settings), encoding="utf-8")
+            fixture["cancel_proxy"] = str(marker)
+            (config / "media-fixture.json").write_text(json.dumps(fixture), encoding="utf-8")
+            self.run_player(config)
+            result = json.loads((config / "media-result.json").read_text())
+            self.assertLess(result["cancel_seconds"], 1)
+            self.assertEqual(result["loads"], 1)
+            self.assertFalse(any(row["method"] == "GET" for row in server.requests), server.requests)
+
+    def test_authenticated_external_audio_uses_proxy_for_encoder_input(self):
+        with tempfile.TemporaryDirectory(prefix="kairo-media-external-audio-") as tmp, media_server(self.video, self.audio) as (server, base):
+            config = Path(tmp)
+            fixture = self.prepare(config, base)
+            fixture.update(external_audio=base + "/music.m4a", ffmpeg=FFMPEG)
+            (config / "media-fixture.json").write_text(json.dumps(fixture), encoding="utf-8")
+            self.run_player(config)
+            audio = [row for row in server.requests if row["method"] == "GET" and row["path"] == "/music.m4a"]
+            self.assertGreaterEqual(len(audio), 2, server.requests)
+            self.assertTrue(all(row["headers"].get("authorization") == AUTHORIZATION
+                                and row["headers"].get("x-tunnel-token") == TUNNEL_TOKEN for row in audio), audio)
+
+    def test_cross_origin_redirect_keeps_saved_headers_at_configured_origin(self):
+        with tempfile.TemporaryDirectory(prefix="kairo-media-redirect-") as tmp, media_server(self.video) as (foreign, foreign_base), media_server(self.video) as (server, base):
+            server.redirects[MEDIA_PATH] = foreign_base + "/public.mp4"
+            config = Path(tmp)
+            self.prepare(config, base)
+            self.run_player(config)
+            private = [row for row in server.requests if urlsplit(row["path"]).path == MEDIA_PATH]
+            self.assertTrue(private, server.requests)
+            self.assertTrue(all(row["headers"].get("authorization") == AUTHORIZATION
+                                and row["headers"].get("x-tunnel-token") == TUNNEL_TOKEN for row in private), private)
+            public = [row for row in foreign.requests if row["path"] == "/public.mp4"]
+            self.assertTrue(public, foreign.requests)
+            self.assertTrue(all("authorization" not in row["headers"] and "x-tunnel-token" not in row["headers"] for row in public), public)
+            self.assertTrue(any(re.match(r"bytes=[1-9]\d*-", row["headers"].get("range", "")) for row in public), public)
+
+    def test_absolute_hls_segments_do_not_receive_saved_headers_at_other_origin(self):
+        with tempfile.TemporaryDirectory(prefix="kairo-media-hls-origin-") as tmp, media_server(self.video, hls=self.hls) as (foreign, foreign_base), media_server(self.video, hls=self.hls) as (server, base):
+            foreign.public_paths.update(foreign.hls_files)
+            lines = server.hls_files[HLS_PATH].decode().splitlines()
+            count = 0
+            for index, line in enumerate(lines):
+                if line and not line.startswith("#"):
+                    if count % 2 == 0:
+                        lines[index] = foreign_base + DAV_PATH + line
+                    count += 1
+            server.hls_files[HLS_PATH] = ("\n".join(lines) + "\n").encode()
+            config = Path(tmp)
+            self.prepare(config, base, hls=True)
+            self.run_player(config)
+            private = [row for row in server.requests if row["path"] in server.hls_files]
+            self.assertTrue(any(row["path"] == HLS_PATH for row in private), private)
+            self.assertTrue(all(row["headers"].get("authorization") == AUTHORIZATION
+                                and row["headers"].get("x-tunnel-token") == TUNNEL_TOKEN for row in private), private)
+            public = [row for row in foreign.requests if row["path"].endswith(".ts")]
+            self.assertGreaterEqual(len({row["path"] for row in public}), 2, public)
+            self.assertTrue(all("authorization" not in row["headers"] and "x-tunnel-token" not in row["headers"] for row in public), public)
 
     def test_authenticated_hls_keeps_headers_on_segments_and_stable_playlist_id(self):
         with tempfile.TemporaryDirectory(prefix="kairo-media-hls-") as tmp, media_server(self.video, hls=self.hls) as (server, base):

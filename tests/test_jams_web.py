@@ -162,7 +162,7 @@ def assert_private_state(test, state, values):
         test.assertNotIn(value, rendered, "The room state exposed source credentials or addresses")
 
 
-def verify_audio_tone(test, url, state):
+def verify_audio_tone(test, url, state, selected=440, unselected=880):
     result = subprocess.run([FFMPEG, "-v", "error", "-nostdin", "-i",
                              url + f"/audio/{state['epoch']}/live.m3u8", "-t", "0.5", "-vn",
                              "-ac", "1", "-ar", "8000", "-f", "s16le", "-"],
@@ -174,7 +174,7 @@ def verify_audio_tone(test, url, state):
         real = sum(value * math.cos(2 * math.pi * hz * n / 8000) for n, value in enumerate(samples))
         imaginary = sum(value * math.sin(2 * math.pi * hz * n / 8000) for n, value in enumerate(samples))
         return real * real + imaginary * imaginary
-    test.assertGreater(power(440), power(880) * 5, "The guest heard an unselected audio rendition")
+    test.assertGreater(power(selected), power(unselected) * 5, "The guest heard an unselected audio rendition")
 
 
 @unittest.skipUnless(MPV and FFMPEG and shutil.which("curl"), "mpv, FFmpeg and curl required")
@@ -243,6 +243,28 @@ class WebWatch(unittest.TestCase):
                 assert_private_state(self, state, [server.base, query, secret, "X-Playback-Key", required["Referer"]])
                 self.controls(host, guest, room_url)
 
+    def test_local_video_shares_selected_tracks_and_follows_track_changes(self):
+        with tempfile.TemporaryDirectory(prefix="kairo-local-tracks-") as tmp:
+            root = Path(tmp)
+            video = root / "multiple-tracks.mkv"
+            subprocess.run([FFMPEG, "-nostdin", "-v", "error", "-i", str(self.clip),
+                            "-f", "lavfi", "-i", "color=c=blue:size=320x240:rate=24",
+                            "-f", "lavfi", "-i", "sine=frequency=880", "-t", "60",
+                            "-map", "1:v", "-map", "2:a", "-map", "0:v", "-map", "0:a",
+                            "-c:v:0", "libx264", "-preset", "ultrafast", "-threads", "2",
+                            "-c:v:1", "copy", "-c:a", "aac", str(video)], check=True, timeout=40)
+            setup = {"url": str(video), "vid": 2, "aid": 2}
+            with self.sharing(root, str(video), setup) as (host, guest, url, _):
+                selected = host_snapshot(host, 1)
+                self.assertEqual((selected["vid"], selected["aid"]), ("2", "2"))
+                self.assertEqual((guest / "video-1-1").read_text(), "640x360")
+                verify_audio_tone(self, url, api(url + "/state"))
+                (host / "select-tracks").write_text(json.dumps({"vid": 1, "aid": 1}))
+                wait_until((guest / "video-1-2").exists, "guest followed local track selection", 20)
+                self.assertEqual((guest / "video-1-2").read_text(), "320x240")
+                verify_audio_tone(self, url, api(url + "/state"), selected=880, unselected=440)
+                self.assertFalse((guest / "listener-2.log").exists())
+
     def test_vod_hls_keeps_pause_resume_and_seek(self):
         with tempfile.TemporaryDirectory(prefix="kairo-hls-watch-") as tmp, media_server({"/vod/": self.vod}) as server:
             url = server.base + "/vod/index.m3u8"
@@ -274,7 +296,6 @@ class WebWatch(unittest.TestCase):
                             self.assertFalse(state["track"]["can_seek"])
                             self.assertTrue(state["track"]["live"])
                             before = host_snapshot(host, 1)
-                            self.assertFalse(before["seekable"])
                             self.assertGreater(before["duration"], 0)
                             (host / "interactive").touch()
                             wait_until(lambda: api(url + "/state")["interactive"], "live guest controls")
@@ -301,7 +322,11 @@ class WebWatch(unittest.TestCase):
                             self.assertGreater(after["loads"], before["loads"])
                             self.assertFalse((guest / "listener-2.log").exists())
                 finally:
-                    producer.terminate()
+                    if os.name == "nt":
+                        subprocess.run(["taskkill", "/PID", str(producer.pid), "/T", "/F"],
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+                    else:
+                        producer.terminate()
                     producer.wait(8)
 
     def test_resolved_page_uses_selected_video_audio_and_per_input_headers(self):

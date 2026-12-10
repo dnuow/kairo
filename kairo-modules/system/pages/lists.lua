@@ -191,6 +191,7 @@ function get_list()
     if mode=='jams' or mode=='watch-together' or mode=='jam-track' or mode=='jam-switch' then return X.jam_rows() end
     if mode:match('^soulseek') then return X.soulseek_rows() end
     if mode:match('^media%-server') then return X.media_server_rows() end
+    if mode=='watch-controls' or mode=='watch-speed' or mode=='watch-audio' or mode=='watch-subtitles' or mode=='watch-secondary' then return X.jam_watch_rows(mode) end
     if mode=='saved-playlists' or mode=='playlist-picker' or mode=='saved-tracks' or mode=='saved-delete' or mode=='saved-options' or mode=='saved-track-actions' then return X.saved_playlist_rows() end
     if mode=='music-visualizer' then return X.music_visualizer_rows() end
     if mode=='music-queue-clear' then return X.music_queue_clear_rows() end

@@ -60,6 +60,11 @@ local function fixture()
         self.jsons.reply=info
         self.jobs[id].callback(true,{status=0,stdout='reply'})
     end
+    function f:media_request(spec,callback)
+        return env.mp.command_native_async(spec,function(ok,result)
+            callback(ok and env.utils.parse_json(result.stdout) or nil)
+        end)
+    end
     return f
 end
 
@@ -141,22 +146,27 @@ do
 end
 
 for _,case in ipairs({
-    {url='https://private.example/audio.m4a',trusted=true},
-    {url='https://PRIVATE.example:443/audio.m4a',trusted=true},
-    {url='https://other.example/audio.m4a',trusted=false},
-    {url='https://private.example:8443/audio.m4a',trusted=false},
-    {url='http://private.example/audio.m4a',trusted=false},
-    {url='http://private.example:443/audio.m4a',trusted=false},
+    {url='https://private.example/audio.m4a'},
+    {url='https://PRIVATE.example:443/audio.m4a'},
+    {url='https://other.example/audio.m4a'},
+    {url='https://private.example:8443/audio.m4a'},
+    {url='http://private.example/audio.m4a'},
+    {url='http://private.example:443/audio.m4a'},
 }) do
     local f=fixture()
     local original='kairo-media://fixture/opaque'
-    local video='https://private.example/video.mp4'
-    local headers={Authorization='Bearer server-private',['X-Tunnel-Token']='tunnel-private',
-        ['CF-Access-Client-Secret']='access-private',Cookie='session=server-private'}
+    local video='http://127.0.0.1:49152/private-token/root'
+    local routed='http://127.0.0.1:49152/private-token/audio-route'
+    local resolved={url=video,title='Server video',headers={}}
     f.X.media_server_is_uri=function(value) return value==original end
     f.X.media_server_metadata=function(value) if value==original then return {title='Server video'} end end
     f.X.media_server_active=function(value)
-        if value==original then return {uri=original,source={title='Server video',headers=headers}} end
+        if value==original then return {uri=original,proxy_job=123,source=resolved} end
+    end
+    f.X.media_server_resolve=function(value,callback) check(value==original);callback(resolved) end
+    f.X.media_server_proxy_input=function(value,url,callback)
+        check(value==original,'External audio must register against the original saved-source identity')
+        return f:media_request({action='proxy-register',url=url},callback)
     end
     f:open(original,video,nil,{{type='video',id=1,selected=true,['ff-index']=0},
         {type='audio',id=2,selected=true,external=true,['external-filename']=case.url}})
@@ -167,14 +177,67 @@ for _,case in ipairs({
     f.props['option-info/http-header-fields/set-from-commandline']=false
     f.props.cookies=true
     f.props['cookies-file']='memory://other.example\tFALSE\t/\tFALSE\t0\tambient\tambient-private\n'
-    local source=assert(f.X.watch_source_get(original))
-    check(source.audio.url==case.url,'Server playback lost the selected external audio')
+    check(f.X.watch_source_get(original)==nil,'External server audio was exposed before proxy registration')
+    local source
+    f.X.watch_source_refresh(original,function(value) source=value end)
+    check(source==nil and f.jobs[1].spec.url==case.url,'The selected external audio URL was not registered asynchronously')
+    f:reply(1,{url=routed,headers={}})
+    check(source and source.audio.url==routed,'External server audio did not use its opaque proxy route')
     for _,value in ipairs({'Bearer server-private','tunnel-private','access-private','session=server-private'}) do
-        local included=source.audio.headers:find(value,1,true)~=nil
-        check(included==case.trusted,'Server credentials crossed an external-audio origin: '..case.url)
+        check(not source.audio.headers:find(value,1,true),'Saved credentials reached an encoder HTTP input: '..case.url)
     end
     check(not source.audio.headers:find('inherited-private',1,true),'External audio inherited unrelated file-local headers')
     check(source.audio.cookies=='','External server audio inherited an ambient cookie file')
+    check(f.X.watch_source_get(original)==source,'The registered source was not cached')
+    f.X.watch_source_refresh(original,function(value) source=value end)
+    check(source and source.audio.url==routed and f.serial==1,'Refreshing the same source repeated sidecar registration')
+end
+
+do
+    local f=fixture()
+    local original='kairo-media://fixture/opaque'
+    local video='http://127.0.0.1:49152/private-token/root'
+    f.X.media_server_is_uri=function(value) return value==original end
+    f.X.media_server_resolve=function(_,callback) callback({url=video,title='Video',headers={}}) end
+    f.X.media_server_proxy_input=function(_,url,callback) return f:media_request({url=url},callback) end
+    f:open(original,video,nil,{{type='video',id=1,selected=true},
+        {type='audio',id=2,selected=true,external=true,['external-filename']='https://private.example/first.m4a'}})
+    local callbacks=0
+    f.X.watch_source_refresh(original,function() callbacks=callbacks+1 end)
+    f.props['track-list'][2]['external-filename']='https://private.example/second.m4a'
+    check(f.X.watch_source_get(original)==nil and f.jobs[1].aborted,'Changing external audio did not cancel its registration')
+    f:reply(1,{url='http://127.0.0.1:49152/private-token/stale',headers={}})
+    check(callbacks==0,'A stale registration changed the selected source')
+    f.X.watch_source_refresh(original,function() callbacks=callbacks+1 end)
+    check(f.jobs[2].spec.url=='https://private.example/second.m4a','The replacement sidecar was not registered')
+    f.timers[#f.timers].callback()
+    check(callbacks==1 and f.jobs[2].aborted,'Sidecar registration timeout did not stop its helper')
+    f:reply(2,{url='http://127.0.0.1:49152/private-token/late',headers={}})
+    check(callbacks==1,'A timed-out registration invoked its callback twice')
+end
+
+for _,live in ipairs({true,false}) do
+    local f=fixture()
+    local url='https://media.example/index.m3u8'
+    f:open(url,url,nil,{{type='video',id=1,selected=true,['ff-index']=0},
+        {type='audio',id=1,selected=true,['ff-index']=1}})
+    f.props['file-format']='hls'
+    f.props.duration=5
+    f.props.seekable=true
+    f.props['partially-seekable']=false
+    f.props['file-local-options/http-header-fields']={'Authorization: Bearer manifest-private'}
+    f.X.media_server_request=function(data,callback) return f:media_request(data,callback) end
+    check(f.X.watch_source_get(url)==nil,'An ambiguous HLS window was advertised before inspection')
+    check(not f.X.watch_source_capabilities(),'A finite live window advertised seeking while inspection was pending')
+    local source
+    f.X.watch_source_refresh(url,function(value) source=value end)
+    check(f.jobs[1].spec.action=='inspect-media' and f.jobs[1].spec.url==url,'HLS classification did not inspect the selected input')
+    check(f.jobs[1].spec.headers.Authorization=='Bearer manifest-private','Manifest inspection lost its input authorization')
+    f:reply(1,{ok=true,is_hls=true,is_live=live})
+    check(source and source.live==live and source.can_seek==not live,'HLS classification ignored ENDLIST/VOD status')
+    local can_seek,is_live=f.X.watch_source_capabilities()
+    check(can_seek==not live and is_live==live,'Room capabilities disagree with the inspected HLS playlist')
+    check(f.X.watch_source_get(url)==source and f.serial==1,'Reading the same HLS source repeated its inspection')
 end
 
 do

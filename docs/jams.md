@@ -12,13 +12,19 @@ The room display shows how many guests are connected, including when audio is pa
 
 ## Watch Together
 
-Start playback of a local video or a supported web video in the host's player. Choose **Watch Together** in the top playback bar, then **Start watching** and **Copy invite**. Guests choose **Online media → Watch Together → Join room** and paste the invite. They watch in a separate KAIRO playback window. Video rooms have their own playback status, timeline, guest controls and room actions; the shared music queue and **Add a track** belong to Jams. Update both players to 0.6.14 for web-video rooms.
+Start playback of a local video or a supported web video in the host's player. Choose **Watch Together** in the top playback bar, then **Start watching** and **Copy invite**. Guests choose **Online media → Watch Together → Join room** and paste the invite. The video opens in a dedicated guest window, which stays open across pause, resume, seeks, and track changes. The room window provides playback status, a full source timeline, **Playback controls**, and room actions. Music Jams has its own shared queue and **Add a track**. Update both players to 0.6.14 for these controls.
 
 Web sources must already play in the host's mpv session. KAIRO uses the resolved media source, including separate video/audio inputs and request headers when needed, to create the room's stream. Source URLs and request headers stay on the host. Guests receive the shared video stream through the room. Website playback may require a working yt-dlp installation and access on the host; protected content and sites that mpv cannot play are not supported.
 
 The host shares up to 1080p with audio and preserves the source frame rate, including 60 fps and higher. Smaller sources are not upscaled, and frames are not duplicated to inflate the rate. H.264 quality encoding uses CRF 18 with a 48 Mbps video bitrate ceiling; audio uses AAC at 192 kbps. Real-time sharing depends on the host's encoding capacity and upload bandwidth, especially at high frame rates. Guests remain a few seconds behind the host while the stream buffers.
 
-With **Guest controls** on, guests can pause, resume, and seek seekable videos. Live rooms disable seeking. When a live room resumes, the host and guests return to the live edge. Separate subtitle tracks are not shared.
+The room follows the host's play/pause state, position, playback speed, selected audio track, and both subtitle selections. **Playback controls** exposes speeds from 0.25× to 4×, the host's available audio/subtitle tracks, and independent subtitle visibility, delay, and position. With **Guest controls** on, guest changes update the host and the other guests. With it off, playback remains under host control. Volume, mute, and fullscreen are local to each guest.
+
+Primary and secondary text subtitles can appear together, including embedded tracks and external text subtitles already loaded by the host. Each track has its own selection, timing, visibility, and position. Guests receive a small rolling text buffer through the room; the source subtitle file and server credentials stay on the host. Text from formats such as SRT, WebVTT, and ASS is shared as plain text. ASS styling, animation, positioning inside the subtitle document, and bitmap subtitles are not reproduced.
+
+The guest video window supports Space/P for play/pause, Left/Right for five-second seeks, Up/Down for minute seeks, `[`/`]` for playback speed, and Backspace for normal speed. `#` cycles audio; J cycles primary subtitles and Shift+J cycles secondary subtitles. V and Shift+V toggle primary and secondary visibility. Z/X adjust primary timing by 0.1 seconds; Ctrl+Z/Ctrl+X adjust secondary timing. The room's controls show the complete available track list. The video window's native subtitle selector can switch or disable the two currently shared text tracks.
+
+Live rooms disable seeking. When a live room resumes, the host and guests return to the live edge. A speed or audio-track change restarts the shared encoder at the host's current source position; the guest window stays open while the new stream buffers.
 
 ## Connections
 

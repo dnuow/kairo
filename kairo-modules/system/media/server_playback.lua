@@ -2,6 +2,7 @@
 local metadata, order = {}, {}
 local active, loading
 local MAX_METADATA = 256
+local proxy_serial=0
 
 local function encode(value)
     return (value:gsub('[^%w_.~-]',function(c) return string.format('%%%02X',c:byte()) end))
@@ -91,6 +92,9 @@ end
 function X.media_server_resolve(uri,callback)
     local source_id,item_id=X.media_server_parse(uri)
     if not source_id then callback(nil,'Invalid media server item.');return end
+    if active and active.uri==uri and active.proxy_job then
+        callback(active.source);return
+    end
     return X.media_server_request({action='resolve',source_id=source_id,item_id=item_id},function(result,err)
         if not result then callback(nil,err);return end
         local headers=validate_stream(result)
@@ -118,23 +122,118 @@ function X.media_server_active(uri)
     if active and active.uri==(uri or gp('path')) then return active end
 end
 
+function X.media_server_proxy_input(uri,url,callback)
+    if not validate_stream({url=url,headers={}}) then
+        callback(nil,'The server returned an unsupported media address.');return
+    end
+    local current=active
+    if not current or current.uri~=uri or not current.proxy_job then
+        callback({url=url,headers={}});return
+    end
+    return X.media_server_request({action='proxy-register',proxy_url=current.source.url,url=url},function(result,err)
+        if active~=current or not current.proxy_job then
+            callback(nil,'This media server item is no longer playing.');return
+        end
+        if not result then callback(nil,err);return end
+        local headers=validate_stream(result)
+        local prefix=current.source.url:match('^(http://127%.0%.0%.1:%d+/[%w_-]+/)root$')
+        if not headers or #headers~=0 or not prefix or result.url:sub(1,#prefix)~=prefix then
+            callback(nil,'The server returned an unsupported media address.');return
+        end
+        result.header_fields={}
+        callback(result)
+    end)
+end
+
+local function stop_proxy(record)
+    if record.proxy_watch then record.proxy_watch:kill();record.proxy_watch=nil end
+    local job=record.proxy_job
+    record.proxy_job=nil
+    if record.state_path then os.remove(record.state_path);os.remove(record.state_path..'.tmp') end
+    if job then mp.abort_async_command(job) end
+end
+
+local function stop_active()
+    local previous=active
+    active=nil
+    if previous then stop_proxy(previous) end
+end
+
 local function finish_load(attempt,result,err)
     if loading~=attempt then return end
     loading=nil
     if attempt.timer then attempt.timer:kill() end
     if attempt.cancel_timer then attempt.cancel_timer:kill() end
+    if attempt.proxy_watch then attempt.proxy_watch:kill();attempt.proxy_watch=nil end
     if result then
-        active={uri=attempt.uri,source=result}
+        attempt.source=result
+        active=attempt
         mp.set_property_native('file-local-options/http-header-fields',result.header_fields)
         mp.set_property('file-local-options/force-media-title',result.title)
         mp.set_property('file-local-options/tls-verify','yes')
         mp.set_property('stream-open-filename',result.url)
     else
+        stop_proxy(attempt)
         active=nil
         mp.set_property('stream-open-filename','memory://')
         if not X.quitting and not attempt.cancelled then toast(X.ui_text(err or 'Could not open media')) end
     end
     attempt.hook:cont()
+    attempt.hook=nil
+end
+
+local function proxy_ready(attempt)
+    local file=io.open(attempt.state_path,'rb')
+    if not file then return end
+    local raw=file:read(65537);file:close()
+    local result=raw and #raw<=65536 and utils.parse_json(raw)
+    local headers=type(result)=='table' and result.ok==true and validate_stream(result)
+    local port,token
+    if type(result)=='table' and type(result.url)=='string' then
+        port,token=result.url:match('^http://127%.0%.0%.1:(%d+)/([%w_-]+)/root$')
+    end
+    port=tonumber(port)
+    if not headers or #headers~=0 or not port or port<1024 or port>65535 or not token or #token<24 then
+        finish_load(attempt,nil,'Could not start authenticated media playback.');return
+    end
+    result.header_fields={}
+    result.title=remember_metadata(attempt.uri,result).title
+    finish_load(attempt,result)
+end
+
+local function start_proxy(attempt)
+    local source_id,item_id=X.media_server_parse(attempt.uri)
+    local owner=utils.getpid and tonumber(utils.getpid())
+    if not owner or owner<=0 then
+        finish_load(attempt,nil,'Could not start authenticated media playback.');return
+    end
+    proxy_serial=proxy_serial+1
+    attempt.state_path=path('~~/kairo-cache/media-proxy-'..owner..'-'..os.time()..'-'..proxy_serial..'.json')
+    os.remove(attempt.state_path)
+    os.remove(attempt.state_path..'.tmp')
+    local exited=false
+    local job=X.media_server_request({action='proxy',source_id=source_id,item_id=item_id,
+        state_path=attempt.state_path,owner=owner},function(_,err)
+        exited=true;attempt.proxy_job=nil
+        if attempt.proxy_watch then attempt.proxy_watch:kill();attempt.proxy_watch=nil end
+        os.remove(attempt.state_path)
+        os.remove(attempt.state_path..'.tmp')
+        if loading==attempt then
+            finish_load(attempt,nil,err or 'Could not start authenticated media playback.')
+        elseif active==attempt then
+            active=nil
+            if not X.quitting then
+                toast(X.ui_text('The media server connection ended.'))
+                mp.commandv('stop')
+            end
+        end
+    end)
+    if exited or loading~=attempt then return end
+    attempt.proxy_job=job
+    if not job then finish_load(attempt,nil,'Could not start authenticated media playback.');return end
+    attempt.proxy_watch=mp.add_periodic_timer(.05,function()
+        if loading==attempt then proxy_ready(attempt) end
+    end)
 end
 
 local function cancel_load()
@@ -146,12 +245,15 @@ local function cancel_load()
 end
 
 mp.add_hook('on_load',5,function(hook)
-    active=nil
+    stop_active()
     local uri=gp('path','')
     if not X.media_server_is_uri(uri) then return end
     mp.set_property('file-local-options/ytdl','no')
     hook:defer()
     local attempt={uri=uri,hook=hook}
+    for _,entry in ipairs(mp.get_property_native('playlist') or {}) do
+        if entry.current then attempt.playlist_entry_id=entry.id;break end
+    end
     loading=attempt
     -- Hook waits can delay property notifications while loadfile still changes the value.
     attempt.cancel_timer=mp.add_periodic_timer(0.1,function()
@@ -162,11 +264,23 @@ mp.add_hook('on_load',5,function(hook)
         if attempt.job then mp.abort_async_command(attempt.job) end
         finish_load(attempt,nil,'The media server did not respond in time.')
     end)
-    attempt.job=X.media_server_resolve(uri,function(result,err) finish_load(attempt,result,err) end)
+    local completed=false
+    local job=X.media_server_resolve(uri,function(result,err)
+        completed=true;attempt.job=nil
+        if loading~=attempt then return end
+        if result and #result.header_fields>0 then start_proxy(attempt)
+        else finish_load(attempt,result,err) end
+    end)
+    if not completed then attempt.job=job end
 end)
 
 mp.observe_property('playback-abort','bool',function(_,aborting)
     if aborting then cancel_load() end
+end)
+
+mp.register_event('end-file',function(event)
+    if active and (not event.playlist_entry_id or not active.playlist_entry_id
+        or event.playlist_entry_id==active.playlist_entry_id) then stop_active() end
 end)
 
 mp.register_event('shutdown',function()
@@ -175,5 +289,5 @@ mp.register_event('shutdown',function()
         if attempt.job then mp.abort_async_command(attempt.job) end
         finish_load(attempt,nil)
     end
-    active=nil
+    stop_active()
 end)

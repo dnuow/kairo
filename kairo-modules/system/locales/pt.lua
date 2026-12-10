@@ -1,4 +1,12 @@
 X.translations_pt={
+    ["Playback speed"]="Velocidade de reprodução",
+    ["Primary subtitles"]="Legenda principal",
+    ["Host controls playback"]="O anfitrião controla a reprodução",
+    ["The host can enable Guest controls"]="O anfitrião pode ativar os controles dos convidados",
+    ["Subtitle visibility"]="Visibilidade da legenda",
+    ["Reset delay"]="Redefinir atraso",
+    ["Subtitles at top"]="Legendas no topo",
+    ["Subtitles at bottom"]="Legendas na parte inferior",
     ["Could not connect to the room"]="Não foi possível conectar à sala",
     ["Room connection ended"]="A conexão da sala foi encerrada",
     ["Room connection timed out"]="A conexão da sala expirou",

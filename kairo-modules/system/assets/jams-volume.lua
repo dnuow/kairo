@@ -18,30 +18,117 @@ end)
 
 if options.stream=='' then return end
 
-local active,desired,retry_at
+local utils=require 'mp.utils'
+local active,desired,retry_at,state,loaded_at
+local expected,commands,wanted={},{},{}
+local sequence,ignore_seek,last_position=0,0,0
+local subtitle_properties={sub_visibility='sub-visibility',secondary_sub_visibility='secondary-sub-visibility',
+    sub_delay='sub-delay',secondary_sub_delay='secondary-sub-delay',sub_pos='sub-pos',secondary_sub_pos='secondary-sub-pos'}
+
+local function set_value(property,value)
+    expected[property]=value
+    if mp.get_property_native(property)~=value then mp.set_property_native(property,value) end
+end
+
+local function send(action,values)
+    if not state or not state.interactive then
+        mp.osd_message('Host controls playback',1.5)
+        return false
+    end
+    sequence=sequence+1
+    local command={sequence=sequence,epoch=state.epoch,track_id=state.track_id,action=action}
+    for key,value in pairs(values or {}) do command[key]=value end
+    commands[#commands+1]=command
+    while #commands>16 do table.remove(commands,1) end
+    local text=utils.format_json({commands=commands})
+    local file=text and io.open(options.path..'.control','wb')
+    if not file then return false end
+    local ok=file:write(text)
+    ok=file:close() and ok~=nil
+    if ok and action=='settings' then
+        for key,value in pairs(values.settings) do
+            wanted[key]={value=value,track=state.track_id,until_at=mp.get_time()+5}
+        end
+    end
+    return ok
+end
+
+local function settings(patch) return send('settings',{settings=patch}) end
+
+local function setting_value(key)
+    local pending=wanted[key]
+    if pending and state and pending.track==state.track_id and pending.until_at>mp.get_time() then return pending.value end
+    return state and state.watch and state.watch[key]
+end
+
+local function apply_state()
+    if not state then return end
+    local watch=state.watch or {}
+    for key,pending in pairs(wanted) do
+        if pending.track~=state.track_id or pending.until_at<=mp.get_time() or watch[key]==pending.value then wanted[key]=nil end
+    end
+    set_value('pause',state.paused==true)
+    set_value('speed',state.speed or 1)
+    if loaded_at and watch.aid~=nil then
+        local selection=watch.aid==0 and 'no' or nil
+        for _,track in ipairs(mp.get_property_native('track-list') or {}) do
+            if watch.aid~=0 and track.type=='audio' then selection=track.id;break end
+        end
+        if selection~=nil then set_value('aid',selection) end
+    end
+    for key,property in pairs(subtitle_properties) do
+        local value=watch[key]
+        if value~=nil then
+            -- Timing is baked into each role's cues before clamping WebVTT's
+            -- nonnegative timestamps. Native adjustments are sent as deltas.
+            if key:match('_delay$') then value=0 end
+            set_value(property,value)
+        end
+    end
+    mp.commandv('script-message','kairo-watch-subtitles',utils.format_json(state))
+end
+
 local function update_watch()
     local file=io.open(options.path..'.watch','rb')
-    local value=file and file:read(32)
+    local value=file and file:read(98305)
     if file then file:close() end
-    if value=='paused\n' then
+    local parsed=value and #value<=98304 and utils.parse_json(value)
+    if type(parsed)~='table' then return end
+    if type(parsed.epoch)~='string' or type(parsed.paused)~='boolean' then return end
+    state=parsed
+    if state.paused then
         desired=nil
-        mp.set_property_bool('pause',true)
+        apply_state()
         return
     end
-    local epoch=value and value:match('^([1-9]%d*)\n$')
+    local epoch=state.epoch:match('^([1-9]%d*)$')
     if not epoch or #epoch>9 then return end
     local resumed=desired~=epoch
     desired=epoch
     if active~=epoch or retry_at and mp.get_time()>=retry_at then
         active=epoch
         retry_at=nil
+        loaded_at=nil
+        expected.aid=nil
+        ignore_seek=mp.get_time()+.6
         mp.commandv('loadfile',options.stream..epoch..'/live.m3u8','replace')
-        mp.set_property_bool('pause',false)
+        apply_state()
     elseif resumed then
-        mp.set_property_bool('pause',false)
+        apply_state()
+    else
+        apply_state()
     end
+    last_position=mp.get_property_number('time-pos',last_position)
 end
+
+mp.register_event('file-loaded',function()
+    loaded_at=mp.get_time()
+    ignore_seek=loaded_at+.6
+    apply_state()
+end)
 mp.register_event('end-file',function(event)
+    loaded_at=nil
+    expected.aid=nil
     if event.reason=='error' or event.reason=='eof' then retry_at=mp.get_time()+1 end
 end)
 -- keep-open retains an ended stream without emitting end-file. Remember the
@@ -49,7 +136,102 @@ end)
 mp.observe_property('eof-reached','bool',function(_,ended)
     if ended then retry_at=mp.get_time()+1 end
 end)
+
+mp.observe_property('pause','bool',function(_,value)
+    if not state or not loaded_at or value and mp.get_property_bool('eof-reached',false)
+        or expected.pause==nil or value==expected.pause then return end
+    send(value and 'pause' or 'play')
+    set_value('pause',expected.pause)
+end)
+mp.observe_property('speed','number',function(_,value)
+    if not state or not value or expected.speed==nil or math.abs(value-expected.speed)<.0001 then return end
+    settings({speed=math.floor(math.max(.25,math.min(4,value))*1000+.5)})
+    set_value('speed',expected.speed)
+end)
+mp.observe_property('aid','native',function()
+    if not state or not loaded_at or expected.aid==nil then return end
+    local value=mp.get_property('aid','no')
+    if value==tostring(expected.aid) then return end
+    local id=value=='no' and 0 or state.watch and state.watch.aid
+    if id and id~=0 or value=='no' then settings({aid=id}) end
+    mp.set_property_native('aid',expected.aid)
+end)
+for key,property in pairs(subtitle_properties) do
+    local setting,property_name=key,property
+    mp.observe_property(property_name,'native',function(_,value)
+        if not state or value==nil or expected[property_name]==nil or value==expected[property_name] then return end
+        local wire=value
+        if type(wire)=='number' then
+            if setting:match('_delay$') then wire=wire*1000+(setting_value(setting) or 0) end
+            wire=math.floor(wire+.5)
+        end
+        settings({[setting]=wire})
+        set_value(property_name,expected[property_name])
+    end)
+end
+mp.register_script_message('kairo-watch-subtitle-control',function(key,id)
+    if key~='sid' and key~='secondary_sid' then return end
+    local value=tonumber(id)
+    if value and value>=0 and value<=1000000 and value%1==0 then settings({[key]=value}) end
+end)
+mp.register_event('seek',function()
+    if not state or not loaded_at or mp.get_time()<ignore_seek then return end
+    local position=mp.get_property_number('time-pos')
+    local start=mp.get_property_number('demuxer-start-time')
+    if not position or not start then return end
+    if state.interactive and state.can_seek then
+        local source=(state.source_start or 0)+position+start-(state.clock_offset or 10)
+        send('seek',{position=math.max(0,math.floor(source*1000+.5))})
+    else
+        ignore_seek=mp.get_time()+.3
+        mp.commandv('seek',tostring(last_position),'absolute+exact')
+    end
+end)
+
+local function relative(seconds)
+    if state and state.can_seek then send('seek-relative',{seconds=seconds})
+    else mp.osd_message('This stream follows the live edge',1.5) end
+end
+local function cycle_track(key,list)
+    local watch=state and state.watch
+    if not watch then return end
+    local ids={0}
+    for _,track in ipairs(watch[list] or {}) do
+        if key~='secondary_sid' or track.id~=setting_value('sid') then ids[#ids+1]=track.id end
+    end
+    local selected=1
+    for index,id in ipairs(ids) do if id==setting_value(key) then selected=index end end
+    settings({[key]=ids[selected%#ids+1]})
+end
+local function adjust(key,delta,minimum,maximum)
+    local watch=state and state.watch
+    local current=setting_value(key)
+    if watch and type(current)=='number' then
+        settings({[key]=math.max(minimum,math.min(maximum,current+delta))})
+    end
+end
+local bindings={
+    {'SPACE','pause',function() send('toggle') end}, {'p','pause-letter',function() send('toggle') end},
+    {'LEFT','seek-back',function() relative(-5) end}, {'RIGHT','seek-forward',function() relative(5) end},
+    {'DOWN','seek-back-minute',function() relative(-60) end}, {'UP','seek-forward-minute',function() relative(60) end},
+    {'j','primary-track',function() cycle_track('sid','subtitle_tracks') end},
+    {'J','secondary-track',function() cycle_track('secondary_sid','subtitle_tracks') end},
+    {'SHARP','audio-track',function() cycle_track('aid','audio_tracks') end},
+    {'v','primary-visible',function() if state and state.watch then settings({sub_visibility=not setting_value('sub_visibility')}) end end},
+    {'V','secondary-visible',function() if state and state.watch then settings({secondary_sub_visibility=not setting_value('secondary_sub_visibility')}) end end},
+    {'z','primary-earlier',function() adjust('sub_delay',-100,-300000,300000) end},
+    {'x','primary-later',function() adjust('sub_delay',100,-300000,300000) end},
+    {'Ctrl+z','secondary-earlier',function() adjust('secondary_sub_delay',-100,-300000,300000) end},
+    {'Ctrl+x','secondary-later',function() adjust('secondary_sub_delay',100,-300000,300000) end},
+    {'[','slower',function() adjust('speed',-250,250,4000) end},
+    {']','faster',function() adjust('speed',250,250,4000) end},
+    {'BS','normal-speed',function() settings({speed=1000}) end},
+    {'m','mute',function() mp.commandv('cycle','mute') end},
+    {'9','quieter',function() mp.commandv('add','volume','-5') end},
+    {'0','louder',function() mp.commandv('add','volume','5') end},
+}
+for _,binding in ipairs(bindings) do mp.add_forced_key_binding(binding[1],'watch-'..binding[2],binding[3]) end
 mp.add_periodic_timer(.12,update_watch)
-mp.add_key_binding('ESC','close-watch',function() mp.commandv('quit','0') end)
-mp.add_key_binding('q','quit-watch',function() mp.commandv('quit','0') end)
-mp.add_key_binding('f','fullscreen-watch',function() mp.commandv('cycle','fullscreen') end)
+mp.add_forced_key_binding('ESC','close-watch',function() mp.commandv('quit','0') end)
+mp.add_forced_key_binding('q','quit-watch',function() mp.commandv('quit','0') end)
+mp.add_forced_key_binding('f','fullscreen-watch',function() mp.commandv('cycle','fullscreen') end)

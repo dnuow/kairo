@@ -2,16 +2,21 @@
 """Bundle the Jam peer and pinned Iroh transport for the current platform."""
 import argparse
 import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
 import platform
 import shutil
+import socket
 import subprocess
 import sys
 import tarfile
 import tempfile
-from urllib.request import urlopen
+import threading
+import time
+from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
@@ -40,6 +45,109 @@ def extract_binary(archive, path):
             with bundle.extractfile(member) as stream:
                 path.write_bytes(stream.read())
     path.chmod(0o755)
+
+
+def check_media_proxy(exe):
+    media = b"packaged-media-proxy-fixture" * 64
+    header = {"X-Media-Fixture": "private-build-fixture"}
+
+    class Fixture(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            if self.headers.get("X-Media-Fixture") != header["X-Media-Fixture"]:
+                self.send_error(401)
+                return
+            if self.path == "/live.m3u8":
+                body = b"#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\nclip.mp3\n"
+                self.send_response(200)
+                self.send_header("Content-Type", "application/vnd.apple.mpegurl")
+            elif self.path == "/clip.mp3" and self.headers.get("Range") == "bytes=4-15":
+                body = media[4:16]
+                self.send_response(206)
+                self.send_header("Content-Range", "bytes 4-15/" + str(len(media)))
+                self.send_header("Content-Type", "audio/mpeg")
+            else:
+                self.send_error(404)
+                return
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    def request(payload):
+        env = os.environ.copy()
+        env.pop("KAIRO_MEDIA_REQUEST", None)
+        result = subprocess.run([str(exe), "--media-request"], input=json.dumps(payload).encode(),
+                                env=env, capture_output=True, check=True, timeout=15)
+        response = json.loads(result.stdout)
+        if response.get("ok") is not True:
+            raise RuntimeError("The bundled media proxy startup check failed")
+        return response
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as fixture, tempfile.TemporaryDirectory(prefix="kairo-proxy-check-") as config:
+        fixture.daemon_threads = True
+        thread = threading.Thread(target=fixture.serve_forever, kwargs={"poll_interval": .05}, daemon=True)
+        thread.start()
+        try:
+            base = "http://127.0.0.1:" + str(fixture.server_port)
+            source = request({"action": "save", "config_dir": config,
+                              "source": {"name": "Build fixture", "type": "http", "url": base + "/clip.mp3", "headers": header}})["source"]
+            item = request({"action": "browse", "config_dir": config, "source_id": source["id"]})["items"][0]
+            inspected = request({"action": "inspect-media", "url": base + "/live.m3u8", "headers": header})
+            if inspected != {"ok": True, "is_hls": True, "is_live": True}:
+                raise RuntimeError("The bundled media inspector misclassified live HLS")
+            for cancel_launcher in (False, True):
+                state = Path(config) / "cache" / "media-proxy-check.json"
+                payload = {"action": "proxy", "config_dir": config, "source_id": source["id"],
+                           "item_id": item["id"], "state_path": str(state), "owner": os.getpid()}
+                env = dict(os.environ, KAIRO_MEDIA_REQUEST=json.dumps(payload))
+                process = subprocess.Popen([str(exe), "--media-request"], env=env, stdin=subprocess.DEVNULL,
+                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                try:
+                    deadline = time.monotonic() + 15
+                    while not state.exists() and process.poll() is None and time.monotonic() < deadline:
+                        time.sleep(.02)
+                    if not state.exists():
+                        raise RuntimeError("The bundled media proxy did not publish readiness")
+                    ready = json.loads(state.read_text(encoding="utf-8"))
+                    address = urlsplit(ready.get("url", ""))
+                    if ready.get("ok") is not True or ready.get("headers") != {} or address.hostname != "127.0.0.1":
+                        raise RuntimeError("The bundled media proxy returned invalid readiness")
+                    with urlopen(Request(ready["url"], headers={"Range": "bytes=4-15"}), timeout=5) as response:
+                        if response.status != 206 or response.read(1024) != media[4:16]:
+                            raise RuntimeError("The bundled media proxy did not preserve authenticated seeking")
+                    state.unlink()
+                    if cancel_launcher:
+                        process.kill()
+                    deadline = time.monotonic() + 1
+                    while True:
+                        try:
+                            with socket.create_connection((address.hostname, address.port), timeout=.1):
+                                pass
+                        except OSError:
+                            break
+                        if time.monotonic() >= deadline:
+                            raise RuntimeError("The bundled media proxy remained active after playback ended")
+                        time.sleep(.01)
+                    stdout, stderr = process.communicate(timeout=5)
+                    if not cancel_launcher and (process.returncode or stderr or json.loads(stdout) != {"ok": True, "stopped": True}):
+                        raise RuntimeError("The bundled media proxy did not shut down cleanly")
+                    if state.exists() or Path(str(state) + ".tmp").exists():
+                        raise RuntimeError("The bundled media proxy left temporary playback state")
+                finally:
+                    state.unlink(missing_ok=True)
+                    if process.poll() is None:
+                        process.kill()
+                    try:
+                        process.communicate(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        process.wait(timeout=5)
+                        process.stdout.close()
+                        process.stderr.close()
+        finally:
+            fixture.shutdown()
+            thread.join(timeout=2)
 
 
 def main():
@@ -87,6 +195,7 @@ def main():
             data = json.loads(result.stdout)
             if data.get("ok") is not True or data.get("sources") != []:
                 raise RuntimeError("The bundled media server client did not pass its startup check")
+    check_media_proxy(exe)
 
 
 if __name__ == "__main__":

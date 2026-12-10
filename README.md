@@ -107,7 +107,7 @@ Open **Music player → Jams → Start Jam**, then share the invite privately. F
 
 For video, choose **Watch Together** in the top playback bar, then **Start watching** in its own lobby. A local video or supported web video must already be playing on the host. Friends choose **Online media → Watch Together → Join room** and watch in a separate window. The host handles source URLs and request headers; guests receive the shared stream.
 
-Watch Together shares up to 1080p with the source frame rate preserved, including 60 fps and higher, without upscaling or frame duplication. Real-time sharing depends on the host's encoding capacity and upload bandwidth. **Guest controls** enables shared playback controls. Live rooms resume at the live edge and do not offer seeking. Separate subtitle tracks are not shared.
+Watch Together shares up to 1080p with the source frame rate preserved, including 60 fps and higher, without upscaling or frame duplication. Real-time sharing depends on the host's encoding capacity and upload bandwidth. Play/pause, position, speed, audio selection, and both text-subtitle tracks follow the host. **Guest controls** lets guests change those settings for the room from the room controls or their video window. Primary and secondary subtitles have independent visibility, delay, and position; ASS text is shared without its styling, and bitmap subtitles are not shared. Volume and fullscreen stay local. Live rooms resume at the live edge and do not offer seeking.
 
 ![KAIRO Jams with a connected guest and shared queue](docs/screenshots/jams.png)
 

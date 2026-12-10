@@ -88,6 +88,7 @@ jobs:
               'tools/kairo_jams_peer.py',
               'tools/kairo_jam_relay.py',
               'tools/kairo_media_servers.py',
+              'tools/kairo_media_proxy.py',
               'tools/jams-worker/relay.mjs',
           ]
           notice = output / 'jams-licenses/SOURCE.txt'
@@ -191,8 +192,10 @@ jobs:
           shutil.rmtree(root / 'helper-artifacts')
           branch = 'build/media-helpers-' + os.environ['GITHUB_SHA'][:12]
           subprocess.run(['git', 'switch', '-c', branch], check=True)
-          subprocess.run(['git', 'config', 'user.name', 'Kairo builds'], check=True)
-          subprocess.run(['git', 'config', 'user.email', 'builds@users.noreply.github.com'], check=True)
+          author = subprocess.check_output(['git', 'show', '-s', '--format=%an%n%ae',
+                                            os.environ['GITHUB_SHA']], text=True).splitlines()
+          subprocess.run(['git', 'config', 'user.name', author[0]], check=True)
+          subprocess.run(['git', 'config', 'user.email', author[1]], check=True)
           subprocess.run(['git', 'add', 'kairo-modules/system/assets/kairo-jams-peer',
                           'kairo-modules/system/assets/kairo-jams-peer.exe'], check=True)
           subprocess.run(['git', 'commit', '-m', 'Build native media-server and sharing helpers'], check=True)

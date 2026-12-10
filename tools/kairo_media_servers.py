@@ -523,7 +523,7 @@ class Client:
                 return self.slice_items([self.sub_item(x, k) for x, k in rows], offset, limit)
             else:
                 raise MediaError("This is not a browsable Subsonic folder.")
-        items = [self.sub_item(x, kind) for x, kind in rows]
+        items = [self.sub_item(x, kind) for x, kind in rows[:limit]]
         items = [x for x in items if x]
         return {"items": items, "offset": offset, "next_offset": offset + limit if len(rows) >= limit else None}
 
@@ -632,11 +632,12 @@ class Client:
             data = self.jelly(endpoint, params)
         if not isinstance(data, dict) or not isinstance(data.get("Items"), list):
             raise MediaError("The server did not return a media library.")
-        rows = data["Items"]
+        returned = data["Items"]
+        rows = returned[:limit]
         items = [self.jelly_item(x) for x in rows]
-        total = int(number(data.get("TotalRecordCount"), offset + len(rows)))
+        total = int(number(data.get("TotalRecordCount"), offset + len(returned)))
         return {"items": [x for x in items if x], "offset": offset, "total": total,
-                "next_offset": offset + len(rows) if rows and offset + len(rows) < total else None}
+                "next_offset": offset + len(rows) if rows and (len(returned) > len(rows) or offset + len(rows) < total) else None}
 
     def dav_url(self, path=None):
         base = urlsplit(self.base)
@@ -710,11 +711,11 @@ class Client:
     def rewrite_upnp(self, url):
         url = http_url(url)
         override = self.source.get("media_base_url")
-        if not override:
-            return url
-        p, base = urlsplit(url), urlsplit(override)
-        path = base.path.rstrip("/") + "/" + p.path.lstrip("/")
-        return with_base_query(http_url(urlunsplit((base.scheme, base.netloc, path, p.query, ""))), override)
+        if override:
+            p, base = urlsplit(url), urlsplit(override)
+            path = base.path.rstrip("/") + "/" + p.path.lstrip("/")
+            url = with_base_query(http_url(urlunsplit((base.scheme, base.netloc, path, p.query, ""))), override)
+        return with_base_query(url, self.base) if origin(url) == origin(self.base) else url
 
     def upnp_service(self):
         raw, _, final = request_url(self.base, headers=self.basic_headers())
@@ -753,7 +754,7 @@ class Client:
             return [], 0, 0
         didl = parse_xml(result.encode("utf-8"))
         entries = []
-        for entry in didl:
+        for entry in didl[:limit]:
             raw_id = entry.get("id")
             if raw_id is None:
                 continue
@@ -787,7 +788,7 @@ class Client:
                                           "duration": duration(resource.get("duration")), "size": number(resource.get("size"))}))
             if resources:
                 entries.append(max(resources, key=lambda value: value[0])[1])
-        count = int(number(descendant_text(document, "NumberReturned"), len(didl)))
+        count = min(int(number(descendant_text(document, "NumberReturned"), len(didl))), limit)
         total = int(number(descendant_text(document, "TotalMatches"), 0))
         return entries, count, total
 

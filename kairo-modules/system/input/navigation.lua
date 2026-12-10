@@ -10,7 +10,7 @@ function X.clear_images()
     X.icons={};X.thumbs={}
 end
 local function playback_mode(m)
-    return m=='clean' or m=='panel' or m=='music' or m=='watch-together'
+    return m=='clean' or m=='panel' or m=='music' or m:match('^watch%-')~=nil
 end
 
 local function menu_pause_observed()
@@ -24,7 +24,7 @@ function X.transport_command(command)
     if command~='cycle pause' and command~='set pause yes' and command~='set pause no'
         and command~='frame-step' and command~='frame-back-step' then return false end
     local guest=X.jam_guest_media and X.jam_guest_media()
-    if guest and (not guest.watch or mode=='watch-together') then
+    if guest and (not guest.watch or mode:match('^watch%-')) then
         local action=({['cycle pause']='toggle',['set pause yes']='pause',['set pause no']='play'})[command]
         if action then X.jam_control(action) end
         return true
@@ -124,7 +124,7 @@ set_mode=function(m,restoring,forward)
     mp.set_property('cursor-autohide',(m=='clean') and '1500' or 'no')
     if X.exit_scene and X.wake then X.wake() end
 end
-local collection_modes={playlist=true,['saved-playlists']=true,bookmarks=true,['online-media']=true,jams=true,['watch-together']=true,['jam-track']=true,['jam-switch']=true,['activity-log']=true,
+local collection_modes={playlist=true,['saved-playlists']=true,bookmarks=true,['online-media']=true,jams=true,['watch-together']=true,['watch-controls']=true,['watch-speed']=true,['watch-audio']=true,['watch-subtitles']=true,['watch-secondary']=true,['jam-track']=true,['jam-switch']=true,['activity-log']=true,
     soulseek=true,['soulseek-folder']=true,['soulseek-downloads']=true,['soulseek-transfer']=true,
     ['soulseek-cancel-download']=true,['soulseek-share']=true,['soulseek-connection']=true,['soulseek-sign-out']=true}
 function X.collection_tab(step)

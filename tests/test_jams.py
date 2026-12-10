@@ -46,6 +46,13 @@ local host_loads=0
 local watch_menu_pause
 local encoder_starts=0
 local fixture_setup
+local subtitle_properties={'speed','sid','secondary-sid','sub-visibility','secondary-sub-visibility',
+    'sub-delay','secondary-sub-delay','sub-pos','secondary-sub-pos'}
+local function apply_subtitle_properties(values)
+    for _,name in ipairs(subtitle_properties) do
+        if values[name]~=nil then mp.set_property_native(name,values[name]) end
+    end
+end
 local setup_path=os.getenv('JAM_SOURCE_SETUP')
 if setup_path then
     local file=assert(io.open(setup_path,'rb'))
@@ -187,6 +194,19 @@ local function serve()
         c.prefs.pause_video_in_menus=watch_menu_pause;watch_menu_pause=nil
     end
     inspect_room_modes(room)
+    local selected_tracks=read_marker('select-tracks')
+    if selected_tracks then
+        os.remove(root..'/select-tracks')
+        local tracks=assert(util.parse_json(selected_tracks))
+        if tracks.vid then mp.set_property('vid',tostring(tracks.vid)) end
+        if tracks.aid then mp.set_property('aid',tostring(tracks.aid)) end
+        apply_subtitle_properties(tracks)
+    end
+    local seek_to=read_marker('seek-to')
+    if seek_to then
+        os.remove(root..'/seek-to')
+        mp.commandv('seek',assert(tonumber(seek_to)),'absolute','exact')
+    end
     for index=1,4 do
         local marker='capture-state-'..index
         if read_marker(marker) and not passed[marker] then
@@ -194,7 +214,9 @@ local function serve()
             mark('host-state-'..index,util.format_json({path=mp.get_property('path'),
                 playlist=mp.get_property_native('playlist'),position=mp.get_property_number('time-pos'),
                 duration=mp.get_property_number('duration'),seekable=mp.get_property_bool('seekable'),
-                mode=c.mode,loads=host_loads,room=room.id,pause=mp.get_property_bool('pause')}))
+                mode=c.mode,loads=host_loads,room=room.id,pause=mp.get_property_bool('pause'),
+                vid=mp.get_property('vid'),aid=mp.get_property('aid'),speed=mp.get_property_number('speed'),
+                watch=room.watch and X.jam_watch_state and X.jam_watch_state() or nil}))
         end
     end
     if room.encoder and room.encoder.sent_list then
@@ -232,6 +254,11 @@ local function consume()
         mp.add_timeout(2,function() os.remove(root..'/offline') end)
     end
     local state=room.state
+    local settings=read_marker('control-settings')
+    if settings and not room.editing then
+        os.remove(root..'/control-settings')
+        X.jam_watch_change(assert(util.parse_json(settings)))
+    end
     for _,action in ipairs({'pause','play','seek','next','previous'}) do
         local marker='control-'..action
         if read_marker(marker) and not passed[marker] and X.jam_can_control(room) and not room.editing then
@@ -355,6 +382,12 @@ if role=='host' then
     mp.register_event('file-loaded',function()
         host_loads=host_loads+1
         mark('host-loaded-'..host_loads)
+        if host_loads==1 and fixture_setup then
+            for _,subtitle in ipairs(fixture_setup.subtitles or {}) do
+                mp.commandv('sub-add',subtitle.path,'auto',subtitle.title or '',subtitle.lang or '')
+            end
+            apply_subtitle_properties(fixture_setup.properties or {})
+        end
         if not passed.started then
             once('started')
             if watch then open_watch_from_playback()
@@ -377,6 +410,14 @@ mp.add_periodic_timer(.15,function()
         return
     end
     if role=='host' then serve() else consume() end
+    if os.getenv('JAM_WATCH_PROBE')=='1' then
+        local room=X.jam_room()
+        mark('watch-state',util.format_json({speed=mp.get_property_number('speed'),
+            pause=mp.get_property_bool('pause'),position=mp.get_property_number('time-pos'),
+            interactive=room and room.state and room.state.interactive or false,
+            can_control=room and X.jam_can_control(room) or false,
+            watch=room and (role=='host' and X.jam_watch_state() or room.state.watch) or nil}))
+    end
 end)
 """
 DECODED = """
@@ -385,6 +426,26 @@ local index=assert((mp.get_property_native('script-opts') or {}).jam_probe_index
 local count=0
 local video_loads=0
 local video_pauses=0
+if os.getenv('JAM_SUBTITLE_PROBE')=='1' or os.getenv('JAM_WATCH_PROBE')=='1' then
+    mp.add_periodic_timer(.1,function()
+        local command=io.open(root..'/child-command','rb')
+        if command then
+            local value=assert(require('mp.utils').parse_json(command:read('*a')));command:close()
+            os.remove(root..'/child-command')
+            mp.commandv(unpack(value))
+        end
+        local names={'path','time-pos','demuxer-start-time','sid','secondary-sid','sub-text',
+            'secondary-sub-text','sub-start','sub-end','secondary-sub-start','secondary-sub-end',
+            'sub-visibility','secondary-sub-visibility','sub-delay','secondary-sub-delay',
+            'sub-pos','secondary-sub-pos','pause','speed'}
+        local snapshot={}
+        for _,name in ipairs(names) do snapshot[name]=mp.get_property_native(name) end
+        local file=assert(io.open(root..'/subtitle-state-'..index..'.tmp','wb'))
+        file:write(require('mp.utils').format_json(snapshot));file:close()
+        os.remove(root..'/subtitle-state-'..index)
+        assert(os.rename(root..'/subtitle-state-'..index..'.tmp',root..'/subtitle-state-'..index))
+    end)
+end
 mp.register_event('file-loaded',function()
     local width=mp.get_property_number('video-params/w')
     if not width then return end
@@ -470,7 +531,10 @@ def player(root, role, **params):
     if params.get("JAM_NATIVE") == "1":
         asset = "kairo-jams-peer.exe" if os.name == "nt" else "kairo-jams-peer"
         shutil.copy2(os.environ["KAIRO_JAMS_TEST_PEER"], cfg / "kairo-modules" / "system" / "assets" / asset)
-    (cfg / "kairo-runtime.json").write_text(json.dumps({"mpv": MPV, "ffmpeg": shutil.which("ffmpeg")}))
+    helper = os.getenv("KAIRO_MEDIA_TEST_HELPER")
+    media_helper = [helper] if helper else [sys.executable, str(ROOT / "tools" / "kairo_jams_peer.py")]
+    (cfg / "kairo-runtime.json").write_text(json.dumps({"mpv": MPV, "ffmpeg": shutil.which("ffmpeg"),
+                                                       "media_helper": media_helper}))
     (cfg / "kairo-preferences.json").write_text(json.dumps({"ui": {
         "auto_update_check": "no", "discord_enabled": "no", "lastfm_enabled": "no",
         "music_mode": "no", "sounds": "no", "restore_playback": "no"
@@ -512,7 +576,7 @@ def player(root, role, **params):
             artifact.mkdir(parents=True, exist_ok=True)
             for item in root.iterdir():
                 if item.is_file() and (item.suffix in (".log", ".lua")
-                                       or item.name.startswith(("encoder-", "host-state-"))):
+                                       or item.name.startswith(("encoder-", "host-state-", "subtitle-state-", "watch-state", "child-command"))):
                     shutil.copy2(item, artifact / item.name)
         for result in sorted(root.glob("encoder-result-*")):
             print(f"\n{role} encoder result:\n" + result.read_text(encoding="utf-8", errors="replace"), file=sys.stderr)
@@ -575,6 +639,38 @@ class CompactInvite(unittest.TestCase):
 
 @unittest.skipUnless(MPV and shutil.which("curl") and shutil.which("ffmpeg"),"mpv, curl and FFmpeg required")
 class Jams(unittest.TestCase):
+    def test_cover_upload_recovers_after_a_transient_failure(self):
+        attempts = []
+
+        class InterruptedCover(Handler):
+            def dispatch_request(self):
+                if self.command == "PUT" and "/cover/" in self.path:
+                    attempts.append(self.path.rsplit("/", 1)[-1])
+                    if len(attempts) == 1:
+                        raise RequestError(503)
+                return super().dispatch_request()
+
+        with Relay(("127.0.0.1", 0)) as relay, tempfile.TemporaryDirectory(prefix="kairo-cover-retry-") as tmp:
+            relay.RequestHandlerClass = InterruptedCover
+            server = threading.Thread(target=relay.serve_forever, daemon=True)
+            server.start()
+            host, guest = Path(tmp)/"host", Path(tmp)/"guest"
+            try:
+                with player(host, "host", JAM_RELAY=f"http://127.0.0.1:{relay.server_port}"):
+                    wait_until((host/"invite").exists, "host delivering audio", 30)
+                    with player(guest, "guest", JAM_INVITE=(host/"invite").read_text()):
+                        wait_until((guest/"decoded-1").exists, "guest decoding audio", 30)
+                        wait_until((guest/"guest-cover").exists, "guest artwork after a failed upload", 10)
+                        url = (guest/"guest-url").read_text()
+                        state = api(url+"/state")
+                        self.assertTrue(state["has_cover"])
+                        self.assertEqual(attempts, [str(state["track"]["id"])] * 2)
+                        with urlopen(url+f"/cover/{state['track']['id']}", timeout=6) as response:
+                            self.assertEqual(len(response.read()), 144*144*4)
+            finally:
+                relay.shutdown()
+                server.join()
+
     def test_real_players_queue_transport_and_reconnect(self):
         with Relay(("127.0.0.1", 0)) as relay, tempfile.TemporaryDirectory(prefix="kairo-jams-") as tmp:
             server = threading.Thread(target=relay.serve_forever, daemon=True)

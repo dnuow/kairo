@@ -82,6 +82,62 @@ def integer(value, minimum, maximum):
     return value
 
 
+WATCH_NUMBERS = {"speed": (250, 4000), "aid": (0, 1000000), "sid": (0, 1000000),
+                 "secondary_sid": (0, 1000000), "sub_delay": (-300000, 300000),
+                 "secondary_sub_delay": (-300000, 300000), "sub_pos": (0, 150),
+                 "secondary_sub_pos": (0, 150)}
+WATCH_BOOLEANS = ("sub_visibility", "secondary_sub_visibility")
+WATCH_TRACKS = {"aid": "audio_tracks", "sid": "subtitle_tracks", "secondary_sid": "subtitle_tracks"}
+
+
+def checked_watch(data, current=None):
+    if not isinstance(data, dict) or not data:
+        raise RequestError(400)
+    allowed = set(WATCH_NUMBERS) | set(WATCH_BOOLEANS)
+    if current is None:
+        allowed |= {"audio_tracks", "subtitle_tracks"}
+        if set(data) != allowed:
+            raise RequestError(400)
+    elif not set(data).issubset(allowed):
+        raise RequestError(400)
+    result = {}
+    for key, value in data.items():
+        if key in WATCH_NUMBERS:
+            result[key] = integer(value, *WATCH_NUMBERS[key])
+        elif key in WATCH_BOOLEANS:
+            if type(value) is not bool:
+                raise RequestError(400)
+            result[key] = value
+        else:
+            if value == {}:
+                value = []
+            if not isinstance(value, list) or len(value) > 64:
+                raise RequestError(400)
+            rows, ids = [], set()
+            for track in value:
+                if not isinstance(track, dict):
+                    raise RequestError(400)
+                identifier = integer(track.get("id"), 1, 1000000)
+                if identifier in ids:
+                    raise RequestError(400)
+                ids.add(identifier)
+                row = {"id": identifier}
+                for name, limit in (("title", 160), ("lang", 32), ("codec", 32)):
+                    text = track.get(name, "")
+                    if not isinstance(text, str) or len(text) > limit or any(ord(c) < 32 or ord(c) == 127 for c in text):
+                        raise RequestError(400)
+                    row[name] = text
+                rows.append(row)
+            result[key] = rows
+    merged = {**(current or {}), **result}
+    for key, name in WATCH_TRACKS.items():
+        if merged[key] and not any(row["id"] == merged[key] for row in merged[name]):
+            raise RequestError(400)
+    if merged["sid"] and merged["sid"] == merged["secondary_sid"]:
+        raise RequestError(400)
+    return result
+
+
 def checked_state(data):
     status, epoch = data.get("status"), data.get("epoch", "")
     queue = data.get("queue", [])
@@ -107,6 +163,16 @@ def checked_state(data):
         state["playback_controls"] = True
     if data.get("media_kind") == "video":
         state["media_kind"] = "video"
+        if "watch" in data:
+            state["watch"] = checked_watch(data["watch"])
+        if "subtitles" in data:
+            state["subtitles"] = checked_subtitles(data["subtitles"])
+        if "clock" in data:
+            clock = data["clock"]
+            if not isinstance(clock, dict):
+                raise RequestError(400)
+            state["clock"] = {"source_start": integer(clock.get("source_start"), 0, MAX_TRACK_TIME_MS),
+                              "offset": integer(clock.get("offset"), 0, 60000)}
     track = data.get("track")
     if track is not None:
         if not isinstance(track, dict):
@@ -131,6 +197,45 @@ def checked_state(data):
                     raise RequestError(400)
                 state["track"][key] = track[key]
     return state
+
+
+def checked_subtitles(data):
+    if not isinstance(data, dict) or not isinstance(data.get("epoch"), str) or not EPOCH.fullmatch(data["epoch"]):
+        raise RequestError(400)
+    result = {"epoch": data["epoch"]}
+    for role in ("primary", "secondary"):
+        if role not in data:
+            continue
+        track = data[role]
+        if not isinstance(track, dict):
+            raise RequestError(400)
+        identifier = integer(track.get("id"), 1, 1_000_000)
+        title, lang = track.get("title", ""), track.get("lang", "")
+        if (not isinstance(title, str) or len(title) > 160 or "://" in title
+                or any(ord(char) < 32 or ord(char) == 127 for char in title)
+                or not isinstance(lang, str) or len(lang) > 32 or lang and not re.fullmatch(r"[A-Za-z0-9_-]+", lang)):
+            raise RequestError(400)
+        cues = track.get("cues", [])
+        if cues == {}:
+            cues = []
+        if not isinstance(cues, list) or len(cues) > 24:
+            raise RequestError(400)
+        rows, size = [], 0
+        for cue in cues:
+            if not isinstance(cue, dict) or not isinstance(cue.get("text"), str):
+                raise RequestError(400)
+            start = integer(cue.get("start"), -300_000, MAX_TRACK_TIME_MS + 300_000)
+            end = integer(cue.get("end"), start + 1, MAX_TRACK_TIME_MS + 300_000)
+            text = cue["text"]
+            count = len(text.encode("utf-8"))
+            if count > 2048 or any(ord(char) < 32 and char not in "\n\t" or ord(char) == 127 for char in text):
+                raise RequestError(400)
+            size += count
+            if size > 6144:
+                raise RequestError(400)
+            rows.append({"start": start, "end": end, "text": text})
+        result[role] = {"id": identifier, "title": title, "lang": lang, "cues": rows}
+    return result
 
 
 class Relay(ThreadingHTTPServer):
@@ -369,8 +474,15 @@ class Handler(BaseHTTPRequestHandler):
         queue = state["queue"]
         index = next((i for i, row in enumerate(queue) if row["id"] == key), None)
         action = data.get("action")
-        if state.get("media_kind") == "video" and action not in ("play", "pause", "seek"):
+        if state.get("media_kind") == "video" and action not in ("play", "pause", "seek", "settings"):
             raise RequestError(400)
+        if action == "settings":
+            if (state.get("media_kind") != "video" or not state.get("playback_controls")
+                    or key != room.track_id() or "watch" not in state
+                    or state["status"] not in ("paused", "playing", "buffering")):
+                raise RequestError(409)
+            return self.enqueue_command(room, {"id": key, "action": action,
+                                                "settings": checked_watch(data.get("settings"), state["watch"])})
         if action in PLAYBACK_ACTIONS:
             if (not state.get("playback_controls") or key != room.track_id()
                     or state["status"] not in ("paused", "playing")):

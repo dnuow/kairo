@@ -306,7 +306,17 @@ def main():
             request = json.loads(payload)
             if not isinstance(request, dict):
                 raise ValueError("Invalid request")
-            response = handle_request(request)
+            if request.get("action") in {"proxy", "proxy-register", "inspect-media"}:
+                if __package__:
+                    from .kairo_media_proxy import inspect_media, register_proxy, serve_proxy
+                else:
+                    from kairo_media_proxy import inspect_media, register_proxy, serve_proxy
+                if request["action"] == "proxy":
+                    response = serve_proxy(request, owner_watch)
+                else:
+                    response = register_proxy(request) if request["action"] == "proxy-register" else inspect_media(request)
+            else:
+                response = handle_request(request)
         except Exception:
             response = {"ok": False, "error": "Could not process the media server request."}
         sys.stdout.buffer.write((json.dumps(response, ensure_ascii=False) + "\n").encode("utf-8"))
