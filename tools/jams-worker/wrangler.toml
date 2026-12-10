@@ -1,0 +1,16 @@
+name = "kairo-jams"
+main = "relay.mjs"
+compatibility_date = "2026-12-10"
+workers_dev = true
+preview_urls = false
+
+[observability]
+enabled = false
+
+[[durable_objects.bindings]]
+name = "JAMS"
+class_name = "JamsRelay"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["JamsRelay"]

@@ -1,0 +1,256 @@
+import { DurableObject } from "cloudflare:workers";
+
+const PREFIX = "/api/jams/";
+const LEASE_MS = 45_000;
+const CREATE_WINDOW_MS = 60_000;
+const MAX_ROOMS = 12;
+const MAX_AUDIO_BYTES = 96 * 1024;
+const EPOCH = /^[1-9][0-9]{0,8}$/;
+const TOKEN = /^[A-Za-z0-9_-]{16,64}$/;
+const SEGMENT = /^s[0-9]{8}\.ts$/;
+const MANIFEST = "live.m3u8";
+const PLACES = new Set(["past", "current", "next", "unavailable"]);
+const STATUSES = new Set(["waiting", "buffering", "playing", "paused", "unsupported"]);
+
+class Invalid extends Error {
+    constructor(status) {
+        super();
+        this.status = status;
+    }
+}
+
+function reply(status, data = { error: status }, type = "application/json") {
+    return new Response(type === "application/json" ? JSON.stringify(data) : data, {
+        status,
+        headers: { "Content-Type": type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
+    });
+}
+
+function secret(bytes) {
+    return [...crypto.getRandomValues(new Uint8Array(bytes))]
+        .map(value => value.toString(16).padStart(2, "0")).join("");
+}
+
+function equal(a, b) {
+    if (a.length !== b.length) return false;
+    let diff = 0;
+    for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    return diff === 0;
+}
+
+function isInteger(value, minimum = 1, maximum = Number.MAX_SAFE_INTEGER) {
+    return Number.isInteger(value) && value >= minimum && value <= maximum;
+}
+
+async function readBody(request, maxBytes) {
+    const length = request.headers.get("Content-Length");
+    if (length !== null && (!/^\d+$/.test(length) || Number(length) > maxBytes)) throw new Invalid(413);
+    if (!request.body) return new Uint8Array();
+    const reader = request.body.getReader();
+    const chunks = [];
+    let size = 0;
+    try {
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            size += value.length;
+            if (size > maxBytes) {
+                await reader.cancel();
+                throw new Invalid(413);
+            }
+            chunks.push(value);
+        }
+    } finally {
+        reader.releaseLock();
+    }
+    const data = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+        data.set(chunk, offset);
+        offset += chunk.length;
+    }
+    return data;
+}
+
+async function readJson(request) {
+    try {
+        const data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await readBody(request, 64 * 1024)));
+        if (!data || typeof data !== "object" || Array.isArray(data)) throw new Invalid(400);
+        return data;
+    } catch (error) {
+        if (error instanceof Invalid) throw error;
+        if (error instanceof SyntaxError || error instanceof TypeError) throw new Invalid(400);
+        throw error;
+    }
+}
+
+function checkedState(data) {
+    let { queue = [], status, epoch = "", revision, interactive } = data;
+    if (queue && !Array.isArray(queue) && typeof queue === "object" && !Object.keys(queue).length) queue = [];
+    if (!STATUSES.has(status) || typeof epoch !== "string"
+        || (epoch !== "" && !EPOCH.test(epoch)) || (status === "playing" && epoch === "")
+        || !Array.isArray(queue) || queue.length > 120
+        || !isInteger(revision, 1, 2147483647) || typeof interactive !== "boolean") throw new Invalid(400);
+    const ids = new Set();
+    const rows = queue.map(row => {
+        if (!row || !isInteger(row.id) || ids.has(row.id) || typeof row.title !== "string"
+            || !PLACES.has(row.place)) throw new Invalid(400);
+        ids.add(row.id);
+        return { id: row.id, title: Array.from(row.title).slice(0, 160).join(""), place: row.place };
+    });
+    return { status, epoch: status === "playing" ? epoch : "", revision, interactive, queue: rows };
+}
+
+class Room {
+    host = secret(32);
+    guest = secret(24);
+    state = { status: "waiting", epoch: "", revision: 0, interactive: false, queue: [] };
+    commands = [];
+    sequence = 0;
+    epoch = "";
+    segments = new Map();
+    manifest = null;
+    latest = 0;
+
+    constructor(now) {
+        this.touched = now;
+    }
+
+    snapshot(now) {
+        if (this.state.status === "playing" && (!this.manifest || now - this.latest > 5_000)) {
+            return { ...this.state, status: "buffering" };
+        }
+        return this.state;
+    }
+
+    publish(data, now) {
+        const state = checkedState(data);
+        const ack = data.ack ?? 0;
+        if (!isInteger(ack, 0, this.sequence)) throw new Invalid(400);
+        if (state.revision < this.state.revision) throw new Invalid(409);
+        if (this.epoch !== state.epoch) {
+            this.epoch = state.epoch;
+            this.segments.clear();
+            this.manifest = null;
+            this.latest = 0;
+        }
+        this.state = state;
+        this.touched = now;
+        this.commands = this.commands.filter(item =>
+            item.sequence > ack && state.interactive && item.revision === state.revision);
+        return { commands: this.commands.slice(0, 1) };
+    }
+
+    edit({ action, id, revision }) {
+        const { interactive, revision: current, queue } = this.state;
+        if (!interactive) throw new Invalid(403);
+        if (revision !== current || this.commands.length) throw new Invalid(409);
+        const index = queue.findIndex(row => row.id === id);
+        if (!["add", "up", "down"].includes(action) || index < 0 || queue[index].place === "unavailable") {
+            throw new Invalid(400);
+        }
+        const adjacent = queue[index + (action === "up" ? -1 : 1)];
+        if (action !== "add" && (queue[index].place !== "next" || adjacent?.place !== "next")) {
+            throw new Invalid(400);
+        }
+        this.commands.push({ sequence: ++this.sequence, revision, id, action });
+    }
+
+    audio(name, data, now) {
+        if (name === MANIFEST) {
+            const text = new TextDecoder().decode(data);
+            const lines = text.trimEnd().split(/\r?\n/);
+            const segments = lines.filter(line => line && !line.startsWith("#"));
+            const tag = /^#(?:EXTM3U|EXT-X-(?:VERSION|TARGETDURATION|MEDIA-SEQUENCE):[0-9]+|EXTINF:[0-9]+(?:\.[0-9]+)?,)$/;
+            if (lines[0] !== "#EXTM3U" || !segments.length || segments.length > 6
+                || lines.some(line => line.startsWith("#") ? !tag.test(line) : !this.segments.has(line))) {
+                throw new Invalid(400);
+            }
+            this.manifest = data;
+        } else {
+            if (!data.length || data.length % 188 || data[0] !== 0x47) throw new Invalid(400);
+            this.segments.set(name, data);
+            const names = [...this.segments.keys()].sort();
+            for (const old of names.slice(0, -12)) this.segments.delete(old);
+            this.latest = now;
+        }
+    }
+}
+
+export class JamsRelay extends DurableObject {
+    rooms = new Map();
+    created = new Map();
+
+    async fetch(request) {
+        try {
+            const now = Date.now();
+            const { method } = request;
+            const path = new URL(request.url).pathname;
+            const route = path.slice(PREFIX.length).split("/");
+            for (const [id, room] of this.rooms) if (now - room.touched > LEASE_MS) this.rooms.delete(id);
+            if (method === "POST" && path === PREFIX + "rooms") {
+                const ip = request.headers.get("CF-Connecting-IP") || "local";
+                for (const [address, dates] of this.created) {
+                    if (now - dates.at(-1) >= CREATE_WINDOW_MS) this.created.delete(address);
+                }
+                const recent = (this.created.get(ip) || []).filter(date => now - date < CREATE_WINDOW_MS);
+                if (recent.length >= 3) throw new Invalid(429);
+                if (this.rooms.size >= MAX_ROOMS) throw new Invalid(503);
+                this.created.set(ip, [...recent, now]);
+                const id = secret(16);
+                const room = new Room(now);
+                this.rooms.set(id, room);
+                return reply(201, { room: id, host: room.host, guest: room.guest });
+            }
+            const [id, key, action, epoch, name] = route;
+            const room = this.rooms.get(id);
+            if (!room || typeof key !== "string" || !TOKEN.test(key)) throw new Invalid(404);
+            const isHost = equal(key, room.host);
+            if (!isHost && !equal(key, room.guest)) throw new Invalid(404);
+            if (route.length === 3) {
+                if (action === "state" && method === "GET" && !isHost) return reply(200, room.snapshot(now));
+                if (action === "state" && method === "POST" && isHost) {
+                    const state = await readJson(request);
+                    if (this.rooms.get(id) !== room) throw new Invalid(404);
+                    return reply(200, room.publish(state, Date.now()));
+                }
+                if (action === "queue" && method === "POST" && !isHost) {
+                    const edit = await readJson(request);
+                    if (this.rooms.get(id) !== room) throw new Invalid(404);
+                    room.edit(edit);
+                    return reply(202, {});
+                }
+                if (action === "close" && method === "POST" && isHost) {
+                    this.rooms.delete(id);
+                    return reply(200, {});
+                }
+            }
+            if (route.length === 5 && action === "audio" && epoch === room.epoch && EPOCH.test(epoch)
+                && (name === MANIFEST || SEGMENT.test(name))) {
+                if (method === "PUT" && isHost) {
+                    const data = await readBody(request, name === MANIFEST ? 4096 : MAX_AUDIO_BYTES);
+                    if (this.rooms.get(id) !== room || epoch !== room.epoch) throw new Invalid(404);
+                    room.audio(name, data, Date.now());
+                    return reply(200, {});
+                }
+                if (method === "GET" && !isHost) {
+                    const data = name === MANIFEST ? room.manifest : room.segments.get(name);
+                    if (data) return reply(200, data, name === MANIFEST ? "application/vnd.apple.mpegurl" : "video/mp2t");
+                }
+            }
+            throw new Invalid(404);
+        } catch (error) {
+            if (error instanceof Invalid) return reply(error.status);
+            throw error;
+        }
+    }
+}
+
+export default {
+    fetch(request, env) {
+        const path = new URL(request.url).pathname;
+        if (request.method === "GET" && path === PREFIX + "health") return reply(200, { status: "ok" });
+        if (!path.startsWith(PREFIX)) return reply(404);
+        return env.JAMS.getByName("relay").fetch(request);
+    }
+};

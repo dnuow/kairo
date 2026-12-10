@@ -1,6 +1,14 @@
 local win=package.config:sub(1,1)=='\\'
 local prefix='/api/jams'
-local option={relay=os.getenv('KAIRO_JAMS_RELAY') or ''}
+local function bundled_relay()
+    local file=io.open(path('~~/kairo-modules/system/assets/jams-relay-url.txt'),'rb')
+    if not file then return '' end
+    local url=file:read(512)
+    file:close()
+    return (url or ''):match('^%s*(.-)%s*$')
+end
+
+local option={relay=os.getenv('KAIRO_JAMS_RELAY') or bundled_relay()}
 require('mp.options').read_options(option,'kairo_jams')
 local room,timer,opening
 local MAX_QUEUE=120
