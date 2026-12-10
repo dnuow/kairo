@@ -17,13 +17,14 @@ tick=function()
     if X.resize_until and now>=X.resize_until then dirty=true end
     if p and p.hover~=false and p.x and p.y then mx,my=p.x*W/sw,p.y*H/sh else mx,my=-100,-100 end
     local moved=math.abs(mx-lastmx)>.35 or math.abs(my-lastmy)>.35
-    local captured=X.palette_drag or X.control_drag or X.eq_drag or X.scroll_drag or X.drag
+    local captured=X.palette_drag or X.control_drag or X.eq_drag or X.scroll_drag or X.music_queue_drag or X.drag
     if captured and p and p.x and p.y then
         local cx,cy=p.x*W/sw,p.y*H/sh
         if X.palette_drag then X.palette_pointer(X.palette_drag,cx,cy)
         elseif X.control_drag then X.control_set(X.control_drag,cx)
         elseif X.eq_drag then X.eq_pointer(X.eq_drag,cy)
         elseif X.scroll_drag then X.scroll_drag_to(cy)
+        elseif X.music_queue_drag then X.music_queue_drag_update(cx,cy,true)
         else X.seek_at(cx,false) end
     end
     if mode=='panel' and moved and (captured or (X.seek_geometry and math.abs(my-X.seek_geometry.y)<=20)) then dirty=true end

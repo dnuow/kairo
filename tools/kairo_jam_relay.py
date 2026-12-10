@@ -12,9 +12,16 @@ import time
 
 BASE = "/api/jams"
 LEASE = 45
+GUEST_LEASE = 4
+MAX_GUESTS = 64
+PEER_ROOM = "local-jam-session"
 MAX_ROOMS = 12
 MAX_QUEUE = 120
 MAX_SEGMENT = 96 * 1024
+COVER_BYTES = 144 * 144 * 4
+MAX_OFFER_BYTES = 12 * 1024 * 1024
+MAX_OFFERS = 16
+MAX_TRACK_TIME_MS = 7 * 24 * 60 * 60 * 1_000
 PLAYLIST = "live.m3u8"
 SEGMENT = re.compile(r"s[0-9]{8}\.ts")
 EPOCH = re.compile(r"[1-9][0-9]{0,8}")
@@ -31,17 +38,32 @@ class Room:
         "status": "waiting", "epoch": "", "revision": 0, "interactive": False, "queue": []
     })
     commands: list = field(default_factory=list)
+    guests: dict = field(default_factory=dict)
     sequence: int = 0
     audio_epoch: str = ""
     segments: dict = field(default_factory=dict)
     playlist: bytes = b""
     latest_segment: float = 0
+    cover: bytes = b""
+    uploads: int = 0
+    uploading: bool = False
+    offer: tuple | None = None
 
     def clear_audio(self, epoch=""):
         self.audio_epoch = epoch
         self.segments.clear()
         self.playlist = b""
         self.latest_segment = 0
+
+    def guest_count(self, now, listener=None):
+        for key in [key for key, seen in self.guests.items() if now - seen >= GUEST_LEASE]:
+            del self.guests[key]
+        if listener and TOKEN.fullmatch(listener) and (listener in self.guests or len(self.guests) < MAX_GUESTS):
+            self.guests[listener] = now
+        return len(self.guests)
+
+    def track_id(self):
+        return self.state.get("track", {}).get("id")
 
 
 class RequestError(Exception):
@@ -74,8 +96,27 @@ def checked_state(data):
             raise RequestError(400)
         ids.add(key)
         rows.append({"id": key, "title": item["title"][:160], "place": item["place"]})
-    return {"status": status, "epoch": epoch, "revision": integer(data.get("revision"), 1, 2**31 - 1),
-            "interactive": data["interactive"], "queue": rows}
+    state = {"status": status, "epoch": epoch, "revision": integer(data.get("revision"), 1, 2**31 - 1),
+             "interactive": data["interactive"], "queue": rows}
+    track = data.get("track")
+    if track is not None:
+        if not isinstance(track, dict):
+            raise RequestError(400)
+        track_id = integer(track.get("id"), 1, 2**53 - 1)
+        if not any(row["id"] == track_id and row["place"] == "current" for row in rows):
+            raise RequestError(400)
+        text = {}
+        for key in ("title", "artist", "album"):
+            value = track.get(key, "")
+            if not isinstance(value, str):
+                raise RequestError(400)
+            text[key] = value[:160]
+        state["track"] = {
+            **text, "id": track_id,
+            "position": integer(track.get("position"), 0, MAX_TRACK_TIME_MS),
+            "duration": integer(track.get("duration"), 0, MAX_TRACK_TIME_MS),
+        }
+    return state
 
 
 class Relay(ThreadingHTTPServer):
@@ -85,6 +126,7 @@ class Relay(ThreadingHTTPServer):
         self.rooms = {} if guest_of is None else guest_of.rooms
         self.lock = threading.Lock() if guest_of is None else guest_of.lock
         self.guest_only = guest_of is not None
+        self.peer_invite = None
         self.slots = threading.BoundedSemaphore(32)
         super().__init__(address, Handler)
 
@@ -161,9 +203,14 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError(404)
         route = parts[3:]
         if self.server.guest_only and not (
-                len(route) == 3 and (route[2], self.command) in (("state", "GET"), ("queue", "POST"))
+                len(route) == 3 and (route[2], self.command) in (
+                    ("state", "GET"), ("queue", "POST"), ("offer", "PUT")
+                )
+                or len(route) == 4 and route[2] == "cover" and self.command == "GET"
                 or len(route) == 5 and route[2] == "audio" and self.command == "GET"):
             raise RequestError(404)
+        if self.server.guest_only and self.command == "PUT" and len(route) == 3 and route[2] == "offer":
+            return self.receive_offer(route[0], route[1])
         body = self.body(MAX_SEGMENT) if self.command in ("POST", "PUT") else b""
         with self.server.lock:
             now = time.monotonic()
@@ -173,6 +220,15 @@ class Handler(BaseHTTPRequestHandler):
             if self.command == "POST" and route == ["rooms"]:
                 if len(rooms) >= MAX_ROOMS:
                     raise RequestError(503)
+                if self.server.peer_invite:
+                    if PEER_ROOM in rooms:
+                        raise RequestError(409)
+                    room = rooms[PEER_ROOM] = Room(guest=secrets.token_urlsafe(16))
+                    result = {"room": PEER_ROOM, "host": room.host, "guest": room.guest}
+                    invite = self.server.peer_invite(room.guest)
+                    if invite:
+                        result["invite"] = invite
+                    return 201, result
                 key = secrets.token_urlsafe(16)
                 room = rooms[key] = Room()
                 return 201, {"room": key, "host": room.host, "guest": room.guest}
@@ -188,6 +244,9 @@ class Handler(BaseHTTPRequestHandler):
             if action == "state" and not suffix:
                 if self.command == "GET" and not host:
                     state = dict(room.state)
+                    state["guest_count"] = room.guest_count(now, self.headers.get("X-Kairo-Jam-Listener"))
+                    state["has_cover"] = bool(room.cover)
+                    state["can_offer"] = key == PEER_ROOM and room.uploads < MAX_OFFERS
                     if state["status"] == "playing" and (not room.playlist or now - room.latest_segment > 5):
                         state["status"] = "buffering"
                     return 200, state
@@ -197,6 +256,8 @@ class Handler(BaseHTTPRequestHandler):
                     ack = integer(data.get("ack", 0), 0, room.sequence)
                     if state["revision"] < room.state["revision"]:
                         raise RequestError(409)
+                    if state.get("track", {}).get("id") != room.track_id():
+                        room.cover = b""
                     room.state = state
                     room.touched = now
                     if state["status"] == "playing":
@@ -206,15 +267,57 @@ class Handler(BaseHTTPRequestHandler):
                         room.clear_audio()
                     room.commands = [item for item in room.commands if item["sequence"] > ack
                                      and item["revision"] == state["revision"] and state["interactive"]]
-                    return 200, {"commands": room.commands[:1]}
+                    reply = {"commands": room.commands[:1], "guest_count": room.guest_count(now)}
+                    if room.offer is not None:
+                        reply["offer"] = room.offer[0]
+                    return 200, reply
             if action == "close" and not suffix and self.command == "POST" and host:
                 del rooms[key]
                 return 200, {}
             if action == "queue" and not suffix and self.command == "POST" and not host:
                 return self.queue_change(room, self.json_object(body))
+            if action == "cover" and len(suffix) == 1 and suffix[0] == str(room.track_id()):
+                if self.command == "PUT" and host and len(body) == COVER_BYTES:
+                    room.cover = body
+                    return 200, {}
+                if self.command == "GET" and not host and room.cover:
+                    return 200, room.cover, "application/octet-stream"
+            if host and action == "offer" and len(suffix) == 1 and room.offer and room.offer[0] == suffix[0]:
+                if self.command == "GET":
+                    return 200, room.offer[1], "audio/mp4"
+                if self.command == "POST":
+                    room.offer = None
+                    return 200, {}
             if action == "audio" and len(suffix) == 2:
                 return self.audio(room, host, *suffix, body, now)
             raise RequestError(404)
+
+    def receive_offer(self, key, credential):
+        listener = self.headers.get("X-Kairo-Jam-Listener", "")
+        if key != PEER_ROOM or not TOKEN.fullmatch(listener):
+            raise RequestError(404)
+        with self.server.lock:
+            room = self.server.rooms.get(key)
+            if not room or not hmac.compare_digest(credential, room.guest):
+                raise RequestError(404)
+            if not room.state["interactive"] or room.uploads >= MAX_OFFERS:
+                raise RequestError(403)
+            if room.offer or room.uploading:
+                raise RequestError(409)
+            room.uploading = True
+        try:
+            data = self.body(MAX_OFFER_BYTES)
+            if len(data) < 32 or data[4:8] != b"ftyp":
+                raise RequestError(400)
+            with self.server.lock:
+                if self.server.rooms.get(key) is not room or not room.state["interactive"]:
+                    raise RequestError(403)
+                room.offer = (secrets.token_urlsafe(16), data)
+                room.uploads += 1
+            return 202, {}
+        finally:
+            with self.server.lock:
+                room.uploading = False
 
     @staticmethod
     def json_object(body):

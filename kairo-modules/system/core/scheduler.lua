@@ -74,7 +74,7 @@ X.active_until=0
 X.ui_ticks=0
 function X.ui_interval(now)
     if X.tray_hidden then return 1 end
-    local active=X.exit_scene or X.resize_until or prefs.idle_saving=='no' or X.settings_search_edit or X.drag or X.control_drag or X.eq_drag or X.palette_drag or X.scroll_drag or active_animation or now<X.active_until or mode~='clean' and now-opened<X.motion_ms()/1000
+    local active=X.exit_scene or X.resize_until or prefs.idle_saving=='no' or X.settings_search_edit or X.drag or X.control_drag or X.eq_drag or X.palette_drag or X.scroll_drag or X.music_queue_drag or active_animation or now<X.active_until or mode~='clean' and now-opened<X.motion_ms()/1000
     if active or perf then return X.refresh_interval() end
     local interval=1
     if (mode=='panel' or mode=='music') and not gb('pause',false) and not idle() then

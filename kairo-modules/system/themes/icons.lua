@@ -23,11 +23,60 @@ function X.icon_collection_available(theme)
 end
 local tiles={library=0,bookmark=1,file=2,history=3,playlist=4,chapter=5,sub=6,audio=7,settings=8,help=9,exit=10,play=11,pause=12,close=13,prev=14,next=15,ff=16,rew=17,fullscreen=18,windowed=19,info=20,browser=21,online=22,music=23,guide=24,favorites=25,['bookmark-add']=26}
 local control_tiles={['repeat']=0,['repeat-one']=1,shuffle=2,['favorite-off']=3,['favorite-on']=4}
+local compact_names={'stop','trash','search','queue','copy','refresh','dots',
+    'repeat-off','shuffle-off','favorite-off','favorite-on',
+    'play','pause','prev','next','ff','rew','repeat','repeat-one','shuffle',
+    'audio','sub','chapter','fullscreen','windowed','info','bookmark-add'}
+local tinted_names={'stop','queue','copy','favorite-on',
+    'play','pause','prev','next','ff','rew','repeat','repeat-one','shuffle'}
+local compact_tiles,compact_tinted={},{}
+for i,name in ipairs(compact_names) do compact_tiles[name]=i-1 end
+for i,name in ipairs(tinted_names) do compact_tinted[name]=i-1 end
+local neutral_start=12*#tinted_names
+local nav_tiles={library=0,bookmark=1,playlist=2,browser=3,online=4,music=5,
+    settings=6,chapter=7,favorites=8,file=9,history=10}
+local nav_count=11
+local function prefiltered_atlas(name,sizes,tiles_per_size)
+    local atlas={name=name,sizes=sizes,offsets={},bytes=0}
+    for i,pixels in ipairs(sizes) do
+        atlas.offsets[i]=atlas.bytes
+        atlas.bytes=atlas.bytes+tiles_per_size*pixels*pixels*4
+    end
+    return atlas
+end
+local compact_art=prefiltered_atlas('control-icons-v5.bgra',{12,16,20,24,32,44,64},
+    (neutral_start+#compact_names)*2*6)
+local nav_art=prefiltered_atlas('navigation-icons-v2.bgra',{24,34,40,56,80},13*2*6*nav_count)
+local function prefiltered_icon(atlas,choice,x,y,size,max_target)
+    local target=size*(X.osd_w or W)/W
+    if max_target and target>max_target then return false end
+    local file=icon_path('~~/kairo-modules/system/assets/'..atlas.name)
+    if X.icon_files[file]==nil then
+        local info=utils.file_info(file)
+        X.icon_files[file]=info and info.size==atlas.bytes or false
+    end
+    if not X.icon_files[file] or X.icon_failed[file] then return false end
+    local sizes=atlas.sizes
+    local mip=1
+    while sizes[mip+1] and target>math.sqrt(sizes[mip]*sizes[mip+1]) do mip=mip+1 end
+    local pixels=sizes[mip]
+    X.icons[#X.icons+1]={file=file,x=x-size/2,y=y+shift-size/2,size=size,
+        offset=atlas.offsets[mip]+choice*pixels*pixels*4,pixels=pixels,square=true}
+    return true
+end
+local icon_limit=20
 local last_color,last_mode,tone
-local function metal_icon(name,x,y,size,foreground)
+local function metal_icon(name,x,y,size,foreground,unlit,style)
     local extension=control_tiles[name]~=nil
     local tile=extension and control_tiles[name] or tiles[name]
-    if not tile then return false end
+    local outlined=unlit and (name=='repeat' or name=='shuffle')
+    local stamp=style=='control' and compact_tiles[outlined and name..'-off' or name]
+    local nav=not stamp and nav_tiles[name]
+    if not tile and not stamp then return false end
+    -- Leave space for transport icons after repeated utility actions, and keep
+    -- all icons clear of the artwork overlays which start at ID 21.
+    local limit=stamp and not tile and name~='stop' and icon_limit-8 or icon_limit
+    if #X.icons>=limit then return false end
     local color=rgb(C.jade)
     if color~=last_color or prefs.icon_color~=last_mode then
         local red,green,blue=tonumber(color:sub(5,6),16),tonumber(color:sub(3,4),16),tonumber(color:sub(1,2),16)
@@ -44,14 +93,30 @@ local function metal_icon(name,x,y,size,foreground)
         last_color,last_mode=color,prefs.icon_color
     end
     local dark=X.legible(foreground)=='000000' and 0 or 1
-    local opacity=clamp(math.floor((tonumber(prefs.icon_opacity) or 100)/10+.5)*10,50,100)
+    local preferred_opacity=tonumber(prefs.icon_opacity) or 100
+    local opacity=clamp(math.floor(preferred_opacity/10+.5)*10,50,100)
+    local hue=unlit and 12 or tone
+    if nav then
+        -- At larger sizes the 128px original is already close to native size.
+        local choice=((hue*2+dark)*6+(opacity-50)/10)*nav_count+nav
+        if prefiltered_icon(nav_art,choice,x,y,size,88) then return true end
+    end
+    if stamp then
+        local tinted=compact_tinted[name]
+        local bank=hue~=12 and tinted and hue*#tinted_names+tinted or neutral_start+stamp
+        local choice=(bank*2+dark)*6+(opacity-50)/10
+        if prefiltered_icon(compact_art,choice,x,y,size) then return true end
+        if name=='stop' then tile=tiles.close
+        elseif not tile then return false end
+    end
+    if unlit then opacity=clamp(math.floor(preferred_opacity*.70/10+.5)*10,50,100) end
     local function atlas(t)
         local bank=extension and 'r6.2.3-universal-metal' or 'r5.9-navigation'
         local f=icon_path('~~/kairo-modules/'..bank..'/assets/icons/Universal/'..t..'-'..dark..'-'..opacity..'.bgra')
         if X.icon_files[f]==nil then local info=utils.file_info(f);X.icon_files[f]=info and info.size==(extension and 5 or 27)*65536 or false end
         if X.icon_files[f] and not X.icon_failed[f] then return f end
     end
-    local file=atlas(tone) or atlas(12)
+    local file=atlas(hue) or atlas(12)
     if not file then return false end
     X.icons[#X.icons+1]={file=file,x=x-size/2,y=y+shift-size/2,size=size,offset=tile*65536,pixels=128}
     return true
@@ -74,11 +139,14 @@ function icon(x,y,k,c,bg)
     else r(-14,-10,28,20); r(-11,-7,22,14,bg) end
 end
 local aliases={subtitle='sub',chapters='chapter'}
-function X.ui_icon(name,x,y,size,active,foreground)
+function X.ui_icon(name,x,y,size,active,foreground,unlit)
     local key=name:gsub('^transport%-','')
     key=aliases[key] or key
     if key=='repeat_one' then key='repeat-one' end
-    return metal_icon(key,x,y,size,foreground or (active and C.ink or C.pearl))
+    return metal_icon(key,x,y,size,foreground or (active and C.ink or C.pearl),unlit,'control')
+end
+function X.control_icon_size(w,h,name)
+    return math.min(25,math.min(w,h)*(name=='transport-stop' and .55 or .62))
 end
 function X.sync_icons(blocked)
     if #X.icons==0 and not next(X.icon_shown) then return end
@@ -89,17 +157,27 @@ function X.sync_icons(blocked)
     if not blocked then
         for i,t in ipairs(X.icons) do
             local id=i-1
+            local w=math.max(1,math.floor(t.size*sw/W+.5))
+            local h=t.square and w or math.max(1,math.floor(t.size*sh/H+.5))
             local x,y=math.floor(t.x*sw/W+.5),math.floor(t.y*sh/H+.5)
-            local w,h=math.max(1,math.floor(t.size*sw/W+.5)),math.max(1,math.floor(t.size*sh/H+.5))
-            local pixels=t.pixels or 128
-            local key=table.concat({t.file,t.offset or 0,x,y,w,h,sw,sh},':')
-            if X.icon_shown[id]~=key then
-                local ok,ret=pcall(mp.commandv,'overlay-add',tostring(id),tostring(x),tostring(y),t.file,tostring(t.offset or 0),'bgra',tostring(pixels),tostring(pixels),tostring(pixels*4),tostring(w),tostring(h))
-                if ok and ret then X.icon_shown[id]=key else
-                    X.icon_failed[t.file]=true;X.icon_retry=true
-                end
+            if t.square then
+                x=math.floor((t.x+t.size/2)*sw/W-w/2+.5)
+                y=math.floor((t.y+t.size/2)*sh/H-h/2+.5)
             end
-            if X.icon_shown[id]==key then wanted[id]=true end
+            local popup=X.popup_image_bounds
+            local covered=popup and x<math.ceil(popup[3]*sw/W) and x+w>math.floor(popup[1]*sw/W)
+                and y<math.ceil(popup[4]*sh/H) and y+h>math.floor(popup[2]*sh/H)
+            if not covered then
+                local pixels=t.pixels or 128
+                local key=table.concat({t.file,t.offset or 0,x,y,w,h,sw,sh},':')
+                if X.icon_shown[id]~=key then
+                    local ok,ret=pcall(mp.commandv,'overlay-add',tostring(id),tostring(x),tostring(y),t.file,tostring(t.offset or 0),'bgra',tostring(pixels),tostring(pixels),tostring(pixels*4),tostring(w),tostring(h))
+                    if ok and ret then X.icon_shown[id]=key else
+                        X.icon_failed[t.file]=true;X.icon_retry=true
+                    end
+                end
+                if X.icon_shown[id]==key then wanted[id]=true end
+            end
         end
     end
     for id in pairs(X.icon_shown) do

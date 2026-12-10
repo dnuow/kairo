@@ -1,12 +1,14 @@
 """Exercise Jams in disposable mpv profiles, locally or over a test relay."""
 import argparse
 from array import array
+import base64
 from contextlib import contextmanager
 import json
 import math
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import tempfile
 import threading
@@ -15,8 +17,10 @@ import unittest
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import wave
+import zlib
 
-from tools.kairo_jam_relay import Relay
+from tools.kairo_jam_relay import GUEST_LEASE, MAX_GUESTS, Relay, Room
+from tools.kairo_jams_peer import expand_invite, make_invite
 
 ROOT = Path(__file__).resolve().parents[1]
 MPV = shutil.which("mpv.exe") or shutil.which("mpv")
@@ -66,11 +70,16 @@ local function serve()
         once('invite',room.invite)
         once('host-playing')
     end
+    if room.guest_count==1 then once('host-sees-guest') end
     if read_marker('interactive') and not room.interactive then X.jam_toggle_queue() end
     if read_marker('pause') and not passed.pause then once('pause');mp.set_property_bool('pause',true) end
     if read_marker('resume') and not passed.resume then once('resume');mp.set_property_bool('pause',false) end
     if read_marker('seek') and not passed.seek then once('seek');mp.commandv('seek',15,'absolute','exact') end
     if read_marker('skip') and not passed.skip then once('skip');mp.commandv('playlist-play-index',1) end
+    if read_marker('play-offer') and not passed.offer_played then
+        once('offer_played')
+        mp.commandv('playlist-play-index',mp.get_property_number('playlist-count')-1)
+    end
 end
 local function consume()
     local room=X.jam_room()
@@ -82,6 +91,16 @@ local function consume()
         once('disconnected')
     end
     local state=room.state
+    if room.cover and room.cover.ready then once('guest-cover') end
+    if read_marker('offer-track') and not passed.offered then
+        once('offered')
+        X.jam_offer_track(root..'/Delta from guest.wav')
+    end
+    if read_marker('volume-test') and not passed.volume then
+        once('volume')
+        mp.set_property_number('volume',7)
+        mp.set_property_bool('mute',true)
+    end
     if state.status=='paused' and not room.listener then once('guest-paused') end
     if state.interactive and state.status=='playing' and not room.offline and state.queue and #state.queue>=3 then
         if not passed.add then
@@ -117,8 +136,10 @@ else
 end
 mp.add_periodic_timer(.15,function()
     if read_marker('exit') then
+        if passed.leaving then return end
+        passed.leaving=true
         X.jam_leave()
-        mp.add_timeout(1,function() mp.commandv('quit') end)
+        mp.add_timeout(role=='host' and 3.5 or 1,function() mp.commandv('quit') end)
         return
     end
     if role=='host' then serve() else consume() end
@@ -128,6 +149,14 @@ DECODED = """
 local root=os.getenv('JAM_FIXTURE')
 local index=assert((mp.get_property_native('script-opts') or {}).jam_probe_index)
 local count=0
+local function check_volume()
+    if mp.get_property_number('volume')==7 and mp.get_property_bool('mute') then
+        local file=assert(io.open(root..'/volume-'..index,'wb'))
+        file:close()
+    end
+end
+mp.observe_property('volume','number',check_volume)
+mp.observe_property('mute','bool',check_volume)
 mp.observe_property('time-pos','number',function(_,t)
     if not t then return end
     count=count+1
@@ -144,6 +173,22 @@ def api(url, body=None):
     req = Request(url, data=payload, headers={"Content-Type": "application/json"})
     with urlopen(req, timeout=6) as result:
         return json.load(result)
+
+
+def make_tone(track, frequency, seconds):
+    pattern = array("h", (int(1300*math.sin(2*math.pi*frequency*n/8000)) for n in range(8000)))
+    with wave.open(str(track), "wb") as tone:
+        tone.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+        tone.writeframes(pattern.tobytes()*seconds)
+
+
+def make_cover(target):
+    def chunk(name, data):
+        return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+    header = struct.pack(">IIBBBBB", 16, 16, 8, 2, 0, 0, 0)
+    rows = (b"\x00" + bytes((44, 133, 104))*16)*16
+    target.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+                       + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
 @contextmanager
@@ -165,14 +210,14 @@ def player(root, role, **params):
     driver.write_text(DRIVER, encoding="utf-8")
     (root / "decoded.lua").write_text(DECODED, encoding="utf-8")
     media = []
+    make_cover(root / "cover.png")
     if role == "host":
         for title, frequency in (("Alpha",440), ("Beta",550), ("Gamma",660)):
             track = root / f"{title}.wav"
-            pattern = array("h", (int(1300*math.sin(2*math.pi*frequency*n/8000)) for n in range(8000)))
-            with wave.open(str(track), "wb") as tone:
-                tone.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
-                tone.writeframes(pattern.tobytes()*120)
+            make_tone(track, frequency, 120)
             media.append(str(track))
+    else:
+        make_tone(root / "Delta from guest.wav", 730, 30)
     tmp = root / "spool"
     tmp.mkdir()
     env = dict(os.environ, JAM_FIXTURE=root.as_posix(), JAM_ROLE=role, TEMP=str(tmp), TMPDIR=str(tmp), **params)
@@ -201,6 +246,40 @@ def wait_until(predicate, label, timeout=20):
     raise AssertionError(f"Timed out waiting for {label}")
 
 
+class Presence(unittest.TestCase):
+    def test_unique_listeners_expire_and_do_not_extend_the_room_lease(self):
+        room = Room(touched=0)
+        self.assertEqual(room.guest_count(0, "invalid"), 0)
+        first, second = "first-listener-000", "second-listener-00"
+        self.assertEqual(room.guest_count(0, first), 1)
+        self.assertEqual(room.guest_count(1, second), 2)
+        self.assertEqual(room.guest_count(2, second), 2)
+        self.assertEqual(room.guest_count(GUEST_LEASE), 1)
+        self.assertEqual(room.guest_count(GUEST_LEASE + 2), 0)
+        self.assertEqual(room.touched, 0)
+
+    def test_presence_is_bounded_per_room(self):
+        room = Room()
+        for i in range(MAX_GUESTS + 1):
+            room.guest_count(0, f"listener-{i:08}")
+        self.assertEqual(len(room.guests), MAX_GUESTS)
+        self.assertNotIn(f"listener-{MAX_GUESTS:08}", room.guests)
+
+
+class CompactInvite(unittest.TestCase):
+    def test_ticket_round_trip_keeps_endpoint_relay_and_guest_key(self):
+        relay = b"https://use1-1.relay.n0.iroh.link./"
+        original = bytes(33) + bytes((1, 0, len(relay))) + relay
+        ticket = "endpoint" + base64.b32encode(original).decode().lower().rstrip("=")
+        guest = base64.urlsafe_b64encode(bytes(range(16))).decode().rstrip("=")
+        invite = make_invite(ticket, guest)
+        self.assertEqual(len(invite), 76)
+        self.assertEqual(expand_invite(invite), (ticket, guest))
+        self.assertIsNone(expand_invite(invite[:64]))
+        self.assertIsNone(expand_invite("KJ2-!!!!"))
+        self.assertIsNone(make_invite("endpointmalformed", guest))
+
+
 @unittest.skipUnless(MPV and shutil.which("curl") and shutil.which("ffmpeg"),"mpv, curl and FFmpeg required")
 class Jams(unittest.TestCase):
     def test_real_players_queue_transport_and_reconnect(self):
@@ -227,11 +306,21 @@ class Jams(unittest.TestCase):
             wait_until((host/"invite").exists,"host delivering AAC audio",30)
             invite = (host/"invite").read_text()
             if not base:
-                self.assertTrue(invite.startswith("kairo-jam:v1:endpoint"))
+                self.assertTrue(invite.startswith("KJ2-"))
+                self.assertLessEqual(len(invite), 100)
             with player(guest, "guest", JAM_INVITE=invite, **guest_opts):
                 wait_until((guest/"decoded-1").exists,"native guest decoding",30)
                 url = (guest/"guest-url").read_text()
                 state = api(url+"/state")
+                self.assertEqual(state["guest_count"], 1)
+                self.assertEqual(state["track"]["duration"], 120_000)
+                self.assertGreater(state["track"]["position"], 0)
+                wait_until((guest/"guest-cover").exists,"guest rendered host artwork")
+                with urlopen(url+f"/cover/{state['track']['id']}", timeout=6) as response:
+                    self.assertEqual(len(response.read()), 144*144*4)
+                wait_until((host/"host-sees-guest").exists,"host saw a connected guest")
+                (guest/"volume-test").touch()
+                wait_until((guest/"volume-1").exists,"Jam audio player applied volume and mute")
                 self.assertFalse(state["interactive"])
                 self.assertEqual(state["status"], "playing")
                 self.assertEqual([row["title"] for row in state["queue"]], ["Alpha", "Beta", "Gamma"])
@@ -248,8 +337,10 @@ class Jams(unittest.TestCase):
                 wait_until((guest/"queue").exists,"guest append and reorder")
                 (guest/"reconnect-test").touch()
                 wait_until((guest/"reconnected").exists,"native guest reconnection")
+                wait_until((guest/"volume-2").exists,"volume and mute persisted on reconnect")
                 (host/"pause").touch()
                 wait_until((guest/"guest-paused").exists,"guest stopped on host pause")
+                self.assertEqual(api(url+"/state")["guest_count"], 1)
                 (host/"resume").touch()
                 wait_until((guest/"decoded-3").exists,"guest resumed on new stream")
                 (host/"seek").touch()
@@ -257,9 +348,20 @@ class Jams(unittest.TestCase):
                 (host/"skip").touch()
                 wait_until((guest/"decoded-5").exists,"guest decoded new track")
                 self.assertEqual(api(url+"/state")["queue"][1]["place"], "current")
+                if not base:
+                    (guest/"offer-track").touch()
+                    wait_until(lambda: any(row["title"]=="Delta from guest" for row in api(url+"/state")["queue"]),
+                               "an audio file from the guest joined the host queue",30)
+                    (host/"play-offer").touch()
+                    wait_until((guest/"decoded-6").exists,"audio from the guest-owned track")
+                    state = api(url+"/state")
+                    self.assertEqual(state["track"]["title"], "Delta from guest")
+                    self.assertEqual(state["track"]["duration"], 30_000)
                 (host/"exit").touch()
                 wait_until((guest/"guest-ended").exists,"guest noticed host closing")
         self.assertFalse(list((host/"spool").glob("kairo-jam-*")))
+        self.assertFalse(list((guest/"spool").glob("kairo-jam-*")))
+        self.assertNotIn("kairo-jam-", (host/"config"/"kairo-history.json").read_text())
 
 
 def main():

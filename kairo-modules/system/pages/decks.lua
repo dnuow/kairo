@@ -150,8 +150,8 @@ function X.draw_online_deck()
     txt(px+12+play_w/2,by+bh/2,'▶  '..X.language_text('再生','Play URL'),10,fg1,5,EN,nil,false,true)
     hit('online-play-btn',px+12,by,play_w,bh,function() online_deck_submit(false) end)
     local qx=px+12+play_w+8
-    local ph2=focused('online-queue-btn',false);local fg2=X.key_face(qx,by,queue_w,bh,ph2 and .88 or .16)
-    txt(qx+queue_w/2,by+bh/2,'+  '..X.language_text('追加','Queue'),10,fg2,5,EN,nil,false,true)
+    local fg2,_,q_sink=X.button_face('online-queue-btn',qx,by,queue_w,bh,false,nil,.16)
+    X.icon_button_label('queue',qx,by+q_sink,queue_w,bh,X.language_text('追加','Queue'),fg2,false)
     hit('online-queue-btn',qx,by,queue_w,bh,function() online_deck_submit(true) end)
     local qual_x=qx+queue_w+12
     local ph3=focused('online-qual-btn',false);local fg3=X.key_face(qual_x,by,qual_w,bh,ph3 and .86 or .14)
@@ -172,10 +172,9 @@ function X.draw_online_deck()
     X.deck_heading(x+12,ly,w-24,'最近のストリーム','RECENT STREAMS',tostring(#items))
     if #items>0 then
         local clear_label=X.language_text('全消去','Clear all')
-        local clw=math.max(56,math.ceil(X.text_width(clear_label,9,EN))+18);local clx=x+w-12-clw-34;local cly=ly+3
-        local chot=focused('online-clear-hist',false)
-        local cfg=X.key_face(clx,cly,clw,19,chot and .85 or .16)
-        txt(clx+clw/2,cly+9,clear_label,9,cfg,5,EN,nil,false,true)
+        local clw=math.max(56,math.ceil(X.text_width(clear_label,10,EN))+28);local clx=x+w-12-clw-34;local cly=ly+3
+        local cfg,_,sink=X.button_face('online-clear-hist',clx,cly,clw,19,false,nil,.16)
+        X.icon_button_label('trash',clx,cly+sink,clw,19,clear_label,cfg,false)
         hit('online-clear-hist',clx,cly,clw,19,function() set_mode('online-clear') end)
     end
     local body_y=ly+26;local body_h=math.max(40,lh-26)
@@ -201,10 +200,10 @@ function X.draw_online_deck()
         sel=clamp(sel,1,#items);offset=clamp(offset,0,math.max(0,#items-cap))
         if input_mode=='keyboard' then X.scroll_selection(#items,cap) end
         X.list_geometry={x=x+12,y=body_y,w=w-24,h=body_h,mode=mode,count=cap}
-        local queue_label='+ '..X.language_text('追加','Queue')
+        local queue_label=X.language_text('追加','Queue')
         local remove_label=X.language_text('削除','Remove')
-        local queue_w=math.max(52,math.ceil(X.text_width(queue_label,10,EN))+16)
-        local remove_w=math.max(56,math.ceil(X.text_width(remove_label,10,EN))+16)
+        local queue_w=math.max(52,math.ceil(X.text_width(queue_label,10,EN))+28)
+        local remove_w=math.max(56,math.ceil(X.text_width(remove_label,10,EN))+28)
         local remove_x=x+w-26-remove_w
         local queue_x=remove_x-6-queue_w
         for j=1,cap do local idx=offset+j;local it=items[idx];if it then
@@ -235,14 +234,14 @@ function X.draw_online_deck()
             X.label(tx,ry+13,title,12,fg,4,'KAIRO_MEDIA_EN',{tx,ry+2,edge,ry+24},false,true)
             X.label(tx,ry+30,it.url,9,subfg,4,NUM,{tx,ry+22,edge,ry+ch-2},false,true)
             hit('online-item-'..idx,x+18,ry,queue_x-6-(x+18),ch,it.fn,idx)
-            local function action(id,bx,bw,text,fn)
+            local function action(id,bx,bw,text,icon_name,fn)
                 local by=ry+math.floor((ch-24)/2)
-                local ink=X.key_face(bx,by,bw,24,focused(id,false) and .9 or .18)
-                X.label(bx+bw/2,by+12,text,10,ink,5,EN,{bx+3,by,bx+bw-3,by+24},false,true)
+                local ink,_,sink=X.button_face(id,bx,by,bw,24,false,nil,.18)
+                X.icon_button_label(icon_name,bx,by+sink,bw,24,text,ink,false)
                 hit(id,bx,by,bw,24,fn,idx)
             end
-            action('online-item-q-'..idx,queue_x,queue_w,queue_label,function() X.online_load(it.url,true) end)
-            action('online-item-remove-'..idx,remove_x,remove_w,remove_label,function() X.online_remove(it.url) end)
+            action('online-item-q-'..idx,queue_x,queue_w,queue_label,'queue',function() X.online_load(it.url,true) end)
+            action('online-item-remove-'..idx,remove_x,remove_w,remove_label,'trash',function() X.online_remove(it.url) end)
         end end
         X.scrollbar('scroll-online',x+w-10,body_y+4,body_h-8,#items,cap,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.min(#items,offset+cap)) end)
     end
@@ -250,8 +249,7 @@ function X.draw_online_deck()
         {'戻る','Back',back,false,'nav'},
         {'プレイリスト','Playlists',function() set_mode('saved-playlists') end,false,'nav'},
         {'お気に入り','Favorites',X.favorites_open,false,'nav'},
-        {'Soulseek','Soulseek',X.soulseek_open,false,'nav'},
-        {'ジャム','Jams',X.jam_open,false,'nav'}
+        {'Soulseek','Soulseek',X.soulseek_open,false,'nav'}
     })
 end
 
@@ -402,9 +400,9 @@ function X.draw_favorites_deck()
     local filtered,counts=X.favorites_rows()
     local bar_y=y+52;local bar_h=28
     local tabs={{'All','すべて','All'},{'Music','音楽','Music'},{'Videos','動画','Videos'},{'Online','オンライン','Online'}}
-    local queue_label='+ '..X.language_text('全追加','Queue all')
+    local queue_label=X.language_text('全追加','Queue all')
     local play_label='▶ '..X.language_text('全再生','Play all')
-    local qw=math.min(math.floor((w-24)*.32),math.max(78,math.ceil(X.text_width(queue_label,9,EN,false))+18))
+    local qw=math.min(math.floor((w-24)*.32),math.max(78,math.ceil(X.text_width(queue_label,10,EN))+28))
     local pw=math.min(math.floor((w-24)*.32),math.max(72,math.ceil(X.text_width(play_label,9,EN,false))+18))
     local actions_width=#filtered>0 and qw+pw+14 or 0
     local tab_items,wrapped=filter_tab_layout(tabs,counts,w-24,actions_width+118)
@@ -429,8 +427,8 @@ function X.draw_favorites_deck()
     end
     if #filtered>0 then
         rx_r=rx_r-qw
-        local qhot=hover_id=='fav-queue-all';local qfg=X.key_face(rx_r,controls_y,qw,bar_h,qhot and .88 or .16)
-        X.label(rx_r+qw/2,controls_y+bar_h/2,queue_label,9,qfg,5,EN,{rx_r+4,controls_y,rx_r+qw-4,controls_y+bar_h},false,true)
+        local qfg,_,sink=X.button_face('fav-queue-all',rx_r,controls_y,qw,bar_h,false,nil,.16)
+        X.icon_button_label('queue',rx_r,controls_y+sink,qw,bar_h,queue_label,qfg,false)
         hit('fav-queue-all',rx_r,controls_y,qw,bar_h,function() for _,it in ipairs(filtered) do mp.commandv('loadfile',it.path,'append') end;toast(X.language_text('すべて再生一覧に追加しました','Added favorites to queue')) end)
         rx_r=rx_r-6-pw
         local phot=hover_id=='fav-play-all';local pfg=X.key_face(rx_r,controls_y,pw,bar_h,phot and .90 or .30)
@@ -483,7 +481,7 @@ function X.draw_favorites_deck()
             local mx_b,my_b=cx+cw-25,cy+th+11
             local ahot=hover_id=='favact'..idx
             local dc=X.key_face(mx_b,my_b,19,19,ahot and .85 or .16)
-            X.vector_glyph('dots',mx_b+9,my_b+9,11,dc)
+            X.action_glyph('dots',mx_b+9,my_b+9,11,dc)
             hit('favact'..idx,mx_b-2,my_b-2,23,23,function() sel=idx;X.favorite_selected=it.path;set_mode('favorite-actions') end)
         end
         hit('favcard'..idx,cx,cy,cw,ch,function() sel=idx;it.fn() end,idx)
@@ -581,8 +579,8 @@ function X.draw_bookmarks_deck()
         hit('bmren'..idx,ren_x,btn_y,50,22,function()
             X.text_input('Bookmark name',it.name,function(n) if n~='' and #n<=240 then X.bookmark_modify(it.path,it.index,n:gsub('[\r\n]',' ')) end end)
         end)
-        local dhot=focused('bmdel'..idx,false);local dfg=X.key_face(del_x,btn_y,24,22,dhot and .88 or .14)
-        txt(del_x+12,btn_y+11,'×',11,dfg,5,EN,nil,false,true)
+        local dfg,_,sink=X.button_face('bmdel'..idx,del_x,btn_y,24,22,false,nil,.14)
+        X.icon_button_label('trash',del_x,btn_y+sink,24,22,'×',dfg,true)
         hit('bmdel'..idx,del_x,btn_y,24,22,function()
             sel=idx
             X.bookmark_selected={path=it.path,index=it.index,item=it}

@@ -34,7 +34,7 @@ function X.legible(background)
     local luminance=.2126*linear(5)+.7152*linear(3)+.0722*linear(1)
     return luminance>.179 and '000000' or 'FFFFFF'
 end
-local function button_labels(x,y,w,h,j,e,fg,subfg,press_sink,opacity)
+local function button_labels(x,y,w,h,j,e,fg,subfg,press_sink,opacity,icon_name)
     local pad_x=math.min(12,math.max(6,math.floor(w*.08)))
     local clip={x+pad_x,y+2,x+w-pad_x,y+h-2}
     local p,q,f,g=names(j,e)
@@ -42,12 +42,20 @@ local function button_labels(x,y,w,h,j,e,fg,subfg,press_sink,opacity)
     local outline=opacity and opacity<60 and fg~='000000' and C.black or nil
     local psize=q and math.min(13,math.max(10,math.floor(h*.35))) or math.min(14,math.max(11,math.floor(h*.39)))
     local py=y+press_sink+(q and math.floor(h*.34+.5) or math.floor(h*.50+.5))
-    X.label(x+w/2,py,p,psize,fg,5,f,clip,false,false,outline,true,nil,dark_etch)
+    local text_x=x+w/2
+    local qsize=math.min(10,math.max(8,math.floor(h*.25)))
+    if icon_name then
+        local width=math.max(X.text_width(p,psize,f),q and X.text_width(q,qsize,g) or 0)
+        local size=math.min(17,h-8)
+        local group_width=size+6+width
+        if group_width<=w-2*pad_x and X.ui_icon(icon_name,text_x-group_width/2+size/2,
+            y+h/2+press_sink,size,fg=='000000',fg) then text_x=text_x+(size+6)/2 end
+    end
+    X.label(text_x,py,p,psize,fg,5,f,clip,false,false,outline,true,nil,dark_etch)
     if q then
-        local qsize=math.min(10,math.max(8,math.floor(h*.25)))
         local qy=y+press_sink+math.floor(h*.71+.5)
         local sub_outline=opacity and opacity<60 and subfg~='000000' and C.black or nil
-        X.label(x+w/2,qy,q,qsize,subfg,5,g,clip,false,false,sub_outline,true,nil,subfg~='000000' and dark_etch or nil)
+        X.label(text_x,qy,q,qsize,subfg,5,g,clip,false,false,sub_outline,true,nil,subfg~='000000' and dark_etch or nil)
     end
 end
 function X.key_face(x,y,w,h,amount,opacity)
@@ -60,16 +68,41 @@ function X.key_face(x,y,w,h,amount,opacity)
     if opacity and opacity<80 and q<.65 then return C.pearl,C.pearl end
     return fg,sub
 end
-function X.draw_remove_button(x,y,w,hot)
-    local fg=X.key_face(x,y,w,20,hot and .8 or .12)
-    X.label(x+w/2,y+10,X.language_text('削除','Del'),11,fg,5,EN,{x+2,y,x+w-2,y+20},false,true)
-end
-function button(id,x,y,w,h,j,e,fn,focus,index,depth,opacity,minimum_highlight)
+function X.button_face(id,x,y,w,h,focus,opacity,minimum_highlight)
     local a=tween(id,focused(id,focus) and 1 or 0)
     local press=X.settings_search_edit and 0 or X.press_feedback(id)
     local sink=press>.35 and 1 or 0
     local fg,sub=X.key_face(x,y+sink,w,h,math.max(minimum_highlight or 0,a),opacity)
-    button_labels(x,y,w,h,j,e,fg,sub,sink,opacity)
+    return fg,sub,sink
+end
+function X.icon_button_label(icon_name,x,y,w,h,label,fg,compact)
+    local size=math.min(16,h-5)
+    local label_width=X.text_width(label,10,EN)
+    local group_width=size+5+label_width
+    local labeled=not compact and group_width<=w-8
+    local cx=x+w/2
+    local clip={x+3,y,x+w-3,y+h}
+    if compact or labeled then
+        local ix=labeled and cx-group_width/2+size/2 or cx
+        if X.ui_icon(icon_name,ix,y+h/2,size,fg=='000000',fg) then
+            if labeled then X.label(ix+size/2+5,y+h/2,label,10,fg,4,EN,clip,false,true) end
+            return
+        end
+    end
+    X.label(cx,y+h/2,label,10,fg,5,EN,clip,false,true)
+end
+function X.action_glyph(kind,x,y,size,color)
+    if not X.ui_icon(kind,x,y,size+3,color=='000000',color) then
+        X.vector_glyph(kind,x,y,size,color)
+    end
+end
+function X.draw_remove_button(x,y,w,hot)
+    local fg=X.key_face(x,y,w,20,hot and .8 or .12)
+    X.icon_button_label('trash',x,y,w,20,X.language_text('削除','Del'),fg,w<50)
+end
+function button(id,x,y,w,h,j,e,fn,focus,index,depth,opacity,minimum_highlight,icon_name)
+    local fg,sub,sink=X.button_face(id,x,y,w,h,focus,opacity,minimum_highlight)
+    button_labels(x,y,w,h,j,e,fg,sub,sink,opacity,icon_name)
     hit(id,x,y,w,h,fn,index)
 end
 function frame(w,h,j,e,short_title)
@@ -107,6 +140,7 @@ function X.role_soft(x,y,w,items,height,opacity,emphasize_primary)
     for i,v in ipairs(items) do
         local left=math.floor(x+(i-1)*(w+gap)/#items+.5)
         local right=math.floor(x+i*(w+gap)/#items+.5)-gap
-        button('soft'..i,left,y,right-left,height or 36,v[1],v[2],v[3],v[4],nil,1,opacity,emphasize_primary and v[5]=='primary' and .25 or nil)
+        button('soft'..i,left,y,right-left,height or 36,v[1],v[2],v[3],v[4],nil,1,opacity,
+            emphasize_primary and v[5]=='primary' and .25 or nil,v.icon)
     end
 end

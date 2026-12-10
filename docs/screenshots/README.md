@@ -12,6 +12,7 @@ Capture the native KAIRO window with its installed fonts and icon banks. Use the
 | Settings | Olive | English only | Interface, App presentation and pause setting visible | 1920 × 1080 |
 | Online media | Amethyst | English only | Client area with populated Recent Streams, Queue, Remove, Clear all, and the Soulseek button | 1920 × 1080 |
 | Music | Teal | JP / EN | advantage Lucy, メトロ, from ファンファーレ. Show cover, lyrics, queue and waveform | 1920 × 1080 |
+| Jams | Emerald | English only | Host view with shared queue, a connected test guest, and the interactive queue toggle | 1920 × 1080 |
 | File browser | Amber | Japanese only | Music collection, folder listings | 1920 × 1080 |
 | Search | Burgundy | English only | Client-area capture of live results for “preview”, over a paused solid-color clip | 1920 × 1080 |
 | Album tracks | Copper | English only | Nujabes feat. Shing02, *Luv(sic) Hexalogy* | 1920 × 1080 |

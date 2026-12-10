@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Manage a single loopback Jam and its Iroh transport for the player."""
 import argparse
+import base64
+import binascii
 from contextlib import ExitStack, contextmanager
 import ctypes
 import json
@@ -16,10 +18,51 @@ import sys
 import threading
 import time
 
-from kairo_jam_relay import Relay
+if __package__:
+    from .kairo_jam_relay import PEER_ROOM, Relay
+else:
+    from kairo_jam_relay import PEER_ROOM, Relay
 
 TICKET = re.compile(r"endpoint[a-z0-9]{25,2040}")
+INVITE = re.compile(r"KJ2-([A-Za-z0-9_-]{66,96})")
+RELAY = re.compile(rb"https://([a-z0-9-]{1,24})\.relay\.n0\.iroh\.link\./")
 WIN = sys.platform == "win32"
+
+
+def make_invite(short_ticket, guest):
+    """Pack the endpoint public key, relay region and 128-bit guest key."""
+    encoded = short_ticket.removeprefix("endpoint").upper()
+    try:
+        ticket = base64.b32decode(encoded + "=" * (-len(encoded) % 8))
+    except binascii.Error:
+        return None
+    # Pinned Dumbpipe's relay-only Variant1 ticket has one relay and no IPs.
+    relay = RELAY.fullmatch(ticket[36:])
+    if not (relay and ticket[0] == 0 and ticket[33:35] == b"\x01\x00"
+            and ticket[35] == len(ticket) - 36):
+        return None
+    key = base64.urlsafe_b64decode(guest + "==")
+    data = ticket[1:33] + key + relay[1]
+    return "KJ2-" + base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
+
+
+def expand_invite(invite):
+    match = INVITE.fullmatch(invite)
+    if not match:
+        return None
+    value = match[1]
+    try:
+        data = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+    except binascii.Error:
+        return None
+    region = data[48:]
+    if not re.fullmatch(rb"[a-z0-9-]{1,24}", region):
+        return None
+    relay = b"https://" + region + b".relay.n0.iroh.link./"
+    raw = b"\x00" + data[:32] + bytes((1, 0, len(relay))) + relay
+    ticket = "endpoint" + base64.b32encode(raw).decode("ascii").lower().rstrip("=")
+    guest = base64.urlsafe_b64encode(data[32:48]).decode("ascii").rstrip("=")
+    return ticket, guest
 
 
 @contextmanager
@@ -201,20 +244,24 @@ def supervise(args, cancelled, status, stop_file, owner_alive):
     if args.role == "host":
         with Relay(("127.0.0.1", 0)) as owner, Relay(("127.0.0.1", 0), guest_of=owner) as guest:
             with run_server(owner) as port, run_server(guest) as forwarded:
-                serve_pipe(["listen-tcp", "--host", f"127.0.0.1:{forwarded}"], port, args,
-                           stop_file, cancelled, status, owner_alive, initial_deadline)
+                serve_pipe(["listen-tcp", "--host", f"127.0.0.1:{forwarded}", "--verbose"], port, args,
+                           stop_file, cancelled, status, owner_alive, initial_deadline, owner=owner)
     else:
         port = free_port()
-        serve_pipe(["connect-tcp", "--addr", f"127.0.0.1:{port}", args.ticket], port, args,
-                   stop_file, cancelled, status, owner_alive, initial_deadline)
+        compact = expand_invite(args.ticket)
+        ticket, guest = compact if compact else (args.ticket, None)
+        serve_pipe(["connect-tcp", "--addr", f"127.0.0.1:{port}", ticket], port, args,
+                   stop_file, cancelled, status, owner_alive, initial_deadline, guest=guest)
 
 
-def serve_pipe(command, port, args, stop_file, cancelled, status, owner_alive, initial_deadline):
+def serve_pipe(command, port, args, stop_file, cancelled, status, owner_alive, initial_deadline,
+               *, owner=None, guest=None):
     room_key = secrets.token_hex(32) if args.role == "host" else None
     announced = False
     stopping = lambda: cancelled.is_set() or stop_file.exists() or not owner_alive()
     while not stopping():
         with pipe(command, room_key) as (proc, tickets):
+            full_ticket = None
             while proc.poll() is None and not stopping():
                 if not announced:
                     if args.role == "host":
@@ -223,10 +270,17 @@ def serve_pipe(command, port, args, stop_file, cancelled, status, owner_alive, i
                         except Empty:
                             ticket = None
                         if ticket:
-                            marker(status, {"port": port, "ticket": ticket})
-                            announced = True
+                            if full_ticket is None:
+                                full_ticket = ticket
+                            else:
+                                owner.peer_invite = lambda key, short=ticket: make_invite(short, key)
+                                marker(status, {"port": port, "ticket": full_ticket})
+                                announced = True
                     elif local_ready(port):
-                        marker(status, {"port": port})
+                        data = {"port": port, "listener": secrets.token_hex(16)}
+                        if guest:
+                            data.update(room=PEER_ROOM, guest=guest)
+                        marker(status, data)
                         announced = True
                     if not announced and time.monotonic() >= initial_deadline:
                         raise TimeoutError("Iroh did not start")
@@ -244,7 +298,8 @@ def main():
     parser.add_argument("--owner", type=int, required=True)
     parser.add_argument("--ticket")
     args = parser.parse_args()
-    if args.owner <= 0 or (args.role == "guest" and not TICKET.fullmatch(args.ticket or "")):
+    if args.owner <= 0 or (args.role == "guest" and not (
+            TICKET.fullmatch(args.ticket or "") or expand_invite(args.ticket or ""))):
         parser.error("Invalid player or ticket")
     if args.role == "host" and args.ticket:
         parser.error("Hosting generates its own ticket")

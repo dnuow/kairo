@@ -2,9 +2,13 @@ import { DurableObject } from "cloudflare:workers";
 
 const PREFIX = "/api/jams/";
 const LEASE_MS = 45_000;
+const GUEST_LEASE_MS = 4_000;
+const MAX_GUESTS = 64;
 const CREATE_WINDOW_MS = 60_000;
 const MAX_ROOMS = 12;
 const MAX_AUDIO_BYTES = 96 * 1024;
+const COVER_BYTES = 144 * 144 * 4;
+const MAX_TRACK_TIME_MS = 7 * 24 * 60 * 60 * 1000;
 const EPOCH = /^[1-9][0-9]{0,8}$/;
 const TOKEN = /^[A-Za-z0-9_-]{16,64}$/;
 const SEGMENT = /^s[0-9]{8}\.ts$/;
@@ -98,7 +102,20 @@ function checkedState(data) {
         ids.add(row.id);
         return { id: row.id, title: Array.from(row.title).slice(0, 160).join(""), place: row.place };
     });
-    return { status, epoch: status === "playing" ? epoch : "", revision, interactive, queue: rows };
+    const state = { status, epoch: status === "playing" ? epoch : "", revision, interactive, queue: rows };
+    if (data.track != null) {
+        const track = data.track;
+        if (!isInteger(track.id) || !rows.some(row => row.id === track.id && row.place === "current")
+            || !isInteger(track.position, 0, MAX_TRACK_TIME_MS) || !isInteger(track.duration, 0, MAX_TRACK_TIME_MS)) {
+            throw new Invalid(400);
+        }
+        state.track = { id: track.id, position: track.position, duration: track.duration };
+        for (const key of ["title", "artist", "album"]) {
+            if (typeof track[key] !== "string") throw new Invalid(400);
+            state.track[key] = Array.from(track[key]).slice(0, 160).join("");
+        }
+    }
+    return state;
 }
 
 class Room {
@@ -106,21 +123,35 @@ class Room {
     guest = secret(24);
     state = { status: "waiting", epoch: "", revision: 0, interactive: false, queue: [] };
     commands = [];
+    guests = new Map();
     sequence = 0;
     epoch = "";
     segments = new Map();
     manifest = null;
     latest = 0;
+    cover = null;
 
     constructor(now) {
         this.touched = now;
     }
 
-    snapshot(now) {
-        if (this.state.status === "playing" && (!this.manifest || now - this.latest > 5_000)) {
-            return { ...this.state, status: "buffering" };
+    guestCount(now, listener) {
+        for (const [id, seen] of this.guests) {
+            if (now - seen >= GUEST_LEASE_MS) this.guests.delete(id);
         }
-        return this.state;
+        if (listener && TOKEN.test(listener) && (this.guests.has(listener) || this.guests.size < MAX_GUESTS)) {
+            this.guests.set(listener, now);
+        }
+        return this.guests.size;
+    }
+
+    snapshot(now, listener) {
+        const guest_count = this.guestCount(now, listener);
+        const has_cover = this.cover !== null;
+        if (this.state.status === "playing" && (!this.manifest || now - this.latest > 5_000)) {
+            return { ...this.state, status: "buffering", guest_count, has_cover };
+        }
+        return { ...this.state, guest_count, has_cover };
     }
 
     publish(data, now) {
@@ -134,11 +165,12 @@ class Room {
             this.manifest = null;
             this.latest = 0;
         }
+        if (state.track?.id !== this.state.track?.id) this.cover = null;
         this.state = state;
         this.touched = now;
         this.commands = this.commands.filter(item =>
             item.sequence > ack && state.interactive && item.revision === state.revision);
-        return { commands: this.commands.slice(0, 1) };
+        return { commands: this.commands.slice(0, 1), guest_count: this.guestCount(now) };
     }
 
     edit({ action, id, revision }) {
@@ -208,7 +240,9 @@ export class JamsRelay extends DurableObject {
             const isHost = equal(key, room.host);
             if (!isHost && !equal(key, room.guest)) throw new Invalid(404);
             if (route.length === 3) {
-                if (action === "state" && method === "GET" && !isHost) return reply(200, room.snapshot(now));
+                if (action === "state" && method === "GET" && !isHost) {
+                    return reply(200, room.snapshot(now, request.headers.get("X-Kairo-Jam-Listener")));
+                }
                 if (action === "state" && method === "POST" && isHost) {
                     const state = await readJson(request);
                     if (this.rooms.get(id) !== room) throw new Invalid(404);
@@ -224,6 +258,16 @@ export class JamsRelay extends DurableObject {
                     this.rooms.delete(id);
                     return reply(200, {});
                 }
+            }
+            if (route.length === 4 && action === "cover" && room.state.track && epoch === String(room.state.track.id)) {
+                if (method === "PUT" && isHost) {
+                    const cover = await readBody(request, COVER_BYTES);
+                    if (this.rooms.get(id) !== room || epoch !== String(room.state.track?.id)) throw new Invalid(404);
+                    if (cover.length !== COVER_BYTES) throw new Invalid(400);
+                    room.cover = cover;
+                    return reply(200, {});
+                }
+                if (method === "GET" && !isHost && room.cover) return reply(200, room.cover, "application/octet-stream");
             }
             if (route.length === 5 && action === "audio" && epoch === room.epoch && EPOCH.test(epoch)
                 && (name === MANIFEST || SEGMENT.test(name))) {

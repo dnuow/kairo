@@ -37,7 +37,7 @@ def sha256(data: bytes) -> str:
 
 
 def mode_for(name: str) -> int:
-    return 0o755 if name.endswith((".sh", ".py")) else 0o644
+    return 0o755 if name.endswith((".sh", ".py", "/kairo-jams-peer")) else 0o644
 
 
 def read_file(rel: str) -> bytes:
@@ -73,6 +73,9 @@ def validate() -> tuple[str, dict[str, bytes]]:
         f"{MODULE_ROOT}/assets/apply-update.sh",
         f"{MODULE_ROOT}/assets/soulseek-windows.ps1",
         f"{MODULE_ROOT}/assets/soulseek-linux.py",
+        f"{MODULE_ROOT}/assets/kairo-jams-peer.exe",
+        f"{MODULE_ROOT}/assets/kairo-jams-peer",
+        f"{MODULE_ROOT}/assets/jams-licenses/SOURCE.txt",
         "installer/Update-KAIRO.ps1",
         "installer/Update-KAIRO.cmd",
     ]

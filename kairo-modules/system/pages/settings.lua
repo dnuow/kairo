@@ -242,7 +242,7 @@ function X.settings_search_field(x,y,w,h,active)
     local border=(active or has_val) and mix(C.edge,C.jade,.40) or (hot and mix(C.line,C.edge,.45) or C.line)
     rect(x-1,y-1,w+2,h+2,C.black,'44')
     grad(x,y,w,h,mix(C.deep,C.black,.28),mix(C.panel,C.deep,.74))
-    X.vector_glyph('search',x+14,y+h/2,12,(active or has_val) and C.pearl or C.mute)
+    X.action_glyph('search',x+14,y+h/2,12,(active or has_val) and C.pearl or C.mute)
     local clear_w=(active and has_val) and 22 or 0
     local hint_w=active and 0 or 46
     local fx=x+28

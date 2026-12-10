@@ -338,8 +338,9 @@ local function draw_rows(rows,left,top,width,body)
             if separate then
                 local action='soulseek-row-action'..i
                 local ax=rx+rw-reserve-4
-                local bfg=X.key_face(ax,ry+4,reserve,rh-8,focused(action,false) and .88 or .24)
-                X.label(ax+reserve/2,ry+rh/2,X.ui_text(v.key),10,bfg,5,EN,{ax+5,ry,ax+reserve-5,ry+rh},false,true)
+                local bfg,_,sink=X.button_face(action,ax,ry+4,reserve,rh-8,false,nil,.24)
+                if v.key=='Actions' then X.icon_button_label('dots',ax,ry+4+sink,reserve,rh-8,X.ui_text(v.key),bfg,false)
+                else X.label(ax+reserve/2,ry+rh/2+sink,X.ui_text(v.key),10,bfg,5,EN,{ax+5,ry,ax+reserve-5,ry+rh},false,true) end
                 if mode==transfer_page then transfer_anchors[v.remote]={x=ax,y=ry+4,w=reserve,h=rh-8} end
                 hit(action,ax,ry+1,reserve+4,rh-2,function() sel=i;v.fn() end,i)
             else
@@ -474,14 +475,14 @@ function X.draw_soulseek()
     if connect then
         draw_connection(left,y+(first_use and 54 or 92),width,footer_y-8)
         if S.config and S.config.dir then
-            actions[#actions+1]={'保存先を開く','Open download folder',X.soulseek_show_download_folder,false,'nav'}
+            actions[#actions+1]={'保存先を開く','Open download folder',X.soulseek_show_download_folder,false,'nav',nil,'file'}
         end
         if not S.connecting and not S.signing_out then
             if S.managed_setup and (not S.config or S.config.managed) then
                 if S.configured then
                     actions[#actions+1]={'接続を確認','Check connection',X.soulseek_check_connection,false,'nav'}
                 elseif S.config and not S.config.signed_out then
-                    actions[#actions+1]={'再接続','Reconnect',function() X.soulseek_connect() end,false,'nav'}
+                    actions[#actions+1]={'再接続','Reconnect',function() X.soulseek_connect() end,false,'nav',nil,'refresh'}
                 end
             else
                 actions[#actions+1]={'設定フォルダー','Configuration folder',function() X.open_folder(path('~~/')) end,false,'nav'}
@@ -495,7 +496,7 @@ function X.draw_soulseek()
         if mode==search_page then
             local action_w=math.min(100,math.floor(width*.28))
             draw_search_field(left,y+92,width-action_w-7,32)
-            button('soulseek-action-submit',left+width-action_w,y+92,action_w,32,'検索','Search',submit_field,false,nil,1,nil,.27)
+            button('soulseek-action-submit',left+width-action_w,y+92,action_w,32,'検索','Search',submit_field,false,nil,1,nil,.27,'search')
             draw_filters(left,y+131,width)
             heading_y=y+162
             local filtered=#rows==0 and #S.results>0 and not S.searching
@@ -504,7 +505,7 @@ function X.draw_soulseek()
         elseif mode==downloads_page then
             heading=X.ui_text('Soulseek transfers')
             if S.config and S.config.dir then
-                actions[#actions+1]={'保存先を開く','Open download folder',X.soulseek_show_download_folder,false,'nav'}
+                actions[#actions+1]={'保存先を開く','Open download folder',X.soulseek_show_download_folder,false,'nav',nil,'file'}
             end
         elseif mode==transfer_page and S.transfer then
             local job=S.transfer
@@ -523,7 +524,7 @@ function X.draw_soulseek()
                         function() X.soulseek_control_transfer(job,nil,batch_action) end,false,'nav','soulseek-action-batch'}
                 end
                 actions[#actions+1]={'転送の管理','Manage transfers',function() open_transfer_menu(job) end,
-                    false,'nav','soulseek-action-manage'}
+                    false,'nav','soulseek-action-manage','dots'}
             end
             if state and state.ready and state.ready>0 then
                 actions[#actions+1]={'完了した曲を追加','Add ready tracks',function() X.soulseek_import(job) end,
@@ -553,7 +554,7 @@ function X.draw_soulseek()
         local id=action[6] or ('soft'..i)
         if id=='soulseek-action-manage' then transfer_anchors[false]={x=ax,y=footer_y,w=action_w,h=36} end
         button(id,ax,footer_y,action_w,36,action[1],action[2],action[3],false,nil,1,nil,
-            action[5]=='primary' and .29 or nil)
+            action[5]=='primary' and .29 or nil,action[7])
     end
     local picker=X.dropdown
     if mode==search_page and picker and picker.row==format_picker then X.draw_choice_dropdown(x,y,w,h)

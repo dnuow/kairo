@@ -1,10 +1,12 @@
 # KAIRO Jams
 
-Open **Online media → Jams → Start Jam**, then **Copy invite**. Your friend opens **Join Jam** and pastes the invite. Keep it private. People with the invite can hear the Jam and use the queue permissions you enable.
+Open **Music player → Jams → Start Jam**, then **Copy invite**. Your friend opens **Join Jam** and pastes the invite. Keep it private. People with the invite can hear the Jam and use the queue permissions you enable. Both players need an updated build for the shorter `KJ2-` invite codes. Current builds also accept the original invite format.
 
-Jams uses Iroh to connect directly where possible and automatically uses a public relay when the network prevents a direct connection. The preview includes the transport. Neither player needs an account, a relay URL, or router setup. The included Dumbpipe build has Iroh port mapping disabled at compile time. [Iroh public hosting](https://www.iroh.computer/services/hosting)
+Jams uses Iroh to connect directly where possible and automatically uses a public relay when the network prevents a direct connection. The Windows and Linux x86-64 packages include the transport. Neither player needs an account, a relay URL, or port forwarding. [Iroh public hosting](https://www.iroh.computer/services/hosting)
 
-The host controls playback. **Interactive queue** starts Off. Turn it on to let guests add another copy of a shared track or move upcoming tracks. Guests see the shared titles and hear the current local audio. They can reconnect with the same invite while the Jam is open. Local playback is paused while listening to another Jam.
+The host controls playback. **Interactive queue** starts Off. Turn it on to let guests repeat a shared track, move upcoming tracks or use **Add a track** to share a local audio file. KAIRO sends a temporary AAC copy directly to the host's Jam. It joins the shared queue once the transfer completes and can then play even if the guest leaves. Copies stay outside the Library and are cleaned up when the Jam ends or the active track finishes.
+
+The room display shows how many guests are connected, including when audio is paused. Guests see the host's track, artist, album, artwork and playback position in Music. Audio can trail the host's clock briefly while it buffers. Guests can adjust their own listening volume in the room or in Music. Local playback is paused while listening to another Jam.
 
 The public relays are shared, rate-limited, and intended for development and testing. They have no uptime guarantee. A dropped guest stops playback while reconnecting and times out after 90 seconds if it cannot return.
 

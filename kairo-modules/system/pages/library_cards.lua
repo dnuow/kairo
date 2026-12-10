@@ -50,14 +50,15 @@ function X.draw_album_tracks(data,x,y,w,h,count)
         local duration=row.thumb and tonumber(row.thumb.duration)
         txt(x+w-73,cy,duration and duration>0 and clock(duration) or '–',11,C.mute,6,NUM)
         if focus or hot then
-            local function small(id,label,right,fn)
+            local function small(id,label,right,fn,icon_name)
                 local bw=24;local bh=math.min(24,row_h-3);local bx=x+w-right;local sy=cy-bh/2
-                local ink=X.key_face(bx,sy,bw,bh,hover_id==id and .8 or .2)
-                txt(bx+bw/2,cy,label,14,ink,5,EN)
+                local ink,_,sink=X.button_face(id,bx,sy,bw,bh,false,nil,.2)
+                if icon_name then X.icon_button_label(icon_name,bx,sy+sink,bw,bh,label,ink,true)
+                else txt(bx+bw/2,cy+sink,label,14,ink,5,EN) end
                 hit(id,bx,sy,bw,bh,fn)
             end
-            small('queue-track'..i,'+',59,function() mp.commandv('loadfile',row.path,'append');toast('Added to queue') end)
-            small('rowact'..i,'⋯',30,function(px,py) sel=i;X.context_open(row,px,py) end)
+            small('queue-track'..i,'+',59,function() mp.commandv('loadfile',row.path,'append');toast('Added to queue') end,'queue')
+            small('rowact'..i,'⋯',30,function(px,py) sel=i;X.context_open(row,px,py) end,'dots')
         end
         hit('librow'..i,x,by,w,row_h,function() sel=i;X.browser.focus='content';row.fn() end,i)
         hits[#hits].library_row=row
@@ -146,7 +147,7 @@ function X.draw_cards(data,rx,y,rw,h,top_y)
         local act_hot=hover_id=='cardact'..i
         if sel_here or hot then
             local dot_color=X.key_face(mx_btn,my_btn,20,20,act_hot and .85 or .12)
-            X.vector_glyph('dots',mx_btn+10,my_btn+10,12,dot_color)
+            X.action_glyph('dots',mx_btn+10,my_btn+10,12,dot_color)
             hit('cardact'..i,mx_btn-2,my_btn-2,24,24,function(px,py)
                 sel=i;X.browser.focus='content';X.context_open(v,px or (mx_btn+10),py or (my_btn+20))
             end)
@@ -231,7 +232,7 @@ function X.draw_coverflow(data,rx,y,rw,h,top_y)
             local mx_btn,my_btn=cx+cw-28,cy+8
             local act_hot=hover_id=='flowact'..idx
             local dot_color=X.key_face(mx_btn,my_btn,20,20,act_hot and .85 or .22)
-            X.vector_glyph('dots',mx_btn+10,my_btn+10,12,dot_color)
+            X.action_glyph('dots',mx_btn+10,my_btn+10,12,dot_color)
             hit('flowact'..idx,mx_btn-2,my_btn-2,24,24,function(px,py)
                 sel=idx;X.browser.focus='content';X.context_open(v,px or mx_btn,py or (my_btn+20))
             end)

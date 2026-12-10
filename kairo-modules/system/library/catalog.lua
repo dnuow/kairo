@@ -19,6 +19,8 @@ end
 local audio_extensions={mp3=true,flac=true,wav=true,m4a=true,ogg=true,opus=true,aac=true,wma=true,aiff=true,alac=true}
 function X.queue_track_title(entry)
     local filename=entry.filename or ''
+    local shared=X.jam_shared_title and X.jam_shared_title(filename)
+    if shared then return shared end
     local title=entry.title
     local basename=X.basename(filename)
     local ext=basename:lower():match('%.([^%.]+)$')
@@ -123,6 +125,7 @@ function X.flush_playback_tags()
 end
 
 function X.remember_tags()
+    if X.jam_shared_title and X.jam_shared_title(gp('path')) then return end
     local p=gp('path');if not p or p:match('^%a[%w+.-]*://') then return end
     p=absolute(p)
     local raw=mp.get_property_native('metadata') or {};local tags={}

@@ -23,7 +23,9 @@ function X.begin_shutdown()
     overlay:remove()
 end
 function X.quit()
-    X.begin_shutdown();mp.commandv('quit-watch-later')
+    X.begin_shutdown()
+    if X.jam_shared_title and X.jam_shared_title(gp('path')) then mp.commandv('quit')
+    else mp.commandv('quit-watch-later') end
 end
 mp.register_event('start-file',function()
     X.cancel_menu_pause()

@@ -30,7 +30,7 @@ function X.draw_inline_search_bar(id,x,y,w,h,tag_text,placeholder,is_global)
     rect(x-1,y-1,w+2,h+2,C.black,'44')
     grad(x,y,w,h,mix(C.deep,C.black,.28),mix(C.panel,C.deep,.74))
     local icon_w=26
-    X.vector_glyph('search',x+14,y+h/2,12,(active or has_val) and C.pearl or C.mute)
+    X.action_glyph('search',x+14,y+h/2,12,(active or has_val) and C.pearl or C.mute)
     local clear_w=has_val and 22 or 0
     local fx=x+icon_w
     local fw=math.max(24,w-icon_w-clear_w-(has_val and 4 or 0))
@@ -162,6 +162,7 @@ function get_list()
     if mode:match('^soulseek') then return X.soulseek_rows() end
     if mode=='saved-playlists' or mode=='playlist-picker' or mode=='saved-tracks' or mode=='saved-delete' or mode=='saved-options' or mode=='saved-track-actions' then return X.saved_playlist_rows() end
     if mode=='music-visualizer' then return X.music_visualizer_rows() end
+    if mode=='music-queue-clear' then return X.music_queue_clear_rows() end
     local a={}; if mode=='language-priority' then return X.language_priority_rows() elseif mode=='language-priority-item' then return X.language_priority_item_rows() elseif mode=='language-priority-input' then return {} elseif mode=='file-browser' then return X.file_browser_rows() elseif mode=='browser-file-actions' then return X.browser_file_actions() elseif mode=='favorites' then return X.favorites_rows() elseif mode=='favorite-actions' then return X.favorite_actions() elseif mode=='favorite-remove' then return X.favorite_remove_rows() elseif mode=='online-media' then return X.online_rows() elseif mode=='online-format' then return X.online_formats() elseif mode=='online-clear' then return X.online_clear_rows() elseif mode=='global-search' then return X.global_search_rows() elseif mode=='guide' then return X.guide_rows() elseif mode=='guide-detail' then return X.guide_detail_rows() elseif mode=='category-reset' then return X.category_reset_rows() elseif mode=='font-presets' then return X.font_preset_rows() elseif mode=='setting-search' then return X.setting_search_rows() elseif mode=='setting-values' then return X.setting_value_rows() elseif mode=='library-actions' then return X.context_rows()
     elseif mode=='metadata-edit' then return X.organization_rows()
     elseif mode=='cleanup' then return X.cleanup_rows()
@@ -203,6 +204,7 @@ list_names['subtitle-tools']={'字幕設定','SUBTITLE TOOLS'}
 list_names['secondary-tools']={'第二字幕設定','SECONDARY SUBTITLE TOOLS'}
 list_names['music-media-options']={'メディア操作','MEDIA OPTIONS'}
 list_names['music-visualizer']={'ビジュアライザー','VISUALIZER'}
+list_names['music-queue-clear']={'再生一覧を消去','Clear queue?'}
 list_names['bookmarks']={'ブックマーク','BOOKMARKS'};list_names['bookmark-actions']={'操作','BOOKMARK ACTIONS'};list_names['bookmark-delete']={'削除','DELETE BOOKMARK'};list_names['keybind-conflict']={'競合','KEYBIND CONFLICT'}
 list_names['palette-presets']={'配色プリセット','COLOR PRESETS'};list_names['palette-delete']={'削除','DELETE PRESET'}
 list_names['language-priority']={'字幕の言語優先順位','SUBTITLE LANGUAGE PRIORITY'};list_names['language-priority-item']={'優先順位の変更','CHANGE PRIORITY'};list_names['language-priority-input']={'言語コードを編集','EDIT LANGUAGE CODES'}
@@ -298,8 +300,9 @@ function X.draw_browser()
         for i,key in ipairs({'Reload','Clear'}) do
             local sx=bx+(i-1)*(bw+5)
             local id='marks-'..key
-            local ink=X.key_face(sx,by,bw,23,hover_id==id and .8 or .18)
-            X.label(sx+bw/2,by+11,X.ui_text(key),10,ink,5,EN,{sx+1,by,sx+bw-1,by+23})
+            local ink,_,sink=X.button_face(id,sx,by,bw,23,false,nil,.18)
+            if i==1 then X.icon_button_label('refresh',sx,by+sink,bw,23,X.ui_text(key),ink,false)
+            else X.label(sx+bw/2,by+11+sink,X.ui_text(key),10,ink,5,EN,{sx+1,by,sx+bw-1,by+23}) end
             hit(id,sx,by,bw,23,i==1 and X.reload_marked or X.clear_marks)
         end
     else
@@ -328,9 +331,8 @@ function X.draw_browser()
             rect(px,py+20,pw,1,C.jade)
             X.label(px+pw/2,py+10,X.language_text('全再生','Play all'),9,pfg,5,EN,{px+2,py,px+pw-2,py+21},false,true)
             hit('lib-play-all',px,py,pw,21,function() queue_collection(true) end)
-            local qhot=hover_id=='lib-queue-all'
-            local qfg=X.key_face(qx,py,qw,21,qhot and .85 or .14)
-            X.label(qx+qw/2,py+10,X.language_text('キュー追加','Queue all'),9,qfg,5,EN,{qx+2,py,qx+qw-2,py+21},false,true)
+            local qfg,_,sink=X.button_face('lib-queue-all',qx,py,qw,21,false,nil,.14)
+            X.icon_button_label('queue',qx,py+sink,qw,21,X.language_text('キュー追加','Queue all'),qfg,false)
             hit('lib-queue-all',qx,py,qw,21,function() queue_collection(false) end)
         elseif b.view=='music' and not b.album then
             local albums_on=prefs.music_library_view~='Tracks'
@@ -452,7 +454,7 @@ function X.draw_browser()
                 local act_hot=hover_id=='rowact'..i
                 if sel_here or hot then
                     local dot_color=X.key_face(mx_btn,my_btn,20,bh,act_hot and .85 or .12)
-                    X.vector_glyph('dots',mx_btn+10,my_btn+bh/2,12,dot_color)
+                    X.action_glyph('dots',mx_btn+10,my_btn+bh/2,12,dot_color)
                     hit('rowact'..i,mx_btn-2,by,24,ch,function(px,py)
                         sel=i;b.focus='content';X.context_open(v,px or mx_btn,py or (my_btn+20))
                     end)
@@ -492,16 +494,16 @@ function X.draw_browser()
     local close={'閉じる','Close',home,false,'nav'}
     local items={
         close,
-        {'検索','Search',X.search,false,'mode'},
+        {'検索','Search',X.search,false,'mode',icon='search'},
         {'絞込','Filter',X.filter_cycle,false,'mode'},
         {'表示',prefs.library_layout,function() local all={'Cards','List','Details','Cover flow'};local n=1;for i,v in ipairs(all) do if v==prefs.library_layout then n=i end end;prefs.library_layout=all[n%#all+1];offset=0;sel=1;save_prefs();dirty=true end,false,'mode'},
         {'管理','Manage',function() X.nav_to(X.nav_index('manage')) end,false,'utility'},
-        {'再読込','Reload page',function() X.reload_page(data,offset+1,count) end,false,'primary'}
+        {'再読込','Reload page',function() X.reload_page(data,offset+1,count) end,false,'primary',icon='refresh'}
     }
     if b.album then
         items[4]={'キュー追加','Add to queue',function()
             local row=data[sel];if row and row.path then mp.commandv('loadfile',row.path,'append');toast('Added to queue') end
-        end,false,'mode'}
+        end,false,'mode',icon='queue'}
     end
     if b.view=='manage' then
         items={close}
@@ -509,7 +511,7 @@ function X.draw_browser()
         items={
             close,
             {'フォルダ追加','Add folder',X.add_folder,false,'mode'},
-            {'索引更新','Rescan',X.rescan_all,false,'primary'}
+            {'索引更新','Rescan',X.rescan_all,false,'primary',icon='refresh'}
         }
     end
     local previous_screen=X.ui_stack[#X.ui_stack]
@@ -601,6 +603,7 @@ local function draw_sync_resume()
 end
 
 function draw_list()
+    if mode=='music-queue-clear' then X.draw_music_queue_clear();return end
     if mode=='jams' or mode=='jam-track' then X.draw_jams();return end
     if mode:match('^soulseek') then X.draw_soulseek();return end
     if mode=='global-search' then X.draw_global_search();return end

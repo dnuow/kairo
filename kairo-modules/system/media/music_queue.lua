@@ -5,11 +5,38 @@ function X.music_repeat()
     else mp.set_property('loop-playlist','inf');mp.set_property('loop-file','no') end
     stored['loop-playlist']=gp('loop-playlist','no');stored['loop-file']=gp('loop-file','no');save_prefs();dirty=true
 end
+local shuffled_ids
+local function shuffle_matches(playlist)
+    if not shuffled_ids or #shuffled_ids~=#playlist then return false end
+    for i,entry in ipairs(playlist) do if shuffled_ids[i]~=entry.id then return false end end
+    return true
+end
+function X.music_shuffle_active()
+    return shuffled_ids~=nil
+end
 function X.music_shuffle()
-    local ok=mp.commandv('playlist-shuffle')
-    if ok then toast('Queue shuffled; current track kept') end
+    local playlist=mp.get_property_native('playlist') or {}
+    local active=shuffle_matches(playlist)
+    if #playlist<2 then return end
+    if not mp.commandv(active and 'playlist-unshuffle' or 'playlist-shuffle') then return end
+    if active then
+        shuffled_ids=nil
+        toast(X.language_text('再生一覧の順序を復元しました','Queue order restored'))
+    else
+        shuffled_ids={}
+        for i,entry in ipairs(mp.get_property_native('playlist') or {}) do shuffled_ids[i]=entry.id end
+        toast(X.language_text('再生一覧をシャッフルしました','Queue shuffled'))
+    end
+    X.music_queue_cache=nil
     dirty=true
 end
+mp.observe_property('playlist','none',function()
+    if shuffled_ids and not shuffle_matches(mp.get_property_native('playlist') or {}) then
+        shuffled_ids=nil
+        X.music_queue_cache=nil
+        dirty=true
+    end
+end)
 
 -- A single, explicit recovery offer for a queue captured by the updater.
 local sync_queue_path=path('~~/kairo-sync-queue.json')
@@ -24,15 +51,20 @@ end
 function X.save_sync_queue()
     local playlist=mp.get_property_native('playlist') or {}
     if #playlist==0 then return true end
-    local files={}
+    local files,index={},0
+    local playing=not idle() and gn('playlist-pos',-1)+1 or 0
     for i,item in ipairs(playlist) do
-        files[i]=queue_source(item.filename)
-        if not files[i] then
-            toast(X.language_text('キューを保存できません。再起動を中止しました。','Could not save the queue. Restart canceled.'))
-            return false
+        if not (X.jam_shared_title and X.jam_shared_title(item.filename)) then
+            local source=queue_source(item.filename)
+            if not source then
+                toast(X.language_text('キューを保存できません。再起動を中止しました。','Could not save the queue. Restart canceled.'))
+                return false
+            end
+            files[#files+1]=source
+            if i==playing then index=#files end
         end
     end
-    local index=not idle() and gn('playlist-pos',-1)+1 or 0
+    if #files==0 then return true end
     local state={files=files,index=index,position=index>0 and gn('time-pos',0) or 0,
         paused=index>0 and gb('pause',false) and not X.menu_paused_path or false}
     if not write(sync_queue_path,state) then

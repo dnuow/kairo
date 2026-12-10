@@ -2,6 +2,8 @@
 
 A keyboard and mouse interface for [mpv](https://mpv.io/) on Windows and Linux, with a media library, dedicated music player, video profiles, and five interface language modes.
 
+Play local and web media, listen together with Jams, keep a listening history on Last.fm, and show what you're playing with Discord Rich Presence.
+
 ## Playback
 
 ![KAIRO playing Tsukihi Phoenix, Part 4, with both playback bars visible](docs/screenshots/playback.png)
@@ -64,7 +66,7 @@ FFmpeg and ffprobe support media inspection, previews, and processing. Online pl
 
 ## Update an existing installation
 
-On **0.6.10**, open **Settings → System → Sync from GitHub → Sync now**. KAIRO downloads the current patch and restarts. On **0.6.9**, use the update check in the same menu. The update migrates the application modules to the system directory on the next start.
+On **0.6.10 or later**, open **Settings → System → Sync from GitHub → Sync now**. KAIRO downloads the current patch and restarts. On **0.6.9**, use the update check in the same menu. The update migrates the application modules to the system directory on the next start.
 
 For a manual Windows update, close mpv, extract the PC update ZIP, and run Update-KAIRO.cmd. The updater prints the backup location and keeps your settings and library. For a new installation, use a Windows installer or the Linux package above.
 
@@ -76,10 +78,13 @@ For a manual Windows update, close mpv, extract the PC update ZIP, and run Updat
 | Media library | `Ctrl+L`; indexed browsing, albums and tracks, favorites, folders, previews, and search |
 | Global search | `Ctrl+K`; search media, bookmarks, favorites, history, the queue, and settings |
 | Music player | `Ctrl+M`; album art, lyrics, queue controls, and audio visualizers |
+| Jams | Listen to local music together using a short invite. The host can let guests add tracks and reorder the shared queue. |
+| Last.fm | Scrobble music and queue eligible listens while offline. |
+| Discord on Windows | Show music and video activity with customizable details and artwork. |
 | Queue and playlists | `Ctrl+P` opens the queue. Use `Tab` and `Shift+Tab` to reach actions in Queue, Saved Playlists, and Bookmarks. Saved playlists support portable M3U8 export. |
 | Equalizer | `Ctrl+E`; ten bands, draggable faders, presets, and automatic headroom |
 | Video profiles | `Ctrl+Shift+P`; processing profiles and comparison with the original image using `Ctrl+B` |
-| Online media | `Ctrl+U`; open URLs with yt-dlp, choose a quality limit, and remove or clear recent streams |
+| Web audio and video | `Ctrl+U`; play or queue URLs, choose a quality limit, and revisit recent streams. |
 | Subtitles and audio | `Ctrl+J` / `Ctrl+A`; select tracks and configure playback |
 | Settings and help | `Ctrl+,`; searchable settings, localized explanations, and shortcut help |
 | Windows tray | Optional minimize-to-tray and close-to-tray, with localized restore, playback, and exit actions |
@@ -90,7 +95,21 @@ Choose **English only**, **Japanese only**, **EN / JP**, **JP / EN**, or **Portu
 
 The Windows tray menu follows the player’s language setting.
 
-### Discord artwork
+### Jams
+
+Open **Music player → Jams → Start Jam**, copy the invite, and send it privately to a friend. They can paste it in **Join Jam**. The host controls playback. Turn on **Interactive queue** to let guests share tracks and move upcoming songs.
+
+![KAIRO Jams with a connected guest and shared queue](docs/screenshots/jams.png)
+
+Jams uses Iroh for direct connections and can use its shared public relays when needed. The relays are rate-limited and availability can vary. Hosting requires FFmpeg. [Read the Jams guide](docs/jams.md).
+
+### Last.fm
+
+Open **Settings → Integrations → Last.fm account** and approve the connection in your browser. KAIRO reports what you're listening to and scrobbles eligible tracks. It keeps a local queue when it can't reach Last.fm and retries later. Use **Last.fm status** to check the connection and pending submissions.
+
+### Discord Rich Presence
+
+Enable **Settings → Integrations → Discord Rich Presence** on Windows to show music or video activity in Discord. You can customize the displayed details and choose which artwork to share.
 
 On Windows, **Settings > Integrations** has separate controls for **Upload local music covers**, **Upload local video thumbnails**, and **Discord public artwork** (online image lookups). Both local-upload settings default to **Follow RPC**: they work when Discord RPC and the corresponding music or video activity are enabled. Each has an **Off** choice for keeping text activity without that type of local upload. RPC itself still defaults off.
 
@@ -101,6 +120,10 @@ Music uses the same album-cover image KAIRO displays; videos use a video thumbna
 ### Timeline previews
 
 KAIRO uses FFmpeg to prepare video frames in the background. The preview interval sets their spacing. Hover over the timeline to see a preview. If the background pass has not reached that point yet, KAIRO seeks directly to it. Supported seekable web videos generate previews only when you hover. Temporary frames are removed when playback ends. Full includes FFmpeg. For Lite and UI Only, configure FFmpeg in the runtime file or add it to PATH.
+
+### Web audio and video
+
+Open **Online Media** and paste a direct stream URL or a link from a supported service such as YouTube, Twitch, SoundCloud, or Bandcamp. Play it right away or add it to the queue next to your local media. Recent Streams gives you a quick way back, and supported streams can show titles and artwork in Favorites and Bookmarks.
 
 ### Soulseek
 
@@ -146,7 +169,7 @@ Open an album to browse its tracks by disc and track number. Use a track’s act
 | `docs/screenshots/` | Application screenshots |
 | `VERSION` | Release version |
 
-See the [0.6.10 release notes](https://github.com/dnuow/kairo/releases/tag/v0.6.10).
+See the [latest release notes](https://github.com/dnuow/kairo/releases/latest).
 
 ## License
 

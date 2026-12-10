@@ -23,6 +23,7 @@ end
 function remember()
     if prefs.history~='yes' then current=nil; return end
     local p=gp('path'); if not p then return end; p=absolute(p):gsub('^ytdl://','')
+    if X.jam_shared_title and X.jam_shared_title(p) then current=nil;return end
     local web=p:match('^https?://[^%s]+$')~=nil
     if p:match('^%a[%w+.-]*://') and not web then current=nil; return end
     if web and p:match('^https?://[^/]*@') then current=nil;return end

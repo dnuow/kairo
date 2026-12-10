@@ -67,26 +67,22 @@ local function transport_glyph(kind,cx,cy,col)
 end
 
 function X.transport_button(id,x,y,w,h,kind,fn)
-    local a=tween(id,focused(id,false) and 1 or 0)
-    local top=mix(C.chrome,C.lcd,a*.72)
-    local bottom=mix(C.deep,mix(C.jade,C.chrome,.2),a*.60)
-    local pressed=X.press_feedback(id);top=mix(top,C.deep,pressed*.32);bottom=mix(bottom,C.deep,pressed*.18)
-    if kind=='favorite' and X.favorite_current_active() then top=C.lcd;bottom=mix(C.lcd,C.jade,.5) end
-    bevel(x,y,w,h,top,bottom,1,100)
-    local fg=X.legible(mix(top,bottom,.45))
-    if not X.ui_icon(kind=='favorite' and (X.favorite_current_active() and 'favorite-on' or 'favorite-off') or 'transport-'..kind,x+w/2,y+h/2,math.min(25,h-6,w-6),fg=='000000',fg) then transport_glyph(kind,x+w/2,y+h/2,fg) end
+    local favorite=kind=='favorite' and X.favorite_current_active()
+    local fg,_,sink=X.button_face(id,x,y,w,h,false,100)
+    local icon_name=kind=='favorite' and (favorite and 'favorite-on' or 'favorite-off')
+        or kind=='close' and 'transport-stop' or 'transport-'..kind
+    local cx,cy=x+w/2,y+h/2+sink
+    local size=X.control_icon_size(w,h,icon_name)
+    if not X.ui_icon(icon_name,cx,cy,size,fg=='000000',fg) then transport_glyph(kind,cx,cy,fg) end
     hit(id,x,y,w,h,fn)
 end
 
 local function header_button(id,x,y,w,h,j,e,fn)
-    local a=tween(id,focused(id,false) and 1 or 0)
-    local top=mix(C.chrome,C.lcd,a*.85);local bottom=mix(C.deep,mix(C.jade,C.chrome,.2),a*.65)
-    local pressed=X.press_feedback(id);top=mix(top,C.deep,pressed*.32);bottom=mix(bottom,C.deep,pressed*.18)
-    bevel(x,y,w,h,top,bottom,1,100)
-    local fg=X.legible(mix(top,bottom,.45));local first,second,face,other=names(j,e)
+    local fg,sub,sink=X.button_face(id,x,y,w,h,false,100)
+    local first,second,face,other=names(j,e)
     local clip={x+3,y,x+w-3,y+h}
-    if second and h>=20 then X.label(x+w/2,y+h*.32,first,11,fg,5,face,clip);X.label(x+w/2,y+h*.76,second,9,fg,5,other,clip)
-    else X.label(x+w/2,y+h/2,first,11,fg,5,face,clip) end
+    if second and h>=20 then X.label(x+w/2,y+h*.32+sink,first,11,fg,5,face,clip);X.label(x+w/2,y+h*.76+sink,second,9,sub,5,other,clip)
+    else X.label(x+w/2,y+h/2+sink,first,11,fg,5,face,clip) end
     hit(id,x,y,w,h,fn)
 end
 

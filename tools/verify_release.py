@@ -43,6 +43,8 @@ def main():
             else:
                 rel=m.name.replace('kairo-modules/r6.5-system/','kairo-modules/system/',1)
                 assert t.extractfile(m).read()==pc.read(rel),rel
+                if rel=='kairo-modules/system/assets/kairo-jams-peer':
+                    assert m.mode & 0o111, 'Linux Jams peer must be executable after Sync'
         assert not any(n.startswith('kairo-modules/system/') for n in names)
         assert len(names)==build['application_files']+1
         results['bridge']={'files':len(names),'exact_pc_payload':True,'single_tree':True}

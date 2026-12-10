@@ -40,6 +40,10 @@ mp.add_key_binding('Ctrl+b','compare-processing',X.compare_toggle)
 mp.add_key_binding('Ctrl+e','equalizer',function() set_mode('equalizer') end)
 mp.add_key_binding('Ctrl+Shift+p','profiles',function() set_mode('profiles') end)
 mp.add_key_binding('Ctrl+m','music',X.music_open)
+for _,binding in ipairs({{'Ctrl+DEL','clear'},{'Alt+UP','up'},{'Alt+DOWN','down'}}) do
+    local action=binding[2]
+    mp.add_key_binding(binding[1],'music-queue-'..action,function() X.music_queue_edit(action) end)
+end
 function X.open_matrix()
     X.text_entry=nil
     X.music_visualizer_full=nil
@@ -55,6 +59,11 @@ mp.add_key_binding(nil,'click',function(e)
     X.wake()
     e=e or {event='press'};last_input=mp.get_time()
     local p=mp.get_property_native('mouse-pos');local sw,sh=mp.get_osd_size()
+    if X.music_queue_drag and (e.event=='up' or e.canceled) then
+        if not e.canceled and p and p.x and p.y and sw and sh and sw>0 and sh>0 then X.music_queue_drop(p.x*W/sw,p.y*H/sh)
+        else X.music_queue_drag=nil end
+        dirty=true;return
+    end
     if X.palette_drag and (e.event=='up' or e.canceled) then if not e.canceled and p and p.x and p.y and sw and sh and sw>0 and sh>0 then X.palette_pointer(X.palette_drag,p.x*W/sw,p.y*H/sh) end;X.palette_drag=nil;dirty=true;return end
     if X.control_drag and (e.event=='up' or e.canceled) then if not e.canceled and p and p.x and sw and sw>0 then X.control_set(X.control_drag,p.x*W/sw) end;X.control_drag=nil;save_prefs();dirty=true;return end
     if X.eq_drag and (e.event=='up' or e.canceled) then if not e.canceled and p and p.y and sh and sh>0 then X.eq_pointer(X.eq_drag,p.y*H/sh) end;X.eq_drag=nil;X.eq_flush();dirty=true;return end
@@ -80,6 +89,7 @@ mp.add_key_binding(nil,'click',function(e)
             local g=X.scrollbars[b.id];local top=g.y+(g.h-g.thumb)*g.position/(g.total-g.count)
             X.scroll_drag=g;g.anchor=y>=top and y<=top+g.thumb and y-top or g.thumb/2;X.scroll_drag_to(y)
         elseif b.id=='seek' and e.event=='down' and X.seek_geometry and X.seek_geometry.duration>0 then X.drag=true;X.seek_at(x,false)
+        elseif b.id:match('^music%-track%d+%-drag$') then if e.event=='down' then b.fn(x,y) end
         else if not X.settings_search_edit then X.sound() end;b.fn(x,y) end
         dirty=true;return
     end
@@ -143,5 +153,12 @@ mp.add_key_binding('PGDWN','page-down',function() input_mode='keyboard';hover_id
 
 mp.add_key_binding("Ctrl+Shift+b","bookmarks",function() if not X.editing and not X.settings_search_edit then X.bookmark_open() end end)
 mp.add_key_binding("Ctrl+Alt+b","add-bookmark",function() if not X.editing and not X.settings_search_edit then X.bookmark_quick() end end)
-mp.add_key_binding("DEL","history-remove-item",function() if not X.editing and not X.settings_search_edit then local r=get_list()[sel];if mode=='online-media' and r then X.online_remove(r.url) elseif mode=='history' and r and r.history_item then X.history_remove(r.history_item) elseif mode=='playlist' and r and r.playlist_index~=nil then X.playlist_remove(r.playlist_index) end end end)
+mp.add_key_binding('DEL','history-remove-item',function()
+    if X.editing or X.settings_search_edit then return end
+    if mode=='music' then X.music_queue_edit('remove');return end
+    local row=get_list()[sel]
+    if mode=='online-media' and row then X.online_remove(row.url)
+    elseif mode=='history' and row and row.history_item then X.history_remove(row.history_item)
+    elseif mode=='playlist' and row and row.playlist_index~=nil then X.playlist_remove(row.playlist_index) end
+end)
 mp.add_key_binding("Ctrl+Alt+b","add-bookmark",function() if not X.editing and not X.settings_search_edit then X.bookmark_prompt() end end)

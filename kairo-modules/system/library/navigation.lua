@@ -67,6 +67,7 @@ function X.capture_progress(done)
     if prefs.library_progress~='yes' then return end
     local p=X.playing or (current and current.path);if not p or p:match('^%a[%w+.-]*://') then return end
     p=absolute(p)
+    if X.jam_shared_title and X.jam_shared_title(p) then return end
     local pos=X.play_pos or (current and current.pos) or gn('time-pos',0)
     local duration=X.play_duration or (current and current.duration) or gn('duration',0)
     if duration<=0 then return end

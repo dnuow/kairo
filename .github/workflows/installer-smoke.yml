@@ -62,6 +62,8 @@ jobs:
           $result = Start-Process $exe -ArgumentList $installArgs -Wait -PassThru
           if ($result.ExitCode) { throw "Fresh setup failed ($($result.ExitCode))" }
           $cfg = Join-Path $env:APPDATA 'mpv'
+          & "$cfg/kairo-modules/system/assets/kairo-jams-peer.exe" --help | Out-Null
+          if ($LASTEXITCODE) { throw 'Bundled Jams transport could not run' }
           python -c "from pathlib import Path; import subprocess as s,hashlib as h,sys; cfg=Path(sys.argv[1]); files=s.check_output(['git','ls-files','scripts/kairo.lua','kairo-modules/system']).decode().splitlines(); assert all(h.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()==s.check_output(['git','rev-parse','HEAD:'+f]).decode().strip() for f in files for b in [(cfg/f).read_bytes()]); print(len(files),'installed application files match Git')" $cfg
           if ($LASTEXITCODE) { throw 'Application tree mismatch' }
           $mpv = Join-Path $env:LOCALAPPDATA 'Programs/KAIRO/bin/mpv.exe'
@@ -127,9 +129,9 @@ jobs:
             $patch = Join-Path $temp 'KAIRO-Patch.tar.gz'
             $expected = Get-Content $sums | Where-Object { ($_ -split '\s+',2)[1] -ceq 'KAIRO-Patch.tar.gz' }
             if (-not $expected -or (Get-FileHash $patch).Hash -ne ($expected -split '\s+',2)[0]) { throw 'Patch mismatch' }
-            gh release download v0.6.10 --repo $env:GITHUB_REPOSITORY --dir $temp --pattern 'KAIRO-0.6.10-PC-Update.zip'
+            gh release download v0.6.11 --repo $env:GITHUB_REPOSITORY --dir $temp --pattern 'KAIRO-0.6.11-PC-Update.zip'
             if ($LASTEXITCODE) { throw 'Could not download the previous release' }
-            $env:KAIRO_PREVIOUS_PC_UPDATE = Join-Path $temp 'KAIRO-0.6.10-PC-Update.zip'
+            $env:KAIRO_PREVIOUS_PC_UPDATE = Join-Path $temp 'KAIRO-0.6.11-PC-Update.zip'
             $env:KAIRO_CANDIDATE_PATCH = $patch
             $env:PATH = "$(Split-Path $mpv);$env:PATH"
             python -m unittest discover -s tests -p test_linux_sync.py -k test_published_previous_version -v
@@ -161,6 +163,8 @@ jobs:
           export XDG_CONFIG_HOME="$stage/profile" XDG_DATA_HOME="$stage/user-data"
           cfg="$XDG_CONFIG_HOME/mpv"
           bash "$stage/KAIRO-Linux/install.sh" --no-prompt
+          test -x "$cfg/kairo-modules/system/assets/kairo-jams-peer"
+          "$cfg/kairo-modules/system/assets/kairo-jams-peer" --help > /dev/null
           git ls-files -z scripts/kairo.lua kairo-modules/system | while IFS= read -r -d '' file; do
             cmp "$file" "$cfg/$file"
           done
@@ -182,6 +186,6 @@ jobs:
           (cd "$cfg" && sha256sum mpv.conf input.conf kairo-{preferences,library,playlists,history,bookmarks,soulseek}.json) > "$stage/profile.sha256"
           bash "$stage/KAIRO-Linux/install.sh" --no-prompt
           (cd "$cfg" && sha256sum -c "$stage/profile.sha256")
-          gh release download v0.6.10 --dir "$stage" --pattern 'KAIRO-0.6.10-PC-Update.zip'
-          export KAIRO_PREVIOUS_PC_UPDATE="$stage/KAIRO-0.6.10-PC-Update.zip" KAIRO_CANDIDATE_PATCH="$stage/KAIRO-Patch.tar.gz"
+          gh release download v0.6.11 --dir "$stage" --pattern 'KAIRO-0.6.11-PC-Update.zip'
+          export KAIRO_PREVIOUS_PC_UPDATE="$stage/KAIRO-0.6.11-PC-Update.zip" KAIRO_CANDIDATE_PATCH="$stage/KAIRO-Patch.tar.gz"
           python -m unittest discover -s tests -p test_linux_sync.py -k test_published_previous_version -v

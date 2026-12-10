@@ -1,5 +1,6 @@
 function X.cancel_drag()
     X.drag=nil;X.seek_preview=nil;X.scroll_drag=nil;X.control_drag=nil;X.palette_drag=nil;X.eq_drag=nil
+    X.music_queue_drag=nil
     dirty=true
 end
 function X.clear_images()
@@ -115,7 +116,7 @@ set_mode=function(m,restoring,forward)
     mp.set_property('cursor-autohide',(m=='clean') and '1500' or 'no')
     if X.exit_scene and X.wake then X.wake() end
 end
-local collection_modes={playlist=true,['saved-playlists']=true,bookmarks=true,['online-media']=true,
+local collection_modes={playlist=true,['saved-playlists']=true,bookmarks=true,['online-media']=true,jams=true,['jam-track']=true,
     soulseek=true,['soulseek-folder']=true,['soulseek-downloads']=true,['soulseek-transfer']=true,
     ['soulseek-cancel-download']=true,['soulseek-share']=true,['soulseek-connection']=true,['soulseek-sign-out']=true}
 function X.collection_tab(step)
@@ -128,7 +129,7 @@ function X.collection_tab(step)
             and (not id:match('^online%-item%-') or id=='online-item-q-'..sel or id=='online-item-remove-'..sel)
         if online_action or id:match('^soft%d+$') or id:match('^pl%-') or id:match('^saved%-action%d+$')
             or id:match('^bm%-') or id:match('^soulseek%-action%-') or id==('soulseek-row-action'..sel)
-            or id=='bmren'..sel or id=='bmdel'..sel then
+            or id=='bmren'..sel or id=='bmdel'..sel or mode=='jams' and id:match('^jam%-') then
             actions[#actions+1]=target
         end
     end
@@ -161,7 +162,8 @@ activate=function()
         X.collection_focus=nil
         return
     end
-    if mode=='music' and X.music_queue_focus then X.music_queue_activate()
+    if mode=='music' and X.jam_guest_media() then X.jam_open()
+    elseif mode=='music' and X.music_queue_focus then X.music_queue_activate()
     elseif mode=='equalizer' then prefs.eq_enabled=prefs.eq_enabled=='yes' and 'no' or 'yes';X.apply_eq();save_prefs()
     elseif mode=='profiles' then local def=X.profile_defs[sel];if def then X.profile(def.name) end
     elseif mode=='home' then
@@ -262,6 +264,8 @@ function move(dir)
         sel=clamp(sel+delta,1,math.max(1,#data))
         X.scroll_selection(#data,X.list_geometry.count)
     elseif list_names[mode] then local a=get_list();local count=X.list_capacity();local d=({left=-count,right=count,up=-1,down=1})[dir];sel=clamp(sel+d,1,math.max(1,#a));X.scroll_selection(math.max(1,#get_list()),X.list_capacity(),X.list_step())
+    elseif mode=='music' and X.jam_guest_media() then
+        if dir=='up' or dir=='down' then mp.commandv('add','volume',tostring((dir=='down' and -1 or 1)*(tonumber(prefs.volume_step) or 2))) end
     elseif mode=='music' and X.music_geometry().tabs_y and X.music_pane=='lyrics' and (dir=='up' or dir=='down') then
         X.music_lyric_scroll(dir=='up' and -1 or 1)
     elseif mode=='music' and X.music_queue_focus and (dir=='up' or dir=='down') then X.music_queue_key(dir=='up' and -1 or 1)
