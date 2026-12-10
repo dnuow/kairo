@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+"""Manage a single loopback Jam and its Iroh transport for the player."""
+import argparse
+from contextlib import ExitStack, contextmanager
+import ctypes
+import json
+import os
+from pathlib import Path
+from queue import Empty, SimpleQueue
+import re
+import secrets
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+from kairo_jam_relay import Relay
+
+TICKET = re.compile(r"endpoint[a-z0-9]{25,2040}")
+WIN = sys.platform == "win32"
+
+
+@contextmanager
+def owner_watch(pid):
+    if WIN:
+        from ctypes import wintypes
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+        kernel.WaitForSingleObject.restype = wintypes.DWORD
+        kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+        owner = kernel.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+        if not owner:
+            raise OSError("Player is no longer available")
+        try:
+            yield lambda: kernel.WaitForSingleObject(owner, 0) == 258  # WAIT_TIMEOUT
+        finally:
+            kernel.CloseHandle(owner)
+    else:
+        def alive():
+            try:
+                os.kill(pid, 0)
+                return True
+            except ProcessLookupError:
+                return False
+
+        yield alive
+
+
+@contextmanager
+def run_server(server):
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server.server_port
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+def binary_path():
+    override = os.environ.get("KAIRO_JAMS_DUMBPIPE")
+    if override:
+        return Path(override)
+    root = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
+    return root / ("dumbpipe.exe" if WIN else "dumbpipe")
+
+
+class WindowsJob:
+    """Keep the network child tied to the helper even if the helper is killed."""
+    def __init__(self):
+        from ctypes import wintypes
+
+        class BasicLimits(ctypes.Structure):
+            _fields_ = [
+                ("user_process_time", ctypes.c_int64), ("user_job_time", ctypes.c_int64),
+                ("limit_flags", wintypes.DWORD), ("min_working_set", ctypes.c_size_t),
+                ("max_working_set", ctypes.c_size_t), ("process_limit", wintypes.DWORD),
+                ("affinity", ctypes.c_size_t), ("priority", wintypes.DWORD),
+                ("scheduling", wintypes.DWORD),
+            ]
+
+        class ExtendedLimits(ctypes.Structure):
+            _fields_ = [
+                ("basic", BasicLimits), ("io", ctypes.c_uint64 * 6),
+                ("process_memory", ctypes.c_size_t), ("job_memory", ctypes.c_size_t),
+                ("peak_process_memory", ctypes.c_size_t), ("peak_job_memory", ctypes.c_size_t),
+            ]
+
+        self.kernel = kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateJobObjectW.argtypes = (ctypes.c_void_p, wintypes.LPCWSTR)
+        kernel.CreateJobObjectW.restype = wintypes.HANDLE
+        kernel.SetInformationJobObject.argtypes = (
+            wintypes.HANDLE, wintypes.INT, ctypes.c_void_p, wintypes.DWORD,
+        )
+        kernel.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
+        kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+        self.job = kernel.CreateJobObjectW(None, None)
+        if not self.job:
+            raise ctypes.WinError(ctypes.get_last_error())
+        limits = ExtendedLimits()
+        limits.basic.limit_flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not kernel.SetInformationJobObject(self.job, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
+            error = ctypes.get_last_error()
+            self.close()
+            raise ctypes.WinError(error)
+
+    def add(self, pid):
+        child = self.kernel.OpenProcess(0x0101, False, pid)  # PROCESS_SET_QUOTA | PROCESS_TERMINATE
+        if not child:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            if not self.kernel.AssignProcessToJobObject(self.job, child):
+                raise ctypes.WinError(ctypes.get_last_error())
+        finally:
+            self.kernel.CloseHandle(child)
+
+    def close(self):
+        self.kernel.CloseHandle(self.job)
+
+
+def stop(process):
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(2)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(2)
+
+
+@contextmanager
+def pipe(args, key=None):
+    env = os.environ.copy()
+    if key:
+        env["IROH_SECRET"] = key
+    else:
+        env.pop("IROH_SECRET", None)
+    job = WindowsJob() if WIN else None
+    proc = None
+    try:
+        proc = subprocess.Popen(
+            [str(binary_path()), *args], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+            creationflags=subprocess.CREATE_NO_WINDOW if WIN else 0,
+        )
+        if job:
+            job.add(proc.pid)
+        tickets = SimpleQueue()
+
+        def drain():
+            with proc.stderr:
+                for line in proc.stderr:
+                    match = TICKET.search(line)
+                    if match:
+                        tickets.put(match[0])
+
+        reader = threading.Thread(target=drain, daemon=True)
+        reader.start()
+        yield proc, tickets
+    finally:
+        if proc:
+            stop(proc)
+        if job:
+            job.close()
+
+
+def local_ready(port):
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=.15):
+            return True
+    except OSError:
+        return False
+
+
+def free_port():
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1", 0))
+        return reservation.getsockname()[1]
+
+
+def marker(path, data):
+    staging = path.with_suffix(".tmp")
+    with staging.open("x", encoding="utf-8") as file:
+        json.dump(data, file)
+    try:
+        os.replace(staging, path)
+    finally:
+        staging.unlink(missing_ok=True)
+
+
+def supervise(args, cancelled, status, stop_file, owner_alive):
+    initial_deadline = time.monotonic() + 20
+    if args.role == "host":
+        with Relay(("127.0.0.1", 0)) as owner, Relay(("127.0.0.1", 0), guest_of=owner) as guest:
+            with run_server(owner) as port, run_server(guest) as forwarded:
+                serve_pipe(["listen-tcp", "--host", f"127.0.0.1:{forwarded}"], port, args,
+                           stop_file, cancelled, status, owner_alive, initial_deadline)
+    else:
+        port = free_port()
+        serve_pipe(["connect-tcp", "--addr", f"127.0.0.1:{port}", args.ticket], port, args,
+                   stop_file, cancelled, status, owner_alive, initial_deadline)
+
+
+def serve_pipe(command, port, args, stop_file, cancelled, status, owner_alive, initial_deadline):
+    room_key = secrets.token_hex(32) if args.role == "host" else None
+    announced = False
+    stopping = lambda: cancelled.is_set() or stop_file.exists() or not owner_alive()
+    while not stopping():
+        with pipe(command, room_key) as (proc, tickets):
+            while proc.poll() is None and not stopping():
+                if not announced:
+                    if args.role == "host":
+                        try:
+                            ticket = tickets.get_nowait()
+                        except Empty:
+                            ticket = None
+                        if ticket:
+                            marker(status, {"port": port, "ticket": ticket})
+                            announced = True
+                    elif local_ready(port):
+                        marker(status, {"port": port})
+                        announced = True
+                    if not announced and time.monotonic() >= initial_deadline:
+                        raise TimeoutError("Iroh did not start")
+                cancelled.wait(.15)
+        if not announced and time.monotonic() >= initial_deadline:
+            raise TimeoutError("Iroh did not start")
+        if not stopping():
+            cancelled.wait(.75)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("role", choices=("host", "guest"))
+    parser.add_argument("--status", type=Path, required=True)
+    parser.add_argument("--owner", type=int, required=True)
+    parser.add_argument("--ticket")
+    args = parser.parse_args()
+    if args.owner <= 0 or (args.role == "guest" and not TICKET.fullmatch(args.ticket or "")):
+        parser.error("Invalid player or ticket")
+    if args.role == "host" and args.ticket:
+        parser.error("Hosting generates its own ticket")
+    if not binary_path().is_file():
+        parser.error("The Iroh transport is missing")
+    cancelled = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: cancelled.set())
+    signal.signal(signal.SIGINT, lambda *_: cancelled.set())
+    stop_file = args.status.with_suffix(".stop")
+    try:
+        with owner_watch(args.owner) as alive:
+            supervise(args, cancelled, args.status, stop_file, alive)
+    finally:
+        for file in (args.status, stop_file, args.status.with_suffix(".tmp")):
+            file.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    main()

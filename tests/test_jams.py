@@ -35,6 +35,7 @@ local function read_marker(name)
 end
 local native=mp.command_native_async
 local starts=0
+local before_outage
 mp.command_native_async=function(spec,callback)
     local args=spec.args or {}
     if role=='guest' and spec.name=='subprocess' then
@@ -75,7 +76,11 @@ local function consume()
     local room=X.jam_room()
     if not room then if passed.joined then once('guest-ended') end;return end
     once('joined')
-    if room.offline and not room.listener then once('disconnected') end
+    once('guest-url',room.url)
+    if room.offline and not room.listener and not before_outage then
+        before_outage=starts
+        once('disconnected')
+    end
     local state=room.state
     if state.status=='paused' and not room.listener then once('guest-paused') end
     if state.interactive and state.status=='playing' and not room.offline and state.queue and #state.queue>=3 then
@@ -92,7 +97,7 @@ local function consume()
         mark('offline')
         mp.add_timeout(3,function() os.remove(root..'/offline') end)
     end
-    if passed.disconnected and not room.offline and room.listener and read_marker('decoded-2') then
+    if before_outage and not room.offline and room.listener and read_marker('decoded-'..starts) and starts>before_outage then
         once('reconnected')
     end
 end
@@ -100,7 +105,11 @@ if role=='host' then
     mp.register_event('file-loaded',function()
         if not passed.started then
             once('started')
-            X.jam_start(os.getenv('JAM_RELAY'))
+            if os.getenv('JAM_NATIVE')=='1' then
+                X.jam_open()
+                c.get_list()[1].fn()
+                assert(c.mode=='jams','Start Jam must not prompt for setup')
+            else X.jam_start(os.getenv('JAM_RELAY')) end
         end
     end)
 else
@@ -144,6 +153,9 @@ def player(root, role, **params):
     cfg.mkdir()
     shutil.copytree(ROOT / "scripts", cfg / "scripts")
     shutil.copytree(ROOT / "kairo-modules", cfg / "kairo-modules")
+    if params.get("JAM_NATIVE") == "1":
+        asset = "kairo-jams-peer.exe" if os.name == "nt" else "kairo-jams-peer"
+        shutil.copy2(os.environ["KAIRO_JAMS_TEST_PEER"], cfg / "kairo-modules" / "system" / "assets" / asset)
     (cfg / "kairo-runtime.json").write_text(json.dumps({"mpv": MPV, "ffmpeg": shutil.which("ffmpeg")}))
     (cfg / "kairo-preferences.json").write_text(json.dumps({"ui": {
         "auto_update_check": "no", "discord_enabled": "no", "lastfm_enabled": "no",
@@ -202,21 +214,36 @@ class Jams(unittest.TestCase):
                 relay.shutdown()
                 server.join()
 
+    @unittest.skipUnless(os.getenv("KAIRO_JAMS_TEST_PEER"), "packaged Iroh helper is required")
+    def test_bundled_iroh_players_and_reconnect(self):
+        with tempfile.TemporaryDirectory(prefix="kairo-jams-iroh-") as tmp:
+            self.exercise(Path(tmp), None)
+
     def exercise(self, root, base):
         host, guest = root/"host", root/"guest"
-        with player(host, "host", JAM_RELAY=base):
-            wait_until((host/"invite").exists,"host delivering AAC audio")
+        host_opts = {"JAM_RELAY":base} if base else {"JAM_NATIVE":"1"}
+        guest_opts = {} if base else {"JAM_NATIVE":"1"}
+        with player(host, "host", **host_opts):
+            wait_until((host/"invite").exists,"host delivering AAC audio",30)
             invite = (host/"invite").read_text()
-            state = api(invite+"/state")
-            self.assertFalse(state["interactive"])
-            self.assertEqual(state["status"], "playing")
-            self.assertEqual([row["title"] for row in state["queue"]], ["Alpha", "Beta", "Gamma"])
-            with self.assertRaises(HTTPError) as denied:
-                api(invite+"/queue", {"action":"add", "revision":state["revision"], "id":state["queue"][0]["id"]})
-            with denied.exception as response:
-                self.assertEqual(response.code, 403)
-            with player(guest, "guest", JAM_INVITE=invite):
-                wait_until((guest/"decoded-1").exists,"native guest decoding")
+            if not base:
+                self.assertTrue(invite.startswith("kairo-jam:v1:endpoint"))
+            with player(guest, "guest", JAM_INVITE=invite, **guest_opts):
+                wait_until((guest/"decoded-1").exists,"native guest decoding",30)
+                url = (guest/"guest-url").read_text()
+                state = api(url+"/state")
+                self.assertFalse(state["interactive"])
+                self.assertEqual(state["status"], "playing")
+                self.assertEqual([row["title"] for row in state["queue"]], ["Alpha", "Beta", "Gamma"])
+                with self.assertRaises(HTTPError) as denied:
+                    api(url+"/queue", {"action":"add", "revision":state["revision"], "id":state["queue"][0]["id"]})
+                with denied.exception as response:
+                    self.assertEqual(response.code, 403)
+                if not base:
+                    with self.assertRaises(HTTPError) as denied_create:
+                        api(url.split("/api/jams/")[0]+"/api/jams/rooms", {})
+                    with denied_create.exception as response:
+                        self.assertEqual(response.code, 404)
                 (host/"interactive").touch()
                 wait_until((guest/"queue").exists,"guest append and reorder")
                 (guest/"reconnect-test").touch()
@@ -229,7 +256,7 @@ class Jams(unittest.TestCase):
                 wait_until((guest/"decoded-4").exists,"guest decoded after host seek")
                 (host/"skip").touch()
                 wait_until((guest/"decoded-5").exists,"guest decoded new track")
-                self.assertEqual(api(invite+"/state")["queue"][1]["place"], "current")
+                self.assertEqual(api(url+"/state")["queue"][1]["place"], "current")
                 (host/"exit").touch()
                 wait_until((guest/"guest-ended").exists,"guest noticed host closing")
         self.assertFalse(list((host/"spool").glob("kairo-jam-*")))

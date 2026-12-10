@@ -81,9 +81,10 @@ def checked_state(data):
 class Relay(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address):
-        self.rooms = {}
-        self.lock = threading.Lock()
+    def __init__(self, address, guest_of=None):
+        self.rooms = {} if guest_of is None else guest_of.rooms
+        self.lock = threading.Lock() if guest_of is None else guest_of.lock
+        self.guest_only = guest_of is not None
         self.slots = threading.BoundedSemaphore(32)
         super().__init__(address, Handler)
 
@@ -159,6 +160,10 @@ class Handler(BaseHTTPRequestHandler):
         if parts[:3] != ["", "api", "jams"]:
             raise RequestError(404)
         route = parts[3:]
+        if self.server.guest_only and not (
+                len(route) == 3 and (route[2], self.command) in (("state", "GET"), ("queue", "POST"))
+                or len(route) == 5 and route[2] == "audio" and self.command == "GET"):
+            raise RequestError(404)
         body = self.body(MAX_SEGMENT) if self.command in ("POST", "PUT") else b""
         with self.server.lock:
             now = time.monotonic()
@@ -178,7 +183,7 @@ class Handler(BaseHTTPRequestHandler):
             if not room:
                 raise RequestError(404)
             host = hmac.compare_digest(credential, room.host)
-            if not host and not hmac.compare_digest(credential, room.guest):
+            if (host and self.server.guest_only) or (not host and not hmac.compare_digest(credential, room.guest)):
                 raise RequestError(404)
             if action == "state" and not suffix:
                 if self.command == "GET" and not host:

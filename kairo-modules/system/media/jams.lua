@@ -1,16 +1,10 @@
 local win=package.config:sub(1,1)=='\\'
 local prefix='/api/jams'
-local function bundled_relay()
-    local file=io.open(path('~~/kairo-modules/system/assets/jams-relay-url.txt'),'rb')
-    if not file then return '' end
-    local url=file:read(512)
-    file:close()
-    return (url or ''):match('^%s*(.-)%s*$')
-end
-
-local option={relay=os.getenv('KAIRO_JAMS_RELAY') or bundled_relay()}
+local option={relay=os.getenv('KAIRO_JAMS_RELAY') or ''}
 require('mp.options').read_options(option,'kairo_jams')
 local room,timer,opening
+local transport_serial=0
+local invite_prefix='kairo-jam:v1:'
 local MAX_QUEUE=120
 local PLAYER_OPTS={'--no-config','--no-terminal','--no-video','--force-window=no',
     '--ytdl=no','--tls-verify=yes','--network-timeout=8','--cache=yes',
@@ -57,6 +51,80 @@ local function request(url,method,data,callback)
     end)
 end
 
+local function stop_transport(t)
+    if not t then return end
+    if t.watch then t.watch:kill();t.watch=nil end
+    if not t.job then return end
+    local marker=io.open(t.stem..'.stop','wb')
+    if marker then marker:close()
+    else mp.abort_async_command(t.job) end
+end
+
+local function stop_opening()
+    if not opening then return end
+    local attempt=opening
+    opening=nil
+    stop_transport(attempt.transport)
+    repaint()
+end
+
+local function open_failed(attempt,j,e)
+    if opening~=attempt then return end
+    stop_opening()
+    toast(X.language_text(j,e))
+end
+
+local function valid_ticket(ticket)
+    return type(ticket)=='string' and #ticket>=33 and #ticket<=2048 and ticket:match('^endpoint[a-z0-9]+$')
+end
+
+local function open_transport(attempt,role,ticket,ready)
+    local helper=path('~~/kairo-modules/system/assets/'..
+        (win and 'kairo-jams-peer.exe' or 'kairo-jams-peer'))
+    if not utils.file_info(helper) then
+        open_failed(attempt,'ジャムの通信機能が見つかりません','Jams transport is missing')
+        return
+    end
+    transport_serial=transport_serial+1
+    local stem=path('~~/.kairo-jam-'..utils.getpid()..'-'..os.time()..'-'..transport_serial)
+    local status=stem..'.json'
+    local args={helper,role,'--owner',tostring(utils.getpid()),'--status',status}
+    if ticket then
+        args[#args+1]='--ticket'
+        args[#args+1]=ticket
+    end
+    local t={stem=stem}
+    attempt.transport=t
+    t.job=start_job(args,function()
+        t.job=nil
+        if t.watch then t.watch:kill();t.watch=nil end
+        os.remove(status);os.remove(stem..'.stop')
+        if opening==attempt then
+            open_failed(attempt,'ジャムの接続を開始できません','Could not start the Jam connection')
+        elseif room and room.transport==t then
+            X.jam_leave()
+            toast(X.language_text('ジャムの接続が終了しました','Jam connection ended'))
+        end
+    end)
+    local deadline=mp.get_time()+24
+    t.watch=mp.add_periodic_timer(.15,function()
+        if utils.file_info(status) then
+            local data=read(status)
+            os.remove(status)
+            t.watch:kill();t.watch=nil
+            local port=data.port
+            if type(port)=='number' and port==math.floor(port) and port>=1024 and port<=65535
+                and (role=='guest' or valid_ticket(data.ticket)) then
+                ready('http://127.0.0.1:'..port,data.ticket)
+            else open_failed(attempt,'ジャムの接続を開始できません','Could not start the Jam connection') end
+        elseif mp.get_time()>=deadline then
+            open_failed(attempt,'ジャムの接続を開始できません','Could not start the Jam connection')
+        end
+    end)
+end
+
+function X.jam_cancel() stop_opening() end
+
 local function cleanup_spool(e)
     for _,name in ipairs(utils.readdir(e.dir,'files') or {}) do
         if name:sub(1,#e.stem)==e.stem then os.remove(utils.join_path(e.dir,name)) end
@@ -78,12 +146,13 @@ local function stop_listener(r)
     end
 end
 
-local function finish(r)
+local function finish(r,keep_transport)
     if room~=r then return end
     room=nil
     if timer then timer:kill();timer=nil end
     stop_encoder(r)
     stop_listener(r)
+    if not keep_transport then stop_transport(r.transport) end
     repaint()
 end
 
@@ -275,8 +344,14 @@ local function guest_tick(r)
         r.next_poll=mp.get_time()+.65
         if code==404 then finish(r);toast(X.language_text('ジャムが終了しました','Jam ended'));return end
         r.offline=code~=200 or type(state)~='table' or type(state.queue)~='table'
-        if r.offline then stop_listener(r)
+        if r.offline then
+            stop_listener(r)
+            r.offline_since=r.offline_since or mp.get_time()
+            if mp.get_time()-r.offline_since>90 then
+                finish(r);toast(X.language_text('ジャムの接続がタイムアウトしました','Jam connection timed out'));return
+            end
         else
+            r.offline_since=nil
             r.state=state
             local epoch=state.epoch
             if state.status=='playing' and type(epoch)=='string' and epoch:match('^[1-9]%d*$') then
@@ -298,43 +373,67 @@ end
 
 function X.jam_start(relay)
     if room or opening then return end
-    local base=base_url(relay)
-    if not base then toast(X.language_text('HTTPS リレー URL が必要です','Enter an HTTPS relay URL'));return end
-    opening=true;repaint()
-    request(base..prefix..'/rooms','POST',{},function(code,data)
-        opening=nil
-        if code~=201 or type(data)~='table' or not token(data.room) or not token(data.host) or not token(data.guest) then
-            toast(X.language_text('ジャムを開始できません','Could not start Jam'));repaint();return
-        end
-        local url=base..prefix..'/'..data.room..'/'
-        join({id=data.room,role='host',url=url..data.host,invite=url..data.guest,base=base,
-            interactive=false,revision=0,epoch=0,ack=0})
-    end)
+    local override=relay or option.relay
+    local base=base_url(override)
+    if override~='' and not base then
+        toast(X.language_text('HTTPS リレー URL が必要です','Enter an HTTPS relay URL'));return
+    end
+    local attempt={}
+    opening=attempt;repaint()
+    local function create(local_base,ticket)
+        request(local_base..prefix..'/rooms','POST',{},function(code,data)
+            if opening~=attempt then return end
+            if code~=201 or type(data)~='table' or not token(data.room) or not token(data.host) or not token(data.guest) then
+                open_failed(attempt,'ジャムを開始できません','Could not start Jam');return
+            end
+            local url=local_base..prefix..'/'..data.room..'/'
+            local invite=ticket and (invite_prefix..ticket..'.'..data.room..'.'..data.guest) or url..data.guest
+            opening=nil
+            join({id=data.room,role='host',url=url..data.host,invite=invite,transport=attempt.transport,
+                interactive=false,revision=0,epoch=0,ack=0})
+        end)
+    end
+    if base then create(base) else open_transport(attempt,'host',nil,create) end
 end
 
 function X.jam_join(invite)
     if room or opening then return end
-    local base,id,guest=tostring(invite or ''):match('^%s*(.-)/api/jams/([%w_%-]+)/([%w_%-]+)%s*$')
-    base=base_url(base)
-    if not base or not token(id) or not token(guest) then
+    local text=tostring(invite or ''):match('^%s*(.-)%s*$')
+    local ticket,id,guest=text:match('^kairo%-jam:v1:([a-z0-9]+)%.([%w_%-]+)%.([%w_%-]+)$')
+    local base
+    if not ticket then base,id,guest=text:match('^(.-)/api/jams/([%w_%-]+)/([%w_%-]+)$');base=base_url(base) end
+    if not (base or valid_ticket(ticket)) or not token(id) or not token(guest) then
         toast(X.language_text('招待リンクを確認してください','Check the Jam invite link'));return
     end
-    local url=base..prefix..'/'..id..'/'..guest
-    opening=true;repaint()
-    request(url..'/state','GET',nil,function(code,state)
-        opening=nil
-        if code~=200 or type(state)~='table' or type(state.queue)~='table' then
-            toast(X.language_text('ジャムに参加できません','Could not join Jam'));repaint();return
+    local attempt={}
+    opening=attempt;repaint()
+    local function connect(local_base)
+        local url=local_base..prefix..'/'..id..'/'..guest
+        local deadline=mp.get_time()+(ticket and 20 or 0)
+        local function verify()
+            if opening~=attempt then return end
+            request(url..'/state','GET',nil,function(code,state)
+                if opening~=attempt then return end
+                if code~=200 or type(state)~='table' or type(state.queue)~='table' then
+                    if code~=404 and mp.get_time()<deadline then mp.add_timeout(.65,verify)
+                    else open_failed(attempt,'ジャムに参加できません','Could not join Jam') end
+                    return
+                end
+                opening=nil
+                if not idle() and not gb('pause',false) then
+                    mp.set_property_bool('pause',true)
+                    toast(X.language_text('ローカル再生を一時停止しました','Local playback paused'))
+                end
+                join({id=id,role='guest',url=url,transport=attempt.transport,volume=gn('volume',70),
+                    retry_listen=0,state=state})
+            end)
         end
-        if not idle() and not gb('pause',false) then
-            mp.set_property_bool('pause',true)
-            toast(X.language_text('ローカル再生を一時停止しました','Local playback paused'))
-        end
-        join({id=id,role='guest',url=url,base=base,volume=gn('volume',70),retry_listen=0,state=state})
-    end)
+        verify()
+    end
+    if ticket then open_transport(attempt,'guest',ticket,connect) else connect(base) end
 end
 
-function X.jam_room() return room,opening,option.relay end
+function X.jam_room() return room,opening~=nil end
 
 function X.jam_toggle_queue()
     if not room or room.role~='host' then return end
@@ -360,8 +459,14 @@ end
 function X.jam_leave()
     if not room then return end
     local r=room
-    finish(r)
-    if r.role=='host' then request(r.url..'/close','POST',{},function() end) end
+    local hosting=r.role=='host'
+    finish(r,hosting)
+    if hosting then
+        request(r.url..'/close','POST',{},function()
+            -- Let a listener see the closed room before disconnecting Iroh.
+            mp.add_timeout(2,function() stop_transport(r.transport) end)
+        end)
+    end
 end
 
 mp.register_event('seek',function() if room and room.role=='host' then room.seek=true end end)
@@ -371,4 +476,7 @@ end)
 mp.register_event('start-file',function()
     if room and room.role=='guest' then X.jam_leave() end
 end)
-mp.register_event('shutdown',X.jam_leave)
+mp.register_event('shutdown',function()
+    stop_opening()
+    X.jam_leave()
+end)

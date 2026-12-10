@@ -32,7 +32,7 @@ local function make_row(j,e,fn,value)
 end
 
 function X.jam_rows()
-    local r,opening,relay=X.jam_room()
+    local r,opening=X.jam_room()
     local rows={}
     if mode=='jam-track' then
         if not r or r.role~='guest' or r.offline or not r.state.interactive then return rows end
@@ -50,13 +50,10 @@ function X.jam_rows()
         end
         return rows
     end
-    if opening then return rows end
+    if opening then return {make_row('取消','Cancel',X.jam_cancel)} end
     if not r then
         return {
-            make_row('ジャムを開始','Start Jam',function()
-                if relay~='' then X.jam_start(relay)
-                else X.text_input(tr('ジャムのリレー URL','Jam relay URL'),'',X.jam_start) end
-            end),
+            make_row('ジャムを開始','Start Jam',function() X.jam_start() end),
             make_row('ジャムに参加','Join Jam',function() X.text_input(tr('ジャムの招待を貼り付け','Paste Jam invite'),'',X.jam_join) end),
         }
     end
