@@ -166,8 +166,7 @@ class SyncRestart(unittest.TestCase):
             if cross_version:
                 with zipfile.ZipFile(os.environ['KAIRO_PREVIOUS_PC_UPDATE']) as previous:
                     before = previous.read('VERSION').decode('ascii').strip()
-                    self.assertEqual(before, '0.6.10')
-                    self.assertNotEqual(before, version)
+                    self.assertLess(tuple(map(int, before.split('.'))), tuple(map(int, version.split('.'))))
                     original = {name: previous.read(name) for name in previous.namelist()
                                 if name == 'scripts/kairo.lua' or name.startswith('kairo-modules/system/')}
                 patch = Path(os.environ['KAIRO_CANDIDATE_PATCH']).read_bytes()
