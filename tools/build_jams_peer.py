@@ -2,12 +2,15 @@
 """Bundle the Jam peer and pinned Iroh transport for the current platform."""
 import argparse
 import hashlib
+import json
+import os
 from pathlib import Path
 import platform
 import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 from urllib.request import urlopen
 import zipfile
 
@@ -71,6 +74,19 @@ def main():
                     str(ROOT / "kairo_jams_peer.py")], check=True)
     exe = out / ("kairo-jams-peer.exe" if system == "Windows" else "kairo-jams-peer")
     subprocess.run([str(exe), "--help"], check=True)
+    with tempfile.TemporaryDirectory(prefix="kairo-media-check-") as config:
+        request = json.dumps({"action": "list", "config_dir": config})
+        env = os.environ.copy()
+        env.pop("KAIRO_MEDIA_REQUEST", None)
+        for use_env in (False, True):
+            if use_env:
+                env["KAIRO_MEDIA_REQUEST"] = request
+            result = subprocess.run([str(exe), "--media-request"], env=env,
+                                    input=None if use_env else request.encode("utf-8"),
+                                    capture_output=True, check=True, timeout=30)
+            data = json.loads(result.stdout)
+            if data.get("ok") is not True or data.get("sources") != []:
+                raise RuntimeError("The bundled media server client did not pass its startup check")
 
 
 if __name__ == "__main__":

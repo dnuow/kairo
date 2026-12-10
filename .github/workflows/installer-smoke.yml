@@ -130,7 +130,7 @@ jobs:
             $expected = Get-Content $sums | Where-Object { ($_ -split '\s+',2)[1] -ceq 'KAIRO-Patch.tar.gz' }
             if (-not $expected -or (Get-FileHash $patch).Hash -ne ($expected -split '\s+',2)[0]) { throw 'Patch mismatch' }
             $previous = Join-Path $temp 'previous-release'
-            gh release download v0.6.12 --repo $env:GITHUB_REPOSITORY --dir $previous --pattern 'KAIRO-Patch.tar.gz'
+            gh release download v0.6.13 --repo $env:GITHUB_REPOSITORY --dir $previous --pattern 'KAIRO-Patch.tar.gz'
             if ($LASTEXITCODE) { throw 'Could not download the previous release' }
             $env:KAIRO_PREVIOUS_PATCH = Join-Path $previous 'KAIRO-Patch.tar.gz'
             $env:KAIRO_CANDIDATE_PATCH = $patch
@@ -187,6 +187,6 @@ jobs:
           (cd "$cfg" && sha256sum mpv.conf input.conf kairo-{preferences,library,playlists,history,bookmarks,soulseek}.json) > "$stage/profile.sha256"
           bash "$stage/KAIRO-Linux/install.sh" --no-prompt
           (cd "$cfg" && sha256sum -c "$stage/profile.sha256")
-          gh release download v0.6.12 --dir "$stage/previous-release" --pattern 'KAIRO-Patch.tar.gz'
+          gh release download v0.6.13 --dir "$stage/previous-release" --pattern 'KAIRO-Patch.tar.gz'
           export KAIRO_PREVIOUS_PATCH="$stage/previous-release/KAIRO-Patch.tar.gz" KAIRO_CANDIDATE_PATCH="$stage/KAIRO-Patch.tar.gz"
           python -m unittest discover -s tests -p test_linux_sync.py -k test_published_previous_version -v

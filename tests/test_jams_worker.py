@@ -1,0 +1,142 @@
+"""Exercise Worker media uploads and bounded segment retention."""
+from pathlib import Path
+import shutil
+import subprocess
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+NODE = shutil.which("node")
+
+SCENARIO = r"""
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+if (!globalThis.crypto) globalThis.crypto = crypto.webcrypto;
+const check = (value, message) => { if (!value) throw new Error(message); };
+
+async function exercise() {
+    const file = fs.readFileSync('tools/jams-worker/relay.mjs', 'utf8');
+    const declaration = 'import { DurableObject } from "cloudflare:workers";';
+    check(file.includes(declaration), 'Worker import fixture needs updating');
+    const source = file.replace(declaration, 'class DurableObject {}');
+    const { JamsRelay } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+    const relay = new JamsRelay();
+    const root = 'https://relay.invalid/api/jams/';
+    const state = { status: 'playing', epoch: '1', revision: 1, interactive: true,
+        playback_controls: true, media_kind: 'video',
+        queue: [{ id: 1, title: 'Video', place: 'current' }],
+        track: { id: 1, title: 'Video', artist: '', album: '', position: 0,
+            duration: 60000, can_seek: true, live: false } };
+    async function create() {
+        const response = await relay.fetch(new Request(root + 'rooms', { method: 'POST', body: '{}' }));
+        check(response.status === 201, 'Room creation failed');
+        const room = await response.json();
+        room.hostUrl = root + room.room + '/' + room.host;
+        room.guestUrl = root + room.room + '/' + room.guest;
+        return room;
+    }
+    const publish = (room, value) => relay.fetch(new Request(room.hostUrl + '/state',
+        { method: 'POST', body: JSON.stringify(value) }));
+    const put = (room, epoch, name, body) => relay.fetch(new Request(
+        room.hostUrl + '/audio/' + epoch + '/' + name,
+        { method: 'PUT', body, ...(body instanceof ReadableStream ? { duplex: 'half' } : {}) }));
+    const packet = size => {
+        const data = new Uint8Array(Math.floor(size / 188) * 188);
+        data[0] = 0x47;
+        return data;
+    };
+    const bytes = room => [...relay.rooms.get(room.room).segments.values()]
+        .reduce((sum, data) => sum + data.length, 0);
+    const manifest = numbers => '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n'
+        + '#EXT-X-MEDIA-SEQUENCE:' + numbers[0] + '\n'
+        + numbers.map(number => '#EXTINF:1.000,\ns' + String(number).padStart(8, '0') + '.ts\n').join('');
+    const room = await create();
+    check((await publish(room, state)).status === 200, 'Video state rejected');
+
+    let pendingBody;
+    const pending = put(room, '1', 's00000000.ts', new ReadableStream({
+        start(controller) { pendingBody = controller; }
+    }));
+    check((await publish(room, { ...state, media_kind: undefined })).status === 200, 'Audio state rejected');
+    pendingBody.enqueue(packet(1024 * 1024));
+    pendingBody.close();
+    check((await pending).status === 413, 'Changing media type while reading bypassed the audio segment limit');
+    check(relay.mediaUploads === 0, 'Rejected upload retained its slot');
+    check(bytes(room) === 0, 'Rejected upload changed stored media');
+    await publish(room, state);
+
+    const nativeTimer = globalThis.setTimeout;
+    let canceled = false;
+    globalThis.setTimeout = (callback, delay, ...args) =>
+        nativeTimer(callback, delay >= 10000 ? 25 : delay, ...args);
+    try {
+        const stalled = put(room, '1', 's00000001.ts', new ReadableStream({
+            cancel() { canceled = true; }
+        }));
+        check((await put(room, '1', 's00000002.ts', packet(188))).status === 429,
+            'Concurrent media uploads were not bounded');
+        check((await stalled).status === 408, 'Stalled upload did not time out');
+        check(canceled && relay.mediaUploads === 0, 'Timed-out upload did not cancel and release its slot');
+        check((await put(room, '1', 's00000002.ts', packet(188))).status === 200,
+            'A valid upload could not recover after timeout');
+    } finally {
+        globalThis.setTimeout = nativeTimer;
+    }
+
+    check((await publish(room, { ...state, epoch: '2' })).status === 200, 'New media epoch rejected');
+    const large = packet(8 * 1024 * 1024);
+    for (let number = 0; number < 4; number++) {
+        check((await put(room, '2', 's' + String(number).padStart(8, '0') + '.ts', large)).status === 200,
+            'Valid large video segment rejected');
+    }
+    const published = manifest([0, 1, 2, 3]);
+    check((await put(room, '2', 'live.m3u8', published)).status === 200, 'Valid playlist rejected');
+    check((await put(room, '2', 's00000004.ts', large)).status === 503,
+        'An upload exceeded the per-room media budget');
+    const retained = await relay.fetch(new Request(room.guestUrl + '/audio/2/live.m3u8'));
+    check(await retained.text() === published, 'Budget rejection changed the published playlist');
+    const segments = relay.rooms.get(room.room).segments;
+    check(segments.size === 4 && [0, 1, 2, 3].every(number =>
+        segments.has('s' + String(number).padStart(8, '0') + '.ts')),
+        'Budget rejection evicted a published segment');
+    check(bytes(room) <= 32 * 1024 * 1024, 'Stored room media exceeds its byte budget');
+    check((await put(room, '2', 'live.m3u8', manifest([1, 2, 3]))).status === 200, 'Playlist update rejected');
+    check((await put(room, '2', 's00000004.ts', large)).status === 200,
+        'An unprotected old segment could not be pruned for a new upload');
+    check(!relay.rooms.get(room.room).segments.has('s00000000.ts'), 'Old unprotected segment was retained');
+
+    const second = await create();
+    check((await publish(second, { ...state, epoch: '2' })).status === 200, 'Second video room rejected');
+    for (let number = 0; number < 4; number++) {
+        check((await put(second, '2', 's' + String(number).padStart(8, '0') + '.ts', large)).status === 200,
+            'Valid media within the global byte budget rejected');
+    }
+    const third = await create();
+    check((await publish(third, { ...state, media_kind: undefined, epoch: '2' })).status === 200,
+        'Audio room rejected');
+    check((await put(third, '2', 's00000000.ts', packet(96 * 1024))).status === 503,
+        'An upload exceeded the global media byte budget');
+    check(bytes(room) + bytes(second) + bytes(third) <= 64 * 1024 * 1024,
+        'Retained segments exceed the global byte budget');
+    check(relay.mediaUploads === 0, 'Capacity rejection leaked the upload slot');
+    console.log('Worker upload race, timeout recovery and protected segment budgets passed');
+}
+
+try { await exercise(); }
+catch (error) { console.error(error.message); process.exitCode = 1; }
+"""
+
+
+@unittest.skipUnless(NODE, "Node is required for the Worker relay regression")
+class WorkerMedia(unittest.TestCase):
+    def test_upload_races_timeouts_and_protected_segment_budgets(self):
+        result = subprocess.run(
+            [NODE, "--input-type=module"], input=SCENARIO, cwd=ROOT,
+            text=True, capture_output=True, timeout=20,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr[-4000:])
+        self.assertIn("protected segment budgets passed", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

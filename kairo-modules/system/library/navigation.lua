@@ -8,6 +8,7 @@ function X.add_folder()
 end
 local windows_paths=package.config:sub(1,1)=='\\'
 function X.key(p)
+    if p:match('^kairo%-media://') then return p end
     if windows_paths then return (p:gsub('\\','/'):gsub('/+$',''):lower()) end
     return (p:gsub('/+$',''))
 end

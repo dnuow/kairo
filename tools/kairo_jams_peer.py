@@ -292,6 +292,25 @@ def serve_pipe(command, port, args, stop_file, cancelled, status, owner_alive, i
 
 
 def main():
+    if sys.argv[1:] == ["--media-request"]:
+        if __package__:
+            from .kairo_media_servers import handle_request
+        else:
+            from kairo_media_servers import handle_request
+        try:
+            payload = os.environ.pop("KAIRO_MEDIA_REQUEST", None)
+            if payload is None:
+                payload = sys.stdin.buffer.read(24577).decode("utf-8")
+            if len(payload.encode("utf-8")) > 24576:
+                raise ValueError("Request is too large")
+            request = json.loads(payload)
+            if not isinstance(request, dict):
+                raise ValueError("Invalid request")
+            response = handle_request(request)
+        except Exception:
+            response = {"ok": False, "error": "Could not process the media server request."}
+        sys.stdout.buffer.write((json.dumps(response, ensure_ascii=False) + "\n").encode("utf-8"))
+        return
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("role", choices=("host", "guest"))
     parser.add_argument("--status", type=Path, required=True)

@@ -19,6 +19,8 @@ end
 local audio_extensions={mp3=true,flac=true,wav=true,m4a=true,ogg=true,opus=true,aac=true,wma=true,aiff=true,alac=true}
 function X.queue_track_title(entry)
     local filename=entry.filename or ''
+    local remote=X.media_server_metadata and X.media_server_metadata(filename)
+    if remote then return entry.title or remote.title end
     local shared=X.jam_shared_title and X.jam_shared_title(filename)
     if shared then return shared end
     local title=entry.title
@@ -54,6 +56,8 @@ local function episode_metadata(pathname, title, filename_title, folder)
     return group,episode,season or folder_season,folder_season
 end
 function X.media_kind(p,key)
+    local remote=X.media_server_metadata and X.media_server_metadata(p)
+    if remote then return remote.kind=='audio' and 'Music' or 'Movies' end
     key=key or X.key(p)
     local o=X.library.overrides[key]
     if o and o.kind and o.kind~='Auto' then return o.kind end
@@ -102,6 +106,9 @@ function X.album_track_less(a,b)
 end
 
 function X.tags(p,key)
+    local remote=X.media_server_metadata and X.media_server_metadata(p)
+    if remote then return {title=remote.title,artist=remote.artist or 'Unknown artist',
+        album=remote.album or 'Unknown album',year='',track=0} end
     if not key then X.ensure_library();key=X.key(p) end
     local rec=X.records_by_key and X.records_by_key[key]
     if rec and X.records_rev==(X.index_rev or 0) then

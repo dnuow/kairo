@@ -196,4 +196,42 @@ X.global_search_build(X.global_query)
 assert(#X.global_results==1000)
 assert(X.global_results[1].title=='Signal')
 assert(X.global_results[1000].title=='Signal 0999')
-print('Recent stream persistence/rollback, live search editing and capped ranking passed')
+-- Authenticated server favorites must retain the sanitized server metadata.
+do
+    local uri='kairo-media://Source_A7/Item_aZ9'
+    local signed='https://media.example/stream?token=synthetic-secret'
+    local current=uri
+    local safe={title='Server track',artist='Server artist',album='Server album',kind='audio'}
+    X.library={favorites={},favorite_paths={},favorite_metadata={}}
+    X.key=function(p) return p end
+    X.save_library=function() return true end
+    X.media_server_metadata=function(p) return p==uri and safe or nil end
+    X.tags=function() return {title='Indexed track'} end
+    X.media_kind=function() return 'Music' end
+    X.music_tags=function() return {title=signed,artist=signed,album=signed} end
+    absolute=function(p) return p end
+    idle=function() return false end
+    gp=function(key,fallback) return key=='path' and current or key=='media-title' and signed or fallback end
+    for _,kind in ipairs({'audio','video'}) do
+        safe.kind=kind;X.audio_only=kind=='audio'
+        assert(X.favorite(uri))
+        local meta=X.favorite_saved_metadata(uri)
+        assert(meta.title==safe.title and meta.artist==safe.artist and meta.album==safe.album,
+            'Embedded stream URLs must not replace sanitized server favorite metadata')
+        assert(meta.kind==(kind=='audio' and 'music' or 'video'))
+        assert(X.library.favorite_paths[uri]==uri and X.is_favorite(uri),
+            'Server favorite paths must preserve the exact opaque identifier')
+        assert(X.favorite(uri) and not X.library.favorite_metadata[uri])
+    end
+    X.save_library=function() return false end
+    assert(not X.favorite(uri) and not X.library.favorite_paths[uri],
+        'A failed server favorite save must roll back its path and metadata')
+    X.save_library=function() return true end
+    current='/fixture/local.flac';X.audio_only=true
+    X.music_tags=function() return {title='Embedded track',artist='Embedded artist',album='Embedded album'} end
+    assert(X.favorite(current))
+    local meta=X.favorite_saved_metadata(current)
+    assert(meta.title=='Embedded track' and meta.artist=='Embedded artist' and meta.album=='Embedded album',
+        'Local favorites must retain their existing embedded-tag behavior')
+end
+print('Recent stream persistence/rollback, safe server favorites, live search editing and capped ranking passed')

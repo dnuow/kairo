@@ -1,0 +1,221 @@
+local S={sources={},items={},trail={},generation=0,limit=100}
+X.media_servers=S
+local windows=package.config:sub(1,1)=='\\'
+local requests={}
+
+local function repaint()
+    dirty=true
+    if X.wake then X.wake('background') end
+end
+
+local function helper_args()
+    local runtime=read(path('~~/kairo-runtime.json'))
+    local configured=runtime.media_helper
+    local args={}
+    if type(configured)=='table' then
+        for _,value in ipairs(configured) do
+            if type(value)~='string' or value=='' or value:find('%z') then return end
+            args[#args+1]=value
+        end
+    elseif type(configured)=='string' and configured~='' then args[1]=configured
+    else
+        local executable=path('~~/kairo-modules/system/assets/'..(windows and 'kairo-jams-peer.exe' or 'kairo-jams-peer'))
+        if not utils.file_info(executable) then return end
+        args[1]=executable
+    end
+    if #args==0 then return end
+    args[#args+1]='--media-request'
+    return args
+end
+
+function X.media_server_request(request,callback)
+    local args=helper_args()
+    if not args then callback(nil,'Media server helper unavailable. Update KAIRO to continue.');return end
+    local payload={}
+    for key,value in pairs(request) do payload[key]=value end
+    payload.config_dir=path('~~/')
+    local body=utils.format_json(payload)
+    if type(body)~='string' or #body>24*1024 then
+        callback(nil,'The server settings are too long.');return
+    end
+    local spec={name='subprocess',args=args,playback_only=false,capture_stdout=true,capture_stderr=true,
+        capture_size=8*1024*1024}
+    if windows then
+        if not utils.get_env_list then callback(nil,'Update mpv to use media servers.');return end
+        local env={}
+        for _,value in ipairs(utils.get_env_list()) do
+            if not value:match('^[Kk][Aa][Ii][Rr][Oo]_[Mm][Ee][Dd][Ii][Aa]_[Rr][Ee][Qq][Uu][Ee][Ss][Tt]=') then
+                env[#env+1]=value
+            end
+        end
+        env[#env+1]='KAIRO_MEDIA_REQUEST='..body
+        spec.env=env
+    else spec.stdin_data=body end
+    local job
+    job=mp.command_native_async(spec,function(ok,result)
+        if job then requests[job]=nil end
+        if X.quitting then return end
+        if not ok or not result or result.status~=0 then
+            callback(nil,'Media server request failed. Check the server address and connection.');return
+        end
+        local data=type(result.stdout)=='string' and utils.parse_json(result.stdout)
+        if type(data)~='table' then callback(nil,'Media server helper returned an invalid response.');return end
+        if data.ok~=true then
+            callback(nil,type(data.error)=='string' and data.error or 'Media server request failed.');return
+        end
+        callback(data)
+    end)
+    if job then requests[job]=true end
+    return job
+end
+
+local function cancel_read()
+    S.generation=S.generation+1
+    if S.read_job then
+        requests[S.read_job]=nil
+        mp.abort_async_command(S.read_job)
+        S.read_job=nil
+    end
+    S.loading=false
+end
+
+local function run_read(request,callback)
+    cancel_read()
+    local generation=S.generation
+    S.loading=true;S.error=nil
+    repaint()
+    local completed=false
+    local job=X.media_server_request(request,function(data,err)
+        completed=true
+        if generation~=S.generation then return end
+        S.read_job=nil;S.loading=false;S.error=err
+        if data then callback(data) end
+        repaint()
+    end)
+    if not completed then S.read_job=job end
+end
+
+function X.media_servers_reload()
+    run_read({action='list'},function(data)
+        S.sources=type(data.sources)=='table' and data.sources or {}
+        if S.source then
+            for _,source in ipairs(S.sources) do
+                if source.id==S.source.id then S.source=source;break end
+            end
+        end
+        sel=clamp(sel,1,math.max(1,#S.sources))
+    end)
+end
+
+function X.media_servers_open()
+    set_mode('media-servers')
+    X.media_servers_reload()
+end
+
+local function search_scope()
+    if S.container_kind=='playlist' then return 'playlist' end
+    return ({webdav='folder',upnp='page',http='playlist'})[S.source.type] or 'server'
+end
+
+local function browse_request()
+    if not S.source then return end
+    local search=S.query and S.query~=''
+    run_read({action=search and 'search' or 'browse',source_id=S.source.id,
+        container=S.container,query=search and S.query or nil,offset=S.page_offset or 0,limit=S.limit},function(data)
+        S.items=type(data.items)=='table' and data.items or {}
+        S.next_offset=tonumber(data.next_offset)
+        S.total=tonumber(data.total)
+        S.search_scope=data.search_scope or search_scope()
+        S.page_offset=tonumber(data.offset) or S.page_offset or 0
+        sel=clamp(sel,1,math.max(1,#S.items))
+    end)
+end
+
+function X.media_server_open(source)
+    cancel_read()
+    S.source=source;S.items={};S.trail={};S.container=nil;S.container_kind=nil;S.query='';S.search_draft=nil
+    S.heading=source.name;S.page_offset=0;S.next_offset=nil;S.total=nil
+    S.search_scope=search_scope()
+    set_mode('media-server-browser')
+    browse_request()
+end
+
+local function snapshot()
+    return {container=S.container,container_kind=S.container_kind,query=S.query,heading=S.heading,page_offset=S.page_offset,
+        selected=sel,scroll=offset}
+end
+
+function X.media_server_enter(item)
+    if not S.source or S.loading then return end
+    if item.kind~='folder' and item.kind~='playlist' then
+        X.media_server_play(S.source,item,false);return
+    end
+    S.trail[#S.trail+1]=snapshot()
+    S.container=item.id;S.container_kind=item.kind;S.query='';S.search_draft=nil;S.heading=item.title
+    S.search_scope=search_scope()
+    S.items={};S.page_offset=0;S.next_offset=nil;S.total=nil
+    sel=1;offset=0;X.collection_focus=nil
+    browse_request()
+end
+
+function X.media_servers_back()
+    if mode~='media-server-browser' then return false end
+    if X.inline_setting then X.settings_search_finish();S.search_draft=nil;repaint();return true end
+    local state=table.remove(S.trail)
+    if not state then cancel_read();return false end
+    S.container=state.container;S.container_kind=state.container_kind;S.query=state.query;S.heading=state.heading;S.page_offset=state.page_offset
+    S.search_scope=search_scope()
+    S.items={};S.search_draft=nil;sel=state.selected;offset=state.scroll;X.collection_focus=nil
+    browse_request()
+    return true
+end
+
+function X.media_server_search(query)
+    query=tostring(query or ''):match('^%s*(.-)%s*$')
+    if #query>512 then return end
+    X.settings_search_finish()
+    if query==S.query then browse_request();return end
+    S.trail[#S.trail+1]=snapshot()
+    S.query=query;S.search_draft=nil;S.items={}
+    S.page_offset=S.search_scope=='page' and S.page_offset or 0
+    S.total=nil;S.next_offset=nil
+    S.heading=query~='' and query or S.source.name
+    sel=1;offset=0;X.collection_focus=nil
+    browse_request()
+end
+
+function X.media_server_refresh()
+    if mode=='media-server-browser' then browse_request()
+    elseif mode=='media-server-discover' then X.media_servers_discover()
+    else X.media_servers_reload() end
+end
+
+function X.media_server_page(direction)
+    if S.loading then return end
+    local next_page=direction<0 and math.max(0,(S.page_offset or 0)-S.limit) or S.next_offset
+    if not next_page or next_page==S.page_offset then return end
+    S.page_offset=next_page;S.items={};sel=1;offset=0
+    browse_request()
+end
+
+function X.media_servers_discover()
+    S.discovered={}
+    set_mode('media-server-discover')
+    run_read({action='discover'},function(data)
+        S.discovered=type(data.sources)=='table' and data.sources or type(data.devices)=='table' and data.devices or {}
+        sel=1;offset=0
+    end)
+end
+
+function X.media_servers_leave(target)
+    if mode=='media-server-edit' and target~=mode and target~='media-server-remove' then S.edit=nil end
+    if mode=='media-server-remove' and target~='media-server-edit' then S.edit=nil end
+    if (mode=='media-servers' or mode=='media-server-browser' or mode=='media-server-discover') and target~=mode then
+        cancel_read()
+    end
+end
+
+mp.register_event('shutdown',function()
+    for job in pairs(requests) do mp.abort_async_command(job) end
+    requests={};S.edit=nil
+end)

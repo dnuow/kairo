@@ -24,13 +24,18 @@ function remember()
     if prefs.history~='yes' then current=nil; return end
     local p=gp('path'); if not p then return end; p=absolute(p):gsub('^ytdl://','')
     if X.jam_shared_title and X.jam_shared_title(p) then current=nil;return end
-    local web=p:match('^https?://[^%s]+$')~=nil
+    local server=X.media_server_is_uri and X.media_server_is_uri(p)
+    local web=server or p:match('^https?://[^%s]+$')~=nil
     if p:match('^%a[%w+.-]*://') and not web then current=nil; return end
     if web and p:match('^https?://[^/]*@') then current=nil;return end
     local item
     for i=#history,1,-1 do if history[i].path==p then item=table.remove(history,i); break end end
     item=item or {pos=0}; item.path=p; item.web=web or nil; item.title=gp('media-title',p); item.duration=gn('duration',0); item.date=os.date('%Y.%m.%d  %H:%M'); item.pos=gn('time-pos',item.pos or 0)
     if web then item.audio=X.audio_only==true end
+    if server then
+        local meta=X.media_server_metadata(p)
+        item.server=true;item.title=meta.title;item.artist=meta.artist;item.album=meta.album
+    end
     table.insert(history,1,item); current=item; trim_history(); save_history()
 end
 mode,previous='home','home'

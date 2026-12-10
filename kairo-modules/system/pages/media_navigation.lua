@@ -47,7 +47,17 @@ function X.favorite(p)
     local old,oldp,oldmeta=X.library.favorites[k],X.library.favorite_paths[k],X.library.favorite_metadata[k]
     X.library.favorites[k]=not old or nil;X.library.favorite_paths[k]=not old and p or nil
     if old then X.library.favorite_metadata[k]=nil else
-        local tags=not is_url(p) and X.tags(p) or {};local meta={title=tags.title or p,artist=tags.artist,album=tags.album,kind=not is_url(p) and (X.media_kind(p)=='Music' and 'music' or 'video') or 'online'};if current_path()==p then local t=X.music_tags();meta.title=X.audio_only and (t.title or gp('media-title',meta.title)) or gp('media-title',meta.title);meta.artist=X.audio_only and t.artist or nil;meta.album=X.audio_only and t.album or nil;meta.kind=X.audio_only and 'music' or 'video' end
+        local remote=X.media_server_metadata and X.media_server_metadata(p)
+        local tags=remote or (not is_url(p) and X.tags(p) or {})
+        local meta={title=tags.title or p,artist=tags.artist,album=tags.album,
+            kind=remote and (remote.kind=='audio' and 'music' or 'video') or
+                (not is_url(p) and (X.media_kind(p)=='Music' and 'music' or 'video') or 'online')}
+        if not remote and current_path()==p then
+            local t=X.music_tags()
+            meta.title=X.audio_only and (t.title or gp('media-title',meta.title)) or gp('media-title',meta.title)
+            meta.artist=X.audio_only and t.artist or nil;meta.album=X.audio_only and t.album or nil
+            meta.kind=X.audio_only and 'music' or 'video'
+        end
         X.library.favorite_metadata[k]=meta
     end
     if not X.save_library() then X.library.favorites[k]=old;X.library.favorite_paths[k]=oldp;X.library.favorite_metadata[k]=oldmeta;return false end
@@ -313,6 +323,7 @@ local function stream_title(title,url)
 end
 
 function X.online_media_url(p)
+    if X.media_server_is_uri and X.media_server_is_uri(p) then return p end
     local url=type(p)=='string' and p:gsub('^ytdl://','')
     if stream_url(url) then return url end
 end
@@ -332,6 +343,8 @@ function X.saved_stream_titles()
 end
 
 function X.saved_stream_title(url,stored,stream_titles)
+    local remote=X.media_server_metadata and X.media_server_metadata(url)
+    if remote then return stored or remote.title end
     local fallback=stream_title(stored,url) or stream_titles[url] or url:match('^https?://([^/?#]+)')
     return X.online_display(url,fallback,false)
 end
@@ -470,6 +483,8 @@ local function request_online_meta(url,art)
 end
 
 function X.online_display(url,fallback,request)
+    local remote=X.media_server_metadata and X.media_server_metadata(url)
+    if remote then return fallback or remote.title end
     if not stream_url(url) then return fallback end
     local entry=online_meta(url)
     local known_title=stream_title(entry.title,url)

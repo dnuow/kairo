@@ -188,8 +188,9 @@ end
 
 function get_list()
     if mode=='activity-log' then return activity end
-    if mode=='jams' or mode=='jam-track' then return X.jam_rows() end
+    if mode=='jams' or mode=='watch-together' or mode=='jam-track' or mode=='jam-switch' then return X.jam_rows() end
     if mode:match('^soulseek') then return X.soulseek_rows() end
+    if mode:match('^media%-server') then return X.media_server_rows() end
     if mode=='saved-playlists' or mode=='playlist-picker' or mode=='saved-tracks' or mode=='saved-delete' or mode=='saved-options' or mode=='saved-track-actions' then return X.saved_playlist_rows() end
     if mode=='music-visualizer' then return X.music_visualizer_rows() end
     if mode=='music-queue-clear' then return X.music_queue_clear_rows() end
@@ -668,8 +669,9 @@ end
 function draw_list()
     if mode=='activity-log' then draw_activity();return end
     if mode=='music-queue-clear' then X.draw_music_queue_clear();return end
-    if mode=='jams' or mode=='jam-track' then X.draw_jams();return end
+    if mode=='jams' or mode=='watch-together' or mode=='jam-track' or mode=='jam-switch' then X.draw_jams();return end
     if mode:match('^soulseek') then X.draw_soulseek();return end
+    if mode:match('^media%-server') then X.draw_media_servers();return end
     if mode=='global-search' then X.draw_global_search();return end
     if mode=='online-clear' then X.draw_online_clear();return end
     if mode=='saved-options' then draw_playlist_options();return end

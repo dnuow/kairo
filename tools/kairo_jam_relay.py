@@ -19,7 +19,10 @@ PEER_ROOM = "local-jam-session"
 MAX_ROOMS = 12
 MAX_QUEUE = 120
 MAX_SEGMENT = 96 * 1024
-MAX_VIDEO_SEGMENT = 512 * 1024
+MAX_VIDEO_SEGMENT = 8 * 1024 * 1024
+MAX_VIDEO_BUFFER = 32 * 1024 * 1024
+MAX_MEDIA_BUFFER = 64 * 1024 * 1024
+MAX_VIDEO_ROOMS = 2
 COVER_BYTES = 144 * 144 * 4
 MAX_OFFER_BYTES = 12 * 1024 * 1024
 MAX_OFFERS = 16
@@ -122,6 +125,11 @@ def checked_state(data):
             "position": integer(track.get("position"), 0, MAX_TRACK_TIME_MS),
             "duration": integer(track.get("duration"), 0, MAX_TRACK_TIME_MS),
         }
+        for key in ("can_seek", "live"):
+            if key in track:
+                if type(track[key]) is not bool:
+                    raise RequestError(400)
+                state["track"][key] = track[key]
     return state
 
 
@@ -134,6 +142,7 @@ class Relay(ThreadingHTTPServer):
         self.guest_only = guest_of is not None
         self.peer_invite = None
         self.slots = threading.BoundedSemaphore(32)
+        self.media_slots = guest_of.media_slots if guest_of is not None else threading.BoundedSemaphore(1)
         super().__init__(address, Handler)
 
     def process_request(self, request, address):
@@ -204,6 +213,18 @@ class Handler(BaseHTTPRequestHandler):
         return data
 
     def dispatch(self):
+        route = self.path.split("?")[0].split("/")
+        media = self.command == "PUT" and len(route) == 8 and route[5] == "audio"
+        if not media:
+            return self.dispatch_request()
+        if not self.server.media_slots.acquire(blocking=False):
+            raise RequestError(429)
+        try:
+            return self.dispatch_request()
+        finally:
+            self.server.media_slots.release()
+
+    def dispatch_request(self):
         parts = self.path.split("?")[0].split("/")
         if parts[:3] != ["", "api", "jams"]:
             raise RequestError(404)
@@ -265,6 +286,9 @@ class Handler(BaseHTTPRequestHandler):
                     ack = integer(data.get("ack", 0), 0, room.sequence)
                     if state["revision"] < room.state["revision"]:
                         raise RequestError(409)
+                    if (state.get("media_kind") == "video" and room.state.get("media_kind") != "video"
+                            and sum(other.state.get("media_kind") == "video" for other in rooms.values()) >= MAX_VIDEO_ROOMS):
+                        raise RequestError(503)
                     if state.get("track", {}).get("id") != room.track_id():
                         room.cover = b""
                     room.state = state
@@ -345,6 +369,8 @@ class Handler(BaseHTTPRequestHandler):
         queue = state["queue"]
         index = next((i for i, row in enumerate(queue) if row["id"] == key), None)
         action = data.get("action")
+        if state.get("media_kind") == "video" and action not in ("play", "pause", "seek"):
+            raise RequestError(400)
         if action in PLAYBACK_ACTIONS:
             if (not state.get("playback_controls") or key != room.track_id()
                     or state["status"] not in ("paused", "playing")):
@@ -352,7 +378,7 @@ class Handler(BaseHTTPRequestHandler):
             command = {"id": key, "action": action}
             if action == "seek":
                 duration = state["track"]["duration"]
-                if duration <= 0:
+                if duration <= 0 or state["track"].get("can_seek") is False or state["track"].get("live") is True:
                     raise RequestError(400)
                 command["position"] = integer(data.get("position"), 0, duration)
             return self.enqueue_command(room, command)
@@ -391,9 +417,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise RequestError(413)
                 if not body or len(body) % 188 or body[0] != 0x47:
                     raise RequestError(400)
-                room.segments[name] = body
-                for old in sorted(room.segments)[:-12]:
-                    del room.segments[old]
+                self.store_segment(room, name, body)
                 room.latest_segment = now
             return 200, {}
         if self.command == "GET" and not host:
@@ -401,6 +425,24 @@ class Handler(BaseHTTPRequestHandler):
             if data:
                 return 200, data, "application/vnd.apple.mpegurl" if name == PLAYLIST else "video/mp2t"
         raise RequestError(404)
+
+    def store_segment(self, room, name, body):
+        segments = dict(room.segments)
+        segments[name] = body
+        protected = {line.decode("ascii") for line in room.playlist.splitlines() if SEGMENT.fullmatch(line.decode("ascii"))}
+        protected.update(sorted(segments)[-4:])
+        size = sum(map(len, segments.values()))
+        limit = MAX_VIDEO_BUFFER if room.state.get("media_kind") == "video" else 12 * MAX_SEGMENT
+        other_bytes = sum(sum(map(len, other.segments.values())) for other in self.server.rooms.values() if other is not room)
+        for old in sorted(segments):
+            if len(segments) <= 12 and size <= limit and size + other_bytes <= MAX_MEDIA_BUFFER:
+                break
+            if old not in protected:
+                size -= len(segments.pop(old))
+        total = size + other_bytes
+        if size > limit or total > MAX_MEDIA_BUFFER:
+            raise RequestError(503)
+        room.segments = segments
 
     def handle_api(self):
         try:

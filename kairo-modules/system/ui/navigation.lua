@@ -36,6 +36,7 @@ function X.mouse_back()
     if mode=='online-input' then X.url_cancel();return end
     if mode=='soulseek-sign-in' then back();return end
     if mode=='soulseek' and X.soulseek_cancel_search_edit() then return end
+    if mode=='media-server-browser' and X.media_servers_back() then return end
     if X.inline_setting then X.settings_search_finish();return end
     if X.settings_search_edit then X.settings_search_finish() end
     if perf_report then perf_report=nil;dirty=true;return end

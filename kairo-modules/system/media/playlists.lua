@@ -31,7 +31,7 @@ end
 local function queue_items()
     local items={}
     for _,v in ipairs(mp.get_property_native('playlist') or {}) do
-        if v.filename then items[#items+1]={path=absolute(v.filename),title=v.title or X.basename(v.filename)} end
+        if v.filename then items[#items+1]={path=absolute(v.filename),title=X.queue_track_title(v)} end
     end
     return items
 end
@@ -42,7 +42,7 @@ function X.save_queue_as_playlist()
 end
 function X.pick_playlist(paths)
     pending={}
-    for _,p in ipairs(paths) do pending[#pending+1]={path=absolute(p),title=X.basename(p)} end
+    for _,p in ipairs(paths) do pending[#pending+1]={path=absolute(p),title=X.queue_track_title({filename=p})} end
     if #pending>0 then set_mode('playlist-picker') end
 end
 local function load_tracks(items,replace)

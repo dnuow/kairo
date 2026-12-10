@@ -10,14 +10,19 @@ Capture the native KAIRO window with its installed fonts and icon banks. Use the
 | Video profiles | Sakura | English only | Profile chooser | 1920 × 1079 |
 | Equalizer | Glacier | Português | Warm preset | 1920 × 1080 |
 | Settings | Olive | English only | Interface, App presentation and pause setting visible | 1920 × 1080 |
-| Online media | Amethyst | English only | Client area with populated Recent Streams, Queue, Remove, Clear all, and the Soulseek button | 1920 × 1080 |
+| Online media | Amethyst | English only | Client area with the established Recent Streams, Queue, Remove, Clear all, Media servers, Soulseek, and Watch Together buttons | 1920 × 1080 |
+| Media servers | Emerald | English only | Saved example connections for all six server types, with Edit, Discover and Add server controls | 1920 × 1080 |
+| Server library | Emerald | English only | Folder and media results from the local demonstration WebDAV server, with a video selected and Play / Add to queue visible | 1920 × 1080 |
 | Music | Teal | JP / EN | advantage Lucy, メトロ, from ファンファーレ. Show cover, lyrics, queue and waveform | 1920 × 1080 |
 | Jams | Emerald | English only | Host view with shared queue, a connected test guest, and Interactive on | 1920 × 1080 |
-| Jams lobby | Emerald | English only | Start Jam, Join Jam, and Watch Together | 1920 × 1080 |
+| Jams lobby | Emerald | English only | Music lobby with Start Jam and Join Jam cards | 1920 × 1080 |
+| Watch Together | Emerald | English only | Video lobby with Start watching and Join room cards; a video loaded on the host | 1920 × 1080 |
 | File browser | Amber | Japanese only | Music collection, folder listings | 1920 × 1080 |
 | Search | Burgundy | English only | Client-area capture of live results for “preview”, over a paused solid-color clip | 1920 × 1080 |
 | Album tracks | Copper | English only | Nujabes feat. Shing02, *Luv(sic) Hexalogy* | 1920 × 1080 |
 | Full-window Matrix | Marine | EN / JP | Full window, Recent Media visible | 1920 × 1080 |
+
+The media-server gallery uses saved example addresses. The server-library view shows a real response from a local WebDAV demonstration folder containing audio, video and subfolders.
 
 Check the entire frame for personal paths, account information and unrelated windows before replacing an image.
 

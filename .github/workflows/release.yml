@@ -1,8 +1,8 @@
-name: Build and publish KAIRO 0.6.13
+name: Build and publish KAIRO 0.6.14
 
 on:
   push:
-    branches: [release/0.6.13]
+    branches: [main, release/0.6.14, 'build/media-servers-*']
   workflow_dispatch:
 
 permissions:
@@ -11,7 +11,7 @@ permissions:
 # Do not interrupt a draft upload. Each publication step also checks that this
 # commit is still the release branch head before changing a tag or release.
 concurrency:
-  group: kairo-release-0.6.13
+  group: kairo-release-0.6.14
   cancel-in-progress: false
 
 env:
@@ -76,6 +76,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Metadata test tools installation failed' }
           $env:PATH = "$(Join-Path $env:RUNNER_TEMP 'installer-stage/bin');$env:PATH"
           $env:KAIRO_JAMS_TEST_PEER = Join-Path $env:GITHUB_WORKSPACE 'kairo-modules/system/assets/kairo-jams-peer.exe'
+          $env:KAIRO_MEDIA_TEST_HELPER = $env:KAIRO_JAMS_TEST_PEER
           python -c "import shutil; from lupa.lua54 import LuaRuntime; missing=[x for x in ('mpv','ffmpeg','ffprobe','curl') if not shutil.which(x)]; assert not missing, 'Missing regression tools: '+', '.join(missing)"
           if ($LASTEXITCODE) { throw 'Regression dependencies are unavailable' }
           & $env:KAIRO_JAMS_TEST_PEER --help | Out-Null
@@ -149,6 +150,7 @@ jobs:
       - name: Test Python and Lua behavior with the shipped Linux helper
         env:
           KAIRO_JAMS_TEST_PEER: ${{ github.workspace }}/kairo-modules/system/assets/kairo-jams-peer
+          KAIRO_MEDIA_TEST_HELPER: ${{ github.workspace }}/kairo-modules/system/assets/kairo-jams-peer
         run: |
           python -c "import shutil; assert all(shutil.which(x) for x in ('mpv','ffmpeg','ffprobe','curl','lua')), 'A required regression runtime is missing'"
           test -x "$KAIRO_JAMS_TEST_PEER"
@@ -159,7 +161,7 @@ jobs:
           done
       - name: Build and verify source and Sync delivery archives
         run: |
-          python tools/build_release.py --base deecaec234ee426a528e8ad958edbed6337810cf --output "$RUNNER_TEMP/packages"
+          python tools/build_release.py --base c62ec24a0814fe73953103dcb4eb46856aae0882 --output "$RUNNER_TEMP/packages"
           python tools/verify_release.py "$RUNNER_TEMP/packages" --output "$RUNNER_TEMP/evidence/archive-verification.json"
           cp "$RUNNER_TEMP/packages/build-record.json" "$RUNNER_TEMP/evidence/build-record.json"
       - name: Build Linux delivery from the pinned public resources
@@ -171,7 +173,7 @@ jobs:
           path: |
             ${{ runner.temp }}/packages/KAIRO-Linux.tar.gz
             ${{ runner.temp }}/packages/KAIRO-Patch.tar.gz
-            ${{ runner.temp }}/packages/KAIRO-0.6.13-GitHub-Update.zip
+            ${{ runner.temp }}/packages/KAIRO-0.6.14-GitHub-Update.zip
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -184,6 +186,7 @@ jobs:
           retention-days: 14
 
   release:
+    if: github.ref == 'refs/heads/release/0.6.14'
     needs: [windows, linux]
     runs-on: ubuntu-latest
     timeout-minutes: 50

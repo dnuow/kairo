@@ -7,7 +7,10 @@ const MAX_GUESTS = 64;
 const CREATE_WINDOW_MS = 60_000;
 const MAX_ROOMS = 12;
 const MAX_AUDIO_BYTES = 96 * 1024;
-const MAX_VIDEO_BYTES = 512 * 1024;
+const MAX_VIDEO_BYTES = 8 * 1024 * 1024;
+const MAX_VIDEO_BUFFER = 32 * 1024 * 1024;
+const MAX_MEDIA_BUFFER = 64 * 1024 * 1024;
+const MAX_VIDEO_ROOMS = 2;
 const COVER_BYTES = 144 * 144 * 4;
 const MAX_TRACK_TIME_MS = 7 * 24 * 60 * 60 * 1000;
 const EPOCH = /^[1-9][0-9]{0,8}$/;
@@ -55,17 +58,32 @@ async function readBody(request, maxBytes) {
     const reader = request.body.getReader();
     const chunks = [];
     let size = 0;
+    const deadline = Date.now() + 30_000;
     try {
         while (true) {
-            const { value, done } = await reader.read();
+            let timeout;
+            let part;
+            try {
+                part = await Promise.race([
+                    reader.read(),
+                    new Promise((_, reject) => {
+                        timeout = setTimeout(() => reject(new Invalid(408)), Math.max(0, deadline - Date.now()));
+                    })
+                ]);
+            } finally {
+                clearTimeout(timeout);
+            }
+            const { value, done } = part;
             if (done) break;
             size += value.length;
             if (size > maxBytes) {
-                await reader.cancel();
                 throw new Invalid(413);
             }
             chunks.push(value);
         }
+    } catch (error) {
+        reader.cancel().catch(() => {});
+        throw error;
     } finally {
         reader.releaseLock();
     }
@@ -117,6 +135,12 @@ function checkedState(data) {
         for (const key of ["title", "artist", "album"]) {
             if (typeof track[key] !== "string") throw new Invalid(400);
             state.track[key] = Array.from(track[key]).slice(0, 160).join("");
+        }
+        for (const key of ["can_seek", "live"]) {
+            if (key in track) {
+                if (typeof track[key] !== "boolean") throw new Invalid(400);
+                state.track[key] = track[key];
+            }
         }
     }
     return state;
@@ -181,6 +205,7 @@ class Room {
         const { interactive, revision: current, queue } = this.state;
         if (!interactive) throw new Invalid(403);
         if (revision !== current || this.commands.length) throw new Invalid(409);
+        if (this.state.media_kind === "video" && !["play", "pause", "seek"].includes(action)) throw new Invalid(400);
         if (PLAYBACK_ACTIONS.has(action)) {
             const { track, status, playback_controls } = this.state;
             if (!playback_controls || !track || id !== track.id || !["paused", "playing"].includes(status)) {
@@ -188,7 +213,8 @@ class Room {
             }
             const command = { revision, id, action };
             if (action === "seek") {
-                if (track.duration <= 0 || !isInteger(position, 0, track.duration)) throw new Invalid(400);
+                if (track.duration <= 0 || track.can_seek === false || track.live === true
+                    || !isInteger(position, 0, track.duration)) throw new Invalid(400);
                 command.position = position;
             }
             this.commands.push({ sequence: ++this.sequence, ...command });
@@ -205,7 +231,7 @@ class Room {
         this.commands.push({ sequence: ++this.sequence, revision, id, action });
     }
 
-    audio(name, data, now) {
+    audio(name, data, now, otherBytes = 0) {
         if (name === MANIFEST) {
             const text = new TextDecoder().decode(data);
             const lines = text.trimEnd().split(/\r?\n/);
@@ -217,10 +243,26 @@ class Room {
             }
             this.manifest = data;
         } else {
+            const segmentLimit = this.state.media_kind === "video" ? MAX_VIDEO_BYTES : MAX_AUDIO_BYTES;
+            if (data.length > segmentLimit) throw new Invalid(413);
             if (!data.length || data.length % 188 || data[0] !== 0x47) throw new Invalid(400);
-            this.segments.set(name, data);
-            const names = [...this.segments.keys()].sort();
-            for (const old of names.slice(0, -12)) this.segments.delete(old);
+            const segments = new Map(this.segments);
+            segments.set(name, data);
+            const names = [...segments.keys()].sort();
+            const protectedNames = new Set(this.manifest
+                ? new TextDecoder().decode(this.manifest).split(/\r?\n/).filter(value => SEGMENT.test(value)) : []);
+            for (const pending of names.slice(-4)) protectedNames.add(pending);
+            let bytes = [...segments.values()].reduce((sum, value) => sum + value.length, 0);
+            const limit = this.state.media_kind === "video" ? MAX_VIDEO_BUFFER : 12 * MAX_AUDIO_BYTES;
+            for (const old of names) {
+                if (segments.size <= 12 && bytes <= limit && bytes + otherBytes <= MAX_MEDIA_BUFFER) break;
+                if (!protectedNames.has(old)) {
+                    bytes -= segments.get(old).length;
+                    segments.delete(old);
+                }
+            }
+            if (bytes > limit || bytes + otherBytes > MAX_MEDIA_BUFFER) throw new Invalid(503);
+            this.segments = segments;
             this.latest = now;
         }
     }
@@ -229,6 +271,7 @@ class Room {
 export class JamsRelay extends DurableObject {
     rooms = new Map();
     created = new Map();
+    mediaUploads = 0;
 
     async fetch(request) {
         try {
@@ -263,6 +306,10 @@ export class JamsRelay extends DurableObject {
                 if (action === "state" && method === "POST" && isHost) {
                     const state = await readJson(request);
                     if (this.rooms.get(id) !== room) throw new Invalid(404);
+                    if (state.media_kind === "video" && room.state.media_kind !== "video"
+                        && [...this.rooms.values()].filter(value => value.state.media_kind === "video").length >= MAX_VIDEO_ROOMS) {
+                        throw new Invalid(503);
+                    }
                     return reply(200, room.publish(state, Date.now()));
                 }
                 if (action === "queue" && method === "POST" && !isHost) {
@@ -289,11 +336,19 @@ export class JamsRelay extends DurableObject {
             if (route.length === 5 && action === "audio" && epoch === room.epoch && EPOCH.test(epoch)
                 && (name === MANIFEST || SEGMENT.test(name))) {
                 if (method === "PUT" && isHost) {
-                    const data = await readBody(request, name === MANIFEST ? 4096
-                        : room.state.media_kind === "video" ? MAX_VIDEO_BYTES : MAX_AUDIO_BYTES);
-                    if (this.rooms.get(id) !== room || epoch !== room.epoch) throw new Invalid(404);
-                    room.audio(name, data, Date.now());
-                    return reply(200, {});
+                    if (this.mediaUploads) throw new Invalid(429);
+                    this.mediaUploads++;
+                    try {
+                        const data = await readBody(request, name === MANIFEST ? 4096
+                            : room.state.media_kind === "video" ? MAX_VIDEO_BYTES : MAX_AUDIO_BYTES);
+                        if (this.rooms.get(id) !== room || epoch !== room.epoch) throw new Invalid(404);
+                        const otherBytes = [...this.rooms.values()].filter(value => value !== room)
+                            .reduce((sum, value) => sum + [...value.segments.values()].reduce((n, bytes) => n + bytes.length, 0), 0);
+                        room.audio(name, data, Date.now(), otherBytes);
+                        return reply(200, {});
+                    } finally {
+                        this.mediaUploads--;
+                    }
                 }
                 if (method === "GET" && !isHost) {
                     const data = name === MANIFEST ? room.manifest : room.segments.get(name);

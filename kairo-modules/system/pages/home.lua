@@ -23,6 +23,7 @@ function back()
     if mode=='file-browser' and X.file_browser_back() then return end
     if mode=='palette-color' then X.palette_edit=nil end
     if mode=='library' and #X.browser.stack>0 then X.browser_back();return end
+    if X.media_servers_back and X.media_servers_back() then return end
     if X.ui_back and X.ui_back() then return end
     if mode=='clean' then if gb('fullscreen',false) then mp.set_property_bool('fullscreen',false) elseif idle() then set_mode('home') end
     elseif mode=='home' then if not idle() then set_mode('clean') end

@@ -78,18 +78,18 @@ def marker(source: str) -> str:
 
 
 def release_notes(version: str, source: str) -> str:
-    return f"""## Watch Together and interactive Jams
+    return f"""## Watch Together for web video
 
-- Open **Watch Together** from the top video playback bar, immediately left of Queue. Start the room and share its invite.
-- **Interactive** lets music guests pause, resume, seek, and change tracks. Watch Together guests can pause, resume, and seek. Turn it off for host-only control.
-- Watch Together streams a local video at up to 480p and 24 fps in a separate guest player window, with reconnection support.
-- Jams avoids unnecessary shared-queue rebuilds and reduces idle room polling.
+- Share a local video or supported web video already playing in the host's mpv session. Source resolution and request headers stay on the host; guests receive the room's shared stream.
+- **Watch Together** has its own **Start watching** / **Join room** lobby and video controls. Guests can open **Online media → Watch Together → Join room** with no video loaded. Music **Jams** keeps **Start Jam** / **Join Jam** and its shared queue.
+- Turn on **Guest controls** to let Watch Together guests pause, resume, and seek supported videos. Live rooms disable seeking, and resuming returns everyone to the live edge.
+- Guests watch in a separate playback window at up to 1080p with the source frame rate preserved, including 60 fps and higher, without upscaling or frame duplication. H.264 quality encoding uses CRF 18 with a 48 Mbps video bitrate ceiling and AAC audio at 192 kbps. Real-time sharing depends on the host's encoding capacity and upload bandwidth. Separate subtitle tracks are not shared; protected content and websites that mpv cannot play are outside the supported sources.
 
-Both participants need this updated build. Windows **Full** includes the player and streaming tools; Lite and UI-only use their documented external dependencies. Linux users should install the dependencies described by `install.sh`.
+Update both players to {version}. Windows **Full** includes the player and streaming tools; Lite and UI-only use their documented external dependencies. Linux users should install the dependencies described by `install.sh`.
 
 Existing installations can use **Settings → System → Sync from GitHub**, or run the platform installer. Existing preferences, Library, playlists, history, bookmarks, and configuration are preserved by the update paths. Keep **Keep existing mpv.conf and input.conf** selected in Windows setup.
 
-The release gates cover Windows and Linux playback/reconnection, packaged helpers, fresh installs, reinstalls, and upgrading from 0.6.12. A separate two-home-network CGNAT session remains a real-world check; no large-room capacity claim is made.
+The release gates cover Windows and Linux playback/reconnection, packaged helpers, fresh installs, reinstalls, and upgrading from 0.6.13. A separate two-home-network CGNAT session remains a real-world check; no large-room capacity claim is made.
 
 All six downloads are listed in **SHA256SUMS.txt**. Source: [{source[:12]}](https://github.com/{REPOSITORY}/commit/{source}).
 

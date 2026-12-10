@@ -1,0 +1,108 @@
+# Media servers
+
+Open **Online Media → Media servers → Add server** to connect a music library,
+video server, network folder, or stream playlist. Connections appear together in
+one list. Select a server to browse, open a folder or album, and choose **Play** or
+**Add to queue** on a media item.
+
+## Connection types
+
+| Type | Suitable sources | Browsing |
+| --- | --- | --- |
+| Subsonic / OpenSubsonic | Navidrome, Airsonic, Gonic, and compatible servers | Albums, artists, music folders, server playlists, and track search |
+| Jellyfin | Jellyfin music and video libraries | Libraries, folders, albums, films, series, episodes, and search |
+| Emby | Emby music and video libraries | Libraries, folders, music, video, and search |
+| WebDAV | Nextcloud, ownCloud, rclone, NAS shares, and other WebDAV servers | Media files and subfolders under the configured address |
+| UPnP / DLNA | foobar2000 with its UPnP media-server component, and other ContentDirectory servers | Advertised media folders and playable HTTP resources |
+| HTTP / playlists | Direct HTTP/HTTPS media, HLS, M3U, M3U8, and PLS | A direct stream or the entries of a stream playlist |
+
+KAIRO connects through the selected protocol. A server does not need to use one
+of the example product names. SMB and NFS shares already mounted by the operating
+system remain accessible through the existing file browser.
+
+## Add a connection
+
+1. In **Connection**, choose a server type, a friendly name, and the server URL.
+2. In **Sign in**, enter the account credentials or the server's supported API key
+   or access token. WebDAV accepts Basic authentication; custom authorization
+   headers are available in Advanced.
+3. Choose **Test connection**, then **Save**.
+
+Use the complete server base address, including a custom port or reverse-proxy
+prefix, for example `https://media.example/music/`. WebDAV uses the actual DAV
+folder address, which can differ from the website's login page. UPnP uses a
+device-description XML URL. HTTP sources use the actual media or playlist URL.
+
+Saved secrets are masked in the editor. Leaving a saved secret unchanged retains
+it; clearing its field removes it. Removing a connection removes its saved sign-in
+without deleting anything from the server.
+
+## Tunnels and remote access
+
+A reachable HTTP or HTTPS tunnel address works in the server URL field. KAIRO
+keeps path prefixes when building requests. **Advanced → Request headers** accepts
+a JSON object for access gateways or other server requirements. For example:
+
+```json
+{
+  "X-Access-Key": "your-access-key"
+}
+```
+
+For UPnP servers that still advertise internal addresses behind a tunnel, set
+**Media URL override** to the externally reachable origin and optional path prefix.
+The advertised control and media paths are then resolved under that address.
+For example, `http://192.168.1.20:8888/content/42` can be reached through
+`https://tunnel.example/player/content/42` with an override of
+`https://tunnel.example/player/`.
+
+**Discover** looks for UPnP media servers on the current local network. Multicast
+discovery does not normally travel through a tunnel; use the device-description
+URL directly for those connections. Foobar2000 must expose a UPnP media server;
+its application name alone does not identify a connection address.
+
+## Playback and saved items
+
+Playback uses the original media stream. KAIRO does not request a reduced bitrate
+or transcode server media for ordinary playback. Available codecs and seeking
+depend on the source and mpv. Subsonic streams explicitly request the raw format;
+Jellyfin and Emby streams request the original source.
+
+Open M3U, M3U8, or PLS files in the server browser to choose their entries. KAIRO
+resolves each entry through the saved connection, keeping authentication available
+for protected media. Nested playlists are supported up to four levels. HLS
+playlists remain continuous streams with normal seeking where the source allows it.
+
+Media-server items can use the regular queue, saved playlists, favorites,
+bookmarks, and playback history. KAIRO stores a `kairo-media://` reference and
+resolves it through the saved connection when it is played. Passwords and temporary
+stream tokens are kept out of those references. Exported references work in KAIRO
+with the corresponding connection; they are not public sharing URLs.
+
+The existing Music Jams and Watch Together paths can share a playing server item.
+The host resolves the source and its authentication; room state contains the
+displayed media information and shared stream, not the host's server credentials.
+Watch Together keeps its separate video controls and existing quality settings.
+
+## Resource use and connection storage
+
+Connections are opened on demand. There is no new resident service, automatic
+whole-library synchronization, or background server scan. Catalog requests are
+paged where the server supports paging. WebDAV reads one folder at a time.
+WebDAV search filters the current folder; UPnP search filters the current page.
+Playlist and UPnP results have bounded response sizes. The player retains at most
+256 recent media labels in memory, and the helper exits after each request.
+
+The existing packaged helper includes the protocol clients, so installed builds
+do not require an additional Python installation. Windows protects saved
+connection data with the current user's account. Linux saves it atomically in an
+owner-only file. Library files, settings, and existing server data remain on their
+respective machines; connecting does not import or copy the whole collection.
+
+## Protocol references
+
+- [OpenSubsonic API](https://opensubsonic.netlify.app/docs/)
+- [Jellyfin API](https://api.jellyfin.org/)
+- [Emby developer API](https://dev.emby.media/)
+- [WebDAV: RFC 4918](https://www.rfc-editor.org/rfc/rfc4918)
+- [foobar2000 UPnP component](https://www.foobar2000.org/components/view/foo_upnp)

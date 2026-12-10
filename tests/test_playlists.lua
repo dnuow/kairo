@@ -57,6 +57,7 @@ local function fixture(initial, windows)
     end
     env.X.file_dialog = function(_, _, _, callback) callback(f.file) end
     env.X.language_text = function(_, english) return english end
+    env.X.queue_track_title = function(entry) return entry.title or env.X.basename(entry.filename) end
     for _, name in ipairs({'library/paths', 'media/playlists'}) do
         local source = 'kairo-modules/system/' .. name .. '.lua'
         local chunk

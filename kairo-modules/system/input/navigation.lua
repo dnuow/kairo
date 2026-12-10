@@ -10,7 +10,7 @@ function X.clear_images()
     X.icons={};X.thumbs={}
 end
 local function playback_mode(m)
-    return m=='clean' or m=='panel' or m=='music'
+    return m=='clean' or m=='panel' or m=='music' or m=='watch-together'
 end
 
 local function menu_pause_observed()
@@ -23,7 +23,8 @@ end
 function X.transport_command(command)
     if command~='cycle pause' and command~='set pause yes' and command~='set pause no'
         and command~='frame-step' and command~='frame-back-step' then return false end
-    if X.jam_guest_media and X.jam_guest_media() then
+    local guest=X.jam_guest_media and X.jam_guest_media()
+    if guest and (not guest.watch or mode=='watch-together') then
         local action=({['cycle pause']='toggle',['set pause yes']='pause',['set pause no']='play'})[command]
         if action then X.jam_control(action) end
         return true
@@ -76,6 +77,7 @@ set_mode=function(m,restoring,forward)
     if m==mode and X.mode_initialized and not restoring then dirty=true;return end
     X.mode_initialized=true
     if m~=mode then
+        if X.media_servers_leave then X.media_servers_leave(m) end
         if mode=='soulseek-sign-in' then X.soulseek.sign_in=nil end
         if mode=='global-search' then X.search_request=nil end
         if X.release_playlist_rows then X.release_playlist_rows() end
@@ -122,21 +124,22 @@ set_mode=function(m,restoring,forward)
     mp.set_property('cursor-autohide',(m=='clean') and '1500' or 'no')
     if X.exit_scene and X.wake then X.wake() end
 end
-local collection_modes={playlist=true,['saved-playlists']=true,bookmarks=true,['online-media']=true,jams=true,['jam-track']=true,['activity-log']=true,
+local collection_modes={playlist=true,['saved-playlists']=true,bookmarks=true,['online-media']=true,jams=true,['watch-together']=true,['jam-track']=true,['jam-switch']=true,['activity-log']=true,
     soulseek=true,['soulseek-folder']=true,['soulseek-downloads']=true,['soulseek-transfer']=true,
     ['soulseek-cancel-download']=true,['soulseek-share']=true,['soulseek-connection']=true,['soulseek-sign-out']=true}
 function X.collection_tab(step)
     if mode=='soulseek-sign-in' then X.soulseek_sign_in_tab(step);return true end
-    if not collection_modes[mode] then return false end
+    if mode=='media-server-edit' then X.media_server_editor_tab(step);return true end
+    if not collection_modes[mode] and not mode:match('^media%-server') then return false end
     if X.editing or X.dialog or X.inline_setting then return true end
     local actions={}
     for _,target in ipairs(hits) do
         local id=target.id
         local online_action=mode=='online-media' and id:match('^online%-')
             and (not id:match('^online%-item%-') or id=='online-item-q-'..sel or id=='online-item-remove-'..sel)
-        if online_action or id:match('^soft%d+$') or id:match('^pl%-') or id:match('^saved%-action%d+$')
+        if id:match('^media%-action%-') or id==('media-row-edit-'..sel) or online_action or id:match('^soft%d+$') or id:match('^pl%-') or id:match('^saved%-action%d+$')
             or id:match('^bm%-') or id:match('^soulseek%-action%-') or id==('soulseek-row-action'..sel)
-            or id=='bmren'..sel or id=='bmdel'..sel or mode=='jams' and id:match('^jam%-') then
+            or id=='bmren'..sel or id=='bmdel'..sel or (mode=='jams' or mode=='watch-together') and id:match('^jam%-') then
             actions[#actions+1]=target
         end
     end
@@ -169,7 +172,7 @@ activate=function()
         X.collection_focus=nil
         return
     end
-    if mode=='music' and X.jam_guest_media() then
+    if mode=='music' and X.jam_music_media() then
         if X.jam_can_control(X.jam_room()) then X.jam_control('toggle') else X.jam_open() end
     elseif mode=='music' and X.music_queue_focus then X.music_queue_activate()
     elseif mode=='equalizer' then prefs.eq_enabled=prefs.eq_enabled=='yes' and 'no' or 'yes';X.apply_eq();save_prefs()
@@ -272,7 +275,7 @@ function move(dir)
         sel=clamp(sel+delta,1,math.max(1,#data))
         X.scroll_selection(#data,X.list_geometry.count)
     elseif list_names[mode] then local a=get_list();local count=X.list_capacity();local d=({left=-count,right=count,up=-1,down=1})[dir];sel=clamp(sel+d,1,math.max(1,#a));X.scroll_selection(math.max(1,#get_list()),X.list_capacity(),X.list_step())
-    elseif mode=='music' and X.jam_guest_media() then
+    elseif mode=='music' and X.jam_music_media() then
         if dir=='up' or dir=='down' then mp.commandv('add','volume',tostring((dir=='down' and -1 or 1)*(tonumber(prefs.volume_step) or 2))) end
     elseif mode=='music' and X.music_geometry().tabs_y and X.music_pane=='lyrics' and (dir=='up' or dir=='down') then
         X.music_lyric_scroll(dir=='up' and -1 or 1)

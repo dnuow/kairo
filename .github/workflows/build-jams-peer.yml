@@ -1,0 +1,199 @@
+name: Build media helpers
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['build/jams-peer-*']
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYINSTALLER_VERSION: '6.22.3'
+
+jobs:
+  build:
+    if: github.repository == 'dnuow/kairo'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            platform: linux-x86_64
+            binary: kairo-jams-peer
+          - runner: windows-latest
+            platform: windows-x86_64
+            binary: kairo-jams-peer.exe
+    steps:
+      - name: Preserve source bytes
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Build the platform helper
+        shell: python {0}
+        run: |
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+
+          subprocess.run([sys.executable, '-m', 'pip', 'install', '--disable-pip-version-check',
+                          'pyinstaller==' + os.environ['PYINSTALLER_VERSION']], check=True)
+          output = Path(os.environ['RUNNER_TEMP']) / 'peer-output'
+          subprocess.run([sys.executable, 'tools/build_jams_peer.py', '--output', str(output)], check=True)
+      - name: Record the source and built files
+        shell: python {0}
+        env:
+          PEER_BINARY: ${{ matrix.binary }}
+          PEER_PLATFORM: ${{ matrix.platform }}
+        run: |
+          import hashlib
+          import importlib.metadata
+          import json
+          import os
+          from pathlib import Path
+          import platform
+          import stat
+          import subprocess
+          import sys
+
+          root = Path.cwd()
+          output = Path(os.environ['RUNNER_TEMP']) / 'peer-output'
+          sys.path.insert(0, str(root / 'tools'))
+          import build_jams_peer
+
+          def digest(file):
+              with file.open('rb') as stream:
+                  return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+          revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+          if revision != os.environ['GITHUB_SHA']:
+              raise RuntimeError('The built source differs from the workflow commit')
+          if subprocess.check_output(['git', 'status', '--porcelain'], text=True).strip():
+              raise RuntimeError('The build changed the source checkout')
+          if importlib.metadata.version('pyinstaller') != os.environ['PYINSTALLER_VERSION']:
+              raise RuntimeError('Unexpected PyInstaller version')
+          source_files = [
+              '.github/workflows/build-jams-peer.yml',
+              'tools/build_jams_peer.py',
+              'tools/kairo_jams_peer.py',
+              'tools/kairo_jam_relay.py',
+              'tools/kairo_media_servers.py',
+              'tools/jams-worker/relay.mjs',
+          ]
+          notice = output / 'jams-licenses/SOURCE.txt'
+          notice.write_bytes(notice.read_bytes().replace(b'\r\n', b'\n'))
+          files = [output / os.environ['PEER_BINARY'], *sorted((output / 'jams-licenses').rglob('*'))]
+          file_records = {}
+          for file in files:
+              if file.is_dir():
+                  continue
+              if file.is_symlink() or not file.is_file() or file.stat().st_size == 0:
+                  raise RuntimeError('Missing or invalid helper output: ' + file.name)
+              file_records[file.relative_to(output).as_posix()] = {
+                  'bytes': file.stat().st_size,
+                  'sha256': digest(file),
+                  'mode': format(stat.S_IMODE(file.stat().st_mode), '04o'),
+              }
+          if os.name != 'nt' and not os.access(output / os.environ['PEER_BINARY'], os.X_OK):
+              raise RuntimeError('The Linux helper is not executable')
+          dependencies = {}
+          for name in ('pyinstaller', 'pyinstaller-hooks-contrib', 'altgraph', 'packaging',
+                       'setuptools', 'pefile', 'pywin32-ctypes'):
+              try:
+                  dependencies[name] = importlib.metadata.version(name)
+              except importlib.metadata.PackageNotFoundError:
+                  pass
+          transport, transport_hash = build_jams_peer.ASSETS[platform.system()]
+          record = {
+              'source_repository': os.environ['GITHUB_REPOSITORY'],
+              'source_revision': revision,
+              'source_tree': subprocess.check_output(['git', 'rev-parse', 'HEAD^{tree}'], text=True).strip(),
+              'source_files': {name: digest(root / name) for name in source_files},
+              'platform': os.environ['PEER_PLATFORM'],
+              'python': platform.python_version(),
+              'libc': list(platform.libc_ver()),
+              'build_dependencies': dependencies,
+              'workflow_run': os.environ['GITHUB_RUN_ID'],
+              'workflow_attempt': os.environ['GITHUB_RUN_ATTEMPT'],
+              'transport': {'version': build_jams_peer.TAG,
+                            'archive': f'dumbpipe-{build_jams_peer.TAG}-{transport}',
+                            'sha256': transport_hash},
+              'files': file_records,
+          }
+          record_path = output / 'build-record.json'
+          record_path.write_text(json.dumps(record, indent=2, sort_keys=True) + '\n', encoding='utf-8', newline='\n')
+          checksums = {name: item['sha256'] for name, item in file_records.items()}
+          checksums[record_path.name] = digest(record_path)
+          (output / 'SHA256SUMS.txt').write_text(
+              ''.join(checksums[name] + '  ' + name + '\n' for name in sorted(checksums)),
+              encoding='ascii', newline='\n')
+          print(json.dumps(record, indent=2, sort_keys=True))
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jams-peer-${{ matrix.platform }}
+          path: |
+            ${{ runner.temp }}/peer-output/${{ matrix.binary }}
+            ${{ runner.temp }}/peer-output/jams-licenses/
+            ${{ runner.temp }}/peer-output/build-record.json
+            ${{ runner.temp }}/peer-output/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  stage-helpers:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: jams-peer-*
+          path: helper-artifacts
+      - name: Verify and stage the native helpers
+        shell: python {0}
+        run: |
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import shutil
+          import subprocess
+
+          root = Path.cwd()
+          assets = root / 'kairo-modules/system/assets'
+          def digest(path):
+              return hashlib.sha256(path.read_bytes()).hexdigest()
+          for platform, binary in [('linux-x86_64', 'kairo-jams-peer'),
+                                   ('windows-x86_64', 'kairo-jams-peer.exe')]:
+              directory = root / 'helper-artifacts' / ('jams-peer-' + platform)
+              record = json.loads((directory / 'build-record.json').read_text())
+              if record['source_revision'] != os.environ['GITHUB_SHA']:
+                  raise RuntimeError('Helper source revision differs from this build')
+              for name, expected in record['source_files'].items():
+                  if digest(root / name) != expected:
+                      raise RuntimeError('Helper source hash differs: ' + name)
+              if digest(directory / binary) != record['files'][binary]['sha256']:
+                  raise RuntimeError('Helper binary hash differs: ' + binary)
+              shutil.copyfile(directory / binary, assets / binary)
+              (assets / binary).chmod(0o755 if platform.startswith('linux') else 0o644)
+          shutil.rmtree(root / 'helper-artifacts')
+          branch = 'build/media-helpers-' + os.environ['GITHUB_SHA'][:12]
+          subprocess.run(['git', 'switch', '-c', branch], check=True)
+          subprocess.run(['git', 'config', 'user.name', 'Kairo builds'], check=True)
+          subprocess.run(['git', 'config', 'user.email', 'builds@users.noreply.github.com'], check=True)
+          subprocess.run(['git', 'add', 'kairo-modules/system/assets/kairo-jams-peer',
+                          'kairo-modules/system/assets/kairo-jams-peer.exe'], check=True)
+          subprocess.run(['git', 'commit', '-m', 'Build native media-server and sharing helpers'], check=True)
+          subprocess.run(['git', 'push', 'origin', 'HEAD:refs/heads/' + branch], check=True)

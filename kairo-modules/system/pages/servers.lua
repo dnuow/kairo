@@ -1,0 +1,493 @@
+local S=X.media_servers
+local protocols={
+    {id='subsonic',label='Subsonic / OpenSubsonic',hint='Navidrome, Airsonic, Gonic and compatible music servers.'},
+    {id='jellyfin',label='Jellyfin',hint='Browse music, films, series and other Jellyfin libraries.'},
+    {id='emby',label='Emby',hint='Connect to your Emby media library.'},
+    {id='webdav',label='WebDAV',hint='Browse folders on Nextcloud, ownCloud, rclone and WebDAV servers.'},
+    {id='upnp',label='UPnP / DLNA',hint='Use a device-description URL from foobar2000 or another media server.'},
+    {id='http',label='HTTP / playlists',hint='Open a direct media URL or an M3U, M3U8 or PLS playlist.'},
+}
+local protocol_picker={}
+local search_field={id='media-search'}
+local fields={
+    name={id='name',label='Server name',limit=160},
+    url={id='url',label='Server URL',limit=4096,placeholder='https://media.example/music/'},
+    username={id='username',label='Username',limit=512},
+    password={id='password',label='Password',limit=4096,secure=true,saved='has_password'},
+    api_key={id='api_key',label='API key',limit=4096,secure=true,saved='has_api_key'},
+    media_base_url={id='media_base_url',label='Media URL override',limit=4096,placeholder='https://tunnel.example/media/'},
+    headers={id='headers',label='Request headers (JSON)',limit=8192,secure=true,saved='has_headers',placeholder='{"Authorization":"Bearer …"}'},
+}
+local tabs={
+    {id='connection',label='Connection',jp='接続',fields={'name','url'}},
+    {id='signin',label='Sign in',jp='サインイン',fields={'username','password','api_key'}},
+    {id='advanced',label='Advanced',jp='詳細',fields={'media_base_url','headers'}},
+}
+list_names['media-servers']={'メディアサーバー','Media servers'}
+list_names['media-server-browser']={'サーバーのライブラリ','Server library'}
+list_names['media-server-edit']={'サーバーの設定','Server settings'}
+list_names['media-server-discover']={'サーバーの検出','Discover servers'}
+list_names['media-server-remove']={'サーバーを削除','Remove server'}
+
+local function repaint()
+    dirty=true
+    if X.wake then X.wake('background') end
+end
+local function tr(value) return X.ui_text(value or '') end
+local function protocol(kind)
+    for _,entry in ipairs(protocols) do if entry.id==kind then return entry end end
+    return protocols[1]
+end
+local function address(source)
+    local url=tostring(source.url or ''):gsub('[%c]','')
+    local prefix,authority,suffix=url:match('^(https?://)([^/]*)(.*)$')
+    if not prefix then return '' end
+    authority=authority:gsub('^.*@','')
+    suffix=suffix:gsub('[?#].*$','')
+    return prefix..authority..suffix
+end
+local function note(text,left,top,width,bottom,color,size)
+    size=size or 11
+    for _,line in ipairs(X.wrap_readable(tr(text),width,size,EN,false)) do
+        if top+size+3>bottom then break end
+        X.label(left,top,line,size,color or C.mute,7,EN,{left,top,left+width,top+size+4},false,true)
+        top=top+size+4
+    end
+    return top
+end
+local function selected_item()
+    if mode=='media-server-browser' then return S.items[sel] end
+end
+local function play_selected(append)
+    local item=selected_item()
+    if not item or S.loading then return end
+    if item.kind=='folder' or item.kind=='playlist' then X.media_server_enter(item)
+    else X.media_server_play(S.source,item,append) end
+end
+
+function X.media_server_edit(source)
+    local edit={values={name='',url='',username='',password='',api_key='',media_base_url='',headers=''},
+        changed={},tab=1,type='subsonic',original=source,focus=nil}
+    if source then
+        edit.id=source.id;edit.type=source.type or 'upnp'
+        for _,key in ipairs({'name','url','username','media_base_url'}) do edit.values[key]=source[key] or '' end
+    end
+    set_mode('media-server-edit')
+    S.edit=edit
+    X.collection_focus='media-action-field-name'
+    repaint()
+end
+
+local function draft_source()
+    local edit=S.edit
+    if not edit then return end
+    local source={id=edit.id,name=edit.values.name:match('^%s*(.-)%s*$'),type=edit.type,
+        url=edit.values.url:match('^%s*(.-)%s*$'),username=edit.values.username,
+        media_base_url=edit.values.media_base_url:match('^%s*(.-)%s*$')}
+    if source.name=='' then source.name=protocol(edit.type).label end
+    if source.url=='' then edit.error='Enter the server URL.';edit.tab=1;return end
+    if not source.url:match('^https?://') then edit.error='Use an http:// or https:// server URL.';edit.tab=1;return end
+    for _,key in ipairs({'password','api_key'}) do
+        if edit.changed[key] or edit.values[key]~='' then source[key]=edit.values[key] end
+    end
+    if edit.changed.headers or edit.values.headers~='' then
+        if edit.values.headers:match('^%s*$') then source.headers=''
+        else
+            local parsed=utils.parse_json(edit.values.headers)
+            if type(parsed)~='table' then edit.error='Enter request headers as a JSON object.';edit.tab=3;return end
+            for key,value in pairs(parsed) do
+                if type(key)~='string' or type(value)~='string' then
+                    edit.error='Request header names and values must be text.';edit.tab=3;return
+                end
+            end
+            source.headers=parsed
+        end
+    end
+    return source
+end
+
+local function finish_edit(saved)
+    back()
+    if saved then
+        if mode=='media-server-browser' then
+            if S.source and S.source.id==saved.id then S.source=saved end
+            X.media_server_refresh()
+        elseif mode=='media-server-discover' then
+            X.media_servers_open()
+        else X.media_servers_reload() end
+        toast(tr('Media server saved'))
+    end
+end
+
+local function apply_edit(test)
+    local edit=S.edit
+    if not edit or edit.busy then return end
+    X.settings_search_finish()
+    local source=draft_source()
+    if not source then repaint();return end
+    edit.busy=true;edit.error=nil;edit.status=test and 'Checking connection…' or 'Saving server…'
+    repaint()
+    X.media_server_request({action=test and 'test' or 'save',source=source},function(data,err)
+        if S.edit~=edit then return end
+        edit.busy=false;edit.status=nil
+        if err then edit.error=err
+        elseif test then edit.status='Connection successful'
+        else finish_edit(data.source) end
+        repaint()
+    end)
+end
+
+local function edit_focus(field)
+    local edit=S.edit
+    if not edit or edit.busy then return end
+    X.collection_focus='media-action-field-'..field.id
+    X.inline_begin(field,edit.values[field.id],function()
+        X.media_server_editor_tab(1)
+    end,field.limit,function(value)
+        edit.values[field.id]=value;edit.changed[field.id]=true;edit.error=nil;edit.status=nil
+    end,field.placeholder,function() X.collection_focus='media-action-field-'..field.id end,field.secure)
+    X.settings_search_anchor=nil
+end
+
+local function switch_tab(index)
+    if not S.edit or S.edit.busy then return end
+    X.settings_search_finish();S.edit.tab=index;X.collection_focus='media-action-tab-'..index;repaint()
+end
+
+function X.media_server_editor_tab(step)
+    if not S.edit then return end
+    local current=X.inline_setting and ('media-action-field-'..X.inline_setting.row.id) or X.collection_focus
+    X.settings_search_finish()
+    local actions={}
+    for _,target in ipairs(hits) do
+        if target.id:match('^media%-action%-') or target.id:match('^soft%d+$') then actions[#actions+1]=target end
+    end
+    table.sort(actions,function(a,b) return a.y==b.y and a.x<b.x or a.y<b.y end)
+    local index=0
+    for i,target in ipairs(actions) do if target.id==current then index=i;break end end
+    if #actions>0 then
+        local target=actions[(index-1+step)%#actions+1]
+        X.collection_focus=target.id
+        local key=target.id:match('^media%-action%-field%-(.+)$')
+        if fields[key] then edit_focus(fields[key]) end
+    end
+    input_mode='keyboard';hover_id=nil;repaint()
+end
+
+local function draw_protocol(left,top,width,height)
+    local edit=S.edit
+    local id='media-action-protocol'
+    local open=X.dropdown and X.dropdown.row==protocol_picker
+    local fg=X.key_face(left,top,width,height,(open or focused(id,false)) and .72 or .16)
+    X.label(left+10,top+height/2,protocol(edit.type).label,12,fg,4,EN,{left+8,top,left+width-25,top+height},false,true)
+    X.label(left+width-12,top+height/2,open and '▴' or '▾',10,fg,5,EN)
+    hit(id,left,top,width,height,function()
+        if edit.busy then return end
+        X.settings_search_finish()
+        if open then X.dropdown=nil;repaint();return end
+        local items,index={},1
+        for i,entry in ipairs(protocols) do
+            if entry.id==edit.type then index=i end
+            items[#items+1]={label=entry.label,selected=entry.id==edit.type,fn=function()
+                edit.type=entry.id;edit.error=nil;edit.status=nil;X.dropdown=nil;repaint()
+            end}
+        end
+        X.dropdown={row=protocol_picker,x=left,y=top,w=width,h=height,items=items,sel=index,offset=0,vis=#items}
+        repaint()
+    end)
+    if open then X.dropdown.x,X.dropdown.y,X.dropdown.w,X.dropdown.h=left,top,width,height end
+end
+
+local function draw_field(field,left,top,width,height)
+    local edit=S.edit
+    local active=X.inline_setting and X.inline_setting.row==field
+    local original=edit.original or {}
+    local saved=field.saved and original[field.saved] and not edit.changed[field.id]
+    local id='media-action-field-'..field.id
+    local value=edit.values[field.id] or ''
+    X.label(left,top,tr(field.label),11,C.pearl,7,EN,{left,top,left+width,top+14},false,true)
+    local fy=top+18
+    local has_clear=field.secure and (saved or value~='')
+    local reserve=has_clear and math.min(64,width*.24) or 0
+    local fw=width-reserve-(has_clear and 5 or 0)
+    bevel(left,fy,fw,height,C.deep,(active or focused(id,false)) and C.jade or C.line,1)
+    if not X.inline_field(field,left,fy,fw,height,true) then
+        local color=C.pearl
+        if field.secure then value=X.masked_text(value) end
+        if value=='' then
+            value=saved and tr('Saved · leave empty to keep') or (field.placeholder or '')
+            color=C.mute
+        end
+        X.label(left+9,fy+height/2,value,X.text_field_size(height),color,4,EN,{left+7,fy,left+fw-7,fy+height},false,true)
+    end
+    if not edit.busy then
+        hit(id,left,fy,fw,height,function(px)
+            if active then X.text_field_click(X.inline_setting.geometry,px) else edit_focus(field) end
+        end)
+        if has_clear then
+            button('media-action-clear-'..field.id,left+width-reserve,fy,reserve,height,'消去','Clear',function()
+                X.settings_search_finish();edit.values[field.id]='';edit.changed[field.id]=true
+                edit.error=nil;edit.status='Saved value will be cleared when you save.';repaint()
+            end)
+        end
+    end
+end
+
+local function draw_editor()
+    local edit=S.edit
+    if not edit then return end
+    local w,h=X.menu_size(690,442,480)
+    local x,y=frame(w,h,'サーバーの設定',edit.id and 'Edit server' or 'Add server')
+    local left,width=x+16,w-32
+    local tab=tabs[edit.tab]
+    local tab_y=y+53
+    for i,entry in ipairs(tabs) do
+        local tx=left+(i-1)*(width+6)/#tabs
+        local tw=(width-12)/#tabs
+        button('media-action-tab-'..i,tx,tab_y,tw,31,entry.jp,entry.label,function() switch_tab(i) end,
+            false,nil,1,nil,edit.tab==i and .5 or .12)
+    end
+    local top=y+96
+    local pitch=math.min(63,math.max(36,math.floor((h-178)/3)))
+    local field_h=math.min(29,pitch-20)
+    if edit.tab==1 then
+        draw_field(fields.name,left,top,width,field_h);top=top+pitch
+        X.label(left,top,tr('Server type'),11,C.pearl,7,EN)
+        draw_protocol(left,top+18,width,field_h);top=top+pitch
+        draw_field(fields.url,left,top,width,field_h);top=top+pitch
+        note(protocol(edit.type).hint,left,top,width,y+h-96,C.mute,11)
+    else
+        for _,key in ipairs(tab.fields) do
+            draw_field(fields[key],left,top,width,field_h);top=top+pitch
+        end
+        local help=edit.tab==2 and 'Use a password or an API key supported by your server. Public servers can leave these empty.'
+            or 'Keep your tunnel path in the server URL. For UPnP, the media override replaces addresses advertised on your local network.'
+        top=note(help,left,top,width,y+h-103,C.mute,11)
+        if edit.tab==3 then note('Custom headers are sent only to the configured server.',left,top+5,width,y+h-83,C.mute,11) end
+    end
+    local status=edit.error or edit.status
+    if status then note(status,left,y+h-84,width,y+h-47,edit.error and C.amber or C.jade,11) end
+    local actions={{'取消','Cancel',function() finish_edit() end,false,'nav'}}
+    if not edit.busy then
+        if edit.id then actions[#actions+1]={'削除','Remove',function() set_mode('media-server-remove') end,false,'utility'} end
+        actions[#actions+1]={'接続を確認','Test connection',function() apply_edit(true) end,false,'nav'}
+        actions[#actions+1]={'保存','Save',function() apply_edit(false) end,false,'primary'}
+    end
+    X.role_soft(x+12,y+h-43,w-24,actions,35,nil,true)
+    if X.dropdown and X.dropdown.row==protocol_picker then X.draw_choice_dropdown(x,y,w,h) end
+end
+
+local function draw_remove()
+    local edit=S.edit
+    if not edit then return end
+    local w,h=X.menu_size(590,235,270)
+    local x,y=frame(w,h,'サーバーを削除','Remove server')
+    local left,width=x+18,w-36
+    X.label(left,y+62,edit.values.name,15,C.pearl,7,EN,{left,y+58,left+width,y+86},true,true)
+    note('Remove this saved connection and its credentials? Files on the server stay unchanged.',left,y+94,width,y+h-75,C.mute,12)
+    if edit.error then note(edit.error,left,y+h-81,width,y+h-47,C.amber,11) end
+    local actions={{'取消','Cancel',back,false,'nav'}}
+    if not edit.busy then
+        actions[#actions+1]={'サーバーを削除','Remove server',function()
+            edit.busy=true;edit.error=nil;repaint()
+            X.media_server_request({action='delete',source_id=edit.id},function(_,err)
+                if S.edit~=edit then return end
+                edit.busy=false
+                if err then edit.error=err;repaint();return end
+                S.edit=nil;S.source=nil;S.items={};S.trail={}
+                for i=#X.ui_stack,1,-1 do
+                    if X.ui_stack[i].mode:match('^media%-server') then table.remove(X.ui_stack,i) end
+                end
+                set_mode('media-servers',true);X.media_servers_reload();toast(tr('Media server removed'))
+            end)
+        end,false,'primary'}
+    end
+    X.role_soft(x+12,y+h-43,w-24,actions,35,nil,true)
+end
+
+local function search_placeholder()
+    return ({folder='Search this folder',page='Filter this page',playlist='Search this playlist'})[S.search_scope] or 'Search this server'
+end
+
+function X.media_server_search_prompt()
+    if not S.source or S.loading then return end
+    X.collection_focus='media-action-search'
+    X.inline_begin(search_field,S.search_draft or S.query or '',X.media_server_search,512,function(value)
+        S.search_draft=value
+    end,tr(search_placeholder()),
+        function() S.search_draft=nil end)
+end
+
+local function draw_search(left,top,width,height)
+    local active=X.inline_setting and X.inline_setting.row==search_field
+    local action_w=math.min(90,width*.23)
+    local field_w=width-action_w-6
+    bevel(left,top,field_w,height,C.deep,(active or focused('media-action-search',false)) and C.jade or C.line,1)
+    if not X.inline_field(search_field,left,top,field_w,height,true) then
+        local value=S.search_draft or S.query or ''
+        local placeholder=search_placeholder()
+        X.label(left+9,top+height/2,value~='' and value or tr(placeholder),12,value~='' and C.pearl or C.mute,
+            4,EN,{left+7,top,left+field_w-7,top+height},false,true)
+    end
+    hit('media-action-search',left,top,field_w,height,function(px)
+        if active then X.text_field_click(X.inline_setting.geometry,px) else X.media_server_search_prompt() end
+    end)
+    button('media-action-submit',left+field_w+6,top,action_w,height,'検索','Search',function()
+        if not S.loading then X.media_server_search(S.search_draft or S.query or '') end
+    end,false,nil,1,nil,.2,'search')
+end
+
+local function metadata(item)
+    local parts={}
+    for _,key in ipairs({'artist','album'}) do
+        if type(item[key])=='string' and item[key]~='' then parts[#parts+1]=item[key] end
+    end
+    if #parts==0 then parts[#parts+1]=tr(({folder='Folder',playlist='Playlist',audio='Audio',video='Video'})[item.kind] or 'Media') end
+    if tonumber(item.duration) and item.duration>0 then
+        local seconds=math.floor(item.duration)
+        parts[#parts+1]=string.format('%d:%02d',math.floor(seconds/60),seconds%60)
+    elseif tonumber(item.size) and item.size>0 then
+        parts[#parts+1]=item.size>=1024^3 and ('%.1f GB'):format(item.size/1024^3)
+            or ('%.1f MB'):format(item.size/1024^2)
+    end
+    return table.concat(parts,'  ·  ')
+end
+
+function X.media_server_rows()
+    local rows={}
+    if mode=='media-servers' then
+        for _,source in ipairs(S.sources) do
+            rows[#rows+1]={title=source.name or protocol(source.type).label,
+                sub=protocol(source.type).label..'  ·  '..address(source),
+                source=source,fn=function() X.media_server_open(source) end,
+                edit=function() X.media_server_edit(source) end}
+        end
+    elseif mode=='media-server-discover' then
+        for _,source in ipairs(S.discovered or {}) do
+            rows[#rows+1]={title=source.name or 'UPnP / DLNA',sub=address(source),
+                key='Add server',fn=function() X.media_server_edit(source) end}
+        end
+    elseif mode=='media-server-browser' then
+        for _,item in ipairs(S.items) do
+            rows[#rows+1]={title=item.title or '',sub=metadata(item),item=item,
+                key=(item.kind=='folder' or item.kind=='playlist') and 'Open' or 'Play',
+                fn=function() X.media_server_enter(item) end}
+        end
+    end
+    return rows
+end
+
+local function draw_rows(rows,left,top,width,height,empty)
+    bevel(left,top,width,height,mix(C.panel,C.deep,.26),C.deep,1)
+    local pitch=49
+    local count=math.max(1,math.floor((height-8)/pitch))
+    sel=clamp(sel,1,math.max(1,#rows));offset=clamp(offset,0,math.max(0,#rows-count))
+    if input_mode=='keyboard' then X.scroll_selection(#rows,count) end
+    X.list_geometry={x=left,y=top,w=width,h=height,mode=mode,count=count}
+    if #rows==0 then note(empty,left+15,top+18,width-30,top+height-12,C.mute,12) end
+    for j=1,math.min(count,#rows-offset) do
+        local index=offset+j
+        local entry=rows[index]
+        local rx,ry,rw,rh=left+5,top+4+(j-1)*pitch,width-18,pitch-3
+        local id='media-row-'..index
+        local selected=sel==index
+        local fg,muted=X.key_face(rx,ry,rw,rh,tween(id,focused(id,selected) and .72 or selected and .24 or 0))
+        if selected then rect(rx+1,ry+3,2,rh-6,C.jade) end
+        local reserve=entry.edit and math.min(78,rw*.24) or 52
+        X.label(rx+10,ry+rh*.34,entry.title,13,fg,4,'KAIRO_MEDIA_EN',{rx+8,ry,rx+rw-reserve-10,ry+rh*.65},false,true)
+        X.label(rx+10,ry+rh*.76,entry.sub,10,muted,4,EN,{rx+8,ry+rh*.5,rx+rw-reserve-10,ry+rh},false,true)
+        if entry.edit then
+            button('media-row-edit-'..index,rx+rw-reserve-4,ry+5,reserve,rh-10,'編集','Edit',function()
+                sel=index;entry.edit()
+            end)
+        else X.label(rx+rw-14,ry+rh/2,'›',17,fg,6,EN) end
+        hit(id,rx,ry,rw-(entry.edit and reserve+8 or 0),rh,function()
+            sel=index;entry.fn()
+        end,index)
+    end
+    if height>28 then X.scrollbar('media-scroll',left+width-8,top+4,height-8,#rows,count,offset,function(value)
+        offset=value;sel=clamp(sel,value+1,math.max(1,math.min(#rows,value+count)))
+    end) end
+end
+
+local function footer(x,y,width,actions)
+    local gap=6
+    local action_w=math.floor((width-gap*(#actions-1))/#actions)
+    for i,action in ipairs(actions) do
+        local left=x+(i-1)*(action_w+gap)
+        button('soft'..i,left,y,action_w,35,action[1],action[2],action[3],false,nil,1,nil,action[4] and .28 or nil)
+    end
+end
+
+function X.draw_media_servers()
+    if mode=='media-server-edit' then draw_editor();return end
+    if mode=='media-server-remove' then draw_remove();return end
+    local browsing=mode=='media-server-browser'
+    local discovery=mode=='media-server-discover'
+    local w,h=X.menu_size(860,475,620)
+    local title=list_names[mode]
+    local x,y=frame(w,h,title[1],title[2])
+    local left,width=x+13,w-26
+    local rows=X.media_server_rows()
+    local top=y+99
+    local footer_y=y+h-43
+    local actions={{'戻る','Back',back}}
+    local empty
+    if browsing and S.source then
+        local refresh_w=math.min(82,width*.2)
+        local edit_w=math.min(68,width*.18)
+        local heading_right=left+width-refresh_w-edit_w-16
+        X.label(left+2,y+64,S.source.name or '',15,C.pearl,4,EN,{left,y+50,heading_right,y+79},true,true)
+        button('media-action-refresh',left+width-refresh_w-edit_w-6,y+51,refresh_w,28,'再読込','Refresh',X.media_server_refresh)
+        button('media-action-edit',left+width-edit_w,y+51,edit_w,28,'編集','Edit',function() X.media_server_edit(S.source) end)
+        local breadcrumb=S.query~='' and (tr('Search')..'  ·  '..S.query) or S.heading or S.source.name
+        X.label(left+2,y+88,breadcrumb,11,C.mute,4,EN,{left,y+78,left+width,y+99},false,true)
+        draw_search(left,y+105,width,31)
+        top=y+157
+        local showing=#rows>0 and ((S.page_offset or 0)+1)..'–'..((S.page_offset or 0)+#rows) or '0'
+        if S.total then showing=showing..' / '..S.total end
+        local scope=S.query~='' and ({page='Current page only',folder='Current folder only',playlist='This playlist only'})[S.search_scope]
+        local detail=protocol(S.source.type).label..(scope and ('  ·  '..tr(scope)) or '')
+        if S.query~='' and S.search_scope=='page' then showing=#rows..' '..tr('matches on this page') end
+        X.label(left+2,y+147,detail,10,C.mute,4,EN,{left,y+139,left+width*.7,y+156},false,true)
+        X.label(left+width-3,y+147,showing,10,C.mute,6,NUM)
+        empty=S.loading and 'Loading server library…'
+            or S.query~='' and S.search_scope=='page' and 'No matching media on this page. Try another page or folder.'
+            or S.query~='' and 'No matching media.' or 'This folder has no playable media.'
+        local item=selected_item()
+        if item and not S.loading then
+            local folder=item.kind=='folder' or item.kind=='playlist'
+            actions[#actions+1]={folder and '開く' or '再生',folder and 'Open' or 'Play',function() play_selected(false) end,true}
+            if not folder then actions[#actions+1]={'キューに追加','Add to queue',function() play_selected(true) end} end
+        end
+        if not S.loading and (S.page_offset or 0)>0 then actions[#actions+1]={'前のページ','Previous page',function() X.media_server_page(-1) end} end
+        if not S.loading and S.next_offset then actions[#actions+1]={'次のページ','Next page',function() X.media_server_page(1) end} end
+    else
+        local heading=discovery and 'UPnP / DLNA on your network' or 'Your music and video servers'
+        X.label(left+2,y+63,tr(heading),15,C.pearl,4,EN,{left,y+50,left+width,y+80},true,true)
+        local hint=discovery and 'Select a server to review its address before saving.'
+            or 'Connect once, then browse and play at original quality.'
+        X.label(left+2,y+86,tr(hint),11,C.mute,4,EN,{left,y+76,left+width,y+98},false,true)
+        empty=S.loading and (discovery and 'Looking for media servers…' or 'Loading saved servers…')
+            or discovery and 'No servers found. Add a device-description URL manually for another network or tunnel.'
+            or 'Add a server for Subsonic, Jellyfin, Emby, WebDAV, UPnP or a direct HTTP playlist.'
+        if discovery then
+            if not S.loading then actions[#actions+1]={'再検索','Search again',X.media_servers_discover} end
+            actions[#actions+1]={'手動で追加','Add manually',function() X.media_server_edit({type='upnp'}) end,true}
+        else
+            actions[#actions+1]={'サーバーを検出','Discover',X.media_servers_discover}
+            actions[#actions+1]={'サーバーを追加','Add server',function() X.media_server_edit() end,true}
+        end
+    end
+    local bottom=footer_y-9
+    if S.error then
+        note(S.error,left+2,bottom-35,width-4,bottom,C.amber,11)
+        bottom=bottom-40
+        empty='Check the connection, then try again.'
+        if not browsing and not discovery then
+            actions[#actions+1]={'再試行','Retry',X.media_servers_reload}
+        end
+    end
+    draw_rows(rows,left,top,width,math.max(26,bottom-top),empty)
+    footer(x+12,footer_y,w-24,actions)
+end

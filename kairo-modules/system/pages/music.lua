@@ -27,6 +27,8 @@ function X.music_tags()
     local now=mp.get_time();local p=gp('path','');local cache=X.music_tag_cache
     if cache and cache.path==p and now-cache.at<.5 then return cache.tags end
     local t={};for k,v in pairs(mp.get_property_native('metadata') or {}) do t[tostring(k):lower()]=tostring(v) end
+    local remote=X.media_server_metadata and X.media_server_metadata(p)
+    if remote then for _,key in ipairs({'title','artist','album'}) do if not t[key] or t[key]=='' then t[key]=remote[key] end end end
     X.music_tag_cache={path=p,at=now,tags=t};return t
 end
 local function utf8_codes(s)
@@ -108,7 +110,7 @@ function X.select_music_pane(pane)
     dirty=true
 end
 function X.music_focus_queue()
-    if X.jam_guest_media() then X.jam_open();return end
+    if X.jam_music_media() then X.jam_open();return end
     if X.music_geometry().tabs_y then
         X.select_music_pane((X.music_pane or 'queue')=='queue' and 'lyrics' or 'queue')
         return
@@ -185,7 +187,7 @@ function X.music_queue_drop(x,y)
     end
 end
 function X.music_queue_edit(action)
-    if mode~='music' or X.jam_guest_media() or not X.music_queue_focus or not X.music_queue_geometry or X.music_cover_zoom
+    if mode~='music' or X.jam_music_media() or not X.music_queue_focus or not X.music_queue_geometry or X.music_cover_zoom
         or X.inline_setting or X.editing or X.dialog then return end
     if action=='clear' then X.music_queue_confirm_clear();return end
     local rows=X.music_queue_data()
@@ -433,7 +435,7 @@ local function draw_music_guest(r,track,pos,dur)
 end
 
 function X.draw_music()
-    local guest,track,jam_pos,jam_duration=X.jam_guest_media()
+    local guest,track,jam_pos,jam_duration=X.jam_music_media()
     if guest then draw_music_guest(guest,track,jam_pos,jam_duration);return end
     local g=X.music_geometry();local p=g.pad;local tags=X.music_tags();local loaded=not idle() and X.audio_only
     local title=loaded and (tags.title or gp('media-title','')) or X.language_text('楽曲を選択','Choose a track')

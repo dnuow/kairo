@@ -186,10 +186,10 @@ function X.settings_search_focus(inline)
     end)
     bind('TAB','tab',function()
         X.settings_search_finish()
-        if mode=='soulseek-sign-in' or mode=='soulseek' or mode=='online-media' then X.collection_tab(1)
+        if mode=='soulseek-sign-in' or mode=='soulseek' or mode=='online-media' or mode:match('^media%-server') then X.collection_tab(1)
         elseif inline and mode~='online-input' then inline.commit(inline.text) end
     end)
-    if mode=='soulseek-sign-in' or mode=='soulseek' or mode=='online-media' then
+    if mode=='soulseek-sign-in' or mode=='soulseek' or mode=='online-media' or mode:match('^media%-server') then
         bind('Shift+TAB','tab-back',function() X.settings_search_finish();X.collection_tab(-1) end)
     end
     for c in ('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'):gmatch('.') do
@@ -202,7 +202,7 @@ function X.settings_search_focus(inline)
     local blocked={'Ctrl+i','Ctrl+k','Ctrl+f','Ctrl+,','Ctrl+l','Ctrl+m','Ctrl+e','Ctrl+o','Ctrl+w','Ctrl+h','Ctrl+p','Ctrl+j','Ctrl+u','Ctrl+b','Ctrl+d','Ctrl+Shift+r','Ctrl+Shift+p','Ctrl+Shift+l','Ctrl+Shift+f','Ctrl+Shift+b','Ctrl+Alt+b','F1','F2','F3','F4','F9','F11','F12','Shift+F12','Alt+LEFT'}
     for i,k in ipairs(blocked) do bind(k,'block-'..i,function() end) end
     bind('DOWN','down',function()
-        if not inline or mode=='global-search' or mode=='online-media' or mode=='soulseek' then
+        if not inline or mode=='global-search' or mode=='online-media' or mode=='soulseek' or mode=='media-server-browser' then
             X.settings_search_finish();sel=1;offset=0;X.collection_focus=nil;input_mode='keyboard';hover_id=nil;dirty=true
         end
     end)

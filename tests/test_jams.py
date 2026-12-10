@@ -42,8 +42,56 @@ local native=mp.command_native_async
 local starts=0
 local before_outage
 local watch=os.getenv('JAM_WATCH')=='1'
+local host_loads=0
+local watch_menu_pause
+local encoder_starts=0
+local fixture_setup
+local setup_path=os.getenv('JAM_SOURCE_SETUP')
+if setup_path then
+    local file=assert(io.open(setup_path,'rb'))
+    local setup=assert(util.parse_json(file:read('*a')));file:close()
+    fixture_setup=setup
+    mp.add_hook('on_load',5,function()
+        if mp.get_property('path')~=setup.url then return end
+        if setup.headers then mp.set_property_native('file-local-options/http-header-fields',setup.headers) end
+        if setup.user_agent then mp.set_property('file-local-options/user-agent',setup.user_agent) end
+        if setup.referrer then mp.set_property('file-local-options/referrer',setup.referrer) end
+        if setup.title then mp.set_property('file-local-options/force-media-title',setup.title) end
+        if setup.vid then mp.set_property('file-local-options/vid',tostring(setup.vid)) end
+        if setup.aid then mp.set_property('file-local-options/aid',tostring(setup.aid)) end
+        if setup.opened_url then mp.set_property('stream-open-filename',setup.opened_url) end
+        if setup.metadata then
+            mp.set_property_native('user-data/mpv/ytdl/json-subprocess-result',
+                {status=0,stdout=util.format_json(setup.metadata)})
+        end
+        if setup.resolver_executable then
+            mp.set_property('user-data/mpv/ytdl/path',setup.resolver_executable)
+        end
+    end)
+end
 mp.command_native_async=function(spec,callback)
     local args=spec.args or {}
+    local encoder_index
+    if fixture_setup and args[1]==fixture_setup.resolver_executable then
+        table.insert(args,2,fixture_setup.resolver_script)
+    end
+    if role=='host' and spec.name=='subprocess' then
+        for _,arg in ipairs(args) do
+            if arg=='-hls_segment_filename' then
+                encoder_starts=encoder_starts+1
+                encoder_index=encoder_starts
+                mark('encoder-'..encoder_starts,util.format_json(args))
+                break
+            end
+        end
+    end
+    if encoder_index then
+        local done=callback
+        callback=function(ok,result)
+            mark('encoder-result-'..encoder_index,util.format_json({ok=ok,result=result}))
+            if done then done(ok,result) end
+        end
+    end
     if role=='guest' and spec.name=='subprocess' then
         if args[#args] and args[#args]:match('/state$') and read_marker('offline') then
             mp.add_timeout(.05,function() callback(false,nil) end)
@@ -70,9 +118,85 @@ local passed={}
 local function once(key,value)
     if not passed[key] then passed[key]=true;mark(key,value) end
 end
+local languages={'English only','Japanese only','EN / JP','JP / EN','Português'}
+local sizes={{1920,1080},{700,430},{450,720}}
+local function draw_room()
+    c.hits={};X.draw_jams()
+    local controls={}
+    for _,control in ipairs(c.hits) do controls[control.id]=control end
+    return controls
+end
+local function check_lobby(video)
+    local rows=c.get_list()
+    assert(#rows==2,'Each lobby must have exactly Start and Join')
+    assert(rows[1].e==(video and 'Start watching' or 'Start Jam'))
+    assert(rows[2].e==(video and 'Join room' or 'Join Jam'))
+    local controls=draw_room()
+    assert(controls.row1 and controls.row2 and not controls.row3,'Lobby controls are missing or mixed')
+    assert(not controls['jam-copy-invite'] and not controls['jam-play-pause']
+        and not controls['jam-watch-seek'] and not controls['jam-offer'],
+        'Another kind of room leaked into this lobby')
+end
+local function inspect_room_modes(r)
+    if passed['room-ui'] then return end
+    local expected=r.watch and 'watch-together' or 'jams'
+    assert(c.mode==expected,'Joined invite must route to its actual room kind')
+    local origin=role=='guest' and 'online-media' or watch and 'panel' or 'music'
+    c.back()
+    assert(c.mode==origin,'Back must return to the playback that opened the room')
+    X.jam_open(r.watch)
+    for _,language in ipairs(languages) do
+        c.prefs.language=language
+        for _,size in ipairs(sizes) do
+            assert(c.layout(size[1],size[2]))
+            local controls=draw_room()
+            if r.watch then
+                assert(#c.get_list()==0 and not controls['jam-offer'] and not controls['scroll-jams'],
+                    'Watch Together must not expose music queue actions')
+                assert(X.jam_music_media()==nil,'A video room must not replace the Music canvas')
+            end
+            for _,control in ipairs(c.hits) do
+                assert(control.x>=0 and control.y>=0 and control.x+control.w<=c.W
+                    and control.y+control.h<=c.H,language..': '..tostring(control.id)
+                    ..' room control is outside '..c.W..'x'..c.H..': '
+                    ..control.x..','..control.y..','..control.w..','..control.h)
+            end
+            X.jam_open(not r.watch)
+            assert(c.mode==(r.watch and 'jams' or 'watch-together'))
+            assert(c.layout(size[1],size[2]));check_lobby(not r.watch)
+            c.back();assert(c.mode==expected and X.jam_room()==r)
+        end
+    end
+    X.jam_open(not r.watch)
+    c.get_list()[2].fn()
+    assert(c.mode=='jam-switch' and X.jam_room()==r,'Changing room kind requires a replacement choice')
+    local choices=c.get_list()
+    assert(#choices==2 and choices[1].e=='Cancel' and choices[2].e=='End session and continue')
+    choices[1].fn()
+    assert(c.mode==(r.watch and 'jams' or 'watch-together') and X.jam_room()==r,
+        'Cancel must preserve the existing room')
+    c.back();assert(c.mode==expected and X.jam_room()==r)
+    once('room-ui')
+end
 local function serve()
     local room=X.jam_room()
     if not room then return end
+    if watch_menu_pause then
+        assert(not mp.get_property_bool('pause') and not X.menu_paused_path,
+            'Opening Watch Together must keep video playing when menu pausing is enabled')
+        c.prefs.pause_video_in_menus=watch_menu_pause;watch_menu_pause=nil
+    end
+    inspect_room_modes(room)
+    for index=1,4 do
+        local marker='capture-state-'..index
+        if read_marker(marker) and not passed[marker] then
+            once(marker)
+            mark('host-state-'..index,util.format_json({path=mp.get_property('path'),
+                playlist=mp.get_property_native('playlist'),position=mp.get_property_number('time-pos'),
+                duration=mp.get_property_number('duration'),seekable=mp.get_property_bool('seekable'),
+                mode=c.mode,loads=host_loads,room=room.id,pause=mp.get_property_bool('pause')}))
+        end
+    end
     if room.encoder and room.encoder.sent_list then
         if not passed.invite then
             mark('invite.tmp',room.invite)
@@ -97,6 +221,7 @@ local function consume()
     if not room then if passed.joined then once('guest-ended') end;return end
     once('joined')
     once('guest-url',room.url)
+    inspect_room_modes(room)
     if room.offline and not room.listener and not before_outage then
         before_outage=starts
         once('disconnected')
@@ -112,7 +237,7 @@ local function consume()
         if read_marker(marker) and not passed[marker] and X.jam_can_control(room) and not room.editing then
             once(marker)
             if action=='pause' or room.watch and action=='seek' then
-                c.set_mode(room.watch and 'jams' or 'music')
+                c.set_mode(room.watch and 'watch-together' or 'music')
                 assert(c.layout(700,430))
                 c.hits={}
                 local control_id=action=='seek' and 'jam-watch-seek'
@@ -123,6 +248,16 @@ local function consume()
                 end
             else X.jam_control(action,15) end
         end
+    end
+    if read_marker('reject-seek') and not passed['seek-rejected'] then
+        assert(room.watch and room.state.track.can_seek==false and room.state.track.live)
+        c.set_mode('watch-together');assert(c.layout(700,430))
+        local controls=draw_room()
+        assert(not controls['jam-watch-seek'],'A live stream must not expose a seek hit region')
+        assert(not room.editing)
+        X.jam_control('seek',15)
+        assert(not room.editing,'A live stream must reject keyboard/programmatic seeking')
+        once('seek-rejected')
     end
     if room.cover and room.cover.ready then once('guest-cover') end
     if read_marker('offer-track') and not passed.offered then
@@ -135,7 +270,7 @@ local function consume()
         mp.set_property_bool('mute',true)
     end
     if state.status=='paused' and not room.listener then once('guest-paused') end
-    if state.interactive and state.status=='playing' and not room.offline and state.queue and #state.queue>=3 then
+    if not room.watch and state.interactive and state.status=='playing' and not room.offline and state.queue and #state.queue>=3 then
         if not passed.add then
             once('add');X.jam_queue('add',state.queue[1].id)
         elseif #state.queue==4 and not passed.move then
@@ -155,10 +290,13 @@ local function consume()
 end
 local function open_watch_from_playback()
     c.set_mode('panel')
+    assert(not mp.get_property_bool('pause'))
+    watch_menu_pause=c.prefs.pause_video_in_menus
+    c.prefs.pause_video_in_menus='yes'
     local target
-    for _,language in ipairs({'English only','Japanese only','EN / JP','JP / EN','Português'}) do
+    for _,language in ipairs(languages) do
         c.prefs.language=language
-        for _,size in ipairs({{1920,1080},{700,430},{450,720}}) do
+        for _,size in ipairs(sizes) do
             assert(c.layout(size[1],size[2]))
             c.hits={}
             c.draw_panel()
@@ -170,27 +308,65 @@ local function open_watch_from_playback()
                 and target.y+target.h<=X.playback_header_height(),language..': Watch Together overlaps the header')
         end
     end
-    local source,path_pos=mp.get_property('path'),mp.get_property_number('time-pos')
+    local source,path_pos,started_at=mp.get_property('path'),mp.get_property_number('time-pos') or 0,mp.get_time()
+    local playlist_id=mp.get_property_native('playlist/'..mp.get_property_number('playlist-pos')..'/id')
     target.fn()
-    assert(c.mode=='jams' and c.sel==3 and not X.jam_room(),'Playback should select Watch Together before sharing')
+    assert(c.mode=='watch-together' and not X.jam_room(),'Playback must open the video lobby before sharing')
+    assert(not mp.get_property_bool('pause'),'The Watch Together button paused the video')
+    for _,language in ipairs(languages) do
+        c.prefs.language=language
+        for _,size in ipairs(sizes) do
+            assert(c.layout(size[1],size[2]));check_lobby(true)
+        end
+    end
     c.back()
-    assert(c.mode=='panel' and mp.get_property('path')==source and mp.get_property_number('time-pos')==path_pos,
-        'Back should return to the same playback position')
+    local position=mp.get_property_number('time-pos') or 0
+    assert(c.mode=='panel' and mp.get_property('path')==source
+        and mp.get_property_native('playlist/'..mp.get_property_number('playlist-pos')..'/id')==playlist_id
+        and position>=path_pos-.1 and position<=path_pos+(mp.get_time()-started_at)+.5
+        and not mp.get_property_bool('pause'),'Back must preserve the playing file and normal elapsed position')
     target.fn()
+end
+local function join_from_online_media()
+    c.set_mode('online-media')
+    local target
+    for _,language in ipairs(languages) do
+        c.prefs.language=language
+        for _,size in ipairs(sizes) do
+            target=nil
+            assert(c.layout(size[1],size[2]));c.hits={};X.draw_online_deck()
+            for _,control in ipairs(c.hits) do if control.id=='soft6' then target=control end end
+            assert(target and target.x>=0 and target.y>=0 and target.x+target.w<=c.W
+                and target.y+target.h<=c.H,language..': Watch Together entry is missing or outside the viewport')
+        end
+    end
+    target.fn()
+    assert(c.mode=='watch-together');check_lobby(true)
+    local text_input=X.text_input
+    local prompted=false
+    X.text_input=function(_,initial,callback)
+        assert(initial=='');prompted=true;X.text_input=text_input
+        callback(os.getenv('JAM_INVITE'))
+    end
+    c.get_list()[2].fn()
+    assert(prompted,'Join room did not request an invite')
 end
 if role=='host' then
     mp.register_event('file-loaded',function()
+        host_loads=host_loads+1
+        mark('host-loaded-'..host_loads)
         if not passed.started then
             once('started')
+            if watch then open_watch_from_playback()
+            else c.set_mode('music');X.jam_open() end
             if os.getenv('JAM_NATIVE')=='1' then
-                if watch then open_watch_from_playback() else X.jam_open() end
-                c.get_list()[watch and c.sel or 1].fn()
-                assert(c.mode=='jams','Start Jam must not prompt for setup')
+                c.get_list()[1].fn()
+                assert(c.mode==(watch and 'watch-together' or 'jams'),'Start must remain in its own room flow')
             else X.jam_start(os.getenv('JAM_RELAY'),watch) end
         end
     end)
 else
-    mp.add_timeout(.4,function() X.jam_join(os.getenv('JAM_INVITE')) end)
+    mp.add_timeout(.4,join_from_online_media)
 end
 mp.add_periodic_timer(.15,function()
     if read_marker('exit') then
@@ -217,6 +393,10 @@ mp.register_event('file-loaded',function()
     local file=assert(io.open(marker..'.tmp','wb'))
     file:write(tostring(width)..'x'..tostring(mp.get_property_number('video-params/h')));file:close()
     assert(os.rename(marker..'.tmp',marker))
+    local info={width=width,height=mp.get_property_number('video-params/h'),
+        fps=mp.get_property_number('container-fps'),tracks=mp.get_property_native('track-list')}
+    file=assert(io.open(root..'/video-info-'..index..'-'..video_loads,'wb'))
+    file:write(require('mp.utils').format_json(info));file:close()
 end)
 mp.observe_property('pause','bool',function(_,paused)
     if video_loads>0 then
@@ -246,6 +426,11 @@ mp.observe_property('time-pos','number',function(_,t)
     if count==8 then
         local file=assert(io.open(root..'/decoded-'..index,'wb'))
         file:write(tostring(t));file:close()
+        local audio=mp.get_property_number('audio-params/samplerate')
+        if audio then
+            file=assert(io.open(root..'/audio-'..index,'wb'))
+            file:write(tostring(audio));file:close()
+        end
     end
 end)
 """
@@ -295,7 +480,9 @@ def player(root, role, **params):
     (root / "decoded.lua").write_text(DECODED, encoding="utf-8")
     media = []
     make_cover(root / "cover.png")
-    if role == "host" and params.get("JAM_WATCH") == "1":
+    if role == "host" and params.get("JAM_SOURCE_URL"):
+        media.append(params["JAM_SOURCE_URL"])
+    elif role == "host" and params.get("JAM_WATCH") == "1":
         clip = root / "Watch fixture.mkv"
         subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=960x540:rate=24",
                         "-f", "lavfi", "-i", "sine=frequency=440", "-t", params.get("JAM_VIDEO_DURATION", "36"), "-threads", "2",
@@ -314,11 +501,21 @@ def player(root, role, **params):
     process = subprocess.Popen(
         [MPV, "--config-dir="+str(cfg), "--load-scripts=no", "--ao=null", "--vo=null",
          "--idle=yes", "--force-window=no", "--loop-file=inf" if role == "host" else "--loop-file=no",
-         "--script="+str(driver), "--log-file="+str(root/"player.log"), *media],
+         "--script="+str(driver), "--log-file="+str(root/"player.log"),
+         *(["--ytdl=no"] if params.get("JAM_SOURCE_SETUP") else []), *media],
         env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         yield
     except Exception:
+        if output := os.getenv("KAIRO_TEST_LOG_DIR"):
+            artifact = Path(output) / (root.parent.name + "-" + role)
+            artifact.mkdir(parents=True, exist_ok=True)
+            for item in root.iterdir():
+                if item.is_file() and (item.suffix in (".log", ".lua")
+                                       or item.name.startswith(("encoder-", "host-state-"))):
+                    shutil.copy2(item, artifact / item.name)
+        for result in sorted(root.glob("encoder-result-*")):
+            print(f"\n{role} encoder result:\n" + result.read_text(encoding="utf-8", errors="replace"), file=sys.stderr)
         if (root / "player.log").exists():
             print(f"\n{role} player log:\n" + "\n".join(
                 (root / "player.log").read_text(encoding="utf-8", errors="replace").splitlines()[-60:]
@@ -455,7 +652,7 @@ class Jams(unittest.TestCase):
                 url = (guest/"guest-url").read_text()
                 self.assertEqual(api(url+"/state")["media_kind"], "video")
                 self.assertFalse(api(url+"/state")["can_offer"])
-                self.assertIn((guest/"video-1-1").read_text(), ("852x480","854x480"))
+                self.assertEqual((guest/"video-1-1").read_text(), "960x540")
                 (guest/"watch-outage").touch()
                 wait_until((guest/"video-paused-1-1").exists, "video paused during a connection drop")
                 wait_until((guest/"video-resumed-1-1").exists, "video resumed after a connection drop")
