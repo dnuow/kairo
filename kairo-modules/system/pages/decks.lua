@@ -453,11 +453,13 @@ function X.draw_favorites_deck()
         X.shadow(cx,cy,cw,ch,.60)
         rect(cx-1,cy-1,cw+2,ch+2,C.black,'50')
         grad(cx,cy,cw,ch,C.panel,C.deep)
-        if a>.01 then X.hover_coat(cx,cy,cw,ch,mix(C.chrome,C.lcd,.54),mix(C.panel,C.jade,.26),a*.86,C.jade) end
+        local hi_top,hi_bottom=mix(C.chrome,C.lcd,.54),mix(C.panel,C.jade,.26)
+        if a>.01 then X.hover_coat(cx,cy,cw,ch,hi_top,hi_bottom,a*.86,C.jade) end
         rect(cx,cy,cw,2,sel_here and C.pearl or (hot and C.lcd or C.jade))
-        local mid=mix(C.panel,C.lcd,a*.48);local fg=X.legible(mid)
-        local subfg=fg=='000000' and mix(C.ink,'000000',.35) or C.mute
         local pad=7;local th=math.max(28,ch-48)
+        local caption=clamp((pad+th+22)/ch,0,1)
+        local fg=X.legible(mix(mix(C.panel,C.deep,caption),mix(hi_top,hi_bottom,caption),a*.86))
+        local subfg=fg=='000000' and fg or mix(fg,C.mute,.45)
         local title,art=it.title,it.thumb
         if it.is_web then title,art=X.online_display(it.path,title,true) end
         if it.is_web and not art then
