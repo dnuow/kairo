@@ -136,8 +136,9 @@ function Read-InPlayerSignIn($request) {
     $security.AddAccessRule([IO.Pipes.PipeAccessRule]::new($sid,'FullControl','Allow'))
     $pipe = [IO.Pipes.NamedPipeServerStream]::new($name,'In',1,'Byte','Asynchronous',4096,4096,$security)
     try {
+        $connection = $pipe.WaitForConnectionAsync()
         Save-PrivateFile $ready $name
-        if (!$pipe.WaitForConnectionAsync().Wait(12000)) { return }
+        if (!$connection.Wait(12000)) { return }
         $reader = [IO.StreamReader]::new($pipe,$utf8)
         try {
             $line = $reader.ReadLineAsync()

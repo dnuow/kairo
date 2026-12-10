@@ -283,9 +283,9 @@ local function deliver_sign_in(ready,login)
         or not endpoint:match('/kairo%-soulseek%-signin%-[%w_%-]+/credentials$') then return false end
     local stream=io.open(endpoint,windows and 'wb' or 'r+b')
     if not stream then return false end
-    local written=stream:write(utils.format_json(login)..'\n')
-    local closed=stream:close()
-    return written~=nil and closed~=nil
+    if stream:write(utils.format_json(login)..'\n') and stream:flush() then return stream end
+    stream:close()
+    return false
 end
 local function managed_action(action,input,callback,login)
     local input_file=stage_request(input)
@@ -304,13 +304,14 @@ local function managed_action(action,input,callback,login)
         args[#args+1]=windows and '-InputFile' or '--input-file'
         args[#args+1]=input_file
     end
-    local delivery,ready
+    local delivery,ready,stream
     if login then
         ready=input_file..'.ready'
         request_files[ready]=true
         local deadline=mp.get_time()+16
         delivery=mp.add_periodic_timer(.08,function()
-            if mp.get_time()>=deadline or deliver_sign_in(ready,login) then
+            stream=mp.get_time()<deadline and deliver_sign_in(ready,login)
+            if stream or mp.get_time()>=deadline then
                 login=nil
                 delivery:kill()
             end
@@ -318,6 +319,7 @@ local function managed_action(action,input,callback,login)
     end
     mp.command_native_async({name='subprocess',args=args,playback_only=false,
         capture_stdout=action~='DownloadFolder' and action~='SignOut'},function(ok,result)
+        if stream then stream:close() end
         if delivery then delivery:kill();login=nil;discard_request(ready) end
         discard_request(input_file)
         if not X.quitting then callback(ok and result and result.status,result and result.stdout) end

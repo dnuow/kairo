@@ -256,6 +256,7 @@ local function migrate_legacy_bridge()
     -- A full installer may have repaired canonical while a failed old update
     -- left a marked container behind. Never let that container downgrade it.
     local existing = io.open(canonical..'/core/bootstrap.lua', 'rb')
+    local bridge_ok, bridge_error = pcall(validate_tree, legacy)
     if existing then
         local source = existing:read('*a') or ''
         existing:close()
@@ -263,7 +264,7 @@ local function migrate_legacy_bridge()
         local newer = a and (tonumber(a)>tonumber(major) or
             (tonumber(a)==tonumber(major) and tonumber(b)>tonumber(minor)) or
             (tonumber(a)==tonumber(major) and tonumber(b)==tonumber(minor) and tonumber(c)>=tonumber(patch)))
-        if newer and pcall(validate_tree, canonical) then
+        if (newer or not bridge_ok) and pcall(validate_tree, canonical) then
             local archived = legacy..'.superseded-'..token
             if not utils.file_info(archived) then
                 local moved = os.rename(legacy, archived)
@@ -275,7 +276,7 @@ local function migrate_legacy_bridge()
             return
         end
     end
-    validate_tree(legacy)
+    if not bridge_ok then error(bridge_error, 0) end
     f = assert(io.open(legacy..'/core/bootstrap.lua', 'rb'))
     local bootstrap = f:read('*a') or ''
     f:close()

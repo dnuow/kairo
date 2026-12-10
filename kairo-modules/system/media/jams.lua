@@ -68,7 +68,33 @@ end
 
 local function ffmpeg()
     local asset=read(path('~~/kairo-runtime.json'))
-    return asset.ffmpeg or (win and 'ffmpeg.exe' or 'ffmpeg')
+    local executable=asset.ffmpeg or (win and 'ffmpeg.exe' or 'ffmpeg')
+    if not win then return executable end
+    -- Chocolatey's shim starts another process. mpv can stop the encoder
+    -- directly when given the FFmpeg binary instead of the shim.
+    local root=os.getenv('ChocolateyInstall')
+    if not root then
+        local program_data=os.getenv('ProgramData')
+        if not program_data then return executable end
+        root=program_data..'/chocolatey'
+    end
+    root=X.path_slashes(root):gsub('/+$','')
+    local resolved=X.path_slashes(executable)
+    if not resolved:find('/',1,true) then
+        for dir in (os.getenv('PATH') or ''):gmatch('[^;]+') do
+            local candidate=X.path_slashes(dir:gsub('^"',''):gsub('"$',''))..'/'..executable
+            local file=utils.file_info(candidate)
+            if file and file.is_file then resolved=candidate;break end
+        end
+    end
+    if resolved:lower()~=(root..'/bin/ffmpeg.exe'):lower() then return executable end
+    local tools=root..'/lib/ffmpeg/tools'
+    for _,dir in ipairs(utils.readdir(tools,'dirs') or {}) do
+        local candidate=tools..'/'..dir..'/bin/ffmpeg.exe'
+        local file=utils.file_info(candidate)
+        if file and file.is_file then return candidate end
+    end
+    return executable
 end
 
 function X.jam_shared_title(file)
@@ -274,14 +300,13 @@ local function apply_guest(r,command)
 end
 
 local function begin_encoder(r,p)
-    local asset=read(path('~~/kairo-runtime.json'))
     local dir=os.getenv(win and 'TEMP' or 'TMPDIR') or (win and path('~~/') or '/tmp')
     -- Each encoder owns just its prefix. Use a literal filename prefix for
     -- cleanup and a separate numeric format for FFmpeg's segment suffix.
     local stem='kairo-jam-'..tostring(utils.getpid())..'-'..r.id..'-'..tostring(r.epoch)..'-'
     local e={dir=dir,stem=stem,sent={},upload=false}
     r.encoder=e
-    local args={asset.ffmpeg or (win and 'ffmpeg.exe' or 'ffmpeg'),'-nostdin','-hide_banner','-loglevel','error','-y',
+    local args={ffmpeg(),'-nostdin','-hide_banner','-loglevel','error','-y',
         '-protocol_whitelist','file','-re','-ss',string.format('%.3f',gn('time-pos',0)),
         '-i',p,'-map','0:a:0','-vn','-sn','-dn','-map_metadata','-1',
         '-c:a','aac','-b:a','128k','-ac','2','-ar','48000','-f','hls','-hls_time','1',
