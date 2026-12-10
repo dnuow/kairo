@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hmac
 import json
+import math
 import re
 import secrets
 import threading
@@ -44,6 +45,7 @@ class Room:
     })
     commands: list = field(default_factory=list)
     guests: dict = field(default_factory=dict)
+    feedback: dict = field(default_factory=dict)
     sequence: int = 0
     audio_epoch: str = ""
     segments: dict = field(default_factory=dict)
@@ -64,9 +66,39 @@ class Room:
     def guest_count(self, now, listener=None):
         for key in [key for key, seen in self.guests.items() if now - seen >= GUEST_LEASE]:
             del self.guests[key]
+            self.feedback.pop(key, None)
         if listener and TOKEN.fullmatch(listener) and (listener in self.guests or len(self.guests) < MAX_GUESTS):
             self.guests[listener] = now
         return len(self.guests)
+
+    def watch_feedback(self, now):
+        self.guest_count(now)
+        rows = [value for key, value in self.feedback.items()
+                if key in self.guests and now - value['seen'] < GUEST_LEASE
+                and value['epoch'] == self.state['epoch']
+                and value['track_id'] == self.track_id()]
+        return {'epoch': self.state['epoch'], 'track_id': self.track_id() or 0,
+                'count': len(rows), 'ready': sum(row['ready'] for row in rows),
+                'min_buffer_ms': min((row['buffer_ms'] for row in rows), default=0),
+                'min_position': min((row['position'] for row in rows), default=0),
+                'max_position': max((row['position'] for row in rows), default=0),
+                'starved': any(row['starved'] for row in rows)}
+
+    def receive_feedback(self, data, listener, now):
+        if not isinstance(listener, str) or not TOKEN.fullmatch(listener):
+            raise RequestError(400)
+        value = checked_feedback(data)
+        if (self.state.get('media_kind') != 'video' or value['epoch'] != self.state['epoch']
+                or value['track_id'] != self.track_id()):
+            raise RequestError(409)
+        self.guest_count(now, listener)
+        if listener not in self.guests:
+            raise RequestError(503)
+        old = self.feedback.get(listener)
+        if (old and old['epoch'] == value['epoch'] and old['track_id'] == value['track_id']
+                and now - old['seen'] < GUEST_LEASE and value['sequence'] <= old['sequence']):
+            raise RequestError(409)
+        self.feedback[listener] = {**value, 'seen': now}
 
     def track_id(self):
         return self.state.get("track", {}).get("id")
@@ -93,6 +125,39 @@ WATCH_NUMBERS = {"speed": (250, 4000), "aid": (0, 1000000), "sid": (0, 1000000),
                  "secondary_sub_pos": (0, 150)}
 WATCH_BOOLEANS = ("sub_visibility", "secondary_sub_visibility")
 WATCH_TRACKS = {"aid": "audio_tracks", "sid": "subtitle_tracks", "secondary_sid": "subtitle_tracks"}
+
+
+def checked_feedback(data):
+    fields = {'epoch', 'track_id', 'sequence', 'ready', 'buffer_ms', 'position', 'starved'}
+    if (not isinstance(data, dict) or set(data) != fields
+            or not isinstance(data['epoch'], str) or not EPOCH.fullmatch(data['epoch'])
+            or type(data['ready']) is not bool or type(data['starved']) is not bool):
+        raise RequestError(400)
+    return {'epoch': data['epoch'], 'track_id': integer(data['track_id'], 1, 2**53 - 1),
+            'sequence': integer(data['sequence'], 1, 2**31 - 1), 'ready': data['ready'],
+            'buffer_ms': integer(data['buffer_ms'], 0, 60000),
+            'position': integer(data['position'], 0, MAX_TRACK_TIME_MS), 'starved': data['starved']}
+
+
+def checked_quality(data):
+    choices = {'profile': {'high', 'balanced', 'low', 'economy'},
+               'mode': {'Auto', 'High', 'Balanced', 'Low', 'Economy'},
+               'reason': {'initial', 'manual', 'network', 'encoding', 'buffering', 'recovery'}}
+    fields = set(choices) | {'width', 'height', 'fps', 'video_kbps', 'audio_kbps'}
+    if not isinstance(data, dict) or set(data) != fields:
+        raise RequestError(400)
+    result = {}
+    for name, values in choices.items():
+        if not isinstance(data[name], str) or data[name] not in values:
+            raise RequestError(400)
+        result[name] = data[name]
+    for name, limit in (('width', 16384), ('height', 16384), ('video_kbps', 96000), ('audio_kbps', 1024)):
+        result[name] = integer(data[name], 0, limit)
+    fps = data['fps']
+    if type(fps) not in (int, float) or not math.isfinite(fps) or not 0 <= fps <= 1000:
+        raise RequestError(400)
+    result['fps'] = fps
+    return result
 
 
 def checked_watch(data, current=None):
@@ -178,6 +243,14 @@ def checked_state(data):
                 raise RequestError(400)
             state["clock"] = {"source_start": integer(clock.get("source_start"), 0, MAX_TRACK_TIME_MS),
                               "offset": integer(clock.get("offset"), 0, 60000)}
+            if any(key in clock for key in ('presentation_position', 'paused', 'version')):
+                if type(clock.get('paused')) is not bool:
+                    raise RequestError(400)
+                state['clock'].update({
+                    'presentation_position': integer(clock.get('presentation_position'), 0, MAX_TRACK_TIME_MS),
+                    'paused': clock['paused'], 'version': integer(clock.get('version'), 1, 2**31 - 1)})
+        if 'quality' in data:
+            state['quality'] = checked_quality(data['quality'])
     if "media_kind" not in state and "audio_speed" in data:
         state["audio_speed"] = integer(data["audio_speed"], 250, 4000)
     track = data.get("track")
@@ -347,7 +420,7 @@ class Handler(BaseHTTPRequestHandler):
         route = parts[3:]
         if self.server.guest_only and not (
                 len(route) == 3 and (route[2], self.command) in (
-                    ("state", "GET"), ("queue", "POST"), ("offer", "PUT")
+                    ("state", "GET"), ("queue", "POST"), ("feedback", "POST"), ("offer", "PUT")
                 )
                 or len(route) == 4 and route[2] in ("cover", "track") and self.command == "GET"
                 or len(route) == 5 and route[2] == "audio" and self.command == "GET"):
@@ -396,6 +469,8 @@ class Handler(BaseHTTPRequestHandler):
                 if self.command == "GET" and not host:
                     state = dict(room.state)
                     state["guest_count"] = room.guest_count(now, self.headers.get("X-Kairo-Jam-Listener"))
+                    if state.get('media_kind') == 'video':
+                        state['state_age_ms'] = min(60000, max(0, round((now - room.touched) * 1000)))
                     state["has_cover"] = bool(room.cover)
                     state["can_offer"] = key == PEER_ROOM and room.uploads < MAX_OFFERS and state.get("media_kind") != "video"
                     if room.tracks:
@@ -414,12 +489,18 @@ class Handler(BaseHTTPRequestHandler):
                         raise RequestError(503)
                     if state.get("track", {}).get("id") != room.track_id():
                         room.cover = b""
+                    if (state.get('track', {}).get('id') != room.track_id()
+                            or state['epoch'] != room.state['epoch']):
+                        room.feedback.clear()
                     room.state = state
                     if room.tracks:
                         keep = room.copy_ids() if state.get("media_kind") != "video" else set()
                         room.tracks = {track: data for track, data in room.tracks.items() if track in keep}
                     room.touched = now
-                    if state["status"] == "playing":
+                    retained_video = (state.get('media_kind') == 'video' and bool(state['epoch'])
+                                      and 'paused' in state.get('clock', {})
+                                      and state['status'] in ('playing', 'paused', 'buffering'))
+                    if state["status"] == "playing" or retained_video:
                         if room.audio_epoch != state["epoch"]:
                             room.clear_audio(state["epoch"])
                     else:
@@ -427,6 +508,8 @@ class Handler(BaseHTTPRequestHandler):
                     room.commands = [item for item in room.commands if item["sequence"] > ack
                                      and item["revision"] == state["revision"] and state["interactive"]]
                     reply = {"commands": room.commands[:1], "guest_count": room.guest_count(now)}
+                    if state.get('media_kind') == 'video':
+                        reply['watch_feedback'] = room.watch_feedback(now)
                     if room.offer is not None:
                         reply["offer"] = room.offer[0]
                     return 200, reply
@@ -435,6 +518,9 @@ class Handler(BaseHTTPRequestHandler):
                 return 200, {}
             if action == "queue" and not suffix and self.command == "POST" and not host:
                 return self.queue_change(room, self.json_object(body))
+            if action == 'feedback' and not suffix and self.command == 'POST' and not host:
+                room.receive_feedback(self.json_object(body), self.headers.get('X-Kairo-Jam-Listener'), now)
+                return 202, {}
             if action == "cover" and len(suffix) == 1 and suffix[0] == str(room.track_id()):
                 if self.command == "PUT" and host and len(body) == COVER_BYTES:
                     room.cover = body
@@ -507,7 +593,7 @@ class Handler(BaseHTTPRequestHandler):
         queue = state["queue"]
         index = next((i for i, row in enumerate(queue) if row["id"] == key), None)
         action = data.get("action")
-        if state.get("media_kind") == "video" and action not in ("play", "pause", "seek", "settings"):
+        if state.get("media_kind") == "video" and action not in (*PLAYBACK_ACTIONS, "settings"):
             raise RequestError(400)
         if action == "settings":
             if (state.get("media_kind") != "video" or not state.get("playback_controls")
@@ -517,9 +603,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.enqueue_command(room, {"id": key, "action": action,
                                                 "settings": checked_watch(data.get("settings"), state["watch"])})
         if action in PLAYBACK_ACTIONS:
+            statuses = ('paused', 'playing', 'buffering') if 'paused' in state.get('clock', {}) else ('paused', 'playing')
             if (not state.get("playback_controls") or key != room.track_id()
-                    or state["status"] not in ("paused", "playing")):
+                    or state["status"] not in statuses):
                 raise RequestError(409)
+            if state.get('media_kind') == 'video' and action in ('previous', 'next'):
+                adjacent = index + (1 if action == 'next' else -1) if index is not None else -1
+                if not 0 <= adjacent < len(queue) or queue[adjacent]['place'] == 'unavailable':
+                    raise RequestError(400)
             command = {"id": key, "action": action}
             if action == "seek":
                 duration = state["track"]["duration"]

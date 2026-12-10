@@ -306,12 +306,12 @@ def main():
             request = json.loads(payload)
             if not isinstance(request, dict):
                 raise ValueError("Invalid request")
-            if request.get("action") in {"proxy", "proxy-register", "inspect-media"}:
+            if request.get("action") in {"proxy", "proxy-session", "proxy-register", "inspect-media"}:
                 if __package__:
                     from .kairo_media_proxy import inspect_media, register_proxy, serve_proxy
                 else:
                     from kairo_media_proxy import inspect_media, register_proxy, serve_proxy
-                if request["action"] == "proxy":
+                if request["action"] in {"proxy", "proxy-session"}:
                     response = serve_proxy(request, owner_watch)
                 else:
                     response = register_proxy(request) if request["action"] == "proxy-register" else inspect_media(request)

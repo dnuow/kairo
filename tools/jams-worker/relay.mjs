@@ -114,6 +114,31 @@ const WATCH_NUMBERS = { speed: [250, 4000], aid: [0, 1000000], sid: [0, 1000000]
 const WATCH_BOOLEANS = new Set(["sub_visibility", "secondary_sub_visibility"]);
 const WATCH_TRACKS = { aid: "audio_tracks", sid: "subtitle_tracks", secondary_sid: "subtitle_tracks" };
 
+function checkedFeedback(data) {
+    const fields = ['epoch', 'track_id', 'sequence', 'ready', 'buffer_ms', 'position', 'starved'];
+    if (!data || typeof data !== 'object' || Array.isArray(data)
+        || Object.keys(data).length !== fields.length || fields.some(key => !Object.hasOwn(data, key))
+        || typeof data.epoch !== 'string' || !EPOCH.test(data.epoch)
+        || !isInteger(data.track_id) || !isInteger(data.sequence, 1, 2147483647)
+        || typeof data.ready !== 'boolean' || typeof data.starved !== 'boolean'
+        || !isInteger(data.buffer_ms, 0, 60000) || !isInteger(data.position, 0, MAX_TRACK_TIME_MS)) throw new Invalid(400);
+    return Object.fromEntries(fields.map(key => [key, data[key]]));
+}
+
+function checkedQuality(data) {
+    const choices = { profile: ['high', 'balanced', 'low', 'economy'],
+        mode: ['Auto', 'High', 'Balanced', 'Low', 'Economy'],
+        reason: ['initial', 'manual', 'network', 'encoding', 'buffering', 'recovery'] };
+    const fields = [...Object.keys(choices), 'width', 'height', 'fps', 'video_kbps', 'audio_kbps'];
+    if (!data || typeof data !== 'object' || Array.isArray(data)
+        || Object.keys(data).length !== fields.length || fields.some(key => !Object.hasOwn(data, key))
+        || Object.entries(choices).some(([key, values]) => !values.includes(data[key]))
+        || !isInteger(data.width, 0, 16384) || !isInteger(data.height, 0, 16384)
+        || !isInteger(data.video_kbps, 0, 96000) || !isInteger(data.audio_kbps, 0, 1024)
+        || typeof data.fps !== 'number' || !Number.isFinite(data.fps) || data.fps < 0 || data.fps > 1000) throw new Invalid(400);
+    return Object.fromEntries(fields.map(key => [key, data[key]]));
+}
+
 function checkedWatch(data, current = null) {
     if (!data || typeof data !== "object" || Array.isArray(data) || !Object.keys(data).length) throw new Invalid(400);
     const allowed = new Set([...Object.keys(WATCH_NUMBERS), ...WATCH_BOOLEANS]);
@@ -171,7 +196,9 @@ function checkedState(data) {
         ids.add(row.id);
         return { id: row.id, title: Array.from(row.title).slice(0, 160).join(""), place: row.place };
     });
-    const state = { status, epoch: status === "playing" ? epoch : "", revision, interactive, queue: rows };
+    const retainedVideo = data.media_kind === 'video' && typeof data.clock?.paused === 'boolean'
+        && ['playing', 'paused', 'buffering'].includes(status);
+    const state = { status, epoch: status === "playing" || retainedVideo ? epoch : "", revision, interactive, queue: rows };
     if (data.playback_controls === true) state.playback_controls = true;
     if (data.media_kind === "video") {
         state.media_kind = "video";
@@ -182,7 +209,14 @@ function checkedState(data) {
                 || !isInteger(data.clock.source_start, 0, MAX_TRACK_TIME_MS)
                 || !isInteger(data.clock.offset, 0, 60000)) throw new Invalid(400);
             state.clock = { source_start: data.clock.source_start, offset: data.clock.offset };
+            if (['presentation_position', 'paused', 'version'].some(key => key in data.clock)) {
+                if (!isInteger(data.clock.presentation_position, 0, MAX_TRACK_TIME_MS)
+                    || typeof data.clock.paused !== 'boolean' || !isInteger(data.clock.version, 1, 2147483647)) throw new Invalid(400);
+                Object.assign(state.clock, { presentation_position: data.clock.presentation_position,
+                    paused: data.clock.paused, version: data.clock.version });
+            }
         }
+        if ('quality' in data) state.quality = checkedQuality(data.quality);
     }
     if (data.track != null) {
         const track = data.track;
@@ -243,6 +277,7 @@ class Room {
     state = { status: "waiting", epoch: "", revision: 0, interactive: false, queue: [] };
     commands = [];
     guests = new Map();
+    feedback = new Map();
     sequence = 0;
     epoch = "";
     segments = new Map();
@@ -256,7 +291,7 @@ class Room {
 
     guestCount(now, listener) {
         for (const [id, seen] of this.guests) {
-            if (now - seen >= GUEST_LEASE_MS) this.guests.delete(id);
+            if (now - seen >= GUEST_LEASE_MS) { this.guests.delete(id); this.feedback.delete(id); }
         }
         if (listener && TOKEN.test(listener) && (this.guests.has(listener) || this.guests.size < MAX_GUESTS)) {
             this.guests.set(listener, now);
@@ -264,13 +299,41 @@ class Room {
         return this.guests.size;
     }
 
+    watchFeedback(now) {
+        this.guestCount(now);
+        const rows = [...this.feedback.entries()].filter(([id, value]) => this.guests.has(id)
+            && now - value.seen < GUEST_LEASE_MS && value.epoch === this.state.epoch
+            && value.track_id === this.state.track?.id).map(([, value]) => value);
+        return { epoch: this.state.epoch, track_id: this.state.track?.id ?? 0,
+            count: rows.length, ready: rows.filter(value => value.ready).length,
+            min_buffer_ms: rows.length ? Math.min(...rows.map(value => value.buffer_ms)) : 0,
+            min_position: rows.length ? Math.min(...rows.map(value => value.position)) : 0,
+            max_position: rows.length ? Math.max(...rows.map(value => value.position)) : 0,
+            starved: rows.some(value => value.starved) };
+    }
+
+    receiveFeedback(data, listener, now) {
+        if (typeof listener !== 'string' || !TOKEN.test(listener)) throw new Invalid(400);
+        const value = checkedFeedback(data);
+        if (this.state.media_kind !== 'video' || value.epoch !== this.state.epoch
+            || value.track_id !== this.state.track?.id) throw new Invalid(409);
+        this.guestCount(now, listener);
+        if (!this.guests.has(listener)) throw new Invalid(503);
+        const old = this.feedback.get(listener);
+        if (old && old.epoch === value.epoch && old.track_id === value.track_id
+            && now - old.seen < GUEST_LEASE_MS && value.sequence <= old.sequence) throw new Invalid(409);
+        this.feedback.set(listener, { ...value, seen: now });
+    }
+
     snapshot(now, listener) {
         const guest_count = this.guestCount(now, listener);
         const has_cover = this.cover !== null;
+        const clock = this.state.media_kind === 'video'
+            ? { state_age_ms: Math.min(60000, Math.max(0, Math.round(now - this.touched))) } : {};
         if (this.state.status === "playing" && (!this.manifest || now - this.latest > 5_000)) {
-            return { ...this.state, status: "buffering", guest_count, has_cover };
+            return { ...this.state, ...clock, status: "buffering", guest_count, has_cover };
         }
-        return { ...this.state, guest_count, has_cover };
+        return { ...this.state, ...clock, guest_count, has_cover };
     }
 
     publish(data, now) {
@@ -278,6 +341,7 @@ class Room {
         const ack = data.ack ?? 0;
         if (!isInteger(ack, 0, this.sequence)) throw new Invalid(400);
         if (state.revision < this.state.revision) throw new Invalid(409);
+        if (state.epoch !== this.state.epoch || state.track?.id !== this.state.track?.id) this.feedback.clear();
         if (this.epoch !== state.epoch) {
             this.epoch = state.epoch;
             this.segments.clear();
@@ -289,14 +353,15 @@ class Room {
         this.touched = now;
         this.commands = this.commands.filter(item =>
             item.sequence > ack && state.interactive && item.revision === state.revision);
-        return { commands: this.commands.slice(0, 1), guest_count: this.guestCount(now) };
+        return { commands: this.commands.slice(0, 1), guest_count: this.guestCount(now),
+            ...(state.media_kind === 'video' ? { watch_feedback: this.watchFeedback(now) } : {}) };
     }
 
     edit({ action, id, revision, position, settings }) {
         const { interactive, revision: current, queue } = this.state;
         if (!interactive) throw new Invalid(403);
         if (revision !== current || this.commands.length) throw new Invalid(409);
-        if (this.state.media_kind === "video" && !["play", "pause", "seek", "settings"].includes(action)) throw new Invalid(400);
+        if (this.state.media_kind === "video" && ![...PLAYBACK_ACTIONS, "settings"].includes(action)) throw new Invalid(400);
         if (action === "settings") {
             const { track, status, playback_controls, watch, media_kind } = this.state;
             if (media_kind !== "video" || !playback_controls || !track || id !== track.id || !watch
@@ -306,8 +371,15 @@ class Room {
         }
         if (PLAYBACK_ACTIONS.has(action)) {
             const { track, status, playback_controls } = this.state;
-            if (!playback_controls || !track || id !== track.id || !["paused", "playing"].includes(status)) {
+            const statuses = typeof this.state.clock?.paused === 'boolean'
+                ? ['paused', 'playing', 'buffering'] : ['paused', 'playing'];
+            if (!playback_controls || !track || id !== track.id || !statuses.includes(status)) {
                 throw new Invalid(409);
+            }
+            if (this.state.media_kind === 'video' && ['previous', 'next'].includes(action)) {
+                const index = queue.findIndex(row => row.id === id);
+                const target = queue[index + (action === 'next' ? 1 : -1)];
+                if (index < 0 || !target || target.place === 'unavailable') throw new Invalid(400);
             }
             const command = { revision, id, action };
             if (action === "seek") {
@@ -414,6 +486,12 @@ export class JamsRelay extends DurableObject {
                     const edit = await readJson(request);
                     if (this.rooms.get(id) !== room) throw new Invalid(404);
                     room.edit(edit);
+                    return reply(202, {});
+                }
+                if (action === 'feedback' && method === 'POST' && !isHost) {
+                    const data = await readJson(request);
+                    if (this.rooms.get(id) !== room) throw new Invalid(404);
+                    room.receiveFeedback(data, request.headers.get('X-Kairo-Jam-Listener'), Date.now());
                     return reply(202, {});
                 }
                 if (action === "close" && method === "POST" && isHost) {

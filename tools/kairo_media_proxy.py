@@ -4,6 +4,8 @@ from __future__ import annotations
 from collections import OrderedDict
 from dataclasses import dataclass
 from http.client import HTTPException
+from http.cookiejar import Cookie, CookieJar
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
@@ -16,7 +18,7 @@ import threading
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 if __package__:
     from .kairo_media_servers import Client, MediaError, handle_request, http_url, origin
@@ -88,6 +90,65 @@ def stream_headers(value):
     return output
 
 
+def stream_cookies(value, target):
+    """Keep the active extractor's cookie scope when a preview uses the proxy."""
+    jar = CookieJar()
+    if value is None or value == "":
+        return jar
+    if not isinstance(value, str) or len(value) > 16384 or len(value.splitlines()) > 64:
+        raise ProxyError()
+    host = urlsplit(target).hostname.lower()
+    for line in value.splitlines():
+        if not line.strip():
+            continue
+        if any(ord(c) < 32 or ord(c) == 127 for c in line):
+            raise ProxyError()
+        try:
+            parsed = SimpleCookie(line)
+        except CookieError:
+            raise ProxyError() from None
+        if len(parsed) != 1:
+            raise ProxyError()
+        name, morsel = next(iter(parsed.items()))
+        domain = morsel["domain"].lower() or host
+        domain_host = domain.lstrip(".")
+        if not domain_host or not (host == domain_host or host.endswith("." + domain_host)):
+            raise ProxyError()
+        cookie_path = morsel["path"] or "/"
+        if not cookie_path.startswith("/"):
+            raise ProxyError()
+        expires = None
+        if morsel["max-age"]:
+            try:
+                expires = int(time.time()) + int(morsel["max-age"])
+            except ValueError:
+                raise ProxyError() from None
+        elif morsel["expires"]:
+            from email.utils import parsedate_to_datetime
+            try:
+                expires = int(parsedate_to_datetime(morsel["expires"]).timestamp())
+            except (ValueError, TypeError, OverflowError, AttributeError):
+                raise ProxyError() from None
+        jar.set_cookie(Cookie(0, name, morsel.coded_value, None, False, domain,
+                              bool(morsel["domain"]), domain.startswith("."), cookie_path,
+                              bool(morsel["path"]), bool(morsel["secure"]), expires,
+                              expires is None, None, None, {}, False))
+    return jar
+
+
+def session_source(request):
+    """Validate an in-memory web input; nothing is added to saved connections."""
+    target = http_url(request.get("url"))
+    headers = stream_headers(request.get("headers", {}))
+    cookies = request.get("cookies", "")
+    stream_cookies(cookies, target)
+    proxy = request.get("proxy")
+    if proxy is not None:
+        proxy = http_url(proxy)
+    return {"ok": True, "url": target, "headers": headers, "cookies": cookies,
+            "proxy": proxy, "title": "Web preview", "kind": "video"}
+
+
 class MediaProxy:
     def __init__(self, resolver):
         self.resolver = resolver
@@ -108,12 +169,18 @@ class MediaProxy:
             raise ProxyError()
         target = http_url(result.get("url"))
         headers = stream_headers(result.get("headers", {}))
+        cookies = stream_cookies(result.get("cookies"), target)
+        upstream_proxy = result.get("proxy")
+        if upstream_proxy is not None:
+            upstream_proxy = http_url(upstream_proxy)
         with self.lock:
             old = self.routes.get("root")
             self.route_bytes += len(target) - (len(old.url) if old else 0)
             self.routes["root"] = Route(target, manifest=bool(old and old.manifest))
             self.auth_origin = origin(target)
             self.headers = headers
+            self.cookies = cookies
+            self.upstream_proxy = upstream_proxy
             self.metadata = safe_metadata(result)
             self.generation += 1
 
@@ -194,9 +261,13 @@ class MediaProxy:
         target = http_url(target)
         with self.lock:
             credential_origin, saved = self.auth_origin, dict(self.headers)
+            cookies, upstream_proxy = self.cookies, self.upstream_proxy
         credentials = origin(target) == credential_origin
         visited = set()
-        opener = build_opener(NoRedirect())
+        handlers = [NoRedirect()]
+        if upstream_proxy is not None:
+            handlers.append(ProxyHandler({"http": upstream_proxy, "https": upstream_proxy}))
+        opener = build_opener(*handlers)
         for attempt in range(6):
             timeout = TIMEOUT if deadline is None else min(5, deadline - time.monotonic())
             if timeout <= 0:
@@ -209,6 +280,13 @@ class MediaProxy:
                 headers.update(saved)
             headers.update(transport or {})
             request = Request(target, headers=headers, method=method)
+            if credentials:
+                cookie_request = Request(target)
+                cookies.add_cookie_header(cookie_request)
+                scoped = cookie_request.get_header("Cookie")
+                if scoped:
+                    explicit = request.get_header("Cookie")
+                    request.add_unredirected_header("Cookie", (explicit + "; " if explicit else "") + scoped)
             try:
                 response = opener.open(request, timeout=timeout)
             except HTTPError as error:
@@ -606,6 +684,11 @@ def serve_proxy(request, owner_watch):
             raise ProxyError()
         parent.mkdir(parents=True, exist_ok=True)
         resolve_request = {"action": "resolve", "config_dir": str(config), "source_id": request.get("source_id"), "item_id": request.get("item_id")}
+        if request.get("action") == "proxy-session":
+            source = session_source(request)
+            resolver = lambda: source
+        else:
+            resolver = lambda: handle_request(resolve_request)
         parent_pid = os.getppid()
         if parent_pid <= 1:
             raise ProxyError()
@@ -614,7 +697,7 @@ def serve_proxy(request, owner_watch):
                 raise ProxyError()
             for name in (signal.SIGTERM, signal.SIGINT):
                 previous_signals[name] = signal.signal(name, lambda *_: cancelled.set())
-            with MediaProxy(lambda: handle_request(resolve_request)) as proxy:
+            with MediaProxy(resolver) as proxy:
                 if not alive() or not parent_alive() or os.getppid() != parent_pid or cancelled.is_set():
                     raise ProxyError()
                 ready = {"ok": True, "url": proxy.url, "headers": {}, **proxy.metadata}

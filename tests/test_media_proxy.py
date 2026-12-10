@@ -473,6 +473,63 @@ class MediaProxyTests(unittest.TestCase):
             publish.assert_not_called()
             self.assertFalse(state.exists(), "A cancelled late resolve recreated readiness")
 
+    def test_web_session_cookie_scope_and_redirect_credentials(self):
+        source = proxy_module.session_source({"url": self.first.base + "/binary",
+            "headers": {"Authorization": "Bearer fixture-secret", "Referer": self.first.base},
+            "cookies": "session=fixture-cookie; domain=127.0.0.1; path=/;\n"
+                       "scoped=private; domain=127.0.0.1; path=/private/;\n"
+                       "tls_session=private; domain=127.0.0.1; path=/; secure;\n"})
+        with MediaProxy(lambda: source) as proxy:
+            self.assertEqual(get(proxy.url)[2], MEDIA)
+            sent = self.first.calls[-1]["headers"]
+            self.assertEqual(sent["Authorization"], "Bearer fixture-secret")
+            self.assertEqual(sent["Cookie"], "session=fixture-cookie")
+            foreign = proxy.register(self.first.base + "/foreign")
+            self.assertEqual(get(proxy.route_url(foreign))[2], MEDIA)
+            self.assert_no_private_headers(self.second.calls[-1])
+            self.assertNotIn("Referer", self.second.calls[-1]["headers"])
+        for cookies in ("session=bad; domain=example.invalid;", "x" * 16385,
+                        "x=y; path=relative;", "bad=value\x00"):
+            with self.subTest(cookies=cookies[:40]), self.assertRaises(ProxyError):
+                proxy_module.session_source({"url": self.first.base + "/binary", "cookies": cookies})
+
+    def test_ephemeral_web_proxy_keeps_credentials_off_disk_and_exits(self):
+        with tempfile.TemporaryDirectory(prefix="kairo-web-preview-") as config:
+            state = Path(config) / "kairo-cache" / "web-preview.json"
+            request = {"action": "proxy-session", "config_dir": config, "state_path": str(state),
+                       "owner": os.getpid(), "url": self.first.base + "/binary", "headers": PRIVATE,
+                       "cookies": "other=second-secret; domain=127.0.0.1; path=/;\n"}
+            command = ([os.environ["KAIRO_MEDIA_TEST_HELPER"]] if os.getenv("KAIRO_MEDIA_TEST_HELPER")
+                       else [sys.executable, "tools/kairo_jams_peer.py"])
+            process = subprocess.Popen([*command, "--media-request"], stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                env=dict(os.environ, KAIRO_MEDIA_REQUEST=json.dumps(request)))
+            try:
+                deadline = time.monotonic() + 8
+                while not state.exists() and process.poll() is None and time.monotonic() < deadline:
+                    time.sleep(.02)
+                self.assertTrue(state.exists(), "The web preview proxy did not publish readiness")
+                ready = json.loads(state.read_text())
+                self.assertEqual(ready["headers"], {})
+                self.assertEqual(get(ready["url"], headers={"Range": "bytes=12-63"})[2], MEDIA[12:64])
+                self.assertIn("session=fixture-cookie", self.first.calls[-1]["headers"].get("Cookie", ""))
+                self.assertIn("other=second-secret", self.first.calls[-1]["headers"].get("Cookie", ""))
+                for file in Path(config).rglob("*"):
+                    if file.is_file():
+                        text = file.read_text()
+                        self.assertNotIn("secret", text)
+                        self.assertNotIn(self.first.base, text)
+                self.assertFalse((Path(config) / "kairo-media-servers.json").exists())
+                state.unlink()
+                stdout, stderr = process.communicate(timeout=8)
+                self.assertEqual(json.loads(stdout), {"ok": True, "stopped": True})
+                self.assertEqual(stderr, b"")
+                self.assert_listener_stops(ready["url"])
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                process.communicate(timeout=5)
+
 
 if __name__ == "__main__":
     unittest.main()

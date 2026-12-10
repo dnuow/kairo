@@ -189,6 +189,7 @@ jobs:
                   raise RuntimeError('Helper binary hash differs: ' + binary)
               shutil.copyfile(directory / binary, assets / binary)
               (assets / binary).chmod(0o755 if platform.startswith('linux') else 0o644)
+              shutil.copyfile(directory / 'build-record.json', assets / (binary + '.build.json'))
           shutil.rmtree(root / 'helper-artifacts')
           branch = 'build/media-helpers-' + os.environ['GITHUB_SHA'][:12]
           subprocess.run(['git', 'switch', '-c', branch], check=True)
@@ -197,6 +198,8 @@ jobs:
           subprocess.run(['git', 'config', 'user.name', author[0]], check=True)
           subprocess.run(['git', 'config', 'user.email', author[1]], check=True)
           subprocess.run(['git', 'add', 'kairo-modules/system/assets/kairo-jams-peer',
-                          'kairo-modules/system/assets/kairo-jams-peer.exe'], check=True)
+                          'kairo-modules/system/assets/kairo-jams-peer.exe',
+                          'kairo-modules/system/assets/kairo-jams-peer.build.json',
+                          'kairo-modules/system/assets/kairo-jams-peer.exe.build.json'], check=True)
           subprocess.run(['git', 'commit', '-m', 'Build native media-server and sharing helpers'], check=True)
           subprocess.run(['git', 'push', 'origin', 'HEAD:refs/heads/' + branch], check=True)
