@@ -19,11 +19,11 @@ local statuses={
     playing={'配信中','Streaming'},unsupported={'このメディアは配信できません','This media cannot be streamed'},
     buffering={'バッファリング中…','Buffering…'},reconnecting={'再接続中…','Reconnecting…'},
     connecting={'接続中…','Connecting…'},
-    copy={'一時コピーを再生中','Playing from copy'},
 }
 local function tr(j,e) return X.language_text(j,e) end
-local function status_text(status,watch)
+local function status_text(status,watch,guest)
     if watch and status=='waiting' then return tr('動画を待っています','Waiting for video') end
+    if guest and not watch and status=='playing' then return tr('再生中','Playing') end
     local label=statuses[status] or statuses.waiting
     return tr(label[1],label[2])
 end
@@ -190,7 +190,7 @@ end
 local function playback_status(r)
     if r.offline then return 'reconnecting' end
     local status=(r.state or {}).status or 'waiting'
-    if r.music_copy_id and (status=='playing' or status=='buffering') then return 'copy' end
+    if r.music_copy_id and (status=='playing' or status=='buffering') then return 'playing' end
     if status=='playing' and ((r.role=='guest' and not r.listener)
         or (r.role=='host' and (not r.encoder or not r.encoder.sent_list))) then
         return 'buffering'
@@ -199,14 +199,14 @@ local function playback_status(r)
 end
 
 function X.jam_status_text(r)
-    return status_text(playback_status(r),r.watch)
+    return status_text(playback_status(r),r.watch,r.role=='guest')
 end
 
 local function display(x,y,w,h,track,status,room,guest_count)
     local role=room and room.role
     local interactive=X.jam_can_control(room) or room and room.watch and room.role=='host'
         and (status=='playing' or status=='paused' or status=='buffering')
-    local led=(status=='playing' or status=='copy') and C.lcd or (status=='reconnecting' or status=='unsupported') and C.amber or C.jade
+    local led=status=='playing' and C.lcd or (status=='reconnecting' or status=='unsupported') and C.amber or C.jade
     bevel(x,y,w,h,mix(C.chrome,C.panel,.35),C.deep,1)
     bevel(x+5,y+5,w-10,h-10,C.deep,mix(C.deep,C.panel,.34),0)
     if status=='paused' then
@@ -235,7 +235,7 @@ local function display(x,y,w,h,track,status,room,guest_count)
             right=presence_left-9
         end
     end
-    local summary=status_text(status,room and room.watch)
+    local summary=status_text(status,room and room.watch,role=='guest')
     local main=track or summary
     local eyebrow=track and summary or tr('招待制ルーム','Invite-only room')
     X.label(x+29,y+21,eyebrow,11,C.pearl,4,EN,{x+29,y+9,right,y+35},false,true)

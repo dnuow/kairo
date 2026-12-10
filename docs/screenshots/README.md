@@ -19,7 +19,7 @@ Capture the native KAIRO window with its installed fonts and icon banks. For ref
 | Watch Together | Emerald | English only | Start watching and Join room cards with a video loaded on the host | 1202 × 752 |
 | Watch Together room | Emerald | English only | Paused host, timeline, Playback controls and guest permissions | 1202 × 752 |
 | Watch Together guest | Emerald | English only | Connected guest with Video window and Playback controls visible | 1202 × 752 |
-| Music Jam guest | Emerald | English only | Shared queue, cover art, per-track actions, Add a track and Playing from copy | 1202 × 752 |
+| Music Jam guest | Emerald | English only | Shared queue, cover art, per-track actions, Add a track and Playing status | 1202 × 752 |
 | File browser | Amber | Japanese only | Music collection, folder listings | 1920 × 1080 |
 | Search | Burgundy | English only | Client-area capture of live results for “preview”, over a paused solid-color clip | 1920 × 1080 |
 | Album tracks | Copper | English only | Nujabes feat. Shing02, *Luv(sic) Hexalogy* | 1920 × 1080 |

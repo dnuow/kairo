@@ -118,7 +118,7 @@ Watch Together streams up to 720p at 30 fps and buffers a few seconds to smooth 
 
 | Listening as a guest | Watching as a guest |
 | :---: | :---: |
-| ![Music Jam guest playing a temporary copy with cover art, shared queue and guest controls](docs/screenshots/music-jam-guest.png) | ![Watch Together guest with timeline, local volume, and video-window access](docs/screenshots/watch-guest.png) |
+| ![Music Jam guest with cover art, shared queue and guest controls](docs/screenshots/music-jam-guest.png) | ![Watch Together guest with timeline, local volume, and video-window access](docs/screenshots/watch-guest.png) |
 
 Jams uses Iroh for direct connections and can use its shared public relays when needed. The relays are rate-limited and availability can vary. Hosting requires FFmpeg. [Read the Jams guide](docs/jams.md).
 
