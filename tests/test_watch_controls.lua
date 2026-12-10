@@ -74,7 +74,7 @@ do
     f.room={watch=true,role='guest',volume_path='fixture',state={epoch='7',interactive=true,
         track={id=4},watch=f.X.jam_watch_state()}}
     f.mailbox={commands={
-        {sequence=1,epoch='6',track_id=4,action='pause'},
+        {sequence=1,epoch='6',track_id=4,action='seek-relative',seconds=5},
         {sequence=2,epoch='7',track_id=9,action='pause'},
         {sequence=3,epoch='7',track_id=4,action='seek-relative',seconds=5},
         {sequence=4,epoch='7',track_id=4,action='seek-relative',seconds=5},

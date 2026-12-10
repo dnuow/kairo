@@ -8,6 +8,7 @@ end
 local function fixture()
     local f={calls={},encoded={}}
     local env=setmetatable({X={},mode='home'}, {__index=_G})
+    env.clamp=function(value,minimum,maximum) return math.max(minimum,math.min(maximum,value)) end
     env.require=function(name)
         assert(name=='mp.options')
         return {read_options=function() end}
@@ -75,6 +76,49 @@ for _,track in ipairs({1,2}) do
         'Retrying an old command overwrote the user\'s newer playback action')
     assert(not f.room.editing and f.room.next_poll==0,
         'The conflicted request must release its slot and request fresh room state')
+end
+
+for _,transition in ipairs({
+    {epoch='',status='paused',action='toggle',sent='play'},
+    {epoch='9',status='playing',action='pause',sent='pause'},
+}) do
+    local f=fixture()
+    f.room.volume_path='fixture'
+    f.room.state.epoch=transition.epoch
+    f.room.state.status=transition.status
+    f.room.state.track.duration=60000
+    f.room.state.track.can_seek=true
+    local command={sequence=1,epoch='7',track_id=1,action=transition.action}
+    f.env.io={open=function()
+        return {read=function() return 'child-control' end,close=function() end}
+    end}
+    f.env.utils.parse_json=function(value)
+        return value=='child-control' and {commands={command}} or {}
+    end
+    f.X.jam_watch_child_commands(f.room)
+    assert(#f.calls==1 and f.encoded[1].action==transition.sent and f.encoded[1].id==1,
+        'A current-track playback intent was lost when the stream epoch changed')
+    f:reply(1,202)
+    f.X.jam_watch_child_commands(f.room)
+    assert(#f.calls==1,'Reading the same child command twice repeated a playback action')
+    command={sequence=2,epoch='7',track_id=2,action=transition.action}
+    f.X.jam_watch_child_commands(f.room)
+    assert(#f.calls==1,'An old-track playback command escaped the track identity guard')
+    command={sequence=3,epoch='7',track_id=1,action='seek',position=5000}
+    f.X.jam_watch_child_commands(f.room)
+    assert(#f.calls==1,'A stale-epoch seek escaped its source-time guard')
+    command={sequence=4,epoch='7',track_id=1,action='settings',settings={speed=1250}}
+    f.X.jam_watch_child_commands(f.room)
+    assert(#f.calls==1,'Stale-epoch track settings were applied to the new stream')
+    command={sequence=5,epoch=transition.epoch,track_id=1,action='seek',position=5000}
+    f.X.jam_watch_child_commands(f.room)
+    assert(#f.calls==2 and f.encoded[2].action=='seek' and f.encoded[2].position==5000,
+        'A valid current-epoch seek did not reach playback control')
+    f:reply(2,202)
+    command={sequence=6,epoch=transition.epoch,track_id=1,action='settings',settings={speed=1250}}
+    f.X.jam_watch_child_commands(f.room)
+    assert(#f.calls==3 and f.encoded[3].action=='settings' and f.encoded[3].settings.speed==1250,
+        'Valid current-epoch settings did not reach the host')
 end
 
 local function upvalue(fn,wanted)

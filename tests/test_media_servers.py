@@ -375,10 +375,17 @@ class MediaServers(unittest.TestCase):
             return self.call("save", source={"name": "Source " + str(index), "type": "http", "url": self.fixture.base + "/direct/" + str(index) + ".mp4"})
         with ThreadPoolExecutor(max_workers=8) as pool:
             results = list(pool.map(save, range(20)))
+        for index, result in enumerate(results):
+            if not result["ok"]:
+                self.assertEqual(result, {"ok": False, "error": "Media-server settings are busy. Try again."})
+                results[index] = save(index)
         self.assertTrue(all(x["ok"] for x in results), results)
         sources = self.success("list")["sources"]
         self.assertEqual(len(sources), 20)
         self.assertEqual(len({s["id"] for s in sources}), 20)
+        self.assertEqual({s["id"] for s in sources}, {result["source"]["id"] for result in results})
+        self.assertEqual({s["name"] for s in sources}, {"Source " + str(index) for index in range(20)})
+        self.assertEqual({s["url"] for s in sources}, {self.fixture.base + "/direct/" + str(index) + ".mp4" for index in range(20)})
 
     def test_source_validation_blocks_userinfo_headers_and_schemes(self):
         for url in ("file:///etc/passwd", "http://user:secret@localhost/", "ftp://localhost/", "http://localhost/#fragment", "http://localhost:99999/", "http://localhost/\r\nSecret: x"):

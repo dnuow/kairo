@@ -430,9 +430,10 @@ if os.getenv('JAM_SUBTITLE_PROBE')=='1' or os.getenv('JAM_WATCH_PROBE')=='1' the
     mp.add_periodic_timer(.1,function()
         local command=io.open(root..'/child-command','rb')
         if command then
-            local value=assert(require('mp.utils').parse_json(command:read('*a')));command:close()
-            os.remove(root..'/child-command')
-            mp.commandv(unpack(value))
+            local value=require('mp.utils').parse_json(command:read('*a'));command:close()
+            if type(value)=='table' and os.remove(root..'/child-command') then
+                mp.commandv(unpack(value))
+            end
         end
         local names={'path','time-pos','demuxer-start-time','sid','secondary-sid','sub-text',
             'secondary-sub-text','sub-start','sub-end','secondary-sub-start','secondary-sub-end',
@@ -440,10 +441,16 @@ if os.getenv('JAM_SUBTITLE_PROBE')=='1' or os.getenv('JAM_WATCH_PROBE')=='1' the
             'sub-pos','secondary-sub-pos','pause','speed','user-data/kairo-watch-interactive'}
         local snapshot={}
         for _,name in ipairs(names) do snapshot[name]=mp.get_property_native(name) end
-        local file=assert(io.open(root..'/subtitle-state-'..index..'.tmp','wb'))
-        file:write(require('mp.utils').format_json(snapshot));file:close()
-        os.remove(root..'/subtitle-state-'..index)
-        assert(os.rename(root..'/subtitle-state-'..index..'.tmp',root..'/subtitle-state-'..index))
+        local target=root..'/subtitle-state-'..index
+        local file=io.open(target..'.tmp','wb')
+        if not file then return end
+        local written=file:write(require('mp.utils').format_json(snapshot))
+        local closed=file:close()
+        if written and closed and not os.rename(target..'.tmp',target) then
+            -- Windows cannot replace a snapshot while the Python reader holds
+            -- it open. Keep the prior snapshot and retry on the next tick.
+            if os.remove(target) then os.rename(target..'.tmp',target) end
+        end
     end)
 end
 mp.register_event('file-loaded',function()
@@ -577,9 +584,26 @@ def player(root, role, **params):
             for item in root.iterdir():
                 if item.is_file() and (item.suffix in (".log", ".lua")
                                        or item.name.startswith(("encoder-", "host-state-", "subtitle-state-", "watch-state", "child-command"))):
-                    shutil.copy2(item, artifact / item.name)
+                    try:
+                        shutil.copy2(item, artifact / item.name)
+                    except OSError as error:
+                        print(f"Could not preserve {role} {item.name}: {error}", file=sys.stderr)
         for result in sorted(root.glob("encoder-result-*")):
             print(f"\n{role} encoder result:\n" + result.read_text(encoding="utf-8", errors="replace"), file=sys.stderr)
+        for probe in sorted(root.glob("subtitle-state-*")):
+            if probe.suffix == ".tmp":
+                continue
+            try:
+                print(f"\n{role} {probe.name}:\n" + probe.read_text(encoding="utf-8", errors="replace"), file=sys.stderr)
+            except OSError as error:
+                print(f"\n{role} {probe.name} unavailable: {error}", file=sys.stderr)
+        for listener in sorted(root.glob("listener-*.log"))[-1:]:
+            try:
+                print(f"\n{role} listener log:\n" + "\n".join(
+                    listener.read_text(encoding="utf-8", errors="replace").splitlines()[-60:]
+                ), file=sys.stderr)
+            except OSError as error:
+                print(f"\n{role} listener log unavailable: {error}", file=sys.stderr)
         if (root / "player.log").exists():
             print(f"\n{role} player log:\n" + "\n".join(
                 (root / "player.log").read_text(encoding="utf-8", errors="replace").splitlines()[-60:]

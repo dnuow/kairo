@@ -216,9 +216,10 @@ function X.jam_watch_child_commands(r)
             and command.sequence>=1 and command.sequence<9007199254740992
             and command.sequence>(r.child_sequence or 0) then
             r.child_sequence=command.sequence
-            if tostring(command.epoch)==tostring((r.state or {}).epoch) and X.jam_can_control(r)
+            local playback=command.action=='play' or command.action=='pause' or command.action=='toggle'
+            if (playback or tostring(command.epoch)==tostring((r.state or {}).epoch)) and X.jam_can_control(r)
                 and command.track_id==r.state.track.id then
-                if command.action=='play' or command.action=='pause' or command.action=='toggle' then X.jam_control(command.action)
+                if playback then X.jam_control(command.action)
                 elseif command.action=='seek' and type(command.position)=='number' and command.position==command.position then
                     r.child_seek_target=command.position/1000
                     X.jam_control('seek',r.child_seek_target)

@@ -147,7 +147,9 @@ def make_video(path, dimensions="640x360", fps="24", seconds="90", noisy=False):
 def read_json(path):
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except (FileNotFoundError, ValueError):
+    except (OSError, ValueError):
+        # A Windows writer can briefly hold the probe open without sharing reads.
+        # The caller's bounded wait still reports a persistent read failure.
         return None
 
 
@@ -163,13 +165,17 @@ def assert_private_state(test, state, values):
 
 
 def verify_audio_tone(test, url, state, selected=440, unselected=880):
-    result = subprocess.run([FFMPEG, "-v", "error", "-nostdin", "-i",
-                             url + f"/audio/{state['epoch']}/live.m3u8", "-t", "0.5", "-vn",
+    # Slice decoded audio, independent of live HLS's nonzero packet timestamps.
+    # FFmpeg 9 can otherwise reach -t before emitting any PCM samples.
+    result = subprocess.run([FFMPEG, "-v", "warning", "-nostdin", "-i",
+                             url + f"/audio/{state['epoch']}/live.m3u8",
+                             "-af", "asetpts=PTS-STARTPTS", "-t", "0.5", "-vn",
                              "-ac", "1", "-ar", "8000", "-f", "s16le", "-"],
                             capture_output=True, timeout=20)
-    test.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+    diagnostic = result.stderr.decode(errors="replace")[-2000:]
+    test.assertEqual(result.returncode, 0, diagnostic)
     samples = array("h", result.stdout)
-    test.assertGreater(len(samples), 2000)
+    test.assertGreater(len(samples), 2000, diagnostic)
     def power(hz):
         real = sum(value * math.cos(2 * math.pi * hz * n / 8000) for n, value in enumerate(samples))
         imaginary = sum(value * math.sin(2 * math.pi * hz * n / 8000) for n, value in enumerate(samples))
