@@ -1,0 +1,296 @@
+#!/usr/bin/env python3
+"""In-memory HTTP relay for private KAIRO Jams. Bind behind an HTTPS proxy."""
+import argparse
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import hmac
+import json
+import re
+import secrets
+import threading
+import time
+
+BASE = "/api/jams"
+LEASE = 45
+MAX_ROOMS = 12
+MAX_QUEUE = 120
+MAX_SEGMENT = 96 * 1024
+PLAYLIST = "live.m3u8"
+SEGMENT = re.compile(r"s[0-9]{8}\.ts")
+EPOCH = re.compile(r"[1-9][0-9]{0,8}")
+TOKEN = re.compile(r"[a-zA-Z0-9_-]{16,64}")
+STATES = {"waiting", "buffering", "playing", "paused", "unsupported"}
+
+
+@dataclass
+class Room:
+    host: str = field(default_factory=lambda: secrets.token_urlsafe(32))
+    guest: str = field(default_factory=lambda: secrets.token_urlsafe(24))
+    touched: float = field(default_factory=time.monotonic)
+    state: dict = field(default_factory=lambda: {
+        "status": "waiting", "epoch": "", "revision": 0, "interactive": False, "queue": []
+    })
+    commands: list = field(default_factory=list)
+    sequence: int = 0
+    audio_epoch: str = ""
+    segments: dict = field(default_factory=dict)
+    playlist: bytes = b""
+    latest_segment: float = 0
+
+    def clear_audio(self, epoch=""):
+        self.audio_epoch = epoch
+        self.segments.clear()
+        self.playlist = b""
+        self.latest_segment = 0
+
+
+class RequestError(Exception):
+    def __init__(self, status):
+        self.status = status
+
+
+def integer(value, minimum, maximum):
+    if type(value) is not int or not minimum <= value <= maximum:
+        raise RequestError(400)
+    return value
+
+
+def checked_state(data):
+    status, epoch = data.get("status"), data.get("epoch", "")
+    queue = data.get("queue", [])
+    if queue == {}:
+        queue = []  # mpv represents an empty Lua table as an object.
+    if (not isinstance(status, str) or status not in STATES or not isinstance(epoch, str)
+            or epoch and not EPOCH.fullmatch(epoch) or not isinstance(queue, list)
+            or len(queue) > MAX_QUEUE or type(data.get("interactive")) is not bool):
+        raise RequestError(400)
+    rows, ids = [], set()
+    for item in queue:
+        if (not isinstance(item, dict) or not isinstance(item.get("title"), str)
+                or item.get("place") not in ("past", "current", "next", "unavailable")):
+            raise RequestError(400)
+        key = integer(item.get("id"), 1, 2**53 - 1)
+        if key in ids:
+            raise RequestError(400)
+        ids.add(key)
+        rows.append({"id": key, "title": item["title"][:160], "place": item["place"]})
+    return {"status": status, "epoch": epoch, "revision": integer(data.get("revision"), 1, 2**31 - 1),
+            "interactive": data["interactive"], "queue": rows}
+
+
+class Relay(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, address):
+        self.rooms = {}
+        self.lock = threading.Lock()
+        self.slots = threading.BoundedSemaphore(32)
+        super().__init__(address, Handler)
+
+    def process_request(self, request, address):
+        if not self.slots.acquire(blocking=False):
+            request.close()
+            return
+        try:
+            super().process_request(request, address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, address):
+        try:
+            request.settimeout(5)
+            super().process_request_thread(request, address)
+        finally:
+            self.slots.release()
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *_):
+        # Request paths contain room credentials.
+        pass
+
+    def send_payload(self, status, data=b"", content_type="application/json"):
+        if isinstance(data, dict):
+            data = json.dumps(data, ensure_ascii=True).encode("ascii")
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        self.wfile.write(data)
+
+    def body(self, limit):
+        if self.headers.get("Transfer-Encoding", "").lower() == "chunked":
+            body = bytearray()
+            while True:
+                line = self.rfile.readline(64)
+                if not re.fullmatch(rb"[0-9a-fA-F]{1,8}\r\n", line):
+                    raise RequestError(400)
+                amount = int(line, 16)
+                if len(body) + amount > limit:
+                    raise RequestError(413)
+                if amount == 0:
+                    if self.rfile.read(2) != b"\r\n":
+                        raise RequestError(400)
+                    return bytes(body)
+                piece = self.rfile.read(amount)
+                if len(piece) != amount or self.rfile.read(2) != b"\r\n":
+                    raise RequestError(400)
+                body += piece
+        raw_length = self.headers.get("Content-Length", "")
+        if not re.fullmatch(r"[0-9]{1,8}", raw_length):
+            raise RequestError(411)
+        length = int(raw_length)
+        if length > limit:
+            raise RequestError(413)
+        data = self.rfile.read(length)
+        if len(data) != length:
+            raise RequestError(400)
+        return data
+
+    def dispatch(self):
+        parts = self.path.split("?")[0].split("/")
+        if parts[:3] != ["", "api", "jams"]:
+            raise RequestError(404)
+        route = parts[3:]
+        body = self.body(MAX_SEGMENT) if self.command in ("POST", "PUT") else b""
+        with self.server.lock:
+            now = time.monotonic()
+            rooms = self.server.rooms
+            for key in [key for key, room in rooms.items() if now - room.touched > LEASE]:
+                del rooms[key]
+            if self.command == "POST" and route == ["rooms"]:
+                if len(rooms) >= MAX_ROOMS:
+                    raise RequestError(503)
+                key = secrets.token_urlsafe(16)
+                room = rooms[key] = Room()
+                return 201, {"room": key, "host": room.host, "guest": room.guest}
+            if len(route) < 3 or not TOKEN.fullmatch(route[1]):
+                raise RequestError(404)
+            key, credential, action, *suffix = route
+            room = rooms.get(key)
+            if not room:
+                raise RequestError(404)
+            host = hmac.compare_digest(credential, room.host)
+            if not host and not hmac.compare_digest(credential, room.guest):
+                raise RequestError(404)
+            if action == "state" and not suffix:
+                if self.command == "GET" and not host:
+                    state = dict(room.state)
+                    if state["status"] == "playing" and (not room.playlist or now - room.latest_segment > 5):
+                        state["status"] = "buffering"
+                    return 200, state
+                if self.command == "POST" and host:
+                    data = self.json_object(body)
+                    state = checked_state(data)
+                    ack = integer(data.get("ack", 0), 0, room.sequence)
+                    if state["revision"] < room.state["revision"]:
+                        raise RequestError(409)
+                    room.state = state
+                    room.touched = now
+                    if state["status"] == "playing":
+                        if room.audio_epoch != state["epoch"]:
+                            room.clear_audio(state["epoch"])
+                    else:
+                        room.clear_audio()
+                    room.commands = [item for item in room.commands if item["sequence"] > ack
+                                     and item["revision"] == state["revision"] and state["interactive"]]
+                    return 200, {"commands": room.commands[:1]}
+            if action == "close" and not suffix and self.command == "POST" and host:
+                del rooms[key]
+                return 200, {}
+            if action == "queue" and not suffix and self.command == "POST" and not host:
+                return self.queue_change(room, self.json_object(body))
+            if action == "audio" and len(suffix) == 2:
+                return self.audio(room, host, *suffix, body, now)
+            raise RequestError(404)
+
+    @staticmethod
+    def json_object(body):
+        data = json.loads(body)
+        if not isinstance(data, dict):
+            raise RequestError(400)
+        return data
+
+    def queue_change(self, room, data):
+        state = room.state
+        if not state["interactive"]:
+            raise RequestError(403)
+        if data.get("revision") != state["revision"] or room.commands:
+            raise RequestError(409)
+        key = integer(data.get("id"), 1, 2**53 - 1)
+        queue = state["queue"]
+        index = next((i for i, row in enumerate(queue) if row["id"] == key), None)
+        action = data.get("action")
+        if action not in ("add", "up", "down") or index is None or queue[index]["place"] == "unavailable":
+            raise RequestError(400)
+        if action != "add":
+            adjacent = index + (1 if action == "down" else -1)
+            if (queue[index]["place"] != "next" or not 0 <= adjacent < len(queue)
+                    or queue[adjacent]["place"] != "next"):
+                raise RequestError(400)
+        room.sequence += 1
+        room.commands.append({"sequence": room.sequence, "revision": state["revision"],
+                              "id": key, "action": action})
+        return 202, {}
+
+    def audio(self, room, host, epoch, name, body, now):
+        if not EPOCH.fullmatch(epoch) or epoch != room.audio_epoch or not (name == PLAYLIST or SEGMENT.fullmatch(name)):
+            raise RequestError(404)
+        if self.command == "PUT" and host:
+            if name == PLAYLIST:
+                # Only accept our encoder's relative segment names. A guest player
+                # must never be directed to another origin or file by a manifest.
+                lines = body.decode("ascii").splitlines()
+                segment_names = [line for line in lines if line and not line.startswith("#")]
+                if (not lines or lines[0] != "#EXTM3U" or not segment_names or len(segment_names) > 6
+                        or any(name not in room.segments for name in segment_names)
+                        or any(not re.fullmatch(r"#[A-Z0-9-]+(?::[0-9.,]+)?", line)
+                               for line in lines if line.startswith("#"))):
+                    raise RequestError(400)
+                room.playlist = body
+            else:
+                if not body or len(body) % 188 or body[0] != 0x47:
+                    raise RequestError(400)
+                room.segments[name] = body
+                for old in sorted(room.segments)[:-12]:
+                    del room.segments[old]
+                room.latest_segment = now
+            return 200, {}
+        if self.command == "GET" and not host:
+            data = room.playlist if name == PLAYLIST else room.segments.get(name)
+            if data:
+                return 200, data, "application/vnd.apple.mpegurl" if name == PLAYLIST else "video/mp2t"
+        raise RequestError(404)
+
+    def handle_api(self):
+        try:
+            self.send_payload(*self.dispatch())
+        except RequestError as error:
+            self.send_payload(error.status, {"error": error.status})
+        except (ValueError, UnicodeError, RecursionError):
+            self.send_payload(400, {"error": 400})
+        except OSError:
+            pass
+
+    do_GET = do_POST = do_PUT = handle_api
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bind", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8785)
+    args = parser.parse_args()
+    with Relay((args.bind, args.port)) as relay:
+        print(f"KAIRO Jams relay listening at {args.bind}:{relay.server_port}", flush=True)
+        relay.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

@@ -250,7 +250,8 @@ function X.draw_online_deck()
         {'戻る','Back',back,false,'nav'},
         {'プレイリスト','Playlists',function() set_mode('saved-playlists') end,false,'nav'},
         {'お気に入り','Favorites',X.favorites_open,false,'nav'},
-        {'Soulseek','Soulseek',X.soulseek_open,false,'nav'}
+        {'Soulseek','Soulseek',X.soulseek_open,false,'nav'},
+        {'ジャム','Jams',X.jam_open,false,'nav'}
     })
 end
 

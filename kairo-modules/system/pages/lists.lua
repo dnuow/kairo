@@ -158,6 +158,7 @@ function X.playlist_clear()
     dirty=true
 end
 function get_list()
+    if mode=='jams' or mode=='jam-track' then return X.jam_rows() end
     if mode:match('^soulseek') then return X.soulseek_rows() end
     if mode=='saved-playlists' or mode=='playlist-picker' or mode=='saved-tracks' or mode=='saved-delete' or mode=='saved-options' or mode=='saved-track-actions' then return X.saved_playlist_rows() end
     if mode=='music-visualizer' then return X.music_visualizer_rows() end
@@ -600,6 +601,7 @@ local function draw_sync_resume()
 end
 
 function draw_list()
+    if mode=='jams' or mode=='jam-track' then X.draw_jams();return end
     if mode:match('^soulseek') then X.draw_soulseek();return end
     if mode=='global-search' then X.draw_global_search();return end
     if mode=='online-clear' then X.draw_online_clear();return end
