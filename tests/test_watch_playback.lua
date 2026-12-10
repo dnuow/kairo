@@ -195,11 +195,97 @@ end
 do
     local f=fixture();f:load();f.now=12
     f.room.state.status='paused';f.room.state.clock.paused=true
+    f.room.state.clock.presentation_position=36875
+    f.props['demuxer-cache-duration']=3.008
+    local before=#f.commands
+    f.props.seeking=true
+    f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before,'A deliberate pause must still wait for an in-flight seek')
+    f.props.seeking=false;f.now=12.25
+    f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before+1 and math.abs(f.props['time-pos']-4.875)<.001 and f.props.pause,
+        'A deliberate shared pause aligns to an available frame without requiring future playback reserve')
+    assert(f.sent[1]==nil,'Paused-frame alignment must not issue another shared control')
+end
+
+do
+    local f=fixture();f:load();f.now=12
+    f.room.state.status='paused';f.room.state.clock.paused=true
     f.room.state.track.duration=35000;f.room.state.clock.presentation_position=34900
     f.props['demuxer-cache-duration']=1
     f.X.watch_playback_update(f.room,true)
     assert(math.abs(f.props['time-pos']-2.9)<.001 and f.props.pause,
         'A paused frame near EOF must not wait for a reserve beyond the source duration')
+end
+
+do
+    local f=fixture();f:load();f.now=12
+    f.props['demuxer-cache-state']={eof=true,['cache-end']=2.3}
+    f.props['demuxer-cache-duration']=.3
+    local feedback=f.X.watch_playback_feedback(f.room)
+    assert(not feedback.ready and feedback.starved,
+        'A prematurely ended HLS demuxer is not a ready guest, even before buffered frames drain')
+    local before=#f.commands
+    f.X.watch_playback_update(f.room,true);f.now=12.5
+    f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before,'A failed stream retry retains its bounded delay')
+    f.now=13.01;f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before+1 and f.commands[#f.commands][1]=='loadfile'
+        and f.commands[#f.commands][2]:find('/audio/7/',1,true) and f.room.state.epoch=='7',
+        'A prematurely ended stream reloads the same epoch in the existing player')
+    assert(#f.sent==0,'Delivery recovery must not request a shared seek or change quality')
+end
+
+do
+    local f=fixture();f:load();f.now=12
+    f.props['demuxer-cache-state']={eof=true,['cache-end']=2.3};f.props['demuxer-cache-duration']=.3
+    local before=#f.commands
+    f.X.watch_playback_update(f.room,true)
+    f.props['demuxer-cache-state']={eof=false};f.props['demuxer-cache-duration']=1.2
+    f.now=13.01;f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before and f.X.watch_playback_feedback(f.room).ready,
+        'Demuxer recovery during the retry grace period cancels a now-unnecessary reload')
+end
+
+do
+    local f=fixture();f:load();f.now=12
+    f.room.state.status='paused';f.room.state.clock.paused=true
+    f.props['demuxer-cache-state']={eof=true,['cache-end']=2.3};f.props['demuxer-cache-duration']=.3
+    local before=#f.commands
+    f.X.watch_playback_update(f.room,true);f.now=14;f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before and f.props.pause,
+        'A deliberately paused frame stays loaded if the stopped producer reaches demuxer EOF')
+    f.room.state.status='buffering'
+    f.X.watch_playback_update(f.room,true);f.now=15.01;f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before+1 and f.commands[#f.commands][1]=='loadfile',
+        'A readiness hold still recovers premature EOF without waiting for its clock to resume')
+end
+
+do
+    local f=fixture();f:load();f.now=12
+    f.room.state.track.duration=35050
+    f.props['demuxer-cache-state']={eof=true,['cache-end']=3}
+    f.props['demuxer-cache-duration']=.3
+    local before=#f.commands
+    f.X.watch_playback_update(f.room,true);f.now=14;f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before and not f.X.watch_playback_feedback(f.room).starved,
+        'A complete finite stream includes frames already handed to decoders when checking its end')
+    f.room.state.track.duration=120000;f.props['demuxer-cache-state']={eof=true}
+    f.now=15;f.X.watch_playback_update(f.room,true);f.now=17;f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before,
+        'Without a cache-end timestamp, demuxer EOF alone cannot prove a truncated source')
+end
+
+do
+    local f=fixture();f:load();f.now=12
+    f.props['eof-reached']=true;f.props['demuxer-cache-duration']=0
+    assert(not f.X.watch_playback_feedback(f.room).ready,
+        'Drained decoder EOF far before the source end must not be reported as ready')
+    f.room.state.track.duration=34050
+    local before=#f.commands
+    f.X.watch_playback_update(f.room,true);f.now=14;f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before and f.X.watch_playback_feedback(f.room).ready,
+        'The actual final source frame stays loaded without a delivery retry')
 end
 
 do

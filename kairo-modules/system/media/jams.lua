@@ -508,7 +508,9 @@ local function begin_encoder(r,p,resume)
         e.job=nil
         if room~=r or r.encoder~=e then cleanup_spool(e)
         elseif e.frozen then return
-        elseif not ok or network and not gb('pause',false) and X.media_loaded
+        -- A readiness hold must not hide an early network EOF.
+        elseif not ok or network and X.media_loaded
+            and not (r.watch and X.watch_sync_paused(r) or not r.watch and gb('pause',false))
             and (source.live or gn('duration',0)<=0 or gn('time-pos',0)<gn('duration',0)-1) then
             stop_encoder(r)
             if network and (r.encoder_retries or 0)<3 then

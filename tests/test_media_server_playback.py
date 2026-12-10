@@ -158,7 +158,7 @@ DRIVER = r"""
 local c=dofile(os.getenv('KAIRO_ROOT')..'/scripts/kairo.lua')
 local X=c.X
 local fixture=c.read(c.path('~~/media-fixture.json'))
-local loads,ended=0,{}
+local loads,ended,restarts=0,{},0
 local proxy_started,proxy_exited=0,0
 local request=X.media_server_request
 X.media_server_request=function(data,callback)
@@ -171,6 +171,7 @@ X.media_server_request=function(data,callback)
 end
 mp.register_event('file-loaded',function() loads=loads+1 end)
 mp.register_event('end-file',function(event) ended[#ended+1]=event end)
+mp.register_event('playback-restart',function() restarts=restarts+1 end)
 local function wait(seconds) coroutine.yield(seconds or .05) end
 local function until_true(predicate,message,seconds)
     for i=1,math.ceil((seconds or 12)/.05) do
@@ -365,8 +366,29 @@ local function run()
     assert(X.media_server_metadata(uri).title=='Clip one','Metadata cache lost resolved title')
     assert(mp.get_property_native('playlist')[1].filename==uri,'Resolved address replaced stable queue ID')
     mp.set_property_bool('pause',true)
+    local seek_restarts=restarts
     mp.commandv('seek','17','absolute+exact')
     until_true(function() return mp.get_property_number('time-pos',0)>=16.9 end,'Authenticated stream could not seek')
+    if fixture.wait_for_public_segments then
+        -- time-pos can report the requested seek before its segment is read.
+        -- Keep this source playing until the decoder and HTTP observations agree.
+        mp.set_property_bool('pause',false)
+        until_true(function()
+            return restarts>seek_restarts and not mp.get_property_bool('seeking',false)
+                and mp.get_property_number('time-pos',0)>=16.9
+        end,'Authenticated HLS seek did not finish')
+        local resumed=mp.get_property_number('time-pos',0)
+        until_true(function()
+            if mp.get_property_bool('pause',true) or mp.get_property_bool('seeking',false)
+                or mp.get_property_number('time-pos',0)<=resumed+.5 then return false end
+            local marker=io.open(c.path('~~/public-segments-ready'),'rb')
+            if not marker then return false end
+            marker:close();return true
+        end,'Authenticated HLS did not advance after fetching two public segments')
+        assert(mp.get_property('path')==uri and mp.get_property_number('video-params/w')==320,
+            'Authenticated HLS playback changed while checking public segments')
+        mp.set_property_bool('pause',true)
+    end
     if fixture.external_audio then
         local routed,route_error
         X.media_server_proxy_input(uri,fixture.external_audio,function(value,err) routed=value;route_error=err end)
@@ -598,7 +620,7 @@ class MediaServerPlayback(unittest.TestCase):
             self.request(config, "delete", source_id=source["id"])
         return fixture
 
-    def run_player(self, config):
+    def run_player(self, config, public_segments_ready=None):
         with tempfile.TemporaryFile() as output:
             with subprocess.Popen(
                 [MPV, "--config-dir=" + str(config), "--load-scripts=no", "--no-osc", "--idle=yes",
@@ -610,6 +632,9 @@ class MediaServerPlayback(unittest.TestCase):
                 deadline = time.monotonic() + 55
                 try:
                     while process.poll() is None:
+                        if public_segments_ready is not None and public_segments_ready():
+                            (config / "public-segments-ready").write_text("ready", encoding="utf-8")
+                            public_segments_ready = None
                         if marker.exists() and not acknowledgment.exists():
                             try:
                                 state = json.loads(marker.read_text())
@@ -773,13 +798,18 @@ class MediaServerPlayback(unittest.TestCase):
                     count += 1
             server.hls_files[HLS_PATH] = ("\n".join(lines) + "\n").encode()
             config = Path(tmp)
-            self.prepare(config, base, hls=True)
-            self.run_player(config)
+            fixture = self.prepare(config, base, hls=True)
+            fixture["wait_for_public_segments"] = True
+            (config / "media-fixture.json").write_text(json.dumps(fixture), encoding="utf-8")
+            def public_segments_ready():
+                return len({row["path"] for row in foreign.requests
+                            if row["method"] == "GET" and row["path"].endswith(".ts")}) >= 2
+            self.run_player(config, public_segments_ready=public_segments_ready)
             private = [row for row in server.requests if row["path"] in server.hls_files]
             self.assertTrue(any(row["path"] == HLS_PATH for row in private), private)
             self.assertTrue(all(row["headers"].get("authorization") == AUTHORIZATION
                                 and row["headers"].get("x-tunnel-token") == TUNNEL_TOKEN for row in private), private)
-            public = [row for row in foreign.requests if row["path"].endswith(".ts")]
+            public = [row for row in foreign.requests if row["method"] == "GET" and row["path"].endswith(".ts")]
             self.assertGreaterEqual(len({row["path"] for row in public}), 2, public)
             self.assertTrue(all("authorization" not in row["headers"] and "x-tunnel-token" not in row["headers"] for row in public), public)
 

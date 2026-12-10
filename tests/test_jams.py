@@ -517,6 +517,8 @@ local index=(mp.get_property_native('script-opts') or {}).jam_probe_index or 1
 local count=0
 local video_loads=0
 local video_pauses=0
+local decoder_seeks=0
+mp.register_event('seek',function() decoder_seeks=math.min(1000000,decoder_seeks+1) end)
 if os.getenv('JAM_SUBTITLE_PROBE')=='1' or os.getenv('JAM_WATCH_PROBE')=='1' or os.getenv('JAM_COPY_PROBE')=='1' then
     mp.add_periodic_timer(.1,function()
         local command=io.open(root..'/child-command','rb')
@@ -529,8 +531,9 @@ if os.getenv('JAM_SUBTITLE_PROBE')=='1' or os.getenv('JAM_WATCH_PROBE')=='1' or 
         local names={'path','time-pos','demuxer-start-time','sid','secondary-sid','sub-text',
             'secondary-sub-text','sub-start','sub-end','secondary-sub-start','secondary-sub-end',
             'sub-visibility','secondary-sub-visibility','sub-delay','secondary-sub-delay',
-            'sub-pos','secondary-sub-pos','pause','speed','save-position-on-quit','user-data/kairo-watch-interactive'}
-        local snapshot={}
+            'sub-pos','secondary-sub-pos','pause','speed','save-position-on-quit','user-data/kairo-watch-interactive',
+            'seeking','paused-for-cache','demuxer-cache-duration'}
+        local snapshot={['decoder-seek-count']=decoder_seeks}
         for _,name in ipairs(names) do
             local value=mp.get_property_native(name)
             local kind=type(value)
@@ -677,7 +680,7 @@ def player(root, role, **params):
          "--script="+str(driver), "--log-file="+str(root/"player.log"),
          "--script-opts-append=kairo_jams-track_copies=" + ("yes" if params.get("JAM_COPY_PROBE") else "no"),
          *(["--ytdl=no"] if params.get("JAM_SOURCE_SETUP") else []),
-         *(["--playlist-start=1"] if params.get("JAM_PRELOAD_FILES") else []), *media],
+         *(["--playlist-start=1", "--pause"] if params.get("JAM_PRELOAD_FILES") else []), *media],
         env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         yield
@@ -885,18 +888,35 @@ class Jams(unittest.TestCase):
                         url = (guest/"guest-url").read_text()
                         epoch = api(url+"/state")["epoch"]
 
-                        def position():
+                        def decoded():
                             try:
-                                return json.loads((guest / "subtitle-state-1").read_text()).get("time-pos", 0)
+                                return json.loads((guest / "subtitle-state-1").read_text())
                             except (OSError, ValueError):
-                                return 0
+                                return {}
 
                         unavailable.set()
                         wait_until(failed.is_set, "actual media request interrupted")
                         time.sleep(2)
                         unavailable.clear()
-                        restored_at = position()
-                        wait_until(lambda: (guest/"video-1-2").exists() or position()>restored_at+2,
+                        progress = None
+
+                        def resumed():
+                            nonlocal progress
+                            state, probe = api(url+"/state"), decoded()
+                            position = probe.get("time-pos")
+                            path = probe.get("path", "")
+                            key = (path, probe.get("decoder-seek-count"))
+                            if (state.get("status") != "playing" or state.get("clock", {}).get("paused") is not False
+                                    or probe.get("pause") is not False or probe.get("seeking") is True
+                                    or not isinstance(position, (int, float))
+                                    or not path.endswith("/audio/"+state["epoch"]+"/live.m3u8")):
+                                progress = None
+                                return False
+                            if progress is None or progress[0] != key or position < progress[1]:
+                                progress = (key, position)
+                            return position > progress[1]+2
+
+                        wait_until(resumed,
                                    "same player continued after delivery resumed", 20)
                         self.assertEqual(api(url+"/state")["epoch"], epoch)
                         self.assertFalse((guest/"listener-2.log").exists())

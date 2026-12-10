@@ -25,6 +25,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 MAX_JSON = 32 * 1024
 MAX_ARCHIVE = 128 * 1024
+MAX_SEEK_SAMPLES = 50
+MAX_SEEK_DIAGNOSTICS = 24 * 1024
 SCOPE = "linux-to-linux, packaged Iroh, outbound UDP blocked except DNS"
 TOKEN_KEYS = ("GH_TOKEN", "GITHUB_TOKEN", "ACTIONS_RUNTIME_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN")
 
@@ -43,7 +45,9 @@ def atomic_json(path, value):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(value, sort_keys=True) + "\n", encoding="utf-8")
+    payload = json.dumps(value, sort_keys=True) + "\n"
+    require(len(payload.encode("utf-8")) <= MAX_JSON, "Probe JSON exceeds the bounded result size")
+    temporary.write_text(payload, encoding="utf-8")
     temporary.replace(path)
 
 
@@ -188,6 +192,96 @@ def watch_seek_progress(state, decoded, previous_epoch, baseline=None):
     if progress <= .5:
         return baseline, None
     return baseline, {"source_seconds": round(source, 3), "decoded_progress_seconds": round(progress, 6)}
+
+
+class SeekDiagnostics:
+    """Bounded, sanitized observations from the existing seek poll only."""
+    def __init__(self, previous_epoch):
+        self.output = {"samples": [], "dropped": 0}
+        self.previous_epoch = previous_epoch
+        self.last_epoch = previous_epoch
+        self.epoch_changes = 0
+        self.last_signature = None
+        self.last_seconds = -1
+
+    @staticmethod
+    def number(value, divisor=1):
+        if type(value) in (int, float) and math.isfinite(value) and abs(value / divisor) <= 1e9:
+            return round(value / divisor, 3)
+        return None
+
+    @staticmethod
+    def choice(value, allowed):
+        return value if isinstance(value, str) and value in allowed else None
+
+    def record(self, seconds, state, decoded, loaded, previous_baseline, baseline, advanced):
+        from test_jams_web import watch_source_position
+        epoch = state.get("epoch")
+        if epoch is not None and epoch != self.last_epoch:
+            self.last_epoch = epoch
+            self.epoch_changes += 1
+        clock = state.get("clock") or {}
+        quality = state.get("quality") or {}
+        stream = decoded.get("path", "")
+        current_stream = isinstance(stream, str) and bool(epoch) \
+            and stream.endswith("/audio/" + str(epoch) + "/live.m3u8")
+        source = self.number(watch_source_position(state, decoded))
+        target = self.number(clock.get("presentation_position"), 1000)
+        if not loaded:
+            reason = "awaiting_load"
+        elif baseline is not None:
+            if advanced:
+                reason = "advancing"
+            elif previous_baseline is None:
+                reason = "baseline_started"
+            elif baseline[:2] != previous_baseline[:2]:
+                reason = "stream_changed"
+            elif baseline[2] < previous_baseline[2]:
+                reason = "position_rewind"
+            else:
+                reason = "awaiting_progress"
+        elif not epoch or epoch == self.previous_epoch:
+            reason = "old_epoch"
+        elif state.get("status") != "playing":
+            reason = "shared_not_playing"
+        elif clock.get("paused") is not False:
+            reason = "shared_clock_not_playing"
+        elif decoded.get("pause") is not False:
+            reason = "native_not_playing"
+        elif not current_stream:
+            reason = "awaiting_current_stream"
+        else:
+            reason = "source_not_eligible"
+        sample = {
+            "seconds": self.number(seconds), "epoch_changes": self.epoch_changes,
+            "loaded": bool(loaded), "current_epoch_stream": current_stream,
+            "status": self.choice(state.get("status"), {"playing", "paused", "buffering"}),
+            "clock_paused": clock.get("paused") if type(clock.get("paused")) is bool else None,
+            "native_paused": decoded.get("pause") if type(decoded.get("pause")) is bool else None,
+            "seeking": decoded.get("seeking") if type(decoded.get("seeking")) is bool else None,
+            "paused_for_cache": decoded.get("paused-for-cache") if type(decoded.get("paused-for-cache")) is bool else None,
+            "cache_seconds": self.number(decoded.get("demuxer-cache-duration")),
+            "source_seconds": source, "presentation_seconds": target,
+            "source_minus_presentation": self.number(source - target) if source is not None and target is not None else None,
+            "decoder_seek_count": self.number(decoded.get("decoder-seek-count")),
+            "quality_mode": self.choice(quality.get("mode"), {"Auto", "High", "Balanced", "Low", "Economy"}),
+            "quality_profile": self.choice(quality.get("profile"), {"high", "balanced", "low", "economy"}),
+            "quality_reason": self.choice(quality.get("reason"), {"initial", "manual", "network", "encoding", "buffering", "recovery"}),
+            "progress_state": reason,
+            "baseline_reset": previous_baseline is not None and baseline != previous_baseline,
+        }
+        signature = tuple(sample[key] for key in (
+            "epoch_changes", "loaded", "current_epoch_stream", "status", "clock_paused", "native_paused",
+            "seeking", "paused_for_cache", "decoder_seek_count", "quality_mode", "quality_profile",
+            "quality_reason", "progress_state", "baseline_reset"))
+        if signature == self.last_signature and seconds - self.last_seconds < 1:
+            return
+        self.last_signature, self.last_seconds = signature, seconds
+        self.output["samples"].append(sample)
+        while (len(self.output["samples"]) > MAX_SEEK_SAMPLES
+               or len(json.dumps(self.output).encode("utf-8")) > MAX_SEEK_DIAGNOSTICS):
+            self.output["samples"].pop(0)
+            self.output["dropped"] += 1
 
 
 def process_tree():
@@ -434,7 +528,8 @@ def run_guest(args):
                     (root / "control-seek").touch()
                     seek_baseline, progress_started = None, None
                     seek_phases = {}
-                    result["source_seek"] = {"phase_seconds": seek_phases}
+                    seek_diagnostics = SeekDiagnostics(epoch)
+                    result["source_seek"] = {"phase_seconds": seek_phases, "diagnostics": seek_diagnostics.output}
                     def sought():
                         nonlocal seek_baseline, progress_started
                         current, decoded = state(), probe()
@@ -448,11 +543,15 @@ def run_guest(args):
                             if loaded and decoded.get("path", "").endswith("/audio/" + str(new_epoch) + "/live.m3u8"):
                                 seek_phases.setdefault("native_stream", sampled_seconds)
                         if not loaded:
+                            seek_diagnostics.record(sampled_seconds, current, decoded, loaded,
+                                                    seek_baseline, None, False)
                             seek_baseline, progress_started = None, None
                             return False
                         previous_baseline = seek_baseline
                         seek_baseline, progress = watch_seek_progress(current, decoded, epoch, seek_baseline)
                         observed = time.monotonic()
+                        seek_diagnostics.record(round(observed - started, 3), current, decoded, loaded,
+                                                previous_baseline, seek_baseline, bool(progress))
                         if seek_baseline is not None:
                             seek_phases.setdefault("shared_playback", round(observed - started, 3))
                         if seek_baseline != previous_baseline:
@@ -462,7 +561,7 @@ def run_guest(args):
                         seek_phases["advancing_playback"] = round(observed - started, 3)
                         return dict(progress, seconds=round(observed - started, 3),
                                     progress_observation_seconds=round(observed - progress_started, 3),
-                                    phase_seconds=seek_phases)
+                                    phase_seconds=seek_phases, diagnostics=seek_diagnostics.output)
                     result["source_seek"] = wait_for(sought, "advancing playback at the requested source time", deadline, 70)
                     wait_for(lambda: "Network primary" in probe().get("sub-text", "")
                              and "Network secondary" in probe().get("secondary-sub-text", ""),
@@ -529,7 +628,45 @@ def self_test():
     assert changed != baseline and progress is None, "A replacement path reused prior decoder progress"
     assert watch_seek_progress(state, dict(decoded, **{"time-pos": 40}), "1", baseline) == (None, None), \
         "Playback outside the requested source window passed"
-    print("Network handoff identity, expiry, archive and fresh seek-playback checks passed.")
+    trace = SeekDiagnostics("1")
+    state["clock"]["presentation_position"] = 300500
+    state["quality"] = {"mode": "Auto", "profile": "high", "reason": "initial"}
+    trace.record(0, state, decoded, True, None, baseline, False)
+    trace.record(.2, state, decoded, True, baseline, baseline, False)
+    count = len(trace.output["samples"])
+    trace.record(.4, state, decoded, True, baseline, baseline, False)
+    assert len(trace.output["samples"]) == count, "Unchanged states were sampled more often than once a second"
+    trace.record(1.3, state, decoded, True, baseline, baseline, False)
+    assert len(trace.output["samples"]) == count + 1
+    paused = dict(state, clock=dict(state["clock"], paused=True))
+    trace.record(1.4, paused, decoded, True, baseline, None, False)
+    last = trace.output["samples"][-1]
+    assert last["progress_state"] == "shared_clock_not_playing" and last["baseline_reset"]
+    assert last["source_seconds"] == 300 and last["presentation_seconds"] == 300.5
+    assert last["source_minus_presentation"] == -.5 and last["epoch_changes"] == 1
+    assert (last["quality_mode"], last["quality_profile"]) == ("Auto", "high")
+    for index in range(500):
+        sample = dict(decoded, seeking=bool(index % 2), **{
+            "decoder-seek-count": index, "demuxer-cache-duration": index / 50, "paused-for-cache": False})
+        trace.record(2 + index / 10, state, sample, True, baseline, baseline, False)
+    assert 0 < len(trace.output["samples"]) <= MAX_SEEK_SAMPLES and trace.output["dropped"] > 0
+    assert trace.output["samples"][-1]["decoder_seek_count"] == 499
+    assert len(json.dumps(trace.output).encode("utf-8")) <= MAX_SEEK_DIAGNOSTICS
+    result = dict(expected, role="guest", passed=True, cleanup=True,
+                  source_seek={"phase_seconds": {"host_epoch": 1.2}, "diagnostics": trace.output})
+    assert len((json.dumps(result, sort_keys=True) + "\n").encode("utf-8")) < MAX_JSON
+    private = "private-source-token"
+    sensitive = dict(state, epoch=private, status=private, title=private, invite=private,
+                     quality={"mode": private, "profile": private, "reason": private})
+    unsafe = dict(decoded, path="https://example.invalid/" + private + "/audio/" + private + "/live.m3u8",
+                  **{"time-pos": float("nan"), "demuxer-cache-duration": float("inf"), "sub-text": private})
+    safe = SeekDiagnostics("1")
+    safe.record(0, sensitive, unsafe, True, None, None, False)
+    encoded = json.dumps(safe.output, allow_nan=False)
+    assert private not in encoded and "://" not in encoded and '"path"' not in encoded
+    assert safe.output["samples"][0]["quality_mode"] is None
+    assert safe.output["samples"][0]["cache_seconds"] is None
+    print("Network handoff, fresh seek playback, bounded diagnostics and field-safety checks passed.")
     return 0
 
 

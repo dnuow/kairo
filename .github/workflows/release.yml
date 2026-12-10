@@ -223,6 +223,8 @@ jobs:
         with:
           name: release-linux-and-source
           path: ${{ runner.temp }}/release-assets
+      - name: Wait for verified source promotion to main
+        run: python tools/publish_release.py wait-main --state "$RUNNER_TEMP/release-state.json"
       - name: Assemble checksums and stage the draft
         run: |
           python tools/stage_release.py manifest "$RUNNER_TEMP/release-assets"

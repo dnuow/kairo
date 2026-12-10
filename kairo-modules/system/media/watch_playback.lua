@@ -74,6 +74,22 @@ local function source_position(s)
     return math.max(0,position+start-finite(clock.offset,10000)/1000+finite(clock.source_start,0)/1000)
 end
 
+local function premature_eof(s)
+    local position=source_position(s)
+    if not position then return false end
+    local cache=mp.get_property_native('demuxer-cache-state')
+    local drained=gb('eof-reached',false)
+    if not drained and not (type(cache)=='table' and cache.eof==true) then return false end
+    local edge=type(cache)=='table' and finite(cache['cache-end'])
+    if edge then
+        -- Cache duration excludes packets already handed to the decoders.
+        -- Its end timestamp shares time-pos's origin and retains those frames.
+        position=position+math.max(0,edge-(gn('time-pos',0)))
+    elseif not drained then return false end
+    local duration=finite(s.room.state.track and s.room.state.track.duration,0)/1000
+    return duration<=0 or position+.15<duration
+end
+
 function X.watch_media()
     local s,r=native_room()
     if not s then return end
@@ -276,9 +292,11 @@ local function correction_ready(s,target,position)
     if gb('seeking',false) or gb('paused-for-cache',false) or not position then return false end
     if target<=position then return true end
     local duration=finite(s.room.state.track and s.room.state.track.duration,0)/1000
-    local reserve=duration>0 and math.min(.6,math.max(0,duration-target)) or .6
+    local reserve=s.room.state.status=='paused' and 0
+        or (duration>0 and math.min(.6,math.max(0,duration-target)) or .6)
     -- A forward correction consumes buffered media. Keep the same reserve
     -- required for readiness so catching up does not immediately starve playback.
+    -- A deliberate pause only needs its target frame, not future playback data.
     return (gn('demuxer-cache-duration',0))>=target-position+reserve
 end
 
@@ -357,7 +375,15 @@ function X.watch_playback_update(r,received)
     if received or not s.received_at then s.received_at=mp.get_time() end
     local state=r.state or {}
     local epoch=type(state.epoch)=='string' and state.epoch:match('^[1-9]%d*$') and state.epoch
-    if epoch and (s.epoch~=epoch or s.retry_at and mp.get_time()>=s.retry_at) then
+    -- keep-open retains a failed HLS stream without an end-file error. Retry
+    -- that stream explicitly instead of waiting for a quality/clock restart.
+    local ended=premature_eof(s)
+    if s.loaded and (not ended or state.status=='paused' or s.pending_seek) then s.retry_at=nil end
+    if state.status~='paused' and not s.retry_at and not s.pending_seek and ended then
+        s.retry_at=mp.get_time()+1
+    end
+    if epoch and (s.epoch~=epoch or s.retry_at and mp.get_time()>=s.retry_at
+        and (not s.loaded or state.status~='paused')) then
         s.epoch=epoch;s.url=s.prefix..epoch..'/live.m3u8';s.loading=true;s.loaded=false;s.retry_at=nil
         s.roles={};s.expected={pause=true};s.ignore_seek=mp.get_time()+1
         r.listen_epoch=epoch;r.listener=true
@@ -433,7 +459,7 @@ function X.watch_playback_feedback(r)
     if not s or s.room~=r or not s.epoch or not r.state.track then return end
     local buffer=math.max(0,(gn('demuxer-cache-duration',0)))
     local position=source_position(s)
-    local starved=s.loaded and gb('paused-for-cache',false) or false
+    local starved=s.loaded and (gb('paused-for-cache',false) or premature_eof(s)) or false
     local duration=finite(r.state.track.duration,0)/1000
     local remaining=position and math.max(0,duration-position) or duration
     local aligned=position and (r.state.clock and r.state.clock.paused~=true or math.abs(position-target_position(s))<.45)

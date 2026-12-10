@@ -25,6 +25,7 @@ from stage_release import ROOT, digest, download, parse_manifest, release_assets
 
 REPOSITORY = "dnuow/kairo"
 WORKFLOW = "installer-smoke.yml"
+DEFAULT_BRANCH = "main"
 
 
 def api(path: str, *, method: str = "GET", data: dict | None = None, missing: bool = False):
@@ -34,7 +35,8 @@ def api(path: str, *, method: str = "GET", data: dict | None = None, missing: bo
     if data is not None:
         headers["Content-Type"] = "application/json"
         body = json.dumps(data).encode("utf-8")
-    request = Request(f"https://api.github.com/repos/{REPOSITORY}/{path}", data=body,
+    endpoint = f"https://api.github.com/repos/{REPOSITORY}" + ("/" + path if path else "")
+    request = Request(endpoint, data=body,
                       headers=headers, method=method)
     try:
         with urlopen(request, timeout=60) as response:
@@ -77,11 +79,64 @@ def marker(source: str) -> str:
     return f"<!-- kairo-release-source:{source} -->"
 
 
+def default_branch_head() -> str:
+    repository = api("")
+    if repository.get("default_branch") != DEFAULT_BRANCH:
+        raise RuntimeError("The repository default branch changed; release promotion needs review")
+    return api("git/ref/heads/" + quote(DEFAULT_BRANCH, safe=""))["object"]["sha"]
+
+
+def require_default_source(source: str) -> None:
+    if default_branch_head() != source:
+        raise RuntimeError("The verified release source must be the default branch head before publication")
+
+
+def wait_for_default_source(timeout: float = 900) -> None:
+    deadline = time.monotonic() + timeout
+    announced = False
+    while True:
+        _, source, _ = identity()
+        if default_branch_head() == source:
+            print(f"Verified release source is on {DEFAULT_BRANCH}: {source}", flush=True)
+            return
+        if not announced:
+            print(f"Waiting for the verified source {source} to be promoted to {DEFAULT_BRANCH}", flush=True)
+            announced = True
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("The verified release source was not promoted to the default branch in time")
+        time.sleep(min(10, remaining))
+
+
+def release_for_tag(tag: str) -> dict | None:
+    # The tag endpoint describes published releases. Authorized collection
+    # reads also include drafts, which must be found before resuming an upload.
+    matches = {}
+    for page in range(1, 21):
+        releases = api(f"releases?per_page=100&page={page}")
+        if not isinstance(releases, list):
+            raise RuntimeError("Unexpected release inventory")
+        for release in releases:
+            if release.get("tag_name") == tag:
+                matches[release["id"]] = release
+        if len(matches) > 1:
+            raise RuntimeError("Multiple releases use the requested tag; no release was changed")
+        if len(releases) < 100:
+            if not matches:
+                return None
+            release = api("releases/" + str(next(iter(matches))))
+            if release.get("tag_name") != tag:
+                raise RuntimeError("The release changed during draft discovery")
+            return release
+    raise RuntimeError("Release inventory exceeded its safe pagination limit")
+
+
 def release_notes(version: str, source: str) -> str:
     return f"""## Watch Together in the player
 
 - Guests watch in the main KAIRO window, using the normal playback bar, timeline, keyboard shortcuts, fullscreen, audio, and subtitle menus. **Room** opens invitations, connection status, and guest permissions.
 - Play/pause, source position, speed, previous/next, audio selection, and both subtitle tracks follow the room. Volume, mute, fullscreen, output device, and video processing stay personal.
+- Primary and secondary text subtitles can appear together. SRT, WebVTT, and ASS content is shared as plain text; ASS styling and bitmap subtitles are not reproduced.
 - Guests report buffer readiness. Seekable rooms briefly wait after a large change, then use bounded clock correction; reconnecting keeps the player window. Leaving restores the guest's previous queue and position paused.
 - **Auto** starts with up to 1080p, the source frame rate, CRF 18, a 48 Mbps video ceiling, and 192 kbps AAC. It steps down after sustained delivery or encoding trouble and recovers gradually. High, Balanced, Low, and Economy are also available as fixed choices.
 
@@ -147,6 +202,7 @@ def validate_tag(tag: str, source: str, *, create: bool = False) -> None:
 
 def stage(args: argparse.Namespace) -> None:
     version, source, branch = identity()
+    require_default_source(source)
     tag = "v" + version
     required = release_assets(version)
     local_manifest = args.assets / "SHA256SUMS.txt"
@@ -156,7 +212,7 @@ def stage(args: argparse.Namespace) -> None:
     for name, expected in local.items():
         if digest(args.assets / name) != expected:
             raise ValueError(f"Local release asset does not match its manifest: {name}")
-    release = api("releases/tags/" + tag, missing=True)
+    release = release_for_tag(tag)
     if release is not None:
         if not release["draft"] or marker(source) not in (release.get("body") or ""):
             raise RuntimeError("A public or unrelated release already exists; it was left unchanged")
@@ -248,6 +304,7 @@ def smoke(args: argparse.Namespace) -> None:
 
 def publish(args: argparse.Namespace) -> None:
     state = load_state(args.state)
+    require_default_source(state["source"])
     run = api(f"actions/runs/{state['smoke_run']}")
     if (run["head_sha"] != state["source"] or run["head_branch"] != state["branch"]
             or run["event"] != "workflow_dispatch" or run["status"] != "completed"
@@ -293,12 +350,14 @@ def verify_public(args: argparse.Namespace) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("stage", "smoke", "publish", "verify-public"))
+    parser.add_argument("command", choices=("wait-main", "stage", "smoke", "publish", "verify-public"))
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--assets", type=Path)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    if args.command == "stage":
+    if args.command == "wait-main":
+        wait_for_default_source()
+    elif args.command == "stage":
         if args.assets is None:
             parser.error("stage requires --assets")
         stage(args)
