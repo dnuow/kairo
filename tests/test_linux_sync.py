@@ -155,19 +155,27 @@ class SyncRestart(unittest.TestCase):
     @unittest.skipUnless(os.getenv('KAIRO_PREVIOUS_PATCH') and os.getenv('KAIRO_CANDIDATE_PATCH'),
                          'published previous and candidate patches are required')
     def test_published_previous_version_syncs_and_recovers_queue(self):
-        self.exercise_sync(queue=True, cross_version=True)
+        self.exercise_sync(queue=True, previous_patch=os.environ['KAIRO_PREVIOUS_PATCH'])
 
-    def exercise_sync(self, queue=False, cross_version=False):
+    @unittest.skipUnless(os.getenv('KAIRO_INSTALLED_RELEASE_PATCH') and os.getenv('KAIRO_CANDIDATE_PATCH'),
+                         'published and refreshed patches for the same version are required')
+    def test_same_version_release_refresh_preserves_profile_and_queue(self):
+        self.exercise_sync(queue=True, previous_patch=os.environ['KAIRO_INSTALLED_RELEASE_PATCH'], same_version=True)
+
+    def exercise_sync(self, queue=False, previous_patch=None, same_version=False):
         with tempfile.TemporaryDirectory(prefix="kairo sync ") as tmp:
             root = Path(tmp)
             cfg = root / "config"
             version, app = validate()
             before, original = version, app.copy()
-            if cross_version:
-                with tarfile.open(os.environ['KAIRO_PREVIOUS_PATCH']) as previous:
+            if previous_patch:
+                with tarfile.open(previous_patch) as previous:
                     marker = LEGACY_ROOT + '/.kairo-system-bridge'
                     before = previous.extractfile(marker).read().decode('ascii').strip()
-                    self.assertLess(tuple(map(int, before.split('.'))), tuple(map(int, version.split('.'))))
+                    if same_version:
+                        self.assertEqual(before, version)
+                    else:
+                        self.assertLess(tuple(map(int, before.split('.'))), tuple(map(int, version.split('.'))))
                     original = {}
                     for item in previous.getmembers():
                         name = item.name
@@ -178,6 +186,7 @@ class SyncRestart(unittest.TestCase):
                         installed = name.replace(LEGACY_ROOT + '/', MODULE_ROOT + '/', 1)
                         self.assertNotIn(installed, original)
                         original[installed] = previous.extractfile(item).read()
+                self.assertNotEqual(original, app, 'The test baseline must contain older application files')
                 patch = Path(os.environ['KAIRO_CANDIDATE_PATCH']).read_bytes()
             else:
                 app['scripts/kairo.lua'] += b'\n-- Sync test replacement\n'
@@ -228,7 +237,7 @@ class SyncRestart(unittest.TestCase):
                             if queue else [])
             # The detached Windows player can inherit standard handles. Keep
             # its diagnostics in mpv's logs so it cannot lock a test output file.
-            with serve_patch(patch, cross_version and os.getenv('KAIRO_SYNC_PUBLIC') == '1') as url:
+            with serve_patch(patch, bool(previous_patch) and os.getenv('KAIRO_SYNC_PUBLIC') == '1') as url:
                 env['SYNC_URL'] = url
                 result = subprocess.run(
                     [MPV, "--config-dir=" + str(cfg), "--script-opts=kairo_sync_phase=parent",
@@ -248,6 +257,8 @@ class SyncRestart(unittest.TestCase):
             self.assertNotIn("Could not commit state", logs)
             for name, data in app.items():
                 self.assertEqual((cfg / name).read_bytes(), data, name)
+            for name in original.keys() - app.keys():
+                self.assertFalse((cfg / name).exists(), name)
             for path, data in unchanged.items():
                 if path.name=="kairo-runtime.json":
                     # Windows records the application update here. On Linux this file

@@ -422,7 +422,7 @@ function X.draw_favorites_deck()
     local sw=math.min(180,math.max(0,rx_r-controls_left-actions_width-8))
     if sw>=80 then
         rx_r=rx_r-sw
-        X.draw_inline_search_bar('fav-search',rx_r,controls_y,sw,bar_h,'',X.language_text('絞り込み…','Filter…'),false)
+        X.draw_inline_search_bar('fav-search',rx_r,controls_y,sw,bar_h,'',X.language_text('絞り込み…','Filter…'),false,'filter')
         rx_r=rx_r-8
     end
     if #filtered>0 then
@@ -633,7 +633,7 @@ function X.draw_history_deck()
     local sw=math.min(184,math.max(0,rx_r-controls_left))
     if sw>=80 then
         rx_r=rx_r-sw
-        X.draw_inline_search_bar('hist-search',rx_r,controls_y,sw,bar_h,'',X.language_text('絞り込み…','Filter…'),false)
+        X.draw_inline_search_bar('hist-search',rx_r,controls_y,sw,bar_h,'',X.language_text('絞り込み…','Filter…'),false,'filter')
     end
     local top=88+(wrapped and bar_h+6 or 0);local count=6;local rh=(h-64-top)/count
     sel=clamp(sel,1,math.max(1,#filtered));offset=clamp(offset,0,math.max(0,#filtered-count))

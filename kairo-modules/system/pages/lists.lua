@@ -21,7 +21,7 @@ function X.inline_search_begin(is_global)
     end)
     if X.inline_setting then X.settings_search_anchor=nil end
 end
-function X.draw_inline_search_bar(id,x,y,w,h,tag_text,placeholder,is_global)
+function X.draw_inline_search_bar(id,x,y,w,h,tag_text,placeholder,is_global,icon)
     local val=is_global and (X.global_query or '') or (X.query or '')
     local active=X.inline_setting and X.inline_setting.row==inline_search_row
     local has_val=val~=''
@@ -30,7 +30,7 @@ function X.draw_inline_search_bar(id,x,y,w,h,tag_text,placeholder,is_global)
     rect(x-1,y-1,w+2,h+2,C.black,'44')
     grad(x,y,w,h,mix(C.deep,C.black,.28),mix(C.panel,C.deep,.74))
     local icon_w=26
-    X.action_glyph('search',x+14,y+h/2,12,(active or has_val) and C.pearl or C.mute)
+    X.action_glyph(icon or 'search',x+14,y+h/2,12,(active or has_val) and C.pearl or C.mute)
     local clear_w=has_val and 22 or 0
     local fx=x+icon_w
     local fw=math.max(24,w-icon_w-clear_w-(has_val and 4 or 0))
@@ -1143,7 +1143,7 @@ function X.draw_file_browser()
     X.role_soft(x+10,y+h-38,w-20,{
         {'戻る','Back',back,false,'nav'},
         {'上へ','Up',function() if not X.file_browser_back() then X.file_browser_scan(nil) end end,false,'nav'},
-        {'絞込','Filter',X.search,false,'mode'},
+        {'絞込','Filter',X.search,false,'mode',icon='filter'},
         {pinned and 'ピン解除' or 'ピン留め',pinned and 'Unpin folder' or 'Pin folder',X.file_browser_toggle_pin,false,'utility'}
     },30)
 end

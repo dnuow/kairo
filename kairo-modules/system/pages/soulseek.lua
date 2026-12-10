@@ -415,7 +415,9 @@ local function draw_filters(x,y,w)
     local open=X.dropdown and X.dropdown.row==format_picker
     local fg=X.key_face(x,y,fw,h,(focused(id,false) or open) and .72 or .18)
     local label=X.ui_text(selected)
-    X.label(x+10,y+h/2,label,11,fg,4,EN,{x+8,y,x+fw-22,y+h},false,true)
+    local label_x=x+10
+    if X.ui_icon('filter',x+16,y+h/2,15,fg=='000000',fg) then label_x=x+28 end
+    X.label(label_x,y+h/2,label,11,fg,4,EN,{label_x,y,x+fw-22,y+h},false,true)
     X.label(x+fw-12,y+h/2,open and '▴' or '▾',10,fg,5,EN,{x+fw-22,y,x+fw-3,y+h},false,true)
     hit(id,x,y,fw,h,function()
         if open then X.dropdown=nil;dirty=true;return end
