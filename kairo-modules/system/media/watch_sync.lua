@@ -100,6 +100,13 @@ function X.watch_sync_feedback(r,feedback)
     local buffer_required=remaining>0 and math.min(600,math.max(0,remaining*1000-100)) or 600
     local ready=matching and (feedback.count or 0)>=guests and (feedback.ready or 0)>=guests
         and feedback.starved~=true and (feedback.min_buffer_ms or 0)>=buffer_required
+    if ready and s.held then
+        -- Ready feedback may have been sent before the guest saw this hold.
+        -- Check its displayed frame against the target that is still held.
+        local target=gn('time-pos',0)*1000
+        local first,last=tonumber(feedback.min_position),tonumber(feedback.max_position)
+        ready=first and last and math.abs(first-target)<450 and math.abs(last-target)<450 or false
+    end
     if guests==0 then
         s.held=false;s.wait_started=nil;s.aligned=false
     elseif not s.paused and not ready and now>=(s.retry_after or 0)

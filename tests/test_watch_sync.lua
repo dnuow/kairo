@@ -29,7 +29,7 @@ end
 
 local function feedback(ready,starved,epoch)
     return {epoch=tostring(epoch or 7),track_id=2,count=1,ready=ready and 1 or 0,
-        min_buffer_ms=ready and 1300 or 100,starved=starved==true}
+        min_buffer_ms=ready and 1300 or 100,starved=starved==true,min_position=20000,max_position=20000}
 end
 
 do
@@ -92,4 +92,48 @@ do
     assert(f.props.pause,'Ending a room preserves an explicit pause')
 end
 
-print('Watch clock: readiness, starvation, bounded waits, live streams and pause ownership passed')
+for _,observed in ipairs({{63792,62416},{68875,66583}}) do
+    local f=fixture();local r=f.room
+    f.props['time-pos']=observed[1]/1000
+    f.X.watch_sync_reset(r)
+    local report=feedback(true,false)
+    report.min_position=observed[2];report.max_position=observed[2]
+    f.X.watch_sync_feedback(r,report)
+    assert(f.props.pause and r.watch_sync.held,
+        'Ready feedback from before the held clock must not release a guest more than a second behind')
+    report.min_position=observed[1]-100;report.max_position=observed[1]+100
+    f.X.watch_sync_feedback(r,report)
+    assert(not f.props.pause and not r.watch_sync.held,
+        'An aligned ready guest must release the held frame without an extra delay')
+end
+
+do
+    local f=fixture();local r=f.room
+    r.guest_count=2;f.X.watch_sync_reset(r)
+    local report=feedback(true,false);report.count=2;report.ready=2
+    report.min_position=19500;report.max_position=20000
+    f.X.watch_sync_feedback(r,report)
+    assert(f.props.pause,'The slowest ready guest must be aligned before a hold is released')
+    report.min_position=20000;report.max_position=20600
+    f.X.watch_sync_feedback(r,report)
+    assert(f.props.pause,'A ready guest ahead of the held frame must also align')
+    report.min_position=19800;report.max_position=20300
+    f.X.watch_sync_feedback(r,report)
+    assert(not f.props.pause and not r.watch_sync.held,'All aligned ready guests must resume together')
+    report.min_position=17000;report.max_position=23000
+    f.X.watch_sync_feedback(r,report)
+    assert(not f.props.pause,'An unheld clock must retain its existing playback behavior')
+end
+
+do
+    local f=fixture();local r=f.room
+    f.X.watch_sync_reset(r)
+    local report=feedback(true,false);report.min_position=18000;report.max_position=18000
+    f.now=9;f.X.watch_sync_feedback(r,report)
+    assert(not f.props.pause and not r.watch_sync.held,
+        'An unaligned guest must retain the bounded readiness timeout')
+    f.now=10;f.X.watch_sync_feedback(r,feedback(false,true))
+    assert(not f.props.pause,'Timeout recovery must retain its reconnect grace period')
+end
+
+print('Watch clock: readiness, held-frame alignment, starvation, bounded waits, live streams and pause ownership passed')

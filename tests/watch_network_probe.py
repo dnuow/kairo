@@ -5,6 +5,7 @@ Player profiles, room URLs, invites in logs, and process logs stay temporary.
 """
 import argparse
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from dataclasses import dataclass, replace
 import hashlib
 import io
 import json
@@ -15,6 +16,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -27,6 +29,10 @@ MAX_JSON = 32 * 1024
 MAX_ARCHIVE = 128 * 1024
 MAX_SEEK_SAMPLES = 50
 MAX_SEEK_DIAGNOSTICS = 24 * 1024
+SEEK_WINDOW_SECONDS = 5
+MAX_ALIGNMENT_SECONDS = 1.1
+MAX_PROBE_AGE = .25
+MAX_OBSERVATION_GAP = 1.5
 SCOPE = "linux-to-linux, packaged Iroh, outbound UDP blocked except DNS"
 TOKEN_KEYS = ("GH_TOKEN", "GITHUB_TOKEN", "ACTIONS_RUNTIME_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN")
 
@@ -170,28 +176,105 @@ def wait_for(predicate, label, deadline, limit=45):
     raise ProbeFailure("Timed out: " + label)
 
 
-def watch_seek_progress(state, decoded, previous_epoch, baseline=None):
-    """Accept only fresh movement in the playing, newly sought presentation."""
+def read_timed_probe(path):
+    """Use the opened snapshot's mtime, never a shared mpv/Python clock origin."""
+    began, wall_began = time.monotonic(), time.time_ns()
+    decoded, modified = {}, None
+    try:
+        with Path(path).open("rb") as stream:
+            data = stream.read(MAX_JSON + 1)
+            modified = os.fstat(stream.fileno()).st_mtime_ns
+        if len(data) <= MAX_JSON:
+            value = json.loads(data)
+            decoded = value if isinstance(value, dict) else {}
+    except (OSError, ValueError):
+        pass
+    wall_ended, observed = time.time_ns(), time.monotonic()
+    age = (wall_ended - modified) / 1e9 if modified is not None else None
+    if abs((wall_ended - wall_began) / 1e9 - (observed - began)) > .05:
+        age = None  # A wall-clock adjustment cannot make an old probe fresh.
+    return decoded, {"observed": observed, "probe_age": age}
+
+
+def finite_number(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def watch_alignment(state, decoded, observation):
+    """Bound source minus host without assuming symmetric network transit."""
+    from test_jams_web import watch_source_position
+    if not isinstance(observation, dict):
+        return None
+    clock, watch = state.get("clock") or {}, state.get("watch") or {}
+    source = watch_source_position(state, decoded)
+    values = [observation.get(key) for key in ("request_started", "response_ended", "observed", "probe_age")]
+    values += [state.get("state_age_ms"), clock.get("presentation_position"), watch.get("speed")]
+    if source is None or not all(finite_number(value) for value in values):
+        return None
+    requested, responded, observed, probe_age, state_age, presentation, speed = values
+    speed /= 1000
+    if (not requested <= responded <= observed or not 0 <= probe_age <= MAX_PROBE_AGE
+            or not 0 <= state_age <= 2000 or not .25 <= speed <= 4):
+        return None
+    # The server snapshot was made somewhere inside the GET interval. The
+    # decoded snapshot precedes its read by its local file age plus a bounded
+    # allowance for the existing 100 ms writer's property collection/write.
+    host_low = presentation / 1000 + speed * (state_age / 1000 + observed - responded - probe_age - .1)
+    host_high = presentation / 1000 + speed * (state_age / 1000 + observed - requested)
+    return source - host_high, source - host_low
+
+
+@dataclass(frozen=True)
+class SeekWindow:
+    identity: tuple
+    started: float
+    position: float
+    last_observed: float
+    last_position: float
+    samples: int
+    alignment_bound: float
+
+
+def watch_seek_progress(state, decoded, previous_epoch, baseline=None, *, observation=None):
+    """Require five seconds of fresh, uninterrupted, aligned decoded playback."""
     from test_jams_web import watch_source_position
     epoch = state.get("epoch")
     stream = decoded.get("path", "")
     clock = state.get("clock") or {}
     if (not epoch or epoch == previous_epoch or state.get("status") != "playing"
             or clock.get("paused") is not False or decoded.get("pause") is not False
-            or not stream.endswith("/audio/" + str(epoch) + "/live.m3u8")):
+            or decoded.get("seeking") is not False or decoded.get("paused-for-cache") is not False
+            or not isinstance(stream, str) or not stream.endswith("/audio/" + str(epoch) + "/live.m3u8")):
         return None, None
     source = watch_source_position(state, decoded)
     duration = (state.get("track") or {}).get("duration")
-    if (source is None or type(duration) not in (int, float) or not math.isfinite(duration)
+    alignment = watch_alignment(state, decoded, observation)
+    seeks = decoded.get("decoder-seek-count")
+    loads = observation.get("loads") if isinstance(observation, dict) else None
+    if (source is None or not finite_number(duration) or alignment is None
+            or not all(finite_number(value) and value >= 0 and value == int(value) for value in (seeks, loads))
+            or loads < 1 or alignment[0] < -MAX_ALIGNMENT_SECONDS or alignment[1] > MAX_ALIGNMENT_SECONDS
             or duration <= 0 or not duration / 2000 - 3 <= source <= duration / 2000 + 35):
         return None, None
-    position = decoded["time-pos"]
-    if baseline is None or baseline[:2] != (epoch, stream) or position < baseline[2]:
-        return (epoch, stream, position), None
-    progress = position - baseline[2]
-    if progress <= .5:
+    position, observed = decoded["time-pos"], observation["observed"]
+    speed = state["watch"]["speed"] / 1000
+    identity = (epoch, stream, seeks, loads, speed, clock.get("source_start"), clock.get("offset"))
+    bound = max(abs(value) for value in alignment)
+    fresh = SeekWindow(identity, observed, position, observed, position, 1, bound)
+    if (baseline is None or baseline.identity != identity or position < baseline.last_position
+            or not 0 < observed - baseline.last_observed <= MAX_OBSERVATION_GAP):
+        return fresh, None
+    baseline = replace(baseline, last_observed=observed, last_position=position,
+                       samples=baseline.samples + 1, alignment_bound=max(bound, baseline.alignment_bound))
+    elapsed, progress = observed - baseline.started, position - baseline.position
+    if elapsed < SEEK_WINDOW_SECONDS:
         return baseline, None
-    return baseline, {"source_seconds": round(source, 3), "decoded_progress_seconds": round(progress, 6)}
+    if progress < .9 * speed * elapsed:
+        return fresh, None
+    return baseline, {"source_seconds": round(source, 3), "decoded_progress_seconds": round(progress, 6),
+                      "progress_observation_seconds": round(elapsed, 3), "qualified_samples": baseline.samples,
+                      "max_alignment_error_seconds": round(baseline.alignment_bound, 6),
+                      "expected_progress_seconds": round(speed * elapsed, 6)}
 
 
 class SeekDiagnostics:
@@ -214,7 +297,7 @@ class SeekDiagnostics:
     def choice(value, allowed):
         return value if isinstance(value, str) and value in allowed else None
 
-    def record(self, seconds, state, decoded, loaded, previous_baseline, baseline, advanced):
+    def record(self, seconds, state, decoded, loaded, previous_baseline, baseline, advanced, observation=None):
         from test_jams_web import watch_source_position
         epoch = state.get("epoch")
         if epoch is not None and epoch != self.last_epoch:
@@ -227,6 +310,9 @@ class SeekDiagnostics:
             and stream.endswith("/audio/" + str(epoch) + "/live.m3u8")
         source = self.number(watch_source_position(state, decoded))
         target = self.number(clock.get("presentation_position"), 1000)
+        alignment = watch_alignment(state, decoded, observation)
+        reset = previous_baseline is not None and (baseline is None or baseline.started != previous_baseline.started
+                                                  or baseline.identity != previous_baseline.identity)
         if not loaded:
             reason = "awaiting_load"
         elif baseline is not None:
@@ -234,10 +320,12 @@ class SeekDiagnostics:
                 reason = "advancing"
             elif previous_baseline is None:
                 reason = "baseline_started"
-            elif baseline[:2] != previous_baseline[:2]:
+            elif baseline.identity[:2] != previous_baseline.identity[:2]:
                 reason = "stream_changed"
-            elif baseline[2] < previous_baseline[2]:
+            elif reset and baseline.position < previous_baseline.last_position:
                 reason = "position_rewind"
+            elif reset:
+                reason = "window_restarted"
             else:
                 reason = "awaiting_progress"
         elif not epoch or epoch == self.previous_epoch:
@@ -248,8 +336,16 @@ class SeekDiagnostics:
             reason = "shared_clock_not_playing"
         elif decoded.get("pause") is not False:
             reason = "native_not_playing"
+        elif decoded.get("seeking") is not False:
+            reason = "decoder_seeking"
+        elif decoded.get("paused-for-cache") is not False:
+            reason = "cache_paused"
         elif not current_stream:
             reason = "awaiting_current_stream"
+        elif alignment is None:
+            reason = "stale_observation"
+        elif alignment[0] < -MAX_ALIGNMENT_SECONDS or alignment[1] > MAX_ALIGNMENT_SECONDS:
+            reason = "outside_alignment"
         else:
             reason = "source_not_eligible"
         sample = {
@@ -263,12 +359,19 @@ class SeekDiagnostics:
             "cache_seconds": self.number(decoded.get("demuxer-cache-duration")),
             "source_seconds": source, "presentation_seconds": target,
             "source_minus_presentation": self.number(source - target) if source is not None and target is not None else None,
+            "alignment_error_low": self.number(alignment[0]) if alignment else None,
+            "alignment_error_high": self.number(alignment[1]) if alignment else None,
+            "state_age_seconds": self.number(state.get("state_age_ms"), 1000),
+            "probe_age_seconds": self.number((observation or {}).get("probe_age")),
+            "request_seconds": self.number(observation["response_ended"] - observation["request_started"])
+                if observation else None,
+            "qualified_seconds": self.number(baseline.last_observed - baseline.started) if baseline else 0,
             "decoder_seek_count": self.number(decoded.get("decoder-seek-count")),
             "quality_mode": self.choice(quality.get("mode"), {"Auto", "High", "Balanced", "Low", "Economy"}),
             "quality_profile": self.choice(quality.get("profile"), {"high", "balanced", "low", "economy"}),
             "quality_reason": self.choice(quality.get("reason"), {"initial", "manual", "network", "encoding", "buffering", "recovery"}),
             "progress_state": reason,
-            "baseline_reset": previous_baseline is not None and baseline != previous_baseline,
+            "baseline_reset": reset,
         }
         signature = tuple(sample[key] for key in (
             "epoch_changes", "loaded", "current_epoch_stream", "status", "clock_paused", "native_paused",
@@ -487,6 +590,10 @@ def run_guest(args):
                         JAM_WATCH_PROBE="1", JAM_SUBTITLE_PROBE="1"):
                 try:
                     wait_for((root / "native-watch-player").exists, "native main player attachment", deadline, 70)
+                    main_pid = (root / "native-watch-player").read_text().strip()
+                    require(main_pid.isdigit(), "The native player marker has no process identity")
+                    main_process = process_tree().get(int(main_pid))
+                    require(main_process and main_process[2] != "Z", "The native main player is not running")
                     info = wait_for(lambda: read_json(root / "video-info-1-1"), "decoded guest video", deadline, 70)
                     wait_for((root / "decoded-1").exists, "advancing decoded video", deadline)
                     wait_for((root / "audio-1").exists, "decoded guest audio", deadline)
@@ -526,16 +633,30 @@ def run_guest(args):
                     started = time.monotonic()
                     loads = len(list(root.glob("video-info-1-*")))
                     (root / "control-seek").touch()
-                    seek_baseline, progress_started = None, None
+                    seek_baseline = None
                     seek_phases = {}
                     seek_diagnostics = SeekDiagnostics(epoch)
                     result["source_seek"] = {"phase_seconds": seek_phases, "diagnostics": seek_diagnostics.output}
                     def sought():
-                        nonlocal seek_baseline, progress_started
-                        current, decoded = state(), probe()
-                        sampled_seconds = round(time.monotonic() - started, 3)
+                        nonlocal seek_baseline
+                        requested = time.monotonic()
+                        try:
+                            current = state()
+                        except (OSError, ValueError, HTTPError, URLError):
+                            seek_baseline = None
+                            return False
+                        responded = time.monotonic()
+                        decoded, observation = read_timed_probe(root / "subtitle-state-1")
+                        observed = observation["observed"]
+                        sampled_seconds = round(observed - started, 3)
                         new_epoch = current.get("epoch")
-                        loaded = len(list(root.glob("video-info-1-*"))) > loads
+                        load_count = len(list(root.glob("video-info-1-*")))
+                        loaded = load_count > loads
+                        observation.update(request_started=requested, response_ended=responded, loads=load_count)
+                        running = process_tree().get(int(main_pid))
+                        require((root / "native-watch-player").read_text().strip() == main_pid
+                                and running and running[1] == main_process[1] and running[2] != "Z",
+                                "Source seek replaced or lost the native main player")
                         # These are first observed phases from existing polls,
                         # not extra requests or private endpoint diagnostics.
                         if new_epoch and new_epoch != epoch:
@@ -544,25 +665,22 @@ def run_guest(args):
                                 seek_phases.setdefault("native_stream", sampled_seconds)
                         if not loaded:
                             seek_diagnostics.record(sampled_seconds, current, decoded, loaded,
-                                                    seek_baseline, None, False)
-                            seek_baseline, progress_started = None, None
+                                                    seek_baseline, None, False, observation)
+                            seek_baseline = None
                             return False
                         previous_baseline = seek_baseline
-                        seek_baseline, progress = watch_seek_progress(current, decoded, epoch, seek_baseline)
-                        observed = time.monotonic()
-                        seek_diagnostics.record(round(observed - started, 3), current, decoded, loaded,
-                                                previous_baseline, seek_baseline, bool(progress))
+                        seek_baseline, progress = watch_seek_progress(current, decoded, epoch, seek_baseline,
+                                                                     observation=observation)
+                        seek_diagnostics.record(sampled_seconds, current, decoded, loaded,
+                                                previous_baseline, seek_baseline, bool(progress), observation)
                         if seek_baseline is not None:
                             seek_phases.setdefault("shared_playback", round(observed - started, 3))
-                        if seek_baseline != previous_baseline:
-                            progress_started = observed if seek_baseline else None
                         if not progress:
                             return False
                         seek_phases["advancing_playback"] = round(observed - started, 3)
                         return dict(progress, seconds=round(observed - started, 3),
-                                    progress_observation_seconds=round(observed - progress_started, 3),
                                     phase_seconds=seek_phases, diagnostics=seek_diagnostics.output)
-                    result["source_seek"] = wait_for(sought, "advancing playback at the requested source time", deadline, 70)
+                    result["source_seek"] = wait_for(sought, "sustained aligned playback at the requested source time", deadline, 70)
                     wait_for(lambda: "Network primary" in probe().get("sub-text", "")
                              and "Network secondary" in probe().get("secondary-sub-text", ""),
                              "both subtitle roles after source seek", deadline)
@@ -604,42 +722,118 @@ def self_test():
             assert accepted
         except ProbeFailure:
             assert not accepted
-    state = {"epoch": "2", "status": "playing", "track": {"duration": 600000},
-             "clock": {"paused": False, "offset": 1000, "source_start": 300000}}
-    decoded = {"path": "http://127.0.0.1:1234/audio/2/live.m3u8", "pause": False,
-               "time-pos": 1, "demuxer-start-time": 0}
-    baseline, progress = watch_seek_progress(state, decoded, "1")
+    def sample(seconds, movement=None, speed=1):
+        movement = seconds * speed if movement is None else movement
+        state = {"epoch": "2", "status": "playing", "track": {"duration": 600000}, "state_age_ms": 100,
+                 "watch": {"speed": speed * 1000},
+                 "clock": {"paused": False, "offset": 1000, "source_start": 300000,
+                           "presentation_position": (300 + seconds * speed - .25) * 1000}}
+        decoded = {"path": "http://127.0.0.1:1234/audio/2/live.m3u8", "pause": False,
+                   "time-pos": 1 + movement, "demuxer-start-time": 0, "decoder-seek-count": 1,
+                   "seeking": False, "paused-for-cache": False}
+        observed = 100 + seconds
+        observation = {"request_started": observed - .35, "response_ended": observed - .02,
+                       "observed": observed, "probe_age": .05, "loads": 2}
+        return state, decoded, observation
+
+    state, decoded, observation = sample(0)
+    baseline, progress = watch_seek_progress(state, decoded, "1", observation=observation)
     assert baseline and progress is None, "A newly loaded frame must not prove playback progress"
+    error_low, error_high = watch_alignment(state, decoded, observation)
+    assert abs(error_low + .2) < 1e-6 and abs(error_high - .28) < 1e-6, \
+        "Alignment must include state age, the whole request interval and local probe freshness"
     for invalid_state, invalid_decoded in (
             (dict(state, epoch="1"), decoded),
             (dict(state, status="paused"), decoded),
             (dict(state, clock=dict(state["clock"], paused=True)), decoded),
             (dict(state, clock={}), decoded),
             (state, dict(decoded, pause=True)),
+            (state, dict(decoded, seeking=True)),
+            (state, dict(decoded, **{"paused-for-cache": True})),
             (state, dict(decoded, path="http://127.0.0.1:1234/audio/1/live.m3u8")),
             (state, dict(decoded, **{"time-pos": float("nan")}))):
-        assert watch_seek_progress(invalid_state, invalid_decoded, "1", baseline) == (None, None), \
+        assert watch_seek_progress(invalid_state, invalid_decoded, "1", baseline,
+                                   observation=observation) == (None, None), \
             "A stale, paused or invalid snapshot retained seek progress"
-    assert watch_seek_progress(state, dict(decoded, **{"time-pos": 1.5}), "1", baseline)[1] is None
-    _, progress = watch_seek_progress(state, dict(decoded, **{"time-pos": 1.75}), "1", baseline)
-    assert progress == {"source_seconds": 300.75, "decoded_progress_seconds": .75}
-    new_path = dict(decoded, path="http://127.0.0.1:1235/audio/2/live.m3u8", **{"time-pos": 1.75})
-    changed, progress = watch_seek_progress(state, new_path, "1", baseline)
+
+    lagged_state, lagged, lagged_observation = sample(10)
+    lagged["time-pos"] -= 2.8
+    assert watch_seek_progress(lagged_state, lagged, "1", baseline,
+                               observation=lagged_observation) == (None, None), \
+        "The observed 2.8-second host/guest lag must fail even inside the requested source window"
+    aged = dict(state, state_age_ms=1000, clock=dict(state["clock"], presentation_position=300000))
+    assert watch_seek_progress(aged, decoded, "1", baseline, observation=observation) == (None, None), \
+        "An old host clock must not appear aligned before state-age correction"
+    for invalid_observation in (dict(observation, probe_age=MAX_PROBE_AGE + .01),
+                                dict(observation, probe_age=-.01),
+                                dict(observation, request_started=observation["observed"] - 3),
+                                dict(observation, response_ended=observation["observed"] + .1), None):
+        assert watch_seek_progress(state, decoded, "1", baseline,
+                                   observation=invalid_observation) == (None, None), \
+            "A stale or unbounded observation retained seek progress"
+    with tempfile.TemporaryDirectory(prefix="kairo-probe-freshness-") as temporary:
+        path = Path(temporary) / "snapshot.json"
+        path.write_text(json.dumps(decoded), encoding="utf-8")
+        actual, timing = read_timed_probe(path)
+        assert actual == decoded and finite_number(timing["probe_age"])
+        stale = time.time() - 1
+        os.utime(path, (stale, stale))
+        actual, timing = read_timed_probe(path)
+        timing.update(request_started=timing["observed"] - .35,
+                      response_ended=timing["observed"] - .02, loads=2)
+        assert timing["probe_age"] > MAX_PROBE_AGE
+        assert watch_seek_progress(state, actual, "1", baseline, observation=timing) == (None, None), \
+            "An old local decoder file must not become a fresh observation when read again"
+    burst_state, burst, burst_observation = sample(.6)
+    assert watch_seek_progress(burst_state, burst, "1", baseline,
+                               observation=burst_observation)[1] is None, \
+        "A short decoded burst cannot prove five seconds of stable playback"
+
+    for speed in (1, 1.5):
+        window = None
+        for index in range(11):
+            current, frame, timing = sample(index / 2, speed=speed)
+            window, progress = watch_seek_progress(current, frame, "1", window, observation=timing)
+            assert window and (progress is not None) == (index == 10)
+        assert progress["decoded_progress_seconds"] == 5 * speed
+        assert progress["expected_progress_seconds"] == 5 * speed
+        assert progress["progress_observation_seconds"] == 5 and progress["qualified_samples"] == 11
+        assert progress["max_alignment_error_seconds"] <= MAX_ALIGNMENT_SECONDS
+
+    window = None
+    for index in range(11):
+        current, frame, timing = sample(index / 2, movement=.89 * index / 2)
+        window, progress = watch_seek_progress(current, frame, "1", window, observation=timing)
+        assert progress is None, "Less than 90% of expected decoded advancement passed"
+    assert window.started == 105, "Slow playback must begin a fresh observation window"
+    window = None
+    for index in range(11):
+        current, frame, timing = sample(index / 2)
+        frame["decoder-seek-count"] = 1 if index < 5 else 2
+        window, progress = watch_seek_progress(current, frame, "1", window, observation=timing)
+        assert progress is None, "A correction seek must discard earlier decoded progress"
+    assert window.started == 102.5
+    gap_state, gap_frame, gap_observation = sample(2)
+    gap, progress = watch_seek_progress(gap_state, gap_frame, "1", baseline, observation=gap_observation)
+    assert gap.started == 102 and progress is None, "An unsampled gap must not count as uninterrupted playback"
+    new_path = dict(decoded, path="http://127.0.0.1:1235/audio/2/live.m3u8")
+    changed, progress = watch_seek_progress(state, new_path, "1", baseline, observation=observation)
     assert changed != baseline and progress is None, "A replacement path reused prior decoder progress"
-    assert watch_seek_progress(state, dict(decoded, **{"time-pos": 40}), "1", baseline) == (None, None), \
+    assert watch_seek_progress(state, dict(decoded, **{"time-pos": 40}), "1", baseline,
+                               observation=observation) == (None, None), \
         "Playback outside the requested source window passed"
     trace = SeekDiagnostics("1")
     state["clock"]["presentation_position"] = 300500
     state["quality"] = {"mode": "Auto", "profile": "high", "reason": "initial"}
-    trace.record(0, state, decoded, True, None, baseline, False)
-    trace.record(.2, state, decoded, True, baseline, baseline, False)
+    trace.record(0, state, decoded, True, None, baseline, False, observation)
+    trace.record(.2, state, decoded, True, baseline, baseline, False, observation)
     count = len(trace.output["samples"])
-    trace.record(.4, state, decoded, True, baseline, baseline, False)
+    trace.record(.4, state, decoded, True, baseline, baseline, False, observation)
     assert len(trace.output["samples"]) == count, "Unchanged states were sampled more often than once a second"
-    trace.record(1.3, state, decoded, True, baseline, baseline, False)
+    trace.record(1.3, state, decoded, True, baseline, baseline, False, observation)
     assert len(trace.output["samples"]) == count + 1
     paused = dict(state, clock=dict(state["clock"], paused=True))
-    trace.record(1.4, paused, decoded, True, baseline, None, False)
+    trace.record(1.4, paused, decoded, True, baseline, None, False, observation)
     last = trace.output["samples"][-1]
     assert last["progress_state"] == "shared_clock_not_playing" and last["baseline_reset"]
     assert last["source_seconds"] == 300 and last["presentation_seconds"] == 300.5
@@ -648,7 +842,7 @@ def self_test():
     for index in range(500):
         sample = dict(decoded, seeking=bool(index % 2), **{
             "decoder-seek-count": index, "demuxer-cache-duration": index / 50, "paused-for-cache": False})
-        trace.record(2 + index / 10, state, sample, True, baseline, baseline, False)
+        trace.record(2 + index / 10, state, sample, True, baseline, baseline, False, observation)
     assert 0 < len(trace.output["samples"]) <= MAX_SEEK_SAMPLES and trace.output["dropped"] > 0
     assert trace.output["samples"][-1]["decoder_seek_count"] == 499
     assert len(json.dumps(trace.output).encode("utf-8")) <= MAX_SEEK_DIAGNOSTICS
@@ -666,7 +860,7 @@ def self_test():
     assert private not in encoded and "://" not in encoded and '"path"' not in encoded
     assert safe.output["samples"][0]["quality_mode"] is None
     assert safe.output["samples"][0]["cache_seconds"] is None
-    print("Network handoff, fresh seek playback, bounded diagnostics and field-safety checks passed.")
+    print("Network handoff, sustained aligned seek playback, bounded diagnostics and field-safety checks passed.")
     return 0
 
 

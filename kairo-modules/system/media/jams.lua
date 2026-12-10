@@ -539,6 +539,13 @@ local function upload_next(r)
     local list=spool_read(e,'live.m3u8',4096)
     if not list then return end
     list=list:gsub(e.stem:gsub('(%W)','%%%1'),'')
+    if r.watch then
+        -- Half-second segments can round to zero in FFmpeg's integer target
+        -- duration. Keep manifest reloads paced while the producer is held.
+        list=list:gsub('(#EXT%-X%-TARGETDURATION:)(%d+)',function(tag,value)
+            return tag..tostring(math.max(1,tonumber(value)))
+        end)
+    end
     if list==e.sent_list then return end
     if not e.sent_list and e.job then
         local _,segments=list:gsub('s%d%d%d%d%d%d%d%d%.ts[\r\n]','')

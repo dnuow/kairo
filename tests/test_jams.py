@@ -15,6 +15,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import wave
@@ -630,6 +631,106 @@ def make_cover(target):
                        + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
+class WindowsProcessHandles:
+    """Read-only process enumeration with retained, PID-reuse-safe handles."""
+    def __init__(self):
+        import ctypes
+        from ctypes import wintypes
+
+        self.ctypes, self.types = ctypes, wintypes
+        self.kernel = kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.K32EnumProcesses.argtypes = (ctypes.POINTER(wintypes.DWORD), wintypes.DWORD,
+                                           ctypes.POINTER(wintypes.DWORD))
+        kernel.K32EnumProcesses.restype = wintypes.BOOL
+        kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.QueryFullProcessImageNameW.argtypes = (wintypes.HANDLE, wintypes.DWORD,
+                                                     wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD))
+        kernel.QueryFullProcessImageNameW.restype = wintypes.BOOL
+        kernel.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+        kernel.WaitForSingleObject.restype = wintypes.DWORD
+        kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+        kernel.CloseHandle.restype = wintypes.BOOL
+
+    def pids(self):
+        values = (self.types.DWORD * 4096)()
+        used = self.types.DWORD()
+        size = self.ctypes.sizeof(values)
+        if not self.kernel.K32EnumProcesses(values, size, self.ctypes.byref(used)):
+            raise self.ctypes.WinError(self.ctypes.get_last_error())
+        if used.value >= size:
+            raise AssertionError("Fixture process snapshot exceeded 4096 entries")
+        return values[:used.value // self.ctypes.sizeof(self.types.DWORD)]
+
+    def image(self, pid):
+        # Other users' processes may be inaccessible; only retain a handle after
+        # its image has been verified as this fixture's private executable.
+        handle = self.kernel.OpenProcess(0x101000, False, pid)  # SYNCHRONIZE | QUERY_LIMITED_INFORMATION
+        if not handle:
+            return None
+        name = self.ctypes.create_unicode_buffer(32768)
+        length = self.types.DWORD(len(name))
+        if not self.kernel.QueryFullProcessImageNameW(handle, 0, name, self.ctypes.byref(length)):
+            self.close(handle)
+            return None
+        return handle, name.value
+
+    def wait(self, handle, milliseconds):
+        result = self.kernel.WaitForSingleObject(handle, milliseconds)
+        if result not in (0, 258):  # WAIT_OBJECT_0, WAIT_TIMEOUT
+            raise self.ctypes.WinError(self.ctypes.get_last_error())
+        return result == 0
+
+    def close(self, handle):
+        self.kernel.CloseHandle(handle)
+
+
+class FixtureHelperProcesses:
+    def __init__(self, executable, api=None):
+        self.executable, self.api = executable, api or WindowsProcessHandles()
+        self.handles = []
+        expected = os.path.normcase(os.path.realpath(executable))
+        try:
+            for pid in self.api.pids():
+                image = self.api.image(pid)
+                if image is None:
+                    continue
+                handle, filename = image
+                if os.path.normcase(os.path.realpath(filename)) == expected:
+                    self.handles.append((pid, handle))
+                else:
+                    self.api.close(handle)
+        except BaseException:
+            self.close()
+            raise
+
+    def close(self):
+        for _, handle in self.handles:
+            self.api.close(handle)
+        self.handles.clear()
+
+    def wait_and_release(self, timeout=5):
+        # A onefile helper has two processes. mpv's exit only waits for its
+        # direct child; retain handles before exit and await both identities.
+        deadline = time.monotonic() + timeout
+        pending = []
+        try:
+            for pid, handle in self.handles:
+                remaining = max(0, math.ceil((deadline - time.monotonic()) * 1000))
+                if not self.api.wait(handle, remaining):
+                    pending.append(pid)
+        finally:
+            self.close()
+        if pending:
+            raise AssertionError(f"Fixture helper still running after {timeout}s: "
+                                 f"pids={pending[:8]}, total={len(pending)}")
+        try:
+            self.executable.unlink(missing_ok=True)
+        except PermissionError as error:
+            raise AssertionError("Captured fixture helper processes exited, but the copied "
+                                 f"executable is still locked (winerror={getattr(error, 'winerror', None)})") from error
+
+
 @contextmanager
 def player(root, role, **params):
     root.mkdir(parents=True, exist_ok=True)
@@ -638,9 +739,11 @@ def player(root, role, **params):
     shutil.copytree(ROOT / "scripts", cfg / "scripts")
     shutil.copytree(ROOT / "kairo-modules", cfg / "kairo-modules",
                     ignore=shutil.ignore_patterns("kairo-jams-peer", "kairo-jams-peer.exe"))
+    copied_helper = None
     if params.get("JAM_NATIVE") == "1":
         asset = "kairo-jams-peer.exe" if os.name == "nt" else "kairo-jams-peer"
-        shutil.copy2(os.environ["KAIRO_JAMS_TEST_PEER"], cfg / "kairo-modules" / "system" / "assets" / asset)
+        copied_helper = cfg / "kairo-modules" / "system" / "assets" / asset
+        shutil.copy2(os.environ["KAIRO_JAMS_TEST_PEER"], copied_helper)
     helper = os.getenv("KAIRO_MEDIA_TEST_HELPER")
     media_helper = [helper] if helper else [sys.executable, str(ROOT / "tools" / "kairo_jams_peer.py")]
     (cfg / "kairo-runtime.json").write_text(json.dumps({"mpv": MPV, "ffmpeg": shutil.which("ffmpeg"),
@@ -717,12 +820,22 @@ def player(root, role, **params):
             ), file=sys.stderr)
         raise
     finally:
-        (root / "exit").touch()
+        helper_processes = None
         try:
-            process.wait(6)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait(3)
+            if os.name == "nt" and copied_helper:
+                helper_processes = FixtureHelperProcesses(copied_helper)
+        finally:
+            # Still shut down mpv if process enumeration itself fails.
+            try:
+                (root / "exit").touch()
+                try:
+                    process.wait(6)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(3)
+            finally:
+                if helper_processes:
+                    helper_processes.wait_and_release()
 
 
 def wait_until(predicate, label, timeout=20):
@@ -752,6 +865,70 @@ class Presence(unittest.TestCase):
             room.guest_count(0, f"listener-{i:08}")
         self.assertEqual(len(room.guests), MAX_GUESTS)
         self.assertNotIn(f"listener-{MAX_GUESTS:08}", room.guests)
+
+
+class FixtureCleanup(unittest.TestCase):
+    class Processes:
+        def __init__(self, images, exited=()):
+            self.images, self.exited = images, set(exited)
+            self.closed, self.waits = [], []
+
+        def pids(self):
+            return self.images
+
+        def image(self, pid):
+            image = self.images[pid]
+            return (pid, str(image)) if image is not None else None
+
+        def wait(self, handle, milliseconds):
+            self.waits.append((handle, milliseconds))
+            return handle in self.exited
+
+        def close(self, handle):
+            self.closed.append(handle)
+
+    def test_waits_for_both_onefile_processes_but_not_other_copies(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            helper, unrelated = root / "host" / "kairo-jams-peer.exe", root / "other" / "kairo-jams-peer.exe"
+            for path in (helper, unrelated):
+                path.parent.mkdir()
+                path.touch()
+            processes = self.Processes({10: helper, 11: helper, 12: unrelated, 13: None}, exited=(10, 11))
+            tracker = FixtureHelperProcesses(helper, processes)
+            self.assertEqual(tracker.handles, [(10, 10), (11, 11)])
+            self.assertEqual(processes.closed, [12])
+            tracker.wait_and_release()
+            self.assertEqual([handle for handle, _ in processes.waits], [10, 11])
+            self.assertTrue(all(0 <= delay <= 5000 for _, delay in processes.waits))
+            self.assertEqual(processes.closed, [12, 10, 11])
+            self.assertFalse(helper.exists())
+            self.assertTrue(unrelated.exists())
+
+    def test_live_child_fails_with_one_shared_deadline_and_keeps_executable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            helper = Path(tmp) / "kairo-jams-peer.exe"
+            helper.touch()
+            processes = self.Processes({10: helper, 11: helper}, exited=(10,))
+            tracker = FixtureHelperProcesses(helper, processes)
+            with mock.patch.object(time, "monotonic", side_effect=(100, 101, 106)):
+                with self.assertRaisesRegex(AssertionError, r"still running after 5s: pids=\[11\]"):
+                    tracker.wait_and_release()
+            self.assertEqual(processes.waits, [(10, 4000), (11, 0)])
+            self.assertEqual(processes.closed, [10, 11])
+            self.assertTrue(helper.exists())
+
+    def test_file_lock_after_process_exit_is_not_ignored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            helper = Path(tmp) / "kairo-jams-peer.exe"
+            helper.touch()
+            processes = self.Processes({10: helper}, exited=(10,))
+            tracker = FixtureHelperProcesses(helper, processes)
+            with mock.patch.object(Path, "unlink", side_effect=PermissionError(13, "locked")):
+                with self.assertRaisesRegex(AssertionError, "processes exited.*executable is still locked"):
+                    tracker.wait_and_release()
+            self.assertEqual(processes.closed, [10])
+            self.assertTrue(helper.exists())
 
 
 class CompactInvite(unittest.TestCase):

@@ -194,6 +194,45 @@ end
 
 do
     local f=fixture();f:load();f.now=12
+    f.room.state.status='buffering';f.room.state.clock.paused=true
+    f.room.state.clock.source_start=250;f.room.state.clock.presentation_position=8042
+    f.props['time-pos']=.063;f.props['demuxer-start-time']=14.978667
+    f.props['demuxer-cache-duration']=3
+    local before=#f.commands
+    f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before+1 and math.abs(f.props['time-pos']-2.813333)<.000001 and f.props.pause,
+        'A readiness hold aligns its buffered target even when drift plus future reserve exceeds the cache cap')
+    f.props['demuxer-cache-duration']=.249667
+    assert(not f.X.watch_playback_feedback(f.room).ready and f.props.pause,
+        'Consuming the alignment buffer keeps the guest paused until normal readiness refills')
+    f.props['demuxer-cache-duration']=.7
+    assert(f.X.watch_playback_feedback(f.room).ready and f.props.pause,
+        'Refilled readiness alone does not unpause the authoritative shared clock')
+    f.room.state.status='playing';f.room.state.clock.paused=false
+    f.now=12.25;f.X.watch_playback_update(f.room,true)
+    assert(not f.props.pause and #f.sent==0,'The shared clock releases the aligned guest without a new control')
+end
+
+do
+    local f=fixture();f:load();f.now=12
+    f.room.state.status='paused';f.room.state.clock.paused=true
+    f.room.state.clock.source_start=250;f.room.state.clock.presentation_position=4708
+    f.props['time-pos']=1.313;f.props['demuxer-start-time']=9.978667
+    f.props['demuxer-cache-duration']=3.008
+    local before=#f.commands
+    f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before,'Without an end timestamp, the shorter reported cache remains a conservative limit')
+    f.props['demuxer-cache-state']={['cache-end']=4.779333}
+    f.now=12.25;f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before+1 and math.abs(f.props['time-pos']-4.479333)<.000001 and f.props.pause,
+        'A held correction includes the buffered decoder lead omitted from demuxer-cache-duration')
+    f.props['time-pos']=1.313;f.props['demuxer-cache-state']={['cache-end']=4.3}
+    f.now=12.5;f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before+1,'A known cache end before the target must still block an out-of-buffer correction')
+end
+
+do
+    local f=fixture();f:load();f.now=12
     f.room.state.status='paused';f.room.state.clock.paused=true
     f.room.state.clock.presentation_position=36875
     f.props['demuxer-cache-duration']=3.008

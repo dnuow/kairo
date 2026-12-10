@@ -292,12 +292,18 @@ local function correction_ready(s,target,position)
     if gb('seeking',false) or gb('paused-for-cache',false) or not position then return false end
     if target<=position then return true end
     local duration=finite(s.room.state.track and s.room.state.track.duration,0)/1000
-    local reserve=s.room.state.status=='paused' and 0
+    local state=s.room.state
+    local held=state.status=='paused' or state.clock and state.clock.paused==true
+    local reserve=held and 0
         or (duration>0 and math.min(.6,math.max(0,duration-target)) or .6)
-    -- A forward correction consumes buffered media. Keep the same reserve
-    -- required for readiness so catching up does not immediately starve playback.
-    -- A deliberate pause only needs its target frame, not future playback data.
-    return (gn('demuxer-cache-duration',0))>=target-position+reserve
+    -- A running clock needs a readiness reserve after a forward correction.
+    -- A held clock stays paused for refill after aligning its available frame.
+    local available=(gn('demuxer-cache-duration',0))
+    local cache=mp.get_property_native('demuxer-cache-state')
+    local edge=type(cache)=='table' and finite(cache['cache-end'])
+    local current=mp.get_property_number('time-pos')
+    if edge and current then available=math.max(0,edge-current) end
+    return available>=target-position+reserve
 end
 
 local function apply_state(s,force)
