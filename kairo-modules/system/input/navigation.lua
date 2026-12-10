@@ -23,6 +23,11 @@ end
 function X.transport_command(command)
     if command~='cycle pause' and command~='set pause yes' and command~='set pause no'
         and command~='frame-step' and command~='frame-back-step' then return false end
+    if X.jam_guest_media and X.jam_guest_media() then
+        local action=({['cycle pause']='toggle',['set pause yes']='pause',['set pause no']='play'})[command]
+        if action then X.jam_control(action) end
+        return true
+    end
     X.cancel_menu_pause()
     mp.command(command)
     return true
@@ -164,7 +169,8 @@ activate=function()
         X.collection_focus=nil
         return
     end
-    if mode=='music' and X.jam_guest_media() then X.jam_open()
+    if mode=='music' and X.jam_guest_media() then
+        if X.jam_can_control(X.jam_room()) then X.jam_control('toggle') else X.jam_open() end
     elseif mode=='music' and X.music_queue_focus then X.music_queue_activate()
     elseif mode=='equalizer' then prefs.eq_enabled=prefs.eq_enabled=='yes' and 'no' or 'yes';X.apply_eq();save_prefs()
     elseif mode=='profiles' then local def=X.profile_defs[sel];if def then X.profile(def.name) end

@@ -15,7 +15,7 @@ function X.thumb_path(item)
         version=version..'-library-seek-v2';position=X.library_frame_percent(item)
     end
     local token=table.concat({version,media,tostring(info and info.size or ''),tostring(info and info.mtime or ''),tostring(position)},':')
-    if music and artwork then local ai=X.cached_info(artwork);token=token..':'..artwork..':'..tostring(ai and ai.size or '')..':'..tostring(ai and ai.mtime or '') end
+    if music and artwork then local artwork_info=X.cached_info(artwork);token=token..':'..artwork..':'..tostring(artwork_info and artwork_info.size or '')..':'..tostring(artwork_info and artwork_info.mtime or '') end
     if X.thumb_paths[token] then return X.thumb_paths[token] end
     local prefix=item.stream_art_key and ('stream-thumb-'..item.stream_art_key..'-') or 'thumb-'
     local p=utils.join_path(X.cache_dir,prefix..X.hash(token)..'.bgra')

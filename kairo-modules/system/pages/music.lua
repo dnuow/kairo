@@ -396,9 +396,34 @@ local function draw_music_guest(r,track,pos,dur)
     local y=footer+17
     X.timer_text(p,y,known and clock(pos) or '—',13,C.pearl,4)
     X.timer_text(W-p,y,known and clock(dur) or '—',13,C.pearl,6)
-    music_slider(p+72,y, W-2*p-144,9,known and pos/dur or 0,false)
+    local rail,rail_w=p+72,W-2*p-144
+    local interactive=X.jam_can_control(r)
+    music_slider(rail,y,rail_w,9,known and pos/dur or 0,interactive and known)
     X.seek_geometry=nil
+    if interactive and known then
+        hit('jam-music-seek',rail,y-5,rail_w,19,function(px)
+            X.jam_control('seek',clamp((px-rail)/rail_w,0,1)*dur)
+        end)
+    end
     music_button('music-jam-leave',p,footer+45,142,34,'ジャムから退出','Leave Jam',X.jam_leave)
+    if interactive then
+        local width,gap=34,5
+        local x=W/2-(width*3+gap*2)/2
+        local paused=r.state.status=='paused'
+        local current
+        for i,row in ipairs(rows) do if row.place=='current' then current=i;break end end
+        local prev=rows[(current or 1)-1]
+        local next_row=rows[(current or #rows)+1]
+        if prev and prev.place=='past' then
+            icon_button('jam-music-prev',x,footer+45,width,width,'transport-prev','前へ','Prev',function() X.jam_control('previous') end)
+        end
+        icon_button('jam-music-toggle',x+width+gap,footer+45,width,width,
+            paused and 'transport-play' or 'transport-pause',paused and '再生' or '一時停止',paused and 'Play' or 'Pause',
+            function() X.jam_control('toggle') end)
+        if next_row and next_row.place=='next' then
+            icon_button('jam-music-next',x+2*(width+gap),footer+45,width,width,'transport-next','次へ','Next',function() X.jam_control('next') end)
+        end
+    end
     local sx,sw=W-p-142,142
     local vol,maximum=gn('volume',70),math.max(1,gn('volume-max',100))
     txt(sx-12,footer+62,'VOL '..math.floor(vol+.5),11,C.pearl,6,NUM,nil,false,true)

@@ -102,7 +102,17 @@ draw_panel=function()
     X.playback_surface(0,0,W,header_h,C.panel,C.deep,opacity)
     rect(0,header_h-1,W,1,C.edge,X.alpha(opacity))
     local bw=math.min(78,math.max(52,math.floor((W-110)/4)));local bx=W-8-4*bw-18
-    txt(14,header_h/2,gp('media-title','KAIRO'),15,C.pearl,4,'KAIRO_MEDIA',{12,0,bx-8,header_h},false,true,opacity<60 and C.black or nil)
+    local title_right=bx-8
+    if X.jam_video_available() then
+        local j,e='一緒に観る','Watch Together'
+        local first,second,face,other=names(j,e)
+        local label_width=math.max(X.text_width(first,11,face),second and X.text_width(second,9,other) or 0)
+        local ww=math.max(bw,math.ceil(label_width)+18)
+        local wx=bx-6-ww
+        header_button('panel-watch-together',wx,4,ww,header_h-8,j,e,function() X.jam_open(true) end)
+        title_right=wx-8
+    end
+    txt(14,header_h/2,gp('media-title','KAIRO'),15,C.pearl,4,'KAIRO_MEDIA',{12,0,title_right,header_h},false,true,opacity<60 and C.black or nil)
     header_button('panel-playlist',bx,4,bw,header_h-8,'キュー','Queue',function() set_mode('playlist') end)
     header_button('panel-bookmarks',bx+bw+6,4,bw,header_h-8,'しおり','Bookmarks',X.bookmark_open)
     header_button('panel-settings',bx+2*(bw+6),4,bw,header_h-8,'設定','Settings',function() set_mode('settings') end)

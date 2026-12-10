@@ -14,10 +14,12 @@ BASE = "/api/jams"
 LEASE = 45
 GUEST_LEASE = 4
 MAX_GUESTS = 64
+PLAYBACK_ACTIONS = ("play", "pause", "previous", "next", "seek")
 PEER_ROOM = "local-jam-session"
 MAX_ROOMS = 12
 MAX_QUEUE = 120
 MAX_SEGMENT = 96 * 1024
+MAX_VIDEO_SEGMENT = 512 * 1024
 COVER_BYTES = 144 * 144 * 4
 MAX_OFFER_BYTES = 12 * 1024 * 1024
 MAX_OFFERS = 16
@@ -98,6 +100,10 @@ def checked_state(data):
         rows.append({"id": key, "title": item["title"][:160], "place": item["place"]})
     state = {"status": status, "epoch": epoch, "revision": integer(data.get("revision"), 1, 2**31 - 1),
              "interactive": data["interactive"], "queue": rows}
+    if data.get("playback_controls") is True:
+        state["playback_controls"] = True
+    if data.get("media_kind") == "video":
+        state["media_kind"] = "video"
     track = data.get("track")
     if track is not None:
         if not isinstance(track, dict):
@@ -211,7 +217,10 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError(404)
         if self.server.guest_only and self.command == "PUT" and len(route) == 3 and route[2] == "offer":
             return self.receive_offer(route[0], route[1])
-        body = self.body(MAX_SEGMENT) if self.command in ("POST", "PUT") else b""
+        limit = MAX_SEGMENT
+        if self.command == "PUT" and len(route) == 5 and route[2] == "audio":
+            limit = 4096 if route[4] == PLAYLIST else MAX_VIDEO_SEGMENT
+        body = self.body(limit) if self.command in ("POST", "PUT") else b""
         with self.server.lock:
             now = time.monotonic()
             rooms = self.server.rooms
@@ -246,7 +255,7 @@ class Handler(BaseHTTPRequestHandler):
                     state = dict(room.state)
                     state["guest_count"] = room.guest_count(now, self.headers.get("X-Kairo-Jam-Listener"))
                     state["has_cover"] = bool(room.cover)
-                    state["can_offer"] = key == PEER_ROOM and room.uploads < MAX_OFFERS
+                    state["can_offer"] = key == PEER_ROOM and room.uploads < MAX_OFFERS and state.get("media_kind") != "video"
                     if state["status"] == "playing" and (not room.playlist or now - room.latest_segment > 5):
                         state["status"] = "buffering"
                     return 200, state
@@ -300,7 +309,7 @@ class Handler(BaseHTTPRequestHandler):
             room = self.server.rooms.get(key)
             if not room or not hmac.compare_digest(credential, room.guest):
                 raise RequestError(404)
-            if not room.state["interactive"] or room.uploads >= MAX_OFFERS:
+            if not room.state["interactive"] or room.uploads >= MAX_OFFERS or room.state.get("media_kind") == "video":
                 raise RequestError(403)
             if room.offer or room.uploading:
                 raise RequestError(409)
@@ -336,6 +345,17 @@ class Handler(BaseHTTPRequestHandler):
         queue = state["queue"]
         index = next((i for i, row in enumerate(queue) if row["id"] == key), None)
         action = data.get("action")
+        if action in PLAYBACK_ACTIONS:
+            if (not state.get("playback_controls") or key != room.track_id()
+                    or state["status"] not in ("paused", "playing")):
+                raise RequestError(409)
+            command = {"id": key, "action": action}
+            if action == "seek":
+                duration = state["track"]["duration"]
+                if duration <= 0:
+                    raise RequestError(400)
+                command["position"] = integer(data.get("position"), 0, duration)
+            return self.enqueue_command(room, command)
         if action not in ("add", "up", "down") or index is None or queue[index]["place"] == "unavailable":
             raise RequestError(400)
         if action != "add":
@@ -343,9 +363,11 @@ class Handler(BaseHTTPRequestHandler):
             if (queue[index]["place"] != "next" or not 0 <= adjacent < len(queue)
                     or queue[adjacent]["place"] != "next"):
                 raise RequestError(400)
+        return self.enqueue_command(room, {"id": key, "action": action})
+
+    def enqueue_command(self, room, command):
         room.sequence += 1
-        room.commands.append({"sequence": room.sequence, "revision": state["revision"],
-                              "id": key, "action": action})
+        room.commands.append({"sequence": room.sequence, "revision": room.state["revision"], **command})
         return 202, {}
 
     def audio(self, room, host, epoch, name, body, now):
@@ -364,6 +386,9 @@ class Handler(BaseHTTPRequestHandler):
                     raise RequestError(400)
                 room.playlist = body
             else:
+                limit = MAX_VIDEO_SEGMENT if room.state.get("media_kind") == "video" else MAX_SEGMENT
+                if len(body) > limit:
+                    raise RequestError(413)
                 if not body or len(body) % 188 or body[0] != 0x47:
                     raise RequestError(400)
                 room.segments[name] = body

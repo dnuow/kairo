@@ -13,6 +13,11 @@ local statuses={
     connecting={'接続中…','Connecting…'},
 }
 local function tr(j,e) return X.language_text(j,e) end
+local function status_text(status,watch)
+    if watch and status=='waiting' then return tr('ローカル動画を待っています','Waiting for local video') end
+    local label=statuses[status] or statuses.waiting
+    return tr(label[1],label[2])
+end
 
 local function copy_invite(value)
     local function done(ok)
@@ -30,7 +35,10 @@ local function copy_invite(value)
     end
 end
 
-function X.jam_open() set_mode('jams') end
+function X.jam_open(watch)
+    set_mode('jams')
+    if watch==true and not X.jam_room() then sel=3 end
+end
 
 local function open_track(id)
     selected_id=id
@@ -69,6 +77,7 @@ function X.jam_rows()
         return {
             make_row('ジャムを開始','Start Jam',function() X.jam_start() end),
             make_row('ジャムに参加','Join Jam',function() X.text_input(tr('ジャムの招待を貼り付け','Paste Jam invite'),'',X.jam_join) end),
+            make_row('一緒に観る','Watch Together',function() X.jam_start(nil,true) end),
         }
     end
     local state=r.state or {}
@@ -105,7 +114,7 @@ local function lobby_card(row,i,x,y,w,h,stacked)
     local group_height=well+(alternate and 70 or 54)
     local iy=math.floor(y+(h-(stacked and well or group_height))/2)
     bevel(ix,iy,well,well,C.deep,mix(C.panel,C.chrome,.20),0)
-    icon(ix+well/2,iy+well/2,i==1 and 'music' or 'online',C.pearl,C.deep)
+    icon(ix+well/2,iy+well/2,({'music','online','chapter'})[i],C.pearl,C.deep)
 
     local tx=stacked and ix+well+16 or x+w/2
     local ty=stacked and y+(alternate and h/2-20 or h/2-12) or iy+well+16
@@ -114,8 +123,8 @@ local function lobby_card(row,i,x,y,w,h,stacked)
     X.label(tx,ty,title,22,fg,align,font,clip,false,false)
     if alternate then X.label(tx,ty+21,alternate,12,sub,align,alt_font,clip,false,false) end
 
-    local j=i==1 and '手元の音楽を友達に配信' or '招待を貼り付けて一緒に聴く'
-    local e=i==1 and 'Share your local music with friends' or 'Paste an invite to listen together'
+    local j=({'手元の音楽を友達に配信','招待を貼り付けて参加','再生中のローカル動画を共有'})[i]
+    local e=({'Share your local music','Paste an invite to join','Share the current local video'})[i]
     local explanation,_,font_name=names(j,e)
     X.label(tx,ty+(alternate and 43 or 25),explanation,13,sub,align,font_name,clip,false,false)
     hit(id,x,y-sink,w,h,row.fn,i)
@@ -132,11 +141,12 @@ local function playback_status(r)
 end
 
 function X.jam_status_text(r)
-    local status=statuses[playback_status(r)] or statuses.waiting
-    return tr(status[1],status[2])
+    return status_text(playback_status(r),r.watch)
 end
 
-local function display(x,y,w,h,track,status,role,guest_count)
+local function display(x,y,w,h,track,status,room,guest_count)
+    local role=room and room.role
+    local interactive=X.jam_can_control(room)
     local led=status=='playing' and C.lcd or (status=='reconnecting' or status=='unsupported') and C.amber or C.jade
     bevel(x,y,w,h,mix(C.chrome,C.panel,.35),C.deep,1)
     bevel(x+5,y+5,w-10,h-10,C.deep,mix(C.deep,C.panel,.34),0)
@@ -166,12 +176,33 @@ local function display(x,y,w,h,track,status,role,guest_count)
             right=presence_left-9
         end
     end
-    local state=statuses[status] or statuses.waiting
-    local summary=tr(state[1],state[2])
+    local summary=status_text(status,room and room.watch)
     local main=track or summary
-    local eyebrow=track and summary or tr('招待限定のオーディオ配信','Private audio rooms')
+    local eyebrow=track and summary or tr('招待制ルーム','Invite-only room')
     X.label(x+29,y+21,eyebrow,11,C.pearl,4,EN,{x+29,y+9,right,y+35},false,true)
-    X.label(x+16,y+h-26,main,25,C.lcd,4,track and 'KAIRO_MEDIA_EN' or EN,{x+16,y+35,x+w-16,y+h-8},false,true)
+    local title_right=x+w-16
+    if interactive then
+        local bx=title_right-94
+        local paused=status=='paused'
+        button('jam-play-pause',bx,y+h-42,94,28,paused and '再生' or '一時停止',paused and 'Play' or 'Pause',
+            function() X.jam_control('toggle') end,false,nil,nil,nil,.2,paused and 'play' or 'pause')
+        title_right=bx-10
+    end
+    X.label(x+16,y+h-26,main,25,C.lcd,4,track and 'KAIRO_MEDIA_EN' or EN,{x+16,y+35,title_right,y+h-8},false,true)
+end
+
+local function watch_timeline(r,x,y,w,position,duration)
+    local ready=position and duration and duration>0
+    local interactive=ready and X.jam_can_control(r)
+    local left,right=x+67,x+w-67
+    X.label(x+12,y+11,position and clock(position) or '—',11,C.pearl,4,NUM)
+    X.label(x+w-12,y+11,duration and clock(duration) or '—',11,C.pearl,6,NUM)
+    X.closed_track(left,y+7,right-left,8,ready and clamp(position/duration,0,1) or 0,interactive)
+    if interactive then
+        hit('jam-watch-seek',left,y,right-left,22,function(px)
+            X.jam_control('seek',clamp((px-left)/(right-left),0,1)*duration)
+        end)
+    end
 end
 
 local function empty_message(x,y,w,h,j,e)
@@ -238,7 +269,7 @@ local function queue_switch(x,y,w,on)
     local right=x+w-10
     local state_width=math.max(X.text_width(on_text,11,EN,true),X.text_width(off_text,11,EN))
     local state_left=right-math.ceil(state_width)-3
-    local title,alternate,font,alt_font=names('キューの共同編集','Interactive queue')
+    local title,alternate,font,alt_font=names('共同操作','Interactive')
     local clip={x+10,face_y+1,state_left-8,face_y+35}
     X.label(x+10,face_y+(alternate and 12 or 18),title,12,fg,4,font,clip)
     if alternate then X.label(x+10,face_y+26,alternate,9,sub,4,alt_font,clip) end
@@ -294,16 +325,19 @@ function X.draw_jams()
     local lobby=not r and not opening and not actions
     local stacked=lobby and X.portrait_layout
     local w,h=X.menu_size(820,actions and 258 or (lobby and 318 or opening and 246 or 470),
-        actions and 258 or (lobby and 378 or opening and 246 or 620))
-    local x,y=frame(w,h,actions and 'キュー操作' or 'ジャム',actions and 'Queue actions' or 'Jams')
+        actions and 258 or (lobby and 488 or opening and 246 or 620))
+    local j,e='ジャム','Jams'
+    if actions then j,e='キュー操作','Queue actions'
+    elseif r and r.watch then j,e='一緒に観る','Watch Together' end
+    local x,y=frame(w,h,j,e)
     local left,width=x+12,w-24
     local top,foot=y+56,y+h-46
     sel=clamp(sel,1,math.max(1,#rows))
     if lobby then
-        local cx,cy,cw,ch=centered_bounds(left,top,width,foot-top-8,796,stacked and 238 or 182)
+        local cx,cy,cw,ch=centered_bounds(left,top,width,foot-top-8,796,stacked and 360 or 182)
         local gap=10
-        local card_w=stacked and cw or math.floor((cw-gap)/2)
-        local card_h=stacked and math.floor((ch-gap)/2) or ch
+        local card_w=stacked and cw or math.floor((cw-gap*(#rows-1))/#rows)
+        local card_h=stacked and math.floor((ch-gap*(#rows-1))/#rows) or ch
         for i,row in ipairs(rows) do
             lobby_card(row,i,cx+(stacked and 0 or (i-1)*(card_w+gap)),
                 cy+(stacked and (i-1)*(card_h+gap) or 0),card_w,card_h,stacked)
@@ -334,8 +368,14 @@ function X.draw_jams()
         for _,row in ipairs(rows) do if row.place=='current' then current=row.title;break end end
         local status=playback_status(r)
         local count=r.role=='host' and r.guest_count or r.state and r.state.guest_count
-        display(left,top,width,88,current,status,r.role,count)
-        queue(rows,left,top+100,width,foot-10-top-100)
+        display(left,top,width,88,current,status,r,count)
+        local queue_top=top+100
+        if r.watch and r.role=='guest' then
+            local _,_,position,duration=X.jam_guest_media()
+            watch_timeline(r,left,top+93,width,position,duration)
+            queue_top=top+122
+        end
+        queue(rows,left,queue_top,width,foot-10-queue_top)
         room_footer(r,left,foot,width)
     end
 end

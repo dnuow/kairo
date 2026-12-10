@@ -4,7 +4,7 @@ Capture the native KAIRO window with its installed fonts and icon banks. Use the
 
 | Image | Theme | Language | State | Window pixels |
 | --- | --- | --- | --- | --- |
-| Playback | Obsidian | English only | *Tsukihi Phoenix, Part 4*, around 16:40, both playback bars | 1920 × 1079 |
+| Playback | Obsidian | English only | *Tsukihi Phoenix, Part 4*, around 16:40, both playback bars with Watch Together visible | 1920 × 1079 |
 | Matrix | Indigo | EN / JP | Hanging panel over video, populated Recent Media | 1908 × 1060 |
 | Library | Emerald | English only | Albums, Dense cards, real covers | 1920 × 1080 |
 | Video profiles | Sakura | English only | Profile chooser | 1920 × 1079 |
@@ -12,7 +12,8 @@ Capture the native KAIRO window with its installed fonts and icon banks. Use the
 | Settings | Olive | English only | Interface, App presentation and pause setting visible | 1920 × 1080 |
 | Online media | Amethyst | English only | Client area with populated Recent Streams, Queue, Remove, Clear all, and the Soulseek button | 1920 × 1080 |
 | Music | Teal | JP / EN | advantage Lucy, メトロ, from ファンファーレ. Show cover, lyrics, queue and waveform | 1920 × 1080 |
-| Jams | Emerald | English only | Host view with shared queue, a connected test guest, and the interactive queue toggle | 1920 × 1080 |
+| Jams | Emerald | English only | Host view with shared queue, a connected test guest, and Interactive on | 1920 × 1080 |
+| Jams lobby | Emerald | English only | Start Jam, Join Jam, and Watch Together | 1920 × 1080 |
 | File browser | Amber | Japanese only | Music collection, folder listings | 1920 × 1080 |
 | Search | Burgundy | English only | Client-area capture of live results for “preview”, over a paused solid-color clip | 1920 × 1080 |
 | Album tracks | Copper | English only | Nujabes feat. Shing02, *Luv(sic) Hexalogy* | 1920 × 1080 |

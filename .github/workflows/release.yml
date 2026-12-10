@@ -1,0 +1,237 @@
+name: Build and publish KAIRO 0.6.13
+
+on:
+  push:
+    branches: [release/0.6.13]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Do not interrupt a draft upload. Each publication step also checks that this
+# commit is still the release branch head before changing a tag or release.
+concurrency:
+  group: kairo-release-0.6.13
+  cancel-in-progress: false
+
+env:
+  PYTHONUTF8: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  windows:
+    if: github.repository == 'dnuow/kairo'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: full
+            asset: KAIRO-Setup.exe
+          - variant: lite
+            asset: KAIRO-Setup-Lite.exe
+          - variant: ui
+            asset: KAIRO-Setup-UI-Only.exe
+    steps:
+      - name: Preserve source bytes
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Recover the pinned public resource and runtime bundle
+        shell: pwsh
+        env:
+          PACKAGE: ${{ matrix.asset }}
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Resource recovery requires a disposable GitHub-hosted runner' }
+          $profile = Join-Path $env:APPDATA 'mpv'
+          if (Test-Path -LiteralPath $profile) { throw 'Refusing to use or replace an existing mpv profile' }
+          $downloads = Join-Path $env:RUNNER_TEMP 'previous-release'
+          python tools/stage_release.py download $env:PACKAGE --output $downloads
+          if ($LASTEXITCODE) { throw 'Pinned resource download failed' }
+          $runtime = Join-Path $env:RUNNER_TEMP 'previous-runtime'
+          $installer = Join-Path $downloads $env:PACKAGE
+          $arguments = @('/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES','/TASKS=""',"/DIR=`"$runtime`"")
+          $result = Start-Process -FilePath $installer -ArgumentList $arguments -Wait -PassThru
+          if ($result.ExitCode) { throw "Pinned resource installation failed ($($result.ExitCode))" }
+          $stage = Join-Path $env:RUNNER_TEMP 'installer-stage'
+          python tools/stage_release.py windows --variant $env:VARIANT --profile $profile --runtime $runtime --output $stage
+          if ($LASTEXITCODE) { throw 'Application staging failed' }
+          New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'evidence') -Force | Out-Null
+          New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'packages') -Force | Out-Null
+      - name: Test Python and Lua behavior with the shipped Windows helper
+        if: matrix.variant == 'full'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install --disable-pip-version-check lupa==2.8
+          if ($LASTEXITCODE) { throw 'Lua test runtime installation failed' }
+          $env:PATH = "$(Join-Path $env:RUNNER_TEMP 'installer-stage/bin');$env:PATH"
+          $env:KAIRO_JAMS_TEST_PEER = Join-Path $env:GITHUB_WORKSPACE 'kairo-modules/system/assets/kairo-jams-peer.exe'
+          python -c "import shutil; from lupa.lua54 import LuaRuntime; assert all(shutil.which(x) for x in ('mpv','ffmpeg','ffprobe','curl')), 'A required regression runtime is missing'"
+          if ($LASTEXITCODE) { throw 'Regression dependencies are unavailable' }
+          & $env:KAIRO_JAMS_TEST_PEER --help | Out-Null
+          if ($LASTEXITCODE) { throw 'The candidate Jams helper cannot run' }
+          $log = Join-Path $env:RUNNER_TEMP 'evidence/python-windows.log'
+          python -m unittest discover -s tests -v *> $log
+          $status = $LASTEXITCODE
+          Get-Content -LiteralPath $log
+          if ($status) { throw "Windows regressions failed ($status)" }
+          $luaLog = Join-Path $env:RUNNER_TEMP 'evidence/lua-windows.log'
+          @'
+          from pathlib import Path
+          from lupa.lua54 import LuaRuntime
+          for test in sorted(Path('tests').glob('test_*.lua')):
+              print(f'Running {test}', flush=True)
+              LuaRuntime(encoding=None).execute(b'os.setlocale([[C]]); dofile(...)', test.as_posix().encode())
+          '@ | python - 2>&1 | Tee-Object -FilePath $luaLog
+          if ($LASTEXITCODE) { throw 'Lua regressions failed' }
+      - name: Compile the candidate installer
+        shell: pwsh
+        env:
+          VARIANT: ${{ matrix.variant }}
+          PACKAGE: ${{ matrix.asset }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          if (-not (Test-Path -LiteralPath $compiler)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE) { throw 'Inno Setup installation failed' }
+          }
+          if (-not (Test-Path -LiteralPath $compiler)) { throw 'Inno Setup compiler is unavailable' }
+          $stage = Join-Path $env:RUNNER_TEMP 'installer-stage'
+          $output = Join-Path $env:RUNNER_TEMP 'packages'
+          & $compiler "/DStageDir=$stage" "/DVariant=$env:VARIANT" "/O$output" installer/KairoSetup.iss
+          if ($LASTEXITCODE) { throw 'Installer compilation failed' }
+          if (-not (Test-Path -LiteralPath (Join-Path $output $env:PACKAGE))) { throw 'Expected installer was not built' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-${{ matrix.variant }}
+          path: ${{ runner.temp }}/packages/${{ matrix.asset }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.variant == 'full'
+        with:
+          name: release-evidence-windows
+          path: ${{ runner.temp }}/evidence/
+          if-no-files-found: warn
+          retention-days: 14
+
+  linux:
+    if: github.repository == 'dnuow/kairo'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install isolated runner test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes mpv ffmpeg lua5.4 curl
+          mkdir -p "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/packages"
+      - name: Test Python and Lua behavior with the shipped Linux helper
+        env:
+          KAIRO_JAMS_TEST_PEER: ${{ github.workspace }}/kairo-modules/system/assets/kairo-jams-peer
+        run: |
+          python -c "import shutil; assert all(shutil.which(x) for x in ('mpv','ffmpeg','ffprobe','curl','lua')), 'A required regression runtime is missing'"
+          test -x "$KAIRO_JAMS_TEST_PEER"
+          "$KAIRO_JAMS_TEST_PEER" --help > /dev/null
+          python -m unittest discover -s tests -v 2>&1 | tee "$RUNNER_TEMP/evidence/python-linux.log"
+          for test in tests/test_*.lua; do
+            lua "$test" 2>&1 | tee -a "$RUNNER_TEMP/evidence/lua-linux.log"
+          done
+      - name: Build and verify source and Sync delivery archives
+        run: |
+          python tools/build_release.py --base deecaec234ee426a528e8ad958edbed6337810cf --output "$RUNNER_TEMP/packages"
+          python tools/verify_release.py "$RUNNER_TEMP/packages" --output "$RUNNER_TEMP/evidence/archive-verification.json"
+          cp "$RUNNER_TEMP/packages/build-record.json" "$RUNNER_TEMP/evidence/build-record.json"
+      - name: Build Linux delivery from the pinned public resources
+        run: |
+          python tools/stage_release.py linux --downloads "$RUNNER_TEMP/previous-release" --work "$RUNNER_TEMP/linux-stage" --output "$RUNNER_TEMP/packages"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-and-source
+          path: |
+            ${{ runner.temp }}/packages/KAIRO-Linux.tar.gz
+            ${{ runner.temp }}/packages/KAIRO-Patch.tar.gz
+            ${{ runner.temp }}/packages/KAIRO-0.6.13-GitHub-Update.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-evidence-linux
+          path: ${{ runner.temp }}/evidence/
+          if-no-files-found: warn
+          retention-days: 14
+
+  release:
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: bash
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-windows-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-linux-and-source
+          path: ${{ runner.temp }}/release-assets
+      - name: Assemble checksums and stage the draft
+        run: |
+          python tools/stage_release.py manifest "$RUNNER_TEMP/release-assets"
+          python tools/publish_release.py stage --assets "$RUNNER_TEMP/release-assets" --state "$RUNNER_TEMP/release-state.json"
+      - name: Run and await all staged installer and upgrade checks
+        run: python tools/publish_release.py smoke --state "$RUNNER_TEMP/release-state.json"
+      - name: Publish only the fully tested draft
+        run: python tools/publish_release.py publish --state "$RUNNER_TEMP/release-state.json"
+      - name: Verify every actual public download
+        run: python tools/publish_release.py verify-public --state "$RUNNER_TEMP/release-state.json" --output "$RUNNER_TEMP/public-release"
+      - name: Verify the public in-app Sync path and queue recovery
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes mpv ffmpeg curl
+          python tools/stage_release.py download KAIRO-Patch.tar.gz --output "$RUNNER_TEMP/previous-release"
+          export KAIRO_PREVIOUS_PATCH="$RUNNER_TEMP/previous-release/KAIRO-Patch.tar.gz"
+          export KAIRO_CANDIDATE_PATCH="$RUNNER_TEMP/public-release/KAIRO-Patch.tar.gz"
+          export KAIRO_SYNC_PUBLIC=1
+          python -m unittest discover -s tests -p test_linux_sync.py -k test_published_previous_version -v
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-publication-record
+          path: |
+            ${{ runner.temp }}/release-state.json
+            ${{ runner.temp }}/release-assets/SHA256SUMS.txt
+          if-no-files-found: warn
+          retention-days: 14

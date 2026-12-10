@@ -7,6 +7,7 @@ const MAX_GUESTS = 64;
 const CREATE_WINDOW_MS = 60_000;
 const MAX_ROOMS = 12;
 const MAX_AUDIO_BYTES = 96 * 1024;
+const MAX_VIDEO_BYTES = 512 * 1024;
 const COVER_BYTES = 144 * 144 * 4;
 const MAX_TRACK_TIME_MS = 7 * 24 * 60 * 60 * 1000;
 const EPOCH = /^[1-9][0-9]{0,8}$/;
@@ -15,6 +16,7 @@ const SEGMENT = /^s[0-9]{8}\.ts$/;
 const MANIFEST = "live.m3u8";
 const PLACES = new Set(["past", "current", "next", "unavailable"]);
 const STATUSES = new Set(["waiting", "buffering", "playing", "paused", "unsupported"]);
+const PLAYBACK_ACTIONS = new Set(["play", "pause", "previous", "next", "seek"]);
 
 class Invalid extends Error {
     constructor(status) {
@@ -103,6 +105,8 @@ function checkedState(data) {
         return { id: row.id, title: Array.from(row.title).slice(0, 160).join(""), place: row.place };
     });
     const state = { status, epoch: status === "playing" ? epoch : "", revision, interactive, queue: rows };
+    if (data.playback_controls === true) state.playback_controls = true;
+    if (data.media_kind === "video") state.media_kind = "video";
     if (data.track != null) {
         const track = data.track;
         if (!isInteger(track.id) || !rows.some(row => row.id === track.id && row.place === "current")
@@ -173,10 +177,23 @@ class Room {
         return { commands: this.commands.slice(0, 1), guest_count: this.guestCount(now) };
     }
 
-    edit({ action, id, revision }) {
+    edit({ action, id, revision, position }) {
         const { interactive, revision: current, queue } = this.state;
         if (!interactive) throw new Invalid(403);
         if (revision !== current || this.commands.length) throw new Invalid(409);
+        if (PLAYBACK_ACTIONS.has(action)) {
+            const { track, status, playback_controls } = this.state;
+            if (!playback_controls || !track || id !== track.id || !["paused", "playing"].includes(status)) {
+                throw new Invalid(409);
+            }
+            const command = { revision, id, action };
+            if (action === "seek") {
+                if (track.duration <= 0 || !isInteger(position, 0, track.duration)) throw new Invalid(400);
+                command.position = position;
+            }
+            this.commands.push({ sequence: ++this.sequence, ...command });
+            return;
+        }
         const index = queue.findIndex(row => row.id === id);
         if (!["add", "up", "down"].includes(action) || index < 0 || queue[index].place === "unavailable") {
             throw new Invalid(400);
@@ -272,7 +289,8 @@ export class JamsRelay extends DurableObject {
             if (route.length === 5 && action === "audio" && epoch === room.epoch && EPOCH.test(epoch)
                 && (name === MANIFEST || SEGMENT.test(name))) {
                 if (method === "PUT" && isHost) {
-                    const data = await readBody(request, name === MANIFEST ? 4096 : MAX_AUDIO_BYTES);
+                    const data = await readBody(request, name === MANIFEST ? 4096
+                        : room.state.media_kind === "video" ? MAX_VIDEO_BYTES : MAX_AUDIO_BYTES);
                     if (this.rooms.get(id) !== room || epoch !== room.epoch) throw new Invalid(404);
                     room.audio(name, data, Date.now());
                     return reply(200, {});

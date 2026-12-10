@@ -6,7 +6,7 @@ Play local and web media, listen together with Jams, keep a listening history on
 
 ## Playback
 
-![KAIRO playing Tsukihi Phoenix, Part 4, with both playback bars visible](docs/screenshots/playback.png)
+![KAIRO playing Tsukihi Phoenix, Part 4, with Watch Together in the top playback bar](docs/screenshots/playback.png)
 
 Obsidian playback controls over *Tsukihi Phoenix, Part 4*.
 
@@ -78,7 +78,7 @@ To update with KAIRO closed, run the Windows installer with **Keep existing mpv.
 | Media library | `Ctrl+L`; indexed browsing, albums and tracks, favorites, folders, previews, and search |
 | Global search | `Ctrl+K`; search media, bookmarks, favorites, history, the queue, and settings |
 | Music player | `Ctrl+M`; album art, lyrics, queue controls, and audio visualizers |
-| Jams | Listen to local music together using a short invite. The host can let guests add tracks and reorder the shared queue. |
+| Jams | Share local music or video using a short invite. The host can give guests playback and queue controls. |
 | Last.fm | Scrobble music and queue eligible listens while offline. |
 | Discord on Windows | Show music and video activity with customizable details and artwork. |
 | Queue and playlists | `Ctrl+P` opens the queue. Use `Tab` and `Shift+Tab` to reach actions in Queue, Saved Playlists, and Bookmarks. Saved playlists support portable M3U8 export. |
@@ -97,7 +97,9 @@ The Windows tray menu follows the player’s language setting.
 
 ### Jams
 
-Open **Music player → Jams → Start Jam**, copy the invite, and send it privately to a friend. They can paste it in **Join Jam**. The host controls playback. Turn on **Interactive queue** to let guests share tracks and move upcoming songs.
+Open **Music player → Jams → Start Jam**, then share the invite privately. Friends paste it in **Join Jam**. Turn on **Interactive** to let guests control playback, share tracks, and move upcoming songs.
+
+To share a local video, choose **Watch Together** in the top playback bar, then select **Watch Together** in Jams. Guests join the same way and watch in a separate window. [See the Jams lobby](docs/screenshots/jams-lobby.png).
 
 ![KAIRO Jams with a connected guest and shared queue](docs/screenshots/jams.png)
 
