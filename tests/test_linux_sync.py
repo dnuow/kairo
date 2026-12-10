@@ -165,11 +165,12 @@ class SyncRestart(unittest.TestCase):
             env = dict(os.environ, SYNC_FIXTURE=root.as_posix(), SYNC_QUEUE_TEST="1" if queue else "0")
             launch_media = (["--pause", "--playlist-start=1", *(str(root / f"{i}.wav") for i in (2, 1, 0))]
                             if queue else [])
-            with (root / "process.log").open("wb") as output:
-                result = subprocess.run(
-                    [MPV, "--config-dir=" + str(cfg), "--script-opts=kairo_sync_phase=parent",
-                     "--script=" + str(root / "parent.lua"), "--log-file=" + str(root / "parent.log"), *launch_media],
-                    env=env, stdout=output, stderr=output, timeout=40)
+            # The detached Windows player can inherit standard handles. Keep
+            # its diagnostics in mpv's logs so it cannot lock a test output file.
+            result = subprocess.run(
+                [MPV, "--config-dir=" + str(cfg), "--script-opts=kairo_sync_phase=parent",
+                 "--script=" + str(root / "parent.lua"), "--log-file=" + str(root / "parent.log"), *launch_media],
+                env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=40)
             deadline = time.monotonic() + 10
             marker = root / "result.json"
             while not marker.exists() and time.monotonic() < deadline:
