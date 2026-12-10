@@ -64,7 +64,7 @@ def variant(tile, accents, hue, dark, brightness):
             data.extend(bytes(4))
             continue
         gray = luma((r / 255, g / 255, b / 255)) * brightness
-        tint = strength / 255 * 0.43 * (1 - abs(2 * gray - 1) * 0.5)
+        tint = strength / 255 * 0.25 * (1 - abs(2 * gray - 1) * 0.5)
         base = 0.03 + 0.65 * gray if dark else gray
         for channel in reversed(color):
             # mpv's BGRA overlays use premultiplied alpha.
