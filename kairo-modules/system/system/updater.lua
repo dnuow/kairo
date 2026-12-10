@@ -129,14 +129,32 @@ end
 X.open_release_page=open_release_page
 
 local function relaunch_kairo()
+    if X.relaunch_when_saved then return end
     local rt=read(path('~~/kairo-runtime.json'))
     local mpv_bin=type(rt)=='table' and type(rt.mpv)=='string' and rt.mpv~='' and rt.mpv or (is_win and 'mpv.exe' or 'mpv')
     local cfg_dir=path('~~/'):gsub('[\\/]+$','')
     if is_win then cfg_dir=cfg_dir:gsub('/','\\') end
-    mp.command_native_async({name='subprocess',args={mpv_bin,'--config-dir='..cfg_dir},detach=true,playback_only=false},function(ok,res)
-        if not ok or not res or res.status~=0 then
-            toast(label('KAIRO を再起動できませんでした','Could not restart KAIRO'));dirty=true;return
+    local launch={name='subprocess',args={mpv_bin,'--config-dir='..cfg_dir},detach=true,playback_only=false}
+    local function restart_failed()
+        sync_busy=false
+        toast(label('KAIRO を再起動できませんでした','Could not restart KAIRO'))
+        dirty=true
+    end
+    if not is_win then
+        -- Check the executable before quitting. The actual launch belongs after
+        -- shutdown saves so the new process reads their final generations.
+        local probe=mp.command_native({name='subprocess',playback_only=false,
+            args={'sh','-c','exe=$(command -v "$1") && test -f "$exe" && test -x "$exe"','kairo',mpv_bin}})
+        if not probe or probe.status~=0 then restart_failed();return end
+        X.relaunch_when_saved=function()
+            local result=mp.command_native(launch)
+            if not result or result.status~=0 then mp.msg.error('Could not restart KAIRO: '..mpv_bin) end
         end
+        mp.commandv('quit')
+        return
+    end
+    mp.command_native_async(launch,function(ok,res)
+        if not ok or not res or res.status~=0 then restart_failed();return end
         mp.add_timeout(0.35,function() mp.commandv('quit') end)
     end)
 end
@@ -389,8 +407,9 @@ local function start_github_sync()
         end
         apply_archive(dst,nil,function(ok2,res2)
             os.remove(dst)
-            sync_busy=false;dirty=true
+            dirty=true
             if not ok2 or not res2 or res2.status~=0 then
+                sync_busy=false
                 toast(label('ファイルの展開に失敗しました','Could not apply GitHub sync'))
                 return
             end

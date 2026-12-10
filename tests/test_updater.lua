@@ -29,6 +29,7 @@ local function fixture(windows,variant,config)
             file_info=function() return file_info end,
         },
         mp={
+            command_native=function(spec) commands[#commands+1]={spec=spec};return {status=runtime.probe_status or 0} end,
             command_native_async=function(spec,callback) commands[#commands+1]={spec=spec,callback=callback} end,
             add_timeout=function(delay,callback) timers[#timers+1]={delay=delay,callback=callback} end,
             add_periodic_timer=function() return {kill=function() end} end,
@@ -85,20 +86,22 @@ do
     check(install.spec.args[3]:find('--config-dir "$4"',1,true)~=nil,'Linux install quotes the configuration argument')
     install.callback(true,{status=0})
     check(f.env.X.updater.state=='updated','Successful install is ready to restart')
+    f.runtime.probe_status=1
     f.timers[#f.timers].callback()
-    local launch=f.commands[#f.commands]
-    check(launch.spec.args[1]==f.runtime.mpv,'Restart uses selected mpv executable')
-    check(launch.spec.args[2]=='--config-dir='..f.cfg:sub(1,-2),'Restart preserves custom configuration directory')
-    local before=#f.timers
-    launch.callback(false,{status=-1})
-    check(#f.timers==before,'Failed restart never schedules quit')
+    local probe=f.commands[#f.commands]
+    check(probe.spec.args[5]==f.runtime.mpv,'Restart checks selected mpv executable')
+    check(not f.env.X.relaunch_when_saved,'Failed preflight keeps the current process open')
     check(f.toasts[#f.toasts]=='Could not restart KAIRO','Failed restart is visible')
+    f.runtime.probe_status=0
     f.env.X.update_install()
-    launch=f.commands[#f.commands]
-    launch.callback(true,{status=0})
-    check(#f.timers==before+1,'Successful restart schedules quit once')
-    f.timers[#f.timers].callback()
-    check(f.commands[#f.commands].argv[1]=='quit','Quit follows successful launch')
+    check(f.commands[#f.commands].argv[1]=='quit','Linux begins shutdown before launching the replacement')
+    local before=#f.commands
+    f.env.X.update_install()
+    check(#f.commands==before,'A pending Linux restart is not scheduled twice')
+    f.env.X.relaunch_when_saved()
+    local launch=f.commands[#f.commands]
+    check(launch.spec.detach and launch.spec.args[1]==f.runtime.mpv,'Linux prepares a detached launch after shutdown saves')
+    check(launch.spec.args[2]=='--config-dir='..f.cfg:sub(1,-2),'Restart preserves custom configuration directory')
 end
 
 do
