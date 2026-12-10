@@ -1,0 +1,119 @@
+name: Watch Together across Linux runners
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  PYTHONUTF8: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+  KAIRO_JAMS_TEST_PEER: ${{ github.workspace }}/kairo-modules/system/assets/kairo-jams-peer
+  KAIRO_MEDIA_TEST_HELPER: ${{ github.workspace }}/kairo-modules/system/assets/kairo-jams-peer
+
+jobs:
+  host:
+    if: github.repository == 'dnuow/kairo'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare the disposable runner
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mpv ffmpeg curl
+          python tests/watch_network_probe.py self-test
+      - name: Force TCP relay transport
+        run: |
+          for command in iptables ip6tables; do
+            sudo "$command" -N KAIRO_WATCH_TCP
+            sudo "$command" -A KAIRO_WATCH_TCP -p udp --dport 53 -j RETURN
+            sudo "$command" -A KAIRO_WATCH_TCP -p udp -j REJECT
+            sudo "$command" -I OUTPUT 1 -j KAIRO_WATCH_TCP
+            sudo "$command" -C OUTPUT -j KAIRO_WATCH_TCP
+          done
+          printf 'KAIRO_NETWORK_FORCED_TCP=1\n' >> "$GITHUB_ENV"
+      - name: Start the packaged Watch host
+        run: |
+          python tests/watch_network_probe.py start-host --timeout 480 --work "$RUNNER_TEMP/watch-host" --handoff "$RUNNER_TEMP/watch-handoff/handoff.json" --result "$RUNNER_TEMP/watch-results/host-result.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: watch-invite-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/watch-handoff/handoff.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Verify the remote guest and stop the host
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python tests/watch_network_probe.py finish-host --timeout 330 --work "$RUNNER_TEMP/watch-host" --result "$RUNNER_TEMP/watch-results/host-result.json" --artifact "watch-guest-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+      - name: Clean up host and temporary firewall rules
+        if: always()
+        run: |
+          python tests/watch_network_probe.py stop-host --work "$RUNNER_TEMP/watch-host" || true
+          for command in iptables ip6tables; do
+            sudo "$command" -D OUTPUT -j KAIRO_WATCH_TCP 2>/dev/null || true
+            sudo "$command" -F KAIRO_WATCH_TCP 2>/dev/null || true
+            sudo "$command" -X KAIRO_WATCH_TCP 2>/dev/null || true
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: watch-host-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/watch-results/host-result.json
+          if-no-files-found: warn
+          retention-days: 1
+
+  guest:
+    if: github.repository == 'dnuow/kairo'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare the disposable runner
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mpv ffmpeg curl
+      - name: Force TCP relay transport
+        run: |
+          for command in iptables ip6tables; do
+            sudo "$command" -N KAIRO_WATCH_TCP
+            sudo "$command" -A KAIRO_WATCH_TCP -p udp --dport 53 -j RETURN
+            sudo "$command" -A KAIRO_WATCH_TCP -p udp -j REJECT
+            sudo "$command" -I OUTPUT 1 -j KAIRO_WATCH_TCP
+            sudo "$command" -C OUTPUT -j KAIRO_WATCH_TCP
+          done
+          printf 'KAIRO_NETWORK_FORCED_TCP=1\n' >> "$GITHUB_ENV"
+      - name: Decode and control Watch from a second runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python tests/watch_network_probe.py guest --timeout 420 --work "$RUNNER_TEMP/watch-guest" --result "$RUNNER_TEMP/watch-results/guest-result.json" --artifact "watch-invite-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: watch-guest-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/watch-results/guest-result.json
+          if-no-files-found: warn
+          retention-days: 1
+      - name: Remove temporary firewall rules
+        if: always()
+        run: |
+          for command in iptables ip6tables; do
+            sudo "$command" -D OUTPUT -j KAIRO_WATCH_TCP 2>/dev/null || true
+            sudo "$command" -F KAIRO_WATCH_TCP 2>/dev/null || true
+            sudo "$command" -X KAIRO_WATCH_TCP 2>/dev/null || true
+          done

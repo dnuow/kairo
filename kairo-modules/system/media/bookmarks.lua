@@ -2,7 +2,12 @@ local bookmark_file=path('~~/kairo-bookmarks.json')
 X.bookmarks=read(bookmark_file)
 local function media()
     local p=gp('path');if idle() or not p or p=='' then return nil end
+    if X.watch_is_transient and X.watch_is_transient(p) then return nil end
     return p:match('^%a[%w+.-]*://') and p or absolute(p)
+end
+local function unavailable()
+    toast(X.watch_is_transient and X.watch_is_transient(gp('path'))
+        and 'Bookmarks are unavailable for shared video' or 'No media loaded')
 end
 local function entries(p)
     local out={};if type(X.bookmarks[p])=='table' then for _,b in ipairs(X.bookmarks[p]) do if type(b)=='table' and type(b.name)=='string' and type(b.time)=='number' and b.time>=0 and b.time<math.huge then out[#out+1]=b end end end;return out
@@ -15,16 +20,17 @@ local function save(p,rows)
 end
 function X.bookmark_add(name,p,t)
     p=p or media();t=tonumber(t or gn('time-pos',0));if not p or not t or t<0 or t~=t or t==math.huge then return false end
+    if X.watch_is_transient and X.watch_is_transient(p) then return false end
     local a={};for _,b in ipairs(entries(p)) do a[#a+1]=b end
     name=tostring(name or ''):gsub('[\r\n]',' ');if #name>240 then return false end
     a[#a+1]={name=name~='' and name or clock(t),time=t};table.sort(a,function(l,r)return l.time<r.time end);return save(p,a)
 end
 function X.bookmark_prompt()
-    local p=media();if not p then toast('No media loaded');return end
+    local p=media();if not p then unavailable();return end
     local t=gn('time-pos',0);X.text_input('Bookmark name',clock(t),function(n) if X.bookmark_add(n,p,t) then toast('Bookmark saved') end end)
 end
 function X.bookmark_quick()
-    local p=media();if not p then toast('No media loaded');return false end
+    local p=media();if not p then unavailable();return false end
     local t=gn('time-pos',0);if X.bookmark_add(clock(t),p,t) then toast('Bookmark saved / '..clock(t));return true end;return false
 end
 function X.bookmark_open() set_mode('bookmarks') end

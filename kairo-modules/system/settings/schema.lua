@@ -172,7 +172,7 @@ cats={
     ui('自動余裕','EQ automatic headroom','eq_headroom',yn,'yes'),
     uin('プリアンプ','EQ preamp (dB)','eq_preamp',-18,0,1,0)}},
  {j='情報',e='System',rows={
-    {j='KAIRO バージョン',e='KAIRO version',value=function() return KAIRO_VERSION end,read_only=true,system_only=true},
+    {j='KAIRO バージョン',e='KAIRO version',value=function() return X.build_version and X.build_version() or KAIRO_VERSION end,read_only=true,system_only=true},
     ui('自動更新確認','Auto-check updates','auto_update_check',yn,'yes'),
     ui('待機中に自動更新','Install updates when idle','auto_update_install',yn,'yes'),
     act('更新を確認','Check for updates',function() X.update_action() end,function() return X.update_status_text and X.update_status_text() or '' end),
@@ -274,6 +274,7 @@ local function text_setting(j,e,k,default)
     return r
 end
 local integration_rows={
+    ui('共有画質','Watch Together quality','watch_quality',{'Auto','High','Balanced','Low','Economy'},'Auto'),
     ui('Discord 連携','Discord Rich Presence','discord_enabled',yn,'no'),
     {j='Discord 接続状態',e='Discord status',read_only=true,value=function() return X.integration_status('discord') end},
     ui('音楽の表示','Discord music activity','discord_music',yn,'yes'),

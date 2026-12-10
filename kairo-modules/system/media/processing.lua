@@ -20,6 +20,72 @@ for _,def in ipairs({
     {name='Anime4K C',description='Official v4.0.1 chain C: denoising and upscaling.',pipeline='Anime4K C',values=anime_values}
 }) do X.profile_defs[#X.profile_defs+1]=def end
 X.processing_owned={}
+local descriptions={}
+local status_cache
+local shader_paths={}
+local compatible_artcnn={
+    ['ArtCNN_C4F16.glsl']=true,['ArtCNN_C4F16_DS.glsl']=true,['ArtCNN_C4F16_DN.glsl']=true,
+    ['ArtCNN_C4F32.glsl']=true,['ArtCNN_C4F32_DS.glsl']=true,['ArtCNN_C4F32_DN.glsl']=true,
+}
+X.compatible_shader_files=compatible_artcnn
+local function bounded_shader(file)
+    local info=utils.file_info(file)
+    if not info or not tonumber(info.size) or info.size>1024*1024 then return end
+    local handle=io.open(file,'rb')
+    if not handle then return end
+    local data=handle:read(1024*1024+1);handle:close()
+    if data and #data<=1024*1024 then return data end
+end
+function X.shader_path(file)
+    local full=path(file)
+    local name=full:match('([^/\\]+)$')
+    if not compatible_artcnn[name] or X.key(full)~=X.key(path('~~/kairo-shaders/'..name)) then return full end
+    if shader_paths[full] then return shader_paths[full] end
+    local bundled=path('~~/kairo-modules/system/assets/shaders/'..name)
+    local portable=bounded_shader(bundled)
+    local result=full
+    if portable then
+        local current=bounded_shader(full)
+        -- Sync carries the module tree. Use its compatible copy only for an
+        -- absent file or an exact stock version, never for an edited shader.
+        local upstream=portable:gsub('#ifdef GL_EXT_shader_explicit_arithmetic_types_float16(\r?\n)#extension GL_EXT_shader_explicit_arithmetic_types_float16 : enable',
+            '#extension GL_EXT_shader_explicit_arithmetic_types_float16 : enable%1#ifdef GL_EXT_shader_explicit_arithmetic_types_float16')
+        if not utils.file_info(full) or current==portable or current==upstream then result=bundled end
+    end
+    shader_paths[full]=result
+    return result
+end
+function X.shader_paths_reset()
+    shader_paths={};descriptions={};status_cache=nil
+end
+function X.shader_supported(file)
+    local name=type(file)=='string' and file:match('([^/\\]+)$')
+    if not compatible_artcnn[name] then return true end
+    local renderer=gp('current-vo','')
+    if renderer=='' then renderer=gp('vo','') end
+    if renderer=='gpu' or renderer=='libmpv' then return false,'ArtCNN requires the gpu-next video output.' end
+    return true
+end
+local function invalidate_status()
+    status_cache=nil
+    dirty=true
+end
+local function selected_profile(name)
+    for _,def in ipairs(X.profile_defs) do if def.name==name then return def end end
+end
+local function media_key()
+    return tostring(gp('path',''))..'\0'..tostring(gn('playlist-pos',-1))
+end
+local function same_list(a,b)
+    if #a~=#b then return false end
+    for i,value in ipairs(a) do if value~=b[i] then return false end end
+    return true
+end
+local function same_value(a,b)
+    if tostring(a)==tostring(b) then return true end
+    local left,right=tonumber(a),tonumber(b)
+    return left~=nil and right~=nil and left==right
+end
 function X.processing_snapshot()
     local state={values={},shaders={}}
     for _,k in ipairs(X.profile_keys) do state.values[k]=gp(k) end
@@ -29,44 +95,205 @@ end
 function X.processing_restore(state)
     local before=X.processing_snapshot()
     for k,v in pairs(state.values) do
-        if not mp.set_property(k,tostring(v)) then
+        if not same_value(before.values[k],v) and not mp.set_property(k,tostring(v)) then
             for old,value in pairs(before.values) do mp.set_property(old,value) end
             return false
         end
     end
-    if not mp.set_property_native('glsl-shaders',state.shaders) then
+    if not same_list(before.shaders,state.shaders) and not mp.set_property_native('glsl-shaders',state.shaders) then
         for k,v in pairs(before.values) do mp.set_property(k,v) end
         mp.set_property_native('glsl-shaders',before.shaders);return false
     end
-    dirty=true;return true
+    invalidate_status();return true
 end
-function X.profile(name,already_saved)
-    local def
-    for _,p in ipairs(X.profile_defs) do if p.name==name then def=p end end
+function X.profile(name,already_saved,quiet)
+    local def=selected_profile(name)
     if not def then toast('Unknown video profile');return end
+    local renderer=gp('current-vo','')
+    if renderer=='' then renderer=gp('vo','') end
+    if def.pipeline and def.pipeline:match('^ArtCNN') and (renderer=='gpu' or renderer=='libmpv') then
+        X.processing_error='ArtCNN requires the gpu-next video output.'
+        X.processing_error_profile=name;invalidate_status()
+        if not quiet then toast(X.processing_error) end
+        return false
+    end
+    local before=X.processing_snapshot()
+    local old_owned,old_ab,old_profile=X.processing_owned,X.ab_saved,prefs.av_profile
     if not X.processing_base then
         X.processing_base=X.processing_snapshot()
         if next(X.profile_original) then X.processing_base.values=X.profile_original end
     end
     local target={values=def.values or X.processing_base.values,shaders={}}
     local own={};for _,p in ipairs(X.processing_owned) do own[X.key(p)]=true end
+    -- A shader explicitly selected in the manager remains user-owned even if
+    -- it is also part of the profile being replaced.
+    for file,enabled in pairs(type(prefs.kairo_shaders)=='table' and prefs.kairo_shaders or {}) do
+        if enabled then own[X.key(X.shader_path(file))]=nil end
+    end
     local seen={}
-    for _,p in ipairs(mp.get_property_native('glsl-shaders') or {}) do if not own[X.key(path(p))] then target.shaders[#target.shaders+1]=p;seen[X.key(path(p))]=true end end
+    for _,p in ipairs(mp.get_property_native('glsl-shaders') or {}) do if not own[X.key(path(p))] then
+        local actual=X.shader_path(p)
+        if not seen[X.key(actual)] then target.shaders[#target.shaders+1]=actual;seen[X.key(actual)]=true end
+    end end
     local new_owned={}
     for _,file in ipairs(X.shader_models[def.pipeline] or {}) do
-        local full=path('~~/kairo-shaders/'..file)
-        if not utils.file_info(full) then toast('Missing shader: '..file..' / reinstall the full package');return end
+        local full=X.shader_path(path('~~/kairo-shaders/'..file))
+        if not utils.file_info(full) then
+            X.processing_error='Missing shader: '..file..' / reinstall the full package'
+            X.processing_error_profile=name
+            invalidate_status()
+            if not quiet then toast(X.processing_error) end
+            return false
+        end
         if not seen[X.key(full)] then target.shaders[#target.shaders+1]=full;new_owned[#new_owned+1]=full end
     end
-    if not X.processing_restore(target) then toast('Profile unavailable; previous settings restored');return end
+    if not X.processing_restore(target) then
+        X.processing_error='Profile unavailable; previous settings restored'
+        X.processing_error_profile=name;invalidate_status()
+        if not quiet then toast(X.processing_error) end
+        return false
+    end
     X.processing_owned=new_owned;X.ab_saved=nil;prefs.av_profile=name
-    if not already_saved and not save_prefs() then return false end
-    toast('Video profile: '..name)
+    X.processing_error=nil;X.processing_error_profile=nil
+    if not already_saved and not save_prefs() then
+        X.processing_restore(before)
+        X.processing_owned,X.ab_saved,prefs.av_profile=old_owned,old_ab,old_profile
+        return false
+    end
+    if X.media_loaded and not X.audio_only then X.processing_applied_key=media_key() end
+    if not quiet then toast('Video profile: '..name) end
     return true
+end
+function X.processing_start_file()
+    X.shader_paths_reset()
+    X.processing_applied_key=nil
+    X.processing_error=nil;X.processing_error_profile=nil
+    invalidate_status()
+end
+function X.processing_media_loaded()
+    invalidate_status()
+    if not X.media_loaded or X.loading_media or X.audio_only or X.ab_saved then return end
+    local key=media_key()
+    if X.processing_applied_key==key then return end
+    -- A web resolver or file-local profile may replace renderer options during
+    -- loading. Reapply once after those hooks, never on every render/resize.
+    if prefs.av_profile~='Original' then
+        if not X.profile(prefs.av_profile,true,true) then return false end
+    end
+    if X.apply_shader_choices then X.apply_shader_choices({}) end
+    X.processing_applied_key=key
+    return true
+end
+
+local function shader_descriptions(file)
+    if descriptions[file] then return descriptions[file] end
+    local result={}
+    local handle=io.open(file,'rb')
+    if handle then
+        local content=handle:read(1024*1024) or '';handle:close()
+        for description in content:gmatch('//!DESC%s+([^\r\n]+)') do
+            if #result<32 then result[#result+1]=description:lower() end
+        end
+    end
+    descriptions[file]=result
+    return result
+end
+
+function X.processing_status()
+    local t=mp.get_time()
+    if status_cache and t<status_cache.until_t then return status_cache.value end
+    local name=prefs.av_profile or 'Original'
+    local def=selected_profile(name)
+    local renderer=gp('current-vo','')
+    local result={selected=name,state='idle',active=false,renderer=renderer,pipeline=def and def.pipeline,
+        passes=0,upscale_passes=0,restoration_passes=0,upscaling=false,reason='No video is playing',input_width=gn('video-params/w',0),input_height=gn('video-params/h',0),
+        output_width=0,output_height=0}
+    local size=mp.get_property_native('osd-dimensions')
+    if type(size)=='table' then
+        result.output_width=math.max(0,(tonumber(size.w) or 0)-(tonumber(size.ml) or 0)-(tonumber(size.mr) or 0))
+        result.output_height=math.max(0,(tonumber(size.h) or 0)-(tonumber(size.mt) or 0)-(tonumber(size.mb) or 0))
+    end
+    if X.ab_saved then result.state='bypassed';result.reason='A/B comparison is showing original processing'
+    elseif X.loading_media or X.media_loaded==false then result.state='pending';result.reason='Waiting for video output'
+    elseif not X.audio_only and result.input_width>0 and result.input_height>0 then
+        if not def or name=='Original' then result.state='original';result.reason='Original renderer settings'
+        elseif def.pipeline and def.pipeline:match('^ArtCNN') and (renderer=='gpu' or renderer=='libmpv') then
+            result.state='unsupported';result.reason='ArtCNN requires the gpu-next video output.'
+        elseif X.processing_error and X.processing_error_profile==name then result.state='missing';result.reason=X.processing_error
+        elseif renderer~='gpu' and renderer~='gpu-next' and renderer~='libmpv' then
+            result.state='unsupported';result.reason='The current video output does not support this processing'
+        else
+            result.state='active';result.active=true;result.reason='Renderer settings are active'
+            for key,value in pairs(def.values or {}) do
+                local actual=gp(key)
+                if not same_value(actual,value) then
+                    result.state='configured';result.active=false;result.reason='Selected profile differs from current renderer settings'
+                    break
+                end
+            end
+            local chain=X.shader_models[def.pipeline] or {}
+            if result.active and #chain>0 then
+                local configured={}
+                for _,file in ipairs(mp.get_property_native('glsl-shaders') or {}) do configured[X.key(path(file))]=true end
+                local expected={}
+                for _,file in ipairs(chain) do
+                    local full=X.shader_path(path('~~/kairo-shaders/'..file))
+                    if not configured[X.key(full)] then
+                        result.state='configured';result.active=false;result.reason='Selected shader chain is not loaded';break
+                    end
+                    for _,description in ipairs(shader_descriptions(full)) do expected[#expected+1]=description end
+                end
+                if result.active then
+                    local passes=mp.get_property_native('vo-passes')
+                    if #expected>0 and type(passes)=='table' and type(passes.fresh)=='table' then
+                        for _,pass in ipairs(passes.fresh) do
+                            local description=type(pass)=='table' and tostring(pass.desc or ''):lower() or ''
+                            for _,wanted in ipairs(expected) do
+                                if wanted~='' and description:find(wanted,1,true) then
+                                    result.passes=result.passes+1
+                                    if description:find('upscale%-cnn') or description:find('artcnn',1,true) then
+                                        result.upscale_passes=result.upscale_passes+1
+                                    end
+                                    if description:find('restore%-cnn') then result.restoration_passes=result.restoration_passes+1 end
+                                    break
+                                end
+                            end
+                        end
+                        if result.passes>0 then
+                            result.upscaling=result.upscale_passes>0
+                            if result.upscaling then
+                                result.reason=result.restoration_passes>0 and 'Upscaling and restoration passes are active' or 'Upscaling passes are active'
+                            elseif result.restoration_passes>0 then
+                                result.reason=result.output_width<=result.input_width and result.output_height<=result.input_height
+                                    and 'Restoration active; no enlargement needed' or 'Restoration active; neural upscaling is not running'
+                            else result.reason='Shader render passes are active' end
+                        else
+                            result.state='inactive';result.active=false
+                            result.reason='Selected shaders are not executing for this frame'
+                        end
+                    else
+                        result.state='configured';result.active=false;result.reason='Shader chain is loaded; render-pass status is unavailable'
+                    end
+                end
+            end
+        end
+    end
+    status_cache={value=result,until_t=t+.5}
+    return result
+end
+
+function X.processing_status_label()
+    local state=X.processing_status().state
+    if state=='active' then return 'ACTIVE' end
+    if state=='original' then return 'ORIGINAL' end
+    if state=='bypassed' then return 'BYPASSED' end
+    if state=='missing' or state=='unsupported' then return 'UNAVAILABLE' end
+    if state=='idle' or state=='pending' then return 'WAITING' end
+    return 'SELECTED'
 end
 function X.compare_toggle()
     if X.ab_saved then
-        if X.processing_restore(X.ab_saved) then X.ab_saved=nil;toast('A/B: selected processing') end
+        if X.processing_restore(X.ab_saved) then X.ab_saved=nil;invalidate_status();toast('A/B: selected processing') end
         return
     end
     if not X.processing_base then X.processing_base=X.processing_snapshot() end
@@ -74,14 +301,14 @@ function X.compare_toggle()
     local target={values=X.processing_base.values,shaders={}}
     local owned={}
     for _,p in ipairs(X.processing_owned) do owned[X.key(p)]=true end
-    for p in pairs(type(prefs.kairo_shaders)=='table' and prefs.kairo_shaders or {}) do owned[X.key(p)]=true end
+    for p in pairs(type(prefs.kairo_shaders)=='table' and prefs.kairo_shaders or {}) do owned[X.key(X.shader_path(p))]=true end
     for _,p in ipairs(selected.shaders) do if not owned[X.key(path(p))] then target.shaders[#target.shaders+1]=p end end
-    if X.processing_restore(target) then X.ab_saved=selected;toast('A/B: original settings / Ctrl+B restores processing') end
+    if X.processing_restore(target) then X.ab_saved=selected;invalidate_status();toast('A/B: original settings / Ctrl+B restores processing') end
 end
 function X.profile_rows()
     local rows={{title='Compare A/B',sub='Toggle original settings and selected processing without restarting playback',value=X.ab_saved and 'ORIGINAL' or 'SELECTED',fn=X.compare_toggle}}
     for _,def in ipairs(X.profile_defs) do local p=def
-        rows[#rows+1]={title=p.name,sub=p.description,value=prefs.av_profile==p.name and 'ACTIVE' or '',fn=function() X.profile(p.name) end}
+        rows[#rows+1]={title=p.name,sub=p.description,value=prefs.av_profile==p.name and X.processing_status_label() or '',fn=function() X.profile(p.name) end}
     end
     rows[#rows+1]={title='Shader manager',sub='Manage individual bundled and user shaders',value='>',fn=function() set_mode('shaders') end}
     rows[#rows+1]={title='Equalizer',sub='Ten audio bands and normalization settings',value='>',fn=function() set_mode('equalizer') end}

@@ -22,12 +22,25 @@ end
 function X.media_info_rows()
     local r={};local section=label('ファイル','File');local function row(j,e,v) r[#r+1]={title=e,j=j,sub=val(v),section=section,raw_title=false,fn=function() end} end
     if idle() then row('メディアがありません','No media loaded',label('ファイルを開いてください','Open a file to inspect its properties.'));return r end
+    local guest,track,position,duration
+    if X.watch_media then guest,track,position,duration=X.watch_media() end
     local v=mp.get_property_native('video-params') or {};local a=mp.get_property_native('audio-params') or {};local out=mp.get_property_native('audio-out-params') or {}
-    row('ファイル名','File name',gp('filename',gp('media-title')));row('場所','Location',gp('path'));row('形式','Container',gp('file-format'));row('容量','File size',metric(gn('file-size') and gn('file-size')/1048576,'%.2f MiB'));row('長さ','Duration',gn('duration') and clock(gn('duration')))
+    row('ファイル名','File name',guest and track and track.title or gp('filename',gp('media-title')))
+    row('場所','Location',guest and label('一緒に観るルーム','Watch Together room') or gp('path'))
+    row('形式','Container',gp('file-format'))
+    if not guest then row('容量','File size',metric(gn('file-size') and gn('file-size')/1048576,'%.2f MiB')) end
+    local media_duration=guest and duration or gn('duration')
+    row('長さ','Duration',media_duration and media_duration>0 and clock(media_duration) or nil)
     section=label('映像','Video');row('映像解像度','Video resolution',v.w and v.h and (v.w..' x '..v.h));row('映像コーデック','Video codec',gp('video-codec'));row('フレームレート','Source FPS',metric(gn('container-fps'),'%.3f FPS'));row('画素形式','Pixel format',v.pixelformat);row('ビット深度','Bit depth',v['plane-depth'] and tostring(v['plane-depth'])..' bit');row('色域','Color primaries',v.primaries);row('色行列','Color matrix',v.colormatrix);row('伝達特性','Transfer function',v.gamma);local gamma=v.gamma;row('ダイナミックレンジ','Dynamic range',gamma=='pq' and 'HDR (PQ)' or gamma=='hlg' and 'HDR (HLG)' or ({['bt.1886']='SDR (BT.1886)',srgb='SDR (sRGB)',['bt.709']='SDR (BT.709)',gamma22='SDR (gamma 2.2)',gamma28='SDR (gamma 2.8)'})[gamma or '']);row('色範囲','Color range',v.levels);row('映像ビットレート','Video bitrate',metric(gn('video-bitrate') and gn('video-bitrate')/1000000,'%.2f Mbps'))
     section=label('音声','Audio');row('音声コーデック','Audio codec',gp('audio-codec-name'));row('音声形式','Audio format',a.format);row('チャンネル','Channels',a.channels or a['channel-count']);row('サンプルレート','Sample rate',metric(a.samplerate,'%.0f Hz'));row('出力形式','Audio output',out.format and (out.format..' / '..val(out.channels)..' / '..val(out.samplerate)..' Hz') or gp('current-ao'));row('音声ビットレート','Audio bitrate',metric(gn('audio-bitrate') and gn('audio-bitrate')/1000,'%.0f kbps'))
     section=label('描画','Rendering');row('復号','Hardware decoding',gp('hwdec-current'));row('描画','Renderer',gp('current-vo'));row('拡大処理','Upscaling',gp('scale'));row('縮小処理','Downscaling',gp('dscale'));row('色差補間','Chroma scaling',gp('cscale'));row('映像同期','Video sync',gp('video-sync'));row('表示周波数','Display FPS',metric(gn('display-fps'),'%.3f Hz'));row('フレーム落ち','Dropped frames',gn('frame-drop-count'));row('復号フレーム落ち','Decoder dropped frames',gn('decoder-frame-drop-count'));row('音声映像同期','A/V sync',metric(gn('avsync'),'%+.3f s'))
-    section=label('処理','Processing');for _,spec in ipairs({{'glsl-shaders','Shader','シェーダー'},{'vf','Video filter','映像フィルター'},{'af','Audio filter','音声フィルター'}}) do local items=mp.get_property_native(spec[1]) or {};row(spec[3],spec[2]..' count',#items);for i,t in ipairs(items) do local name=type(t)=='table' and ((t.label and t.label..' / ' or '')..val(t.name)) or tostring(t);row(spec[3]..' '..i,spec[2]..' '..i,name) end end
+    section=label('処理','Processing')
+    if X.processing_status then
+        local processing=X.processing_status()
+        row('処理状態','Processing state',X.ui_text(X.processing_status_label()))
+        row('処理の詳細','Processing details',X.ui_text(processing.reason))
+    end
+    for _,spec in ipairs({{'glsl-shaders','Shader','シェーダー'},{'vf','Video filter','映像フィルター'},{'af','Audio filter','音声フィルター'}}) do local items=mp.get_property_native(spec[1]) or {};row(spec[3],spec[2]..' count',#items);for i,t in ipairs(items) do local name=type(t)=='table' and ((t.label and t.label..' / ' or '')..val(t.name)) or tostring(t);row(spec[3]..' '..i,spec[2]..' '..i,name) end end
     section=label('トラック','Tracks');for _,t in ipairs(mp.get_property_native('track-list') or {}) do row('トラック '..t.id,'Track '..t.type..' '..t.id,((t.selected or (X.active_track(t.type) or {}).id==t.id) and ('['..label('選択中','Selected')..'] ') or '')..(t.title and t.title..' / ' or '')..X.track_summary(t)) end
     return r
 end

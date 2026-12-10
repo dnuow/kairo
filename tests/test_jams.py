@@ -122,6 +122,21 @@ mp.command_native_async=function(spec,callback)
 end
 local c=dofile(mp.command_native({'expand-path','~~/scripts/kairo.lua'}))
 local X=c.X
+if role=='guest' then
+    local enter=X.watch_playback_enter
+    local attached=false
+    X.watch_playback_enter=function(room)
+        if not attached then
+            attached=true;starts=1
+            dofile(root..'/decoded.lua')
+            mark('native-watch-player',tostring(util.getpid()))
+        end
+        mark('prior-watch-session',util.format_json({playlist=mp.get_property_native('playlist'),
+            index=mp.get_property_number('playlist-pos'),position=mp.get_property_number('time-pos'),
+            speed=mp.get_property_number('speed')}))
+        return enter(room)
+    end
+end
 local passed={}
 local function once(key,value)
     if not passed[key] then passed[key]=true;mark(key,value) end
@@ -148,11 +163,16 @@ end
 local function inspect_room_modes(r)
     if passed['room-ui'] then return end
     local expected=r.watch and 'watch-together' or 'jams'
-    assert(c.mode==expected,'Joined invite must route to its actual room kind')
-    local origin=role=='guest' and 'online-media' or watch and 'panel' or 'music'
-    c.back()
-    assert(c.mode==origin,'Back must return to the playback that opened the room')
-    X.jam_open(r.watch)
+    if r.watch and role=='guest' then
+        assert(c.mode=='panel','Joining video must land on the normal player surface')
+        X.jam_open(true)
+    else
+        assert(c.mode==expected,'Joined invite must route to its actual room kind')
+        local origin=role=='guest' and 'online-media' or watch and 'panel' or 'music'
+        c.back()
+        assert(c.mode==origin,'Back must return to the playback that opened the room')
+        X.jam_open(r.watch)
+    end
     for _,language in ipairs(languages) do
         c.prefs.language=language
         for _,size in ipairs(sizes) do
@@ -184,6 +204,7 @@ local function inspect_room_modes(r)
     assert(c.mode==(r.watch and 'jams' or 'watch-together') and X.jam_room()==r,
         'Cancel must preserve the existing room')
     c.back();assert(c.mode==expected and X.jam_room()==r)
+    if r.watch and role=='guest' then X.jam_show_video() end
     once('room-ui')
 end
 local function serve()
@@ -264,8 +285,15 @@ local function consume()
         local marker='control-'..action
         if read_marker(marker) and not passed[marker] and X.jam_can_control(room) and not room.editing then
             once(marker)
-            if action=='pause' or room.watch and action=='seek' then
-                c.set_mode(room.watch and 'watch-together' or 'music')
+            if room.watch then
+                c.set_mode('panel');assert(c.layout(700,430))
+                if action=='seek' then
+                    c.hits={};c.draw_panel()
+                    local geometry=assert(X.seek_geometry)
+                    X.seek_at(geometry.x+geometry.w/2,true)
+                else X.watch_command(action) end
+            elseif action=='pause' then
+                c.set_mode('music')
                 assert(c.layout(700,430))
                 c.hits={}
                 local control_id=action=='seek' and 'jam-watch-seek'
@@ -297,7 +325,7 @@ local function consume()
         mp.set_property_number('volume',7)
         mp.set_property_bool('mute',true)
     end
-    if state.status=='paused' and not room.listener then once('guest-paused') end
+    if state.status=='paused' and (room.native_watch and mp.get_property_bool('pause') or not room.listener) then once('guest-paused') end
     if os.getenv('JAM_COPY_PROBE')=='1' then
         for _,row in ipairs(state.queue) do
             if row.place=='next' and room.music_copies and room.music_copies[row.id] then once('next-copy-ready');break end
@@ -412,6 +440,14 @@ if role=='host' then
         end
     end)
 else
+    if os.getenv('JAM_PRELOAD_FILES') then
+        local prepared=false
+        mp.register_event('file-loaded',function()
+            if prepared then return end
+            prepared=true;mp.set_property_bool('pause',true);mp.set_property_number('speed',1.25)
+            mp.commandv('seek','5','absolute','exact')
+        end)
+    end
     mp.add_timeout(.4,join_from_online_media)
 end
 mp.add_periodic_timer(.15,function()
@@ -422,7 +458,15 @@ mp.add_periodic_timer(.15,function()
         mp.add_timeout(role=='host' and 3.5 or 1,function() mp.commandv('quit') end)
         return
     end
+    if read_marker('leave-room') and not passed.left_room then
+        passed.left_room=true;X.jam_leave()
+    end
     if role=='host' then serve() else consume() end
+    if passed.left_room and not X.jam_room() and not X.watch_restoring() and mp.get_property('path') then
+        mark('restored-session',util.format_json({path=mp.get_property('path'),playlist=mp.get_property_native('playlist'),
+            index=mp.get_property_number('playlist-pos'),position=mp.get_property_number('time-pos'),
+            pause=mp.get_property_bool('pause'),speed=mp.get_property_number('speed')}))
+    end
     if os.getenv('JAM_WATCH_PROBE')=='1' then
         local room=X.jam_room()
         mark('watch-state',util.format_json({speed=mp.get_property_number('speed'),
@@ -435,7 +479,7 @@ end)
 """
 DECODED = """
 local root=os.getenv('JAM_FIXTURE')
-local index=assert((mp.get_property_native('script-opts') or {}).jam_probe_index)
+local index=(mp.get_property_native('script-opts') or {}).jam_probe_index or 1
 local count=0
 local video_loads=0
 local video_pauses=0
@@ -451,7 +495,7 @@ if os.getenv('JAM_SUBTITLE_PROBE')=='1' or os.getenv('JAM_WATCH_PROBE')=='1' or 
         local names={'path','time-pos','demuxer-start-time','sid','secondary-sid','sub-text',
             'secondary-sub-text','sub-start','sub-end','secondary-sub-start','secondary-sub-end',
             'sub-visibility','secondary-sub-visibility','sub-delay','secondary-sub-delay',
-            'sub-pos','secondary-sub-pos','pause','speed','user-data/kairo-watch-interactive'}
+            'sub-pos','secondary-sub-pos','pause','speed','save-position-on-quit','user-data/kairo-watch-interactive'}
         local snapshot={}
         for _,name in ipairs(names) do
             local value=mp.get_property_native(name)
@@ -588,6 +632,8 @@ def player(root, role, **params):
             media.append(str(track))
     else:
         make_tone(root / "Delta from guest.wav", 730, 30)
+        if params.get("JAM_PRELOAD_FILES"):
+            media.extend(json.loads(params["JAM_PRELOAD_FILES"]))
     tmp = root / "spool"
     tmp.mkdir()
     env = dict(os.environ, JAM_FIXTURE=root.as_posix(), JAM_ROLE=role, TEMP=str(tmp), TMPDIR=str(tmp), **params)
@@ -596,7 +642,8 @@ def player(root, role, **params):
          "--idle=yes", "--force-window=no", "--loop-file=inf" if role == "host" else "--loop-file=no",
          "--script="+str(driver), "--log-file="+str(root/"player.log"),
          "--script-opts-append=kairo_jams-track_copies=" + ("yes" if params.get("JAM_COPY_PROBE") else "no"),
-         *(["--ytdl=no"] if params.get("JAM_SOURCE_SETUP") else []), *media],
+         *(["--ytdl=no"] if params.get("JAM_SOURCE_SETUP") else []),
+         *(["--playlist-start=1"] if params.get("JAM_PRELOAD_FILES") else []), *media],
         env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         yield
@@ -835,27 +882,57 @@ class Jams(unittest.TestCase):
         guest_opts = {} if base else {"JAM_NATIVE":"1"}
         with player(host, "host", JAM_WATCH="1", **host_opts):
             wait_until((host/"invite").exists,"host sharing video",30)
-            with player(guest, "guest", JAM_INVITE=(host/"invite").read_text(), **guest_opts):
+            with player(guest, "guest", JAM_INVITE=(host/"invite").read_text(), JAM_WATCH_PROBE="1", **guest_opts):
                 wait_until((guest/"video-1-1").exists,"guest decoded hosted video",25)
+                self.assertTrue((guest/"native-watch-player").exists(), "Watch must attach to the existing guest player")
                 url = (guest/"guest-url").read_text()
+                def decoded():
+                    try:
+                        return json.loads((guest/"subtitle-state-1").read_text())
+                    except (OSError, ValueError):
+                        return {}
                 self.assertEqual(api(url+"/state")["media_kind"], "video")
                 self.assertFalse(api(url+"/state")["can_offer"])
                 self.assertEqual((guest/"video-1-1").read_text(), "960x540")
+                wait_until(lambda: decoded().get("pause") is False, "guest joined the shared presentation clock")
+                epoch = api(url+"/state")["epoch"]
                 (guest/"watch-outage").touch()
-                wait_until((guest/"video-paused-1-1").exists, "video paused during a connection drop")
-                wait_until((guest/"video-resumed-1-1").exists, "video resumed after a connection drop")
-                self.assertFalse((guest/"video-1-2").exists())
+                wait_until((guest/"watch_drop").exists, "short state connection interruption started")
+                wait_until(lambda: not (guest/"offline").exists() and decoded().get("pause") is False,
+                           "same guest player recovered its state connection")
+                self.assertEqual(api(url+"/state")["epoch"], epoch)
                 (host/"interactive").touch()
                 wait_until(lambda: api(url+"/state")["interactive"],"interactive video")
                 (guest/"control-pause").touch()
-                wait_until((guest/"video-paused-1-2").exists,"host pause freezes the guest video")
-                self.assertEqual(api(url+"/state")["status"], "paused")
+                wait_until(lambda: api(url+"/state")["status"] == "paused" and decoded().get("pause") is True,
+                           "normal guest transport pauses the shared video")
+                def aligned_pause():
+                    state, probe = api(url+"/state"), decoded()
+                    source = probe.get("time-pos", 0)+probe.get("demuxer-start-time", 0)\
+                        -state["clock"]["offset"]/1000+state["clock"]["source_start"]/1000
+                    return probe.get("pause") is True and abs(source-state["clock"]["presentation_position"]/1000)<.1
+                wait_until(aligned_pause, "guest paused on the shared frame")
+                paused_position = decoded().get("time-pos", 0)
+                time.sleep(1.6)
+                self.assertLess(abs(decoded().get("time-pos", 0)-paused_position), .1)
+                self.assertEqual(api(url+"/state")["epoch"], epoch, "Pause retains the existing buffered stream")
                 (guest/"control-play").touch()
-                wait_until((guest/"video-1-2").exists,"same guest player decoded new video epoch")
+                wait_until(lambda: api(url+"/state")["status"] == "playing" and decoded().get("pause") is False,
+                           "same guest player resumes the retained stream")
+                wait_until(lambda: decoded().get("time-pos", 0)>paused_position+1, "resumed HLS timestamps advance")
+                self.assertEqual(api(url+"/state")["epoch"], epoch)
+                seeking_at=time.monotonic()
+                previous_loads=len(list(guest.glob('video-info-1-*')))
                 (guest/"control-seek").touch()
-                wait_until((guest/"video-1-3").exists,"same guest player decoded after timeline seek")
+                def sought():
+                    state, probe=api(url+"/state"), decoded()
+                    return (state["epoch"] != epoch and len(list(guest.glob('video-info-1-*')))>previous_loads
+                            and isinstance(probe.get("time-pos"), (int, float))
+                            and probe.get("path", "").endswith("/audio/"+state["epoch"]+"/live.m3u8"))
+                wait_until(sought,"same main guest player decoded after a normal timeline seek",25)
+                print(f'Watch seek to decoded frame: {time.monotonic()-seeking_at:.2f}s')
                 self.assertGreaterEqual(api(url+"/state")["track"]["position"], 18_000)
-                self.assertFalse((guest/"listener-2.log").exists())
+                self.assertFalse((guest/"listener-1.log").exists(), "Watch must not spawn a separate video player")
                 (host/"exit").touch()
                 wait_until((guest/"guest-ended").exists,"guest noticed the room end")
 

@@ -1,4 +1,5 @@
 function X.cancel_drag()
+    if X.watch_cancel_preview then X.watch_cancel_preview() end
     X.drag=nil;X.seek_preview=nil;X.scroll_drag=nil;X.control_drag=nil;X.palette_drag=nil;X.eq_drag=nil
     X.music_queue_drag=nil
     dirty=true
@@ -24,11 +25,12 @@ function X.transport_command(command)
     if command~='cycle pause' and command~='set pause yes' and command~='set pause no'
         and command~='frame-step' and command~='frame-back-step' then return false end
     local guest=X.jam_guest_media and X.jam_guest_media()
-    if guest and (not guest.watch or mode:match('^watch%-')) then
+    if guest then
         local action=({['cycle pause']='toggle',['set pause yes']='pause',['set pause no']='play'})[command]
         if action then X.jam_control(action) end
         return true
     end
+    if X.watch_sync_transport and X.watch_sync_transport(command) then return true end
     X.cancel_menu_pause()
     mp.command(command)
     return true
@@ -46,6 +48,7 @@ end
 -- Only a crossing between playback and menus may acquire or release a pause.
 -- start-file and end-file discard ownership even when the same path is reloaded.
 function X.menu_pause_transition(from,to)
+    if X.watch_native_guest and X.watch_native_guest() then X.cancel_menu_pause();return end
     if playback_mode(from)==playback_mode(to) then return end
     local owner=X.menu_paused_path
     X.cancel_menu_pause()
@@ -105,7 +108,7 @@ set_mode=function(m,restoring,forward)
     if mode~=m then previous=mode;if not (mode=='library' and m=='series') and not (mode=='series' and m=='library') then X.query='' end end
     local keep_home_sel=(m=='home' and X.home_last_sel) or nil
     X.collection_focus=nil
-    mode=m;if X.update_library_right_binding then X.update_library_right_binding() end;X.invalidate();sel=keep_home_sel or 1;offset=0;opened=mp.get_time();last_input=opened;anim={};hits={};hover_id=nil;dirty=true
+    mode=m;if X.watch_keybindings then X.watch_keybindings() end;if X.update_library_right_binding then X.update_library_right_binding() end;X.invalidate();sel=keep_home_sel or 1;offset=0;opened=mp.get_time();last_input=opened;anim={};hits={};hover_id=nil;dirty=true
     if previous=='home' then X.home_last_sel=sel end
     if m=='clean' then collectgarbage('step',160) end
     if m=='settings' and not X.settings_tab_initialized then
@@ -124,7 +127,7 @@ set_mode=function(m,restoring,forward)
     mp.set_property('cursor-autohide',(m=='clean') and '1500' or 'no')
     if X.exit_scene and X.wake then X.wake() end
 end
-local collection_modes={playlist=true,['saved-playlists']=true,bookmarks=true,['online-media']=true,jams=true,['watch-together']=true,['watch-controls']=true,['watch-speed']=true,['watch-audio']=true,['watch-subtitles']=true,['watch-secondary']=true,['jam-track']=true,['jam-switch']=true,['activity-log']=true,
+local collection_modes={playlist=true,['saved-playlists']=true,bookmarks=true,['online-media']=true,jams=true,['watch-together']=true,['watch-controls']=true,['watch-queue']=true,['watch-speed']=true,['watch-audio']=true,['watch-subtitles']=true,['watch-secondary']=true,['jam-track']=true,['jam-switch']=true,['activity-log']=true,
     soulseek=true,['soulseek-folder']=true,['soulseek-downloads']=true,['soulseek-transfer']=true,
     ['soulseek-cancel-download']=true,['soulseek-share']=true,['soulseek-connection']=true,['soulseek-sign-out']=true}
 function X.collection_tab(step)
@@ -290,5 +293,5 @@ function move(dir)
     elseif mode=='music' and X.music_geometry().tabs_y and X.music_pane=='lyrics' and (dir=='up' or dir=='down') then
         X.music_lyric_scroll(dir=='up' and -1 or 1)
     elseif mode=='music' and X.music_queue_focus and (dir=='up' or dir=='down') then X.music_queue_key(dir=='up' and -1 or 1)
-    elseif mode=='clean' or mode=='panel' or mode=='music' then if dir=='left' or dir=='right' then mp.commandv('seek',tostring((dir=='left' and -1 or 1)*(tonumber(prefs.seek) or 5))) else mp.commandv('add','volume',tostring((dir=='down' and -1 or 1)*(tonumber(prefs.volume_step) or 2))) end end
+    elseif mode=='clean' or mode=='panel' or mode=='music' then if dir=='left' or dir=='right' then local seconds=(dir=='left' and -1 or 1)*(tonumber(prefs.seek) or 5);if not (X.watch_command and X.watch_command('seek-relative',seconds)) then mp.commandv('seek',tostring(seconds)) end else mp.commandv('add','volume',tostring((dir=='down' and -1 or 1)*(tonumber(prefs.volume_step) or 2))) end end
 end

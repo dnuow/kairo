@@ -21,7 +21,9 @@ local function media_path(p)
 end
 local function favorite_key(p) return is_url(p) and p or X.key(p) end
 local function current_path()
-    local p=gp('path');return not idle() and p and p~='' and media_path(p) or nil
+    local p=gp('path')
+    if X.watch_is_transient and X.watch_is_transient(p) then return nil end
+    return not idle() and p and p~='' and media_path(p) or nil
 end
 local function open_path(p,append)
     if not p or p=='' then return false end
@@ -41,6 +43,9 @@ end
 function X.favorite_current_active() return X.is_favorite(current_path()) end
 function X.favorite(p)
     if not p or p=='' then toast(label('メディアを選択してください','Select a media file first'));return false end
+    if X.watch_is_transient and X.watch_is_transient(p) then
+        toast(X.ui_text('Favorites are unavailable for shared video'));return false
+    end
     p=media_path(p);local k=favorite_key(p)
     X.library.favorite_paths=type(X.library.favorite_paths)=='table' and X.library.favorite_paths or {}
     X.library.favorite_metadata=type(X.library.favorite_metadata)=='table' and X.library.favorite_metadata or {}
@@ -98,7 +103,13 @@ function X.favorite_paths(checkpoint)
 end
 function X.favorites_open() set_mode('favorites') end
 function X.favorite_current()
-    local p=current_path();if not p then toast(label('再生中のメディアがありません','No media loaded'));return end;X.favorite(p)
+    local p=current_path()
+    if not p then
+        toast(X.ui_text(X.watch_is_transient and X.watch_is_transient(gp('path'))
+            and 'Favorites are unavailable for shared video' or 'No media loaded'))
+        return
+    end
+    X.favorite(p)
 end
 function X.favorite_actions()
     local p=X.favorite_selected;if not p then return {} end

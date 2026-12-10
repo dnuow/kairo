@@ -106,6 +106,7 @@ jobs:
           local c=dofile(mp.command_native({'expand-path','~~/scripts/kairo.lua'}))
           mp.add_timeout(1,function()
               assert(c.KAIRO_VERSION==os.getenv('KAIRO_SMOKE_VERSION') and c.prefs.visualizer=='Off')
+              assert(c.X.build_info and c.X.build_info.revision==os.getenv('GITHUB_SHA') and not c.X.build_info.modified)
               assert(c.prefs.color_theme=='Emerald' and c.X.open_library and c.X.soulseek.managed_setup)
               mp.msg.info('KAIRO fresh launch verified')
               mp.commandv('quit',0)
@@ -130,7 +131,7 @@ jobs:
             $expected = Get-Content $sums | Where-Object { ($_ -split '\s+',2)[1] -ceq 'KAIRO-Patch.tar.gz' }
             if (-not $expected -or (Get-FileHash $patch).Hash -ne ($expected -split '\s+',2)[0]) { throw 'Patch mismatch' }
             $previous = Join-Path $temp 'previous-release'
-            gh release download v0.6.14 --repo $env:GITHUB_REPOSITORY --dir $previous --pattern 'KAIRO-Patch.tar.gz'
+            gh release download v0.6.15 --repo $env:GITHUB_REPOSITORY --dir $previous --pattern 'KAIRO-Patch.tar.gz'
             if ($LASTEXITCODE) { throw 'Could not download the previous release' }
             $env:KAIRO_PREVIOUS_PATCH = Join-Path $previous 'KAIRO-Patch.tar.gz'
             $env:KAIRO_CANDIDATE_PATCH = $patch
@@ -173,6 +174,7 @@ jobs:
           local c=dofile(mp.command_native({'expand-path','~~/scripts/kairo.lua'}))
           mp.add_timeout(1,function()
               assert(c.KAIRO_VERSION==os.getenv('KAIRO_SMOKE_VERSION') and c.prefs.visualizer=='Off')
+              assert(c.X.build_info and c.X.build_info.revision==os.getenv('GITHUB_SHA') and not c.X.build_info.modified)
               assert(c.prefs.color_theme=='Emerald' and c.X.open_library and c.X.soulseek.managed_setup)
               mp.msg.info('KAIRO fresh launch verified')
               mp.commandv('quit',0)
@@ -187,6 +189,6 @@ jobs:
           (cd "$cfg" && sha256sum mpv.conf input.conf kairo-{preferences,library,playlists,history,bookmarks,soulseek}.json) > "$stage/profile.sha256"
           bash "$stage/KAIRO-Linux/install.sh" --no-prompt
           (cd "$cfg" && sha256sum -c "$stage/profile.sha256")
-          gh release download v0.6.14 --dir "$stage/previous-release" --pattern 'KAIRO-Patch.tar.gz'
+          gh release download v0.6.15 --dir "$stage/previous-release" --pattern 'KAIRO-Patch.tar.gz'
           export KAIRO_PREVIOUS_PATCH="$stage/previous-release/KAIRO-Patch.tar.gz" KAIRO_CANDIDATE_PATCH="$stage/KAIRO-Patch.tar.gz"
           python -m unittest discover -s tests -p test_linux_sync.py -k test_published_previous_version -v

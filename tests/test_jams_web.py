@@ -444,10 +444,10 @@ class WebWatch(unittest.TestCase):
 
 @unittest.skipUnless(MPV and FFMPEG and shutil.which("curl"), "mpv, FFmpeg and curl required")
 class WatchQuality(unittest.TestCase):
-    def test_bandwidth_bounded_video_and_native_small_sources(self):
+    def test_high_quality_source_cadence_and_native_small_sources(self):
         cases = [
-            ("1920x1080", "60", (1280, 720), 30.0, True),
-            ("1920x1080", "120", (1280, 720), 30.0, True),
+            ("1920x1080", "60", (1920, 1080), 60.0, True),
+            ("1920x1080", "120", (1920, 1080), 120.0, True),
             ("640x360", "24000/1001", (640, 360), 24000 / 1001, False),
         ]
         for dimensions, rate, expected_size, expected_rate, noisy in cases:
@@ -473,8 +473,11 @@ class WatchQuality(unittest.TestCase):
                             wait_until((guest / "audio-1").exists, "guest decoded accompanying audio")
                             self.assertEqual((info["width"], info["height"]), expected_size)
                             self.assertAlmostEqual(info["fps"], expected_rate, delta=.03)
-                            self.assertGreaterEqual(len(captured), 3, "Guest started before the initial buffer")
-                            self.assertLessEqual(max(captured), 512 * 1024, "Large video segments cause delivery stalls")
+                            self.assertGreaterEqual(len(captured), 2, "Guest started before the initial buffer")
+                            # High uses a 48 Mbit/s ceiling and a 12 Mbit VBV.
+                            # A half-second segment plus that burst and muxing
+                            # stays comfortably inside the relay's 8 MiB limit.
+                            self.assertLessEqual(max(captured), 5 * 1024 * 1024, "High-quality video exceeded its bounded segment budget")
                             print(f"Watch video check: {dimensions} at {rate} fps -> {expected_size} at {info['fps']:.2f} fps, "
                                   f"largest segment {max(captured)} bytes", flush=True)
 

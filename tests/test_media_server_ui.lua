@@ -228,4 +228,41 @@ do
     assert(f.serial==1,'Closing an editor must retain an already loaded source list without another helper')
 end
 
+do
+    local f=fixture(false)
+    local source={id='source',name='Music and video',type='webdav'}
+    f.X.media_server_open(source)
+    local folder={id='folder',kind='folder',title='Season one'}
+    f:reply(1,{ok=true,items={folder}})
+    f.X.media_server_enter(folder)
+    f:reply(2,{ok=true,items={{id='one',kind='video',title='Episode one'}}})
+    f.X.media_server_search('episode')
+    local items={}
+    for i=1,12 do items[i]={id='video-'..i,kind='video',title='Episode '..i} end
+    f:reply(3,{ok=true,items=items,total=24,next_offset=12})
+    f.env.sel=8;f.env.offset=4
+    assert(f.X.media_server_remember_browse(source))
+    f.env.set_mode('clean')
+    f.X.media_server_parse=function() return 'source' end
+    f.X.media_server_browse_error('kairo-media://source/video-8','Server unavailable')
+    f.env.set_mode('library')
+    assert(f.X.media_server_restore_browse())
+    local state=f.X.media_servers
+    assert(f.env.mode=='media-server-browser' and f.serial==3,
+        'Returning from playback must restore the page without starting a scan or network request')
+    assert(state.source.id=='source' and state.container=='folder' and state.query=='episode')
+    assert(f.env.sel==8 and f.env.offset==4 and state.items==items and state.next_offset==12,
+        'Playback return lost the selected item, scroll, cached items or next-page cursor')
+    assert(state.error=='Server unavailable' and #state.trail==2,
+        'Unavailable playback must preserve an actionable error and the parent folder history')
+    f.X.media_server_refresh()
+    assert(f:request(4).query=='episode' and f:request(4).container=='folder',
+        'Retry must target the same folder and visible search')
+    f:reply(4,{ok=false,error='Still offline'})
+    assert(state.items==items and f.env.sel==8 and f.env.offset==4,
+        'A failed retry must retain the cached browsing position')
+    assert(f.X.media_servers_back() and state.query=='' and state.container=='folder',
+        'Back after playback must still restore the parent search context')
+end
+
 print('Media-server request and navigation checks passed')

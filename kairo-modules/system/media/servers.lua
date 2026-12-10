@@ -115,6 +115,7 @@ function X.media_servers_reload()
 end
 
 function X.media_servers_open()
+    S.playback_browse=nil
     if mode=='media-server-browser' then
         local parent=X.ui_stack[#X.ui_stack]
         if parent and parent.browser and parent.browser.view=='servers' then
@@ -171,6 +172,7 @@ end
 
 function X.media_server_open(source)
     cancel_read()
+    S.playback_browse=nil
     S.source=source;S.items={};S.trail={};S.container=nil;S.container_kind=nil;S.query='';S.search_draft=nil
     S.heading=source.name;S.page_offset=0;S.page_history={};S.next_offset=nil;S.total=nil
     S.search_scope=search_scope()
@@ -187,6 +189,41 @@ end
 local function snapshot()
     return {container=S.container,container_kind=S.container_kind,query=S.query,heading=S.heading,page_offset=S.page_offset,
         page_history=page_history(),selected=sel,scroll=offset}
+end
+
+-- Keep the browsing context independently of the playback stack, which mpv
+-- clears when the selected item loads. The bounded page remains usable offline.
+function X.media_server_remember_browse(source)
+    if mode~='media-server-browser' or not S.source or S.source.id~=source.id then return false end
+    local trail={}
+    for i,state in ipairs(S.trail) do trail[i]=state end
+    S.playback_browse={source=S.source,state=snapshot(),trail=trail,items=S.items,
+        next_offset=S.next_offset,total=S.total,search_scope=S.search_scope,error=S.error}
+    return true
+end
+
+function X.media_server_restore_browse()
+    local saved=S.playback_browse
+    if not saved then return false end
+    S.playback_browse=nil
+    cancel_read()
+    set_mode('media-server-browser')
+    local state=saved.state
+    S.source=saved.source;S.trail=saved.trail;S.items=saved.items
+    S.container=state.container;S.container_kind=state.container_kind
+    S.query=state.query;S.heading=state.heading;S.page_offset=state.page_offset
+    S.page_history=state.page_history;S.search_draft=nil
+    S.next_offset=saved.next_offset;S.total=saved.total;S.search_scope=saved.search_scope;S.error=saved.error
+    sel=state.selected;offset=state.scroll;X.collection_focus=nil
+    repaint()
+    return true
+end
+
+function X.media_server_browse_error(uri,message)
+    local saved=S.playback_browse
+    if not saved then return end
+    local source=X.media_server_parse and X.media_server_parse(uri)
+    if source==saved.source.id then saved.error=message or 'Could not open media' end
 end
 
 function X.media_server_enter(item)

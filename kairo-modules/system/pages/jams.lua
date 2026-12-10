@@ -7,9 +7,11 @@ list_names['watch-speed']={'再生速度','Playback speed'}
 list_names['watch-audio']={'共有音声トラック','Shared audio track'}
 list_names['watch-subtitles']={'共有字幕','Shared primary subtitles'}
 list_names['watch-secondary']={'共有第二字幕','Shared secondary subtitles'}
+list_names['watch-queue']={'共有キュー','Shared queue'}
 
 local selected_id
 local switch_action
+local quality_picker={}
 local places={
     current={'再生中','Now playing'},past={'再生済み','Played'},
     next={'次の曲','Up next'},unavailable={'対象外','Unavailable'},
@@ -19,6 +21,7 @@ local statuses={
     playing={'配信中','Streaming'},unsupported={'このメディアは配信できません','This media cannot be streamed'},
     buffering={'バッファリング中…','Buffering…'},reconnecting={'再接続中…','Reconnecting…'},
     connecting={'接続中…','Connecting…'},
+    ['waiting-for-guest']={'ゲストの準備待ち…','Waiting for guest…'},
 }
 local function tr(j,e) return X.language_text(j,e) end
 local function status_text(status,watch,guest)
@@ -50,7 +53,9 @@ function X.jam_open(watch)
 end
 
 function X.jam_view_joined(r)
-    if mode=='jams' or mode=='watch-together' then
+    if r.watch and r.role=='guest' then
+        set_mode('panel')
+    elseif mode=='jams' or mode=='watch-together' then
         set_mode(r.watch and 'watch-together' or 'jams',true)
     end
 end
@@ -144,6 +149,18 @@ function X.jam_rows()
     return rows
 end
 
+function X.watch_queue_rows()
+    local room=X.watch_media and X.watch_media()
+    local rows={}
+    for _,item in ipairs(room and room.state and room.state.queue or {}) do
+        local place=places[item.place]
+        rows[#rows+1]={title=item.title,raw_title=true,
+            sub=place and tr(place[1],place[2]) or '',
+            value=item.place=='current' and 'SELECTED' or '',fn=function() end}
+    end
+    return rows
+end
+
 local function row_button(row,i,x,y,w,h,highlight)
     button('row'..i,x,y,w,h,row.j,row.e,row.fn,sel==i,i,nil,nil,highlight)
 end
@@ -189,6 +206,7 @@ end
 
 local function playback_status(r)
     if r.offline then return 'reconnecting' end
+    if r.watch and r.role=='host' and r.waiting_for_guest then return 'waiting-for-guest' end
     local status=(r.state or {}).status or 'waiting'
     if r.music_copy_id and (status=='playing' or status=='buffering') then return 'playing' end
     if status=='playing' and ((r.role=='guest' and not r.listener)
@@ -204,8 +222,7 @@ end
 
 local function display(x,y,w,h,track,status,room,guest_count)
     local role=room and room.role
-    local interactive=X.jam_can_control(room) or room and room.watch and room.role=='host'
-        and (status=='playing' or status=='paused' or status=='buffering')
+    local interactive=room and not room.watch and X.jam_can_control(room)
     local led=status=='playing' and C.lcd or (status=='reconnecting' or status=='unsupported') and C.amber or C.jade
     bevel(x,y,w,h,mix(C.chrome,C.panel,.35),C.deep,1)
     bevel(x+5,y+5,w-10,h-10,C.deep,mix(C.deep,C.panel,.34),0)
@@ -252,46 +269,67 @@ local function display(x,y,w,h,track,status,room,guest_count)
     X.label(x+16,y+h-26,main,25,C.lcd,4,track and 'KAIRO_MEDIA_EN' or EN,{x+16,y+35,title_right,y+h-8},false,true)
 end
 
-local function watch_timeline(r,x,y,w,position,duration)
-    local track=(r.state or {}).track or {}
-    local can_seek=track.can_seek~=false and not track.live
-    if r.role=='host' then can_seek=can_seek and gb('seekable',false) end
-    local ready=can_seek and position and duration and duration>0
-    local interactive=ready and (r.role=='host' or X.jam_can_control(r))
-    local left,right=x+67,x+w-67
-    X.label(x+12,y+11,ready and clock(position) or '—',11,C.pearl,4,NUM)
-    X.label(x+w-12,y+11,track.live and tr('ライブ','Live') or ready and clock(duration) or '—',11,C.pearl,6,NUM)
-    X.closed_track(left,y+7,right-left,8,ready and clamp(position/duration,0,1) or 0,interactive)
-    if interactive then
-        hit('jam-watch-seek',left,y,right-left,22,function(px)
-            local target=clamp((px-left)/(right-left),0,1)*duration
-            if r.role=='host' then mp.commandv('seek',tostring(target),'absolute','exact')
-            else X.jam_control('seek',target) end
-        end)
-    end
+local function watch_quality_text(r)
+    local quality=r.state and r.state.quality
+    if not quality then return tr('共有映像を準備中','Preparing shared video') end
+    local parts={}
+    local height,fps=tonumber(quality.height),tonumber(quality.fps)
+    if height and height>=1 and height<=4320 then parts[#parts+1]=math.floor(height)..'p' end
+    if fps and fps>0 and fps<=240 then parts[#parts+1]=string.format('%.2f',fps):gsub('0+$',''):gsub('%.$','')..' fps' end
+    local level=({high='High',balanced='Balanced',low='Low',economy='Economy'})[quality.profile]
+    if level then parts[#parts+1]=X.ui_text(level) end
+    local reasons={network={'接続に合わせて調整','Adjusted for the connection'},
+        encoding={'ホストの性能に合わせて調整','Adjusted for host performance'},
+        buffering={'安定した再生のために調整','Adjusted for smooth playback'},
+        recovery={'画質を回復中','Restoring quality'}}
+    local reason=reasons[quality.reason]
+    if reason then parts[#parts+1]=tr(reason[1],reason[2]) end
+    return #parts>0 and table.concat(parts,'  ·  ') or tr('共有映像を準備中','Preparing shared video')
 end
 
-local function watch_control_strip(r,x,y,w)
+local function quality_menu(r,x,y,w)
+    if r.role~='host' then return end
+    local spec=X.setting_specs.watch_quality
+    if not spec then return end
+    local choices,index={},1
+    for i,choice in ipairs(spec.values) do
+        local value=choice
+        if prefs.watch_quality==value then index=i end
+        choices[#choices+1]={label=X.setting_value_label(spec,value),selected=prefs.watch_quality==value,
+            fn=function() X.dropdown=nil;X.setting_apply(spec,value) end}
+    end
+    X.dropdown={row=quality_picker,x=x,y=y,w=w,h=0,items=choices,sel=index,offset=0,vis=#choices}
+    dirty=true
+end
+
+local function watch_room_details(r,x,y,w)
     local track=r.state and r.state.track
     local live=track and track.live
     local shared=r.role=='host' and r.interactive or r.role=='guest' and r.state and r.state.interactive
-    local guest_video=r.role=='guest' and r.listener
-    local action_width=math.min(170,math.floor(w*(guest_video and .28 or .43)))
-    local control_x=x+w-action_width-8
-    local window_x=control_x-action_width-5
-    local right=(guest_video and window_x or control_x)-8
-    bevel(x,y,w,54,mix(C.panel,C.deep,.43),C.deep,0)
-    X.label(x+13,y+16,tr(shared and 'ゲストも再生を操作できます' or 'ホストが再生を操作',
-        shared and 'Guests can control playback' or 'Host controls playback'),12,C.pearl,4,EN,{x+10,y+4,right,y+27},true,true)
-    X.label(x+13,y+36,live and tr('再開すると全員がライブ位置に戻ります','Resume returns everyone to the live edge')
-        or (r.role=='guest' and not r.listener) and tr('動画は再生開始後に開きます','The video opens when playback starts')
-        or guest_video and tr('音量は自分の端末のみ','Volume is local to you')
-        or tr('音声・字幕・再生速度','Audio, subtitles and playback speed'),10,C.mute,4,EN,{x+10,y+25,right,y+51},false,true)
-    if guest_video then
-        button('jam-watch-video',window_x,y+8,action_width,38,'動画ウィンドウ','Video window',X.jam_show_video)
+    X.label(x+2,y+11,tr(shared and 'ゲストも再生を操作できます' or 'ホストが再生を操作',
+        shared and 'Guests can control playback' or 'Host controls playback'),12,C.pearl,4,EN,{x,y,x+w,y+24},true,true)
+    local top=y+31
+    local action_width=math.min(190,math.floor(w*.34))
+    local action_x=x+w-action_width-10
+    local quality_w=math.min(190,math.floor(w*.29))
+    local quality=(r.state or {}).quality or {}
+    local preferred=r.role=='host' and prefs.watch_quality or quality.mode
+    local label=tr('共有画質','Sharing quality')..'  ·  '..X.ui_text(preferred or 'Auto')
+    bevel(x,top,w,86,mix(C.panel,C.deep,.43),C.deep,0)
+    if r.role=='host' then
+        button('jam-watch-quality',x+10,top+9,quality_w,31,'画質','Quality',
+            function() quality_menu(r,x+10,top+40,quality_w) end)
+        X.label(x+quality_w+21,top+24,X.ui_text(preferred or 'Auto'),12,C.lcd,4,EN,
+            {x+quality_w+18,top+7,action_x-8,top+42},true,true)
+    else
+        X.label(x+13,top+24,label,12,C.pearl,4,EN,{x+10,top+7,action_x-8,top+42},false,true)
     end
-    button('jam-watch-controls',control_x,y+8,action_width,38,'再生設定','Playback controls',
-        function() set_mode('watch-controls') end,false,nil,nil,nil,.24)
+    button('jam-watch-video',action_x,top+9,action_width,31,'動画に戻る','Return to video',X.jam_show_video,
+        false,nil,nil,nil,.24)
+    X.label(x+13,top+55,watch_quality_text(r),11,C.mute,4,EN,{x+10,top+43,x+w-10,top+67},false,true)
+    X.label(x+13,top+74,live and tr('再開すると全員がライブ位置に戻ります','Resume returns everyone to the live edge')
+        or tr('通常の再生バーで操作できます','Use the normal playback controls'),10,C.mute,4,EN,
+        {x+10,top+65,x+w-10,top+85},false,true)
 end
 
 function X.draw_room_playback_controls()
@@ -409,6 +447,8 @@ local function room_footer(r,x,y,w)
             function() copy_invite(r.invite) end,false,nil,nil,nil,.28,'copy')
         queue_switch(toggle_x,y,toggle_w,r.interactive,r.watch)
         button('jam-end',end_x,y,end_w,36,r.watch and 'ルームを終了' or 'ジャムを終了',r.watch and 'End room' or 'End Jam',X.jam_leave)
+    elseif r.watch then
+        button('jam-leave',end_x,y,end_w,36,'ルームから退出','Leave room',X.jam_leave)
     else
         local controls_right=end_x
         if not r.watch and r.state and (r.offer_job or r.state.interactive and r.state.can_offer and not r.offline) then
@@ -443,8 +483,8 @@ function X.draw_jams()
     local switching=mode=='jam-switch'
     local lobby=not r and not opening and not actions and not switching
     local stacked=lobby and X.portrait_layout
-    local w,h=X.menu_size(820,actions and 258 or switching and 258 or (lobby and 318 or opening and 246 or watch and 318 or 470),
-        actions and 258 or switching and 302 or (lobby and 408 or opening and 246 or watch and 390 or 620))
+    local w,h=X.menu_size(820,actions and 258 or switching and 258 or (lobby and 318 or opening and 246 or watch and 350 or 470),
+        actions and 258 or switching and 302 or (lobby and 408 or opening and 246 or watch and 414 or 620))
     local j,e='ジャム','Jams'
     if actions then j,e='キュー操作','Queue actions'
     elseif switching then j,e='ルームを切り替えますか？','Change room?'
@@ -494,12 +534,9 @@ function X.draw_jams()
         local status=playback_status(r)
         local count=r.role=='host' and r.guest_count or r.state and r.state.guest_count
         if watch then
-            local wx,wy,ww=centered_bounds(left,top,width,foot-top-8,790,184)
+            local wx,wy,ww=centered_bounds(left,top,width,foot-top-8,790,214)
             display(wx,wy,ww,88,current,status,r,count)
-            local position,duration=gn('time-pos',0),gn('duration',0)
-            if r.role=='guest' then local _,_,pos,dur=X.jam_guest_media();position,duration=pos,dur end
-            watch_timeline(r,wx,wy+93,ww,position,duration)
-            watch_control_strip(r,wx,wy+122,ww)
+            watch_room_details(r,wx,wy+96,ww)
         else
             display(left,top,width,88,current,status,r,count)
             local queue_top=top+100
@@ -507,4 +544,5 @@ function X.draw_jams()
         end
         room_footer(r,left,foot,width)
     end
+    if watch then X.draw_choice_dropdown(x,y,w,h) end
 end

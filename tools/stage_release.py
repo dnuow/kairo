@@ -20,12 +20,12 @@ import tarfile
 import time
 from urllib.request import Request, urlopen
 
-from build_release import validate
+from build_release import BUILD_INFO, build_info, validate, validate_helpers
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PREVIOUS_TAG = "v0.6.14"
-PREVIOUS_SUMS = "d52b6cb11781305351009001fbc596a617bf2bc0e3abd4b74c905658b8c4ef1c"
+PREVIOUS_TAG = "v0.6.15"
+PREVIOUS_SUMS = "2b59bbdd117738aa805c4ec2b64e469098e619fd4a545fb95d730573e1693597"
 PREVIOUS_URL = f"https://github.com/dnuow/kairo/releases/download/{PREVIOUS_TAG}/"
 BANKS = ("r5.9-navigation", "r6.2.3-universal-metal", "r5.8.6-resize")
 WINDOWS_ASSETS = {
@@ -112,7 +112,9 @@ def fresh_directory(directory: Path) -> None:
 
 
 def write_app(destination: Path) -> str:
+    validate_helpers()
     version, app = validate()
+    app[BUILD_INFO] = build_info(version)
     for relative, data in app.items():
         target = destination / relative
         target.parent.mkdir(parents=True, exist_ok=True)

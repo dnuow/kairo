@@ -1,0 +1,496 @@
+"""Bounded packaged Watch probe for two disposable Linux Actions runners.
+
+Only the short-lived handoff and sanitized result JSON files are artifacts.
+Player profiles, room URLs, invites in logs, and process logs stay temporary.
+"""
+import argparse
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import sys
+import time
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+MAX_JSON = 32 * 1024
+MAX_ARCHIVE = 128 * 1024
+SCOPE = "linux-to-linux, packaged Iroh, outbound UDP blocked except DNS"
+TOKEN_KEYS = ("GH_TOKEN", "GITHUB_TOKEN", "ACTIONS_RUNTIME_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+
+
+class ProbeFailure(Exception):
+    pass
+
+
+def require(value, message):
+    if not value:
+        raise ProbeFailure(message)
+    return value
+
+
+def atomic_json(path, value):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(value, sort_keys=True) + "\n", encoding="utf-8")
+    temporary.replace(path)
+
+
+def read_json(path):
+    try:
+        data = Path(path).read_bytes()
+        return json.loads(data) if len(data) <= MAX_JSON else None
+    except (OSError, ValueError):
+        return None
+
+
+def identity():
+    run = os.environ.get("GITHUB_RUN_ID", "")
+    attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "")
+    revision = os.environ.get("GITHUB_SHA", "")
+    repository = os.environ.get("GITHUB_REPOSITORY", "")
+    require(run.isdigit() and attempt.isdigit() and re.fullmatch(r"[0-9a-f]{40}", revision),
+            "A workflow run, attempt and full source revision are required")
+    require(re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository), "Invalid repository")
+    require(os.environ.get("KAIRO_NETWORK_FORCED_TCP") == "1", "The UDP restrictions were not installed")
+    peer = Path(os.environ.get("KAIRO_JAMS_TEST_PEER", ""))
+    require(peer.is_file() and os.access(peer, os.X_OK), "The packaged Linux helper is required")
+    digest = hashlib.sha256(peer.read_bytes()).hexdigest()
+    record = read_json(peer.with_name(peer.name + ".build.json")) or {}
+    require(record.get("files", {}).get(peer.name, {}).get("sha256") == digest,
+            "The packaged helper differs from its build record")
+    return {"schema": 1, "run_id": run, "run_attempt": attempt, "source_revision": revision,
+            "repository": repository, "helper_sha256": digest, "scope": SCOPE}
+
+
+def validate(value, expected, role, now=None):
+    require(isinstance(value, dict), "Artifact does not contain an object")
+    for key, item in expected.items():
+        require(value.get(key) == item, "Artifact identity differs: " + key)
+    require(value.get("role") == role, "Artifact role differs")
+    if role == "handoff":
+        now = time.time() if now is None else now
+        expiry = value.get("expires_unix")
+        require(isinstance(expiry, int) and now < expiry <= now + 600, "Invite expired or has an invalid lifetime")
+        require(re.fullmatch(r"KJ2-[A-Za-z0-9_-]{66,96}", value.get("invite", "")),
+                "The handoff is not a compact native invite")
+    return value
+
+
+def unpack_artifact(data, filename):
+    require(len(data) <= MAX_ARCHIVE, "Artifact archive is too large")
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        entries = archive.infolist()
+        require(len(entries) == 1 and entries[0].filename == filename
+                and entries[0].file_size <= MAX_JSON and not entries[0].is_dir(),
+                "Artifact must contain exactly the expected JSON file")
+        return json.loads(archive.read(entries[0]))
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, request, response, code, message, headers, location):
+        return None
+
+
+def github_get(path, archive=False):
+    token = require(os.environ.get("GH_TOKEN"), "The job token is required to receive artifacts")
+    request = Request("https://api.github.com" + path, headers={
+        "Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "kairo-watch-network"})
+    try:
+        response = build_opener(NoRedirect()).open(request, timeout=12)
+    except HTTPError as error:
+        if not archive or error.code not in (301, 302, 303, 307, 308):
+            raise
+        location = error.headers.get("Location", "")
+        parsed = urlsplit(location)
+        require(parsed.scheme == "https" and parsed.hostname and not parsed.username and not parsed.password,
+                "Invalid artifact download redirect")
+        # The signed storage URL gets no GitHub Authorization header.
+        response = urlopen(location, timeout=15)
+    with response:
+        data = response.read((MAX_ARCHIVE if archive else 1024 * 1024) + 1)
+    if archive:
+        require(len(data) <= MAX_ARCHIVE, "Artifact archive is too large")
+        return data
+    require(len(data) <= 1024 * 1024, "Artifact listing is too large")
+    return json.loads(data)
+
+
+def receive_artifact(name, filename, expected, role, deadline):
+    prefix = "/repos/" + expected["repository"] + "/actions"
+    while time.monotonic() < deadline:
+        try:
+            result = github_get(prefix + "/runs/" + expected["run_id"] + "/artifacts?per_page=100")
+            for artifact in result.get("artifacts", []):
+                if artifact.get("name") != name or artifact.get("expired"):
+                    continue
+                workflow = artifact.get("workflow_run") or {}
+                require(str(workflow.get("id")) == expected["run_id"]
+                        and workflow.get("head_sha") == expected["source_revision"],
+                        "Artifact belongs to another workflow run or revision")
+                identifier = artifact.get("id")
+                require(isinstance(identifier, int) and identifier > 0, "Invalid artifact identifier")
+                payload = github_get(prefix + "/artifacts/" + str(identifier) + "/zip", archive=True)
+                return validate(unpack_artifact(payload, filename), expected, role)
+        except HTTPError as error:
+            if error.code not in (404, 429, 500, 502, 503, 504):
+                raise ProbeFailure("GitHub rejected artifact retrieval (HTTP " + str(error.code) + ")") from None
+        except (URLError, TimeoutError):
+            pass
+        time.sleep(min(3, max(0, deadline - time.monotonic())))
+    raise ProbeFailure("Timed out waiting for the other runner's artifact")
+
+
+def wait_for(predicate, label, deadline, limit=45):
+    until = min(deadline, time.monotonic() + limit)
+    while time.monotonic() < until:
+        try:
+            result = predicate()
+            if result:
+                return result
+        except (OSError, ValueError, HTTPError, URLError):
+            pass
+        time.sleep(.15)
+    raise ProbeFailure("Timed out: " + label)
+
+
+def process_tree():
+    result = {}
+    for path in Path("/proc").iterdir():
+        if path.name.isdigit():
+            try:
+                fields = (path / "stat").read_text().rsplit(")", 1)[1].split()
+                result[int(path.name)] = (int(fields[1]), fields[19], fields[0])
+            except (OSError, IndexError, ValueError):
+                pass
+    return result
+
+
+def descendants():
+    processes = process_tree()
+    selected = {os.getpid()}
+    while True:
+        added = {pid for pid, (parent, _, _) in processes.items() if parent in selected} - selected
+        if not added:
+            break
+        selected.update(added)
+    return {pid: processes[pid][1] for pid in selected if pid != os.getpid()}
+
+
+def cleanup_verified(children):
+    def remaining():
+        current = process_tree()
+        return [pid for pid, started in children.items() if pid in current
+                and current[pid][1] == started and current[pid][2] != "Z"]
+    deadline = time.monotonic() + 4
+    while remaining() and time.monotonic() < deadline:
+        time.sleep(.1)
+    live = remaining()
+    for pid in live:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    if live:
+        time.sleep(.3)
+        for pid in remaining():
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+    return not live
+
+
+@contextmanager
+def private_player_log(work):
+    saved = {key: os.environ.pop(key) for key in TOKEN_KEYS if key in os.environ}
+    os.environ.pop("KAIRO_TEST_LOG_DIR", None)
+    try:
+        with (work / "private-player.log").open("a", encoding="utf-8") as stream:
+            # The reused fixture prints raw player diagnostics on failure.
+            # Keep them local; only controlled result fields leave the runner.
+            with redirect_stdout(stream), redirect_stderr(stream):
+                yield
+    finally:
+        os.environ.update(saved)
+
+
+def make_fixture(work):
+    media = work / "network-video.mkv"
+    seed = work / "network-seed.mkv"
+    subtitles = []
+    for name, text, language in (("primary", "Network primary", "eng"),
+                                 ("secondary", "Network secondary", "por")):
+        path = work / (name + ".srt")
+        path.write_text("1\n00:00:00,000 --> 00:10:01,000\n" + text + "\n", encoding="utf-8")
+        subtitles.append({"path": str(path), "title": text, "lang": language})
+    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+                    "testsrc2=size=640x360:rate=24", "-f", "lavfi", "-i", "sine=frequency=440",
+                    "-t", "6", "-threads", "2", "-c:v", "libx264", "-preset", "ultrafast",
+                    "-crf", "26", "-g", "24", "-c:a", "aac", str(seed)],
+                   check=True, timeout=30, capture_output=True)
+    # Stream-copy a short seed: keep a long seekable source without encoding
+    # ten minutes of synthetic frames during runner setup.
+    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-stream_loop", "-1", "-i", str(seed),
+                    "-t", "600", "-c", "copy", str(media)],
+                   check=True, timeout=30, capture_output=True)
+    seed.unlink()
+    setup = work / "source-setup.json"
+    atomic_json(setup, {"url": str(media), "subtitles": subtitles,
+                        "properties": {"sid": 1, "secondary-sid": 2}})
+    return media, setup
+
+
+def run_host(args):
+    from test_jams import player
+    expected = identity()
+    work = args.work
+    deadline = time.monotonic() + args.timeout
+    result = dict(expected, role="host", passed=False, phase="preparing")
+    children = {}
+    try:
+        with private_player_log(work):
+            media, setup = make_fixture(work)
+            root = work / "player"
+            root.mkdir()
+            (root / "interactive").touch()
+            result["phase"] = "hosting"
+            with player(root, "host", JAM_NATIVE="1", JAM_WATCH="1", JAM_WATCH_PROBE="1",
+                        JAM_SOURCE_URL=str(media), JAM_SOURCE_SETUP=str(setup)):
+                try:
+                    wait_for((root / "invite").exists, "host manifest and native invite", deadline, 60)
+                    handoff = dict(expected, role="handoff", invite=(root / "invite").read_text().strip(),
+                                   expires_unix=int(time.time() + max(1, deadline - time.monotonic())))
+                    validate(handoff, expected, "handoff")
+                    atomic_json(args.handoff, handoff)
+                    result["phase"] = "waiting-for-guest"
+                    while time.monotonic() < deadline and not (work / "stop").exists():
+                        time.sleep(.2)
+                    require((work / "stop").exists(), "Host lifetime expired")
+                    require((root / "host-sees-guest").exists(), "The host never observed a guest")
+                    require((root / "room-ui").exists(), "Host room controls did not initialize")
+                    result.update(passed=True, phase="complete", guest_observed=True)
+                finally:
+                    children = descendants()
+    except Exception as error:
+        result["error"] = str(error) if isinstance(error, ProbeFailure) else type(error).__name__
+    finally:
+        result["cleanup"] = cleanup_verified(children)
+        result["passed"] = result["passed"] and result["cleanup"]
+        atomic_json(args.result, result)
+    return 0 if result["passed"] else 1
+
+
+def start_host(args):
+    identity()
+    args.work.mkdir(parents=True, exist_ok=False)
+    environment = {key: value for key, value in os.environ.items() if key not in TOKEN_KEYS}
+    with (args.work / "private-supervisor.log").open("wb") as stream:
+        child = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "host",
+            "--work", str(args.work), "--handoff", str(args.handoff), "--result", str(args.result),
+            "--timeout", str(args.timeout)], env=environment, stdin=subprocess.DEVNULL,
+            stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
+    process = process_tree().get(child.pid)
+    atomic_json(args.work / "supervisor.json", {"pid": child.pid, "started": process[1] if process else None})
+    deadline = time.monotonic() + 145
+    while time.monotonic() < deadline:
+        if args.handoff.exists():
+            print("Packaged Watch host ready; temporary handoff prepared.")
+            return 0
+        require(child.poll() is None, "Host failed before producing a handoff")
+        time.sleep(.2)
+    (args.work / "stop").touch()
+    raise ProbeFailure("Host startup exceeded its deadline")
+
+
+def stop_host(work):
+    if not work.exists():
+        return
+    (work / "stop").touch()
+    process = read_json(work / "supervisor.json") or {}
+    pid, started = process.get("pid"), process.get("started")
+    deadline = time.monotonic() + 15
+    while isinstance(pid, int) and time.monotonic() < deadline:
+        current = process_tree().get(pid)
+        if not current or current[1] != started or current[2] == "Z":
+            return
+        time.sleep(.2)
+    current = process_tree().get(pid) if isinstance(pid, int) else None
+    if current and current[1] == started:
+        # start-host created this dedicated session. Stop the owned session,
+        # including a fixture encoder that may still be starting.
+        if os.getpgid(pid) == pid:
+            os.killpg(pid, signal.SIGTERM)
+        else:
+            os.kill(pid, signal.SIGTERM)
+
+
+def finish_host(args):
+    expected = identity()
+    try:
+        guest = receive_artifact(args.artifact, "guest-result.json", expected, "guest",
+                                 time.monotonic() + args.timeout)
+        require(guest.get("passed") is True and guest.get("cleanup") is True, "The guest network probe failed")
+    finally:
+        stop_host(args.work)
+    host = validate(read_json(args.result), expected, "host")
+    require(host.get("passed") is True and host.get("cleanup") is True, "The host network probe failed")
+    print("Both runners passed packaged Watch over forced TCP; players and helpers stopped.")
+    return 0
+
+
+def run_guest(args):
+    from test_jams import api, player
+    expected = identity()
+    args.work.mkdir(parents=True, exist_ok=True)
+    deadline = time.monotonic() + args.timeout
+    result = dict(expected, role="guest", passed=False, phase="receiving-handoff")
+    children = {}
+    try:
+        handoff = (validate(read_json(args.handoff), expected, "handoff") if args.handoff
+                   else receive_artifact(args.artifact, "handoff.json", expected, "handoff",
+                                         min(deadline, time.monotonic() + 180)))
+        with private_player_log(args.work):
+            root = args.work / "player"
+            result["phase"] = "joining"
+            with player(root, "guest", JAM_NATIVE="1", JAM_INVITE=handoff["invite"],
+                        JAM_WATCH_PROBE="1", JAM_SUBTITLE_PROBE="1"):
+                try:
+                    wait_for((root / "native-watch-player").exists, "native main player attachment", deadline, 70)
+                    info = wait_for(lambda: read_json(root / "video-info-1-1"), "decoded guest video", deadline, 70)
+                    wait_for((root / "decoded-1").exists, "advancing decoded video", deadline)
+                    wait_for((root / "audio-1").exists, "decoded guest audio", deadline)
+                    require(info.get("width", 0) > 0 and info.get("height", 0) > 0, "No decoded video dimensions")
+                    url = (root / "guest-url").read_text().strip()
+                    state = lambda: api(url + "/state")
+                    probe = lambda: read_json(root / "subtitle-state-1") or {}
+                    wait_for(lambda: state().get("interactive") and probe().get("pause") is False,
+                             "guest permissions and shared playback", deadline)
+                    wait_for(lambda: "Network primary" in probe().get("sub-text", "")
+                             and "Network secondary" in probe().get("secondary-sub-text", ""),
+                             "both decoded subtitle roles", deadline)
+                    result.update(decoded_video=info, decoded_audio=True, dual_subtitles=True)
+                    result["phase"] = "pause-resume"
+                    epoch = state()["epoch"]
+                    (root / "control-pause").touch()
+                    wait_for(lambda: state().get("status") == "paused" and probe().get("pause") is True,
+                             "shared pause", deadline)
+                    def aligned_pause():
+                        current, decoded = state(), probe()
+                        clock = current.get("clock") or {}
+                        source = decoded.get("time-pos", 0) + decoded.get("demuxer-start-time", 0) \
+                            - clock.get("offset", 0) / 1000 + clock.get("source_start", 0) / 1000
+                        return decoded.get("pause") is True and "presentation_position" in clock \
+                            and abs(source - clock["presentation_position"] / 1000) < .15
+                    wait_for(aligned_pause, "guest aligned to the shared paused frame", deadline)
+                    position = probe().get("time-pos", 0)
+                    time.sleep(.8)
+                    require(abs(probe().get("time-pos", 0) - position) < .15, "Guest frame advanced while paused")
+                    require(state()["epoch"] == epoch, "Pause restarted the stream")
+                    (root / "control-play").touch()
+                    wait_for(lambda: state().get("status") == "playing" and probe().get("pause") is False
+                             and probe().get("time-pos", 0) > position + .5, "shared resume", deadline)
+                    require(state()["epoch"] == epoch, "Resume restarted the stream")
+                    result["pause_resume_retained_stream"] = True
+                    result["phase"] = "source-seek"
+                    started = time.monotonic()
+                    loads = len(list(root.glob("video-info-1-*")))
+                    (root / "control-seek").touch()
+                    def sought():
+                        current, decoded = state(), probe()
+                        clock = current.get("clock") or {}
+                        if current["epoch"] == epoch or len(list(root.glob("video-info-1-*"))) <= loads:
+                            return False
+                        if not decoded.get("path", "").endswith("/audio/" + str(current["epoch"]) + "/live.m3u8"):
+                            return False
+                        source = decoded.get("time-pos", 0) + decoded.get("demuxer-start-time", 0) \
+                            - clock.get("offset", 0) / 1000 + clock.get("source_start", 0) / 1000
+                        duration = current.get("track", {}).get("duration", 0) / 1000
+                        return {"seconds": round(time.monotonic() - started, 3), "source_seconds": round(source, 3)} \
+                            if duration > 0 and duration / 2 - 3 <= source <= duration / 2 + 35 else False
+                    result["source_seek"] = wait_for(sought, "decoded frame at the requested source time", deadline, 70)
+                    wait_for(lambda: "Network primary" in probe().get("sub-text", "")
+                             and "Network secondary" in probe().get("secondary-sub-text", ""),
+                             "both subtitle roles after source seek", deadline)
+                    require(not list(root.glob("listener-*.log")), "Guest spawned a separate playback window")
+                    require((root / "room-ui").exists(), "Normal guest controls did not initialize")
+                    result.update(passed=True, phase="complete", main_player_only=True)
+                finally:
+                    children = descendants()
+    except Exception as error:
+        result["error"] = str(error) if isinstance(error, ProbeFailure) else type(error).__name__
+    finally:
+        result["cleanup"] = cleanup_verified(children)
+        result["passed"] = result["passed"] and result["cleanup"]
+        atomic_json(args.result, result)
+    print("Guest network probe " + ("passed." if result["passed"] else "failed during " + result["phase"] + "."))
+    return 0 if result["passed"] else 1
+
+
+def self_test():
+    expected = {"schema": 1, "run_id": "123", "run_attempt": "2", "source_revision": "a" * 40,
+                "repository": "dnuow/kairo", "helper_sha256": "b" * 64, "scope": SCOPE}
+    good = dict(expected, role="handoff", invite="KJ2-" + "c" * 80, expires_unix=1300)
+    validate(good, expected, "handoff", now=1000)
+    for patch in ({"run_id": "124"}, {"run_attempt": "1"}, {"source_revision": "d" * 40},
+                  {"helper_sha256": "e" * 64}, {"expires_unix": 999}, {"expires_unix": 1601},
+                  {"invite": "https://invalid.example/room"}, {"role": "guest"}):
+        try:
+            validate(dict(good, **patch), expected, "handoff", now=1000)
+        except ProbeFailure:
+            pass
+        else:
+            raise AssertionError("Invalid handoff accepted")
+    for filename, accepted in (("handoff.json", True), ("../handoff.json", False)):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr(filename, json.dumps(good))
+        try:
+            unpack_artifact(buffer.getvalue(), "handoff.json")
+            assert accepted
+        except ProbeFailure:
+            assert not accepted
+    print("Network handoff identity, expiry and archive checks passed.")
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=("self-test", "start-host", "host", "finish-host", "stop-host", "guest"))
+    parser.add_argument("--work", type=Path)
+    parser.add_argument("--handoff", type=Path)
+    parser.add_argument("--result", type=Path)
+    parser.add_argument("--artifact")
+    parser.add_argument("--timeout", type=int, default=420)
+    args = parser.parse_args()
+    os.umask(0o077)
+    require(30 <= args.timeout <= 480, "Probe timeout must be 30–480 seconds")
+    if args.command == "self-test":
+        return self_test()
+    require(args.work is not None, "A disposable work directory is required")
+    if args.command == "stop-host":
+        stop_host(args.work)
+        return 0
+    require(args.result is not None, "A result path is required")
+    if args.command in ("start-host", "host"):
+        require(args.handoff is not None, "A handoff path is required")
+    return {"start-host": start_host, "host": run_host, "finish-host": finish_host, "guest": run_guest}[args.command](args)
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except ProbeFailure as error:
+        print("Watch network probe: " + str(error), file=sys.stderr)
+        raise SystemExit(1) from None

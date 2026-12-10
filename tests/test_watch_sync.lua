@@ -1,0 +1,95 @@
+local function load_module(name,env)
+    local chunk
+    if setfenv then chunk=assert(loadfile(name));setfenv(chunk,env)
+    else chunk=assert(loadfile(name,'t',env)) end
+    chunk()
+end
+
+local function fixture()
+    local f={now=1,props={pause=false,['time-pos']=20,duration=120},observers={},keys={}}
+    local env=setmetatable({X={},mode='panel'}, {__index=_G})
+    env.mp={get_time=function() return f.now end,
+        set_property_bool=function(name,value)
+            f.props[name]=value
+            if f.observers[name] then f.observers[name](name,value) end
+        end,
+        observe_property=function(name,_,callback) f.observers[name]=callback end,
+        add_forced_key_binding=function(key,name,callback) f.keys[name]={key=key,fn=callback} end,
+        remove_key_binding=function(name) f.keys[name]=nil end}
+    env.gb=function(name,default) if f.props[name]==nil then return default end;return f.props[name] end
+    env.gn=function(name,default) return tonumber(f.props[name]) or default end
+    env.X.jam_room=function() return f.room end
+    env.X.cancel_menu_pause=function() f.menu_cancelled=true end
+    load_module('kairo-modules/system/media/watch_sync.lua',env)
+    f.X=env.X;f.env=env
+    f.room={role='host',watch=true,epoch=7,track=2,guest_count=1}
+    f.X.watch_sync_start(f.room)
+    return f
+end
+
+local function feedback(ready,starved,epoch)
+    return {epoch=tostring(epoch or 7),track_id=2,count=1,ready=ready and 1 or 0,
+        min_buffer_ms=ready and 1300 or 100,starved=starved==true}
+end
+
+do
+    local f=fixture();local r=f.room
+    f.X.watch_sync_reset(r)
+    assert(f.props.pause and r.watch_sync.held and not f.X.watch_sync_paused(r),
+        'Waiting for a guest must not overwrite the requested Play state')
+    assert(f.X.watch_sync_status(r,'playing')=='buffering')
+    local clock=f.X.watch_sync_clock(r,18)
+    assert(clock.paused and clock.presentation_position==20000 and clock.source_start==18000)
+    f.X.watch_sync_feedback(r,feedback(true,false,6))
+    assert(f.props.pause,'Stale epoch readiness must not release the host')
+    f.X.watch_sync_feedback(r,feedback(true,false))
+    assert(not f.props.pause and not r.watch_sync.held)
+    assert(f.X.watch_sync_clock(r,18).paused==false,
+        'A false requested pause must not fall through to another property value')
+    f.now=3;f.X.watch_sync_feedback(r,feedback(false,true))
+    assert(f.props.pause and r.watch_sync.held,'A boolean starvation report must hold the shared clock')
+    f.now=4;f.X.watch_sync_feedback(r,feedback(true,false))
+    assert(not f.props.pause and not r.watch_sync.held,'Recovered buffers must resume the shared clock')
+end
+
+do
+    local f=fixture();local r=f.room
+    f.X.watch_sync_reset(r)
+    f.X.watch_sync_feedback(r,feedback(false,true))
+    f.now=9;f.X.watch_sync_feedback(r,feedback(false,true))
+    assert(not f.props.pause and not r.watch_sync.held,'A guest that never becomes ready cannot hold the host forever')
+    f.now=10;f.X.watch_sync_feedback(r,feedback(false,true))
+    assert(not f.props.pause,'Timeout recovery needs a grace period before holding again')
+    f.X.watch_sync_transport('set pause yes')
+    f.now=40;f.X.watch_sync_feedback(r,feedback(true,false))
+    assert(f.props.pause and f.X.watch_sync_paused(r),'Guest readiness must never undo an explicit host pause')
+    f.X.watch_sync_transport('cycle pause')
+    assert(not f.props.pause and f.menu_cancelled)
+end
+
+do
+    local f=fixture();local r=f.room
+    f.X.watch_sync_reset(r)
+    r.guest_count=0;f.X.watch_sync_feedback(r,nil)
+    assert(not f.props.pause and not r.watch_sync.held,'A departed guest must release an automatic hold')
+    r.guest_count=1;r.source={live=true};f.X.watch_sync_reset(r)
+    f.X.watch_sync_feedback(r,feedback(false,true))
+    assert(not f.props.pause and not r.watch_sync.held,'Live video must not acquire a seekable-file readiness barrier')
+    r.source=nil;f.X.watch_sync_reset(r)
+    r.encoder={sent_list='ready',published_end=21.5}
+    assert(f.X.watch_sync_freeze(r),'The encoder should stop growing after the held frame has a bounded buffer')
+    f.room=nil;f.X.watch_sync_stop(r)
+    assert(not f.props.pause,'Ending a room releases only its own automatic hold')
+end
+
+do
+    local f=fixture();local r=f.room
+    f.X.watch_sync_reset(r)
+    f.X.watch_sync_transport('cycle pause')
+    assert(f.X.watch_sync_paused(r) and f.props.pause and not r.watch_sync.held,
+        'Pause while waiting must change logical intent even when the physical player was already paused')
+    f.room=nil;f.X.watch_sync_stop(r)
+    assert(f.props.pause,'Ending a room preserves an explicit pause')
+end
+
+print('Watch clock: readiness, starvation, bounded waits, live streams and pause ownership passed')

@@ -1,0 +1,180 @@
+local function load_module(name,env)
+    local chunk
+    if setfenv then chunk=assert(loadfile(name));setfenv(chunk,env)
+    else chunk=assert(loadfile(name,'t',env)) end
+    chunk()
+end
+
+local function fixture()
+    local f={now=10,commands={},sent={},observers={},events={},keys={},sub_id=10,
+        props={path='/media/second.mkv',playlist={{filename='/media/first.mkv',title='First'},
+            {filename='/media/second.mkv',title='Second'}},['playlist-pos']=1,['time-pos']=42,
+            speed=1.25,pause=false,aid=2,sid=false,['secondary-sid']=false,
+            ['sub-delay']=.2,['secondary-sub-delay']=-.3,['sub-visibility']=true,
+            ['secondary-sub-visibility']=false,['sub-pos']=90,['secondary-sub-pos']=5,
+            ['keep-open']='yes',idle='yes',seekable=true,['track-list']={}}}
+    local env=setmetatable({X={},mode='panel'}, {__index=_G})
+    local function put(key,value)
+        if (key=='aid' or key=='sid' or key=='secondary-sid') and value=='no' then value=false end
+        f.props[key]=value
+        if f.observers[key] then f.observers[key](key,value) end
+        return true
+    end
+    env.mp={get_time=function() return f.now end,
+        get_property_native=function(key) return f.props[key] end,
+        get_property_number=function(key,default)
+            if f.props[key]==nil then return default,'property unavailable' end
+            return tonumber(f.props[key]) or default
+        end,
+        set_property_native=put,set_property=put,set_property_bool=put,
+        observe_property=function(name,_,callback) f.observers[name]=callback end,
+        register_event=function(name,callback) f.events[name]=callback end,
+        add_forced_key_binding=function(key,name,callback) f.keys[name]={key=key,fn=callback} end,
+        remove_key_binding=function(name) f.keys[name]=nil end,
+        command_native=function(args)
+            if args.name=='loadfile' then args={args.name,args.url,args.flags,-1,args.options} end
+            f.commands[#f.commands+1]=args
+            if args[1]=='loadfile' then
+                if args[3]=='replace' then f.props.playlist={};f.props.path=args[2];f.props['playlist-pos']=0 end
+                f.props.playlist[#f.props.playlist+1]={filename=args[2],title=args[5] and args[5]['force-media-title']}
+                return true
+            end
+        end,
+        commandv=function(...)
+            local args={...};f.commands[#f.commands+1]=args
+            if args[1]=='sub-add' then
+                f.sub_id=f.sub_id+1
+                f.props['track-list'][#f.props['track-list']+1]={type='sub',id=f.sub_id,
+                    external=true,['external-filename']=args[2]}
+            elseif args[1]=='playlist-clear' then f.props.playlist={}
+            elseif args[1]=='stop' then f.props.path=nil
+            elseif args[1]=='playlist-play-index' then
+                local index=tonumber(args[2]);f.props['playlist-pos']=index;f.props.path=f.props.playlist[index+1].filename
+            elseif args[1]=='seek' then f.props['time-pos']=tonumber(args[2]) end
+            return true
+        end}
+    env.gp=function(key,default) if f.props[key]==nil then return default end;return tostring(f.props[key]) end
+    env.gn=env.mp.get_property_number
+    env.gb=function(key,default) if f.props[key]==nil then return default end;return f.props[key] end
+    env.idle=function() return f.props.path==nil end
+    env.clamp=function(value,low,high) return math.max(low,math.min(high,value)) end
+    env.update_current=function() f.updated=(f.updated or 0)+1 end
+    env.save_history=function() f.saved=(f.saved or 0)+1 end
+    env.set_mode=function(value) env.mode=value end
+    env.toast=function(value) f.toast=value end
+    env.X.cancel_menu_pause=function() end
+    env.X.jam_room=function() return f.room end
+    env.X.jam_can_control=function(r) return r.state.interactive end
+    env.X.jam_control=function(action,value) f.sent[#f.sent+1]={action=action,value=value} end
+    env.X.jam_watch_change=function(value) f.sent[#f.sent+1]={settings=value} end
+    env.X.ui_text=function(value) return value end
+    env.X.jam_leave=function(restore)
+        f.left_restore=restore;local r=f.room;f.room=nil;env.X.watch_playback_stop(r,restore)
+    end
+    load_module('kairo-modules/system/media/watch_playback.lua',env)
+    f.X=env.X;f.env=env
+    f.room={watch=true,role='guest',url='http://127.0.0.1:1234/api/jams/room/guest',state={
+        epoch='7',status='playing',interactive=true,track={id=4,title='Shared video',duration=120000,position=34000,can_seek=true},
+        clock={source_start=30000,offset=10000,presentation_position=34000,paused=false},
+        watch={speed=1500,aid=1,sid=2,secondary_sid=3,sub_delay=200,secondary_sub_delay=-300,
+            sub_visibility=true,secondary_sub_visibility=true,sub_pos=100,secondary_sub_pos=0,
+            audio_tracks={{id=1}},subtitle_tracks={{id=2},{id=3}}}}}
+    function f:load()
+        self.X.watch_playback_enter(self.room);self.X.watch_playback_update(self.room,true)
+        self.props['time-pos']=2;self.props['demuxer-start-time']=12;self.props['demuxer-cache-duration']=1.2
+        self.props['track-list']={{type='audio',id=1}}
+        assert(self.X.watch_playback_loaded())
+    end
+    return f
+end
+
+do
+    local f=fixture();f.X.watch_playback_enter(f.room);f.X.watch_playback_update(f.room,true)
+    local value=f.X.watch_playback_feedback(f.room)
+    assert(value.ready==false and value.buffer_ms==0,
+        'An unavailable mpv cache property has an extra error return and must remain a safe scalar')
+    assert(f.updated==1 and f.saved==1 and f.X.watch_native_guest())
+    assert(f.commands[1][5]['save-position-on-quit']=='no' and f.commands[1][5]['ab-loop-a']=='no',
+        'Ephemeral streams must not enter native watch-later state or inherit a local A/B loop')
+    assert(f.commands[1][1]=='loadfile' and f.commands[1][3]=='replace',
+        'Watch must load the existing player rather than spawn another process')
+end
+
+do
+    local f=fixture();f:load()
+    local room,track,position,duration=f.X.watch_media()
+    assert(room==f.room and track.id==4 and position==34 and duration==120)
+    assert(#f.sent==0 and f.props.speed==1.5 and not f.props.pause,
+        'Applying shared state must not forward commands back to the host')
+    assert(f.X.watch_playback_feedback(room).ready)
+    f.env.mode='library';f.X.watch_keybindings()
+    assert(f.keys['watch-native-quit-q'] and not f.keys['watch-native-pause'],
+        'Menu navigation keeps safe quit handling while releasing playback shortcuts')
+    f.env.mode='panel';f.X.watch_keybindings()
+    f.observers.sid('sid',false);assert(#f.sent==0,'mpv reports disabled tracks as false, not the string no')
+    f.X.watch_command('seek-relative',5);f.X.watch_command('seek-relative',5)
+    assert(f.sent[1].value==39 and f.sent[2].value==44,'Rapid seeks accumulate against the pending target')
+    local _,_,preview=f.X.watch_media();assert(preview==44,'The normal timeline must show the pending seek immediately')
+    room.state.interactive=false
+    f.observers.speed('speed',2)
+    assert(#f.sent==2 and f.props.speed==1.5 and f.toast=='Host controls playback')
+    room.state.epoch='8';room.state.clock.source_start=44000;room.state.clock.presentation_position=44000
+    f.X.watch_playback_update(room,true)
+    assert(f.commands[#f.commands][1]=='loadfile' and f.commands[#f.commands][2]:find('/audio/8/',1,true))
+end
+
+do
+    local f=fixture();f:load()
+    local r=f.room;f.room=nil;f.X.watch_playback_stop(r)
+    assert(not f.X.watch_native_guest() and f.X.watch_restoring() and f.props.pause)
+    assert(#f.props.playlist==2 and f.props.playlist[1].filename=='/media/first.mkv'
+        and f.props.path=='/media/second.mkv' and f.props['playlist-pos']==1,
+        'Leaving restores the previous ordered queue and selected file')
+    assert(f.X.watch_playback_loaded()==false and not f.X.watch_restoring())
+    assert(f.props.pause and f.props['time-pos']==42 and f.props.speed==1.25
+        and f.props['secondary-sub-visibility']==false,'Restoration resumes at the prior time paused with local preferences')
+    assert(f.X.watch_is_transient(r.url..'/audio/7/live.m3u8'),'Late stream events must remain excluded from history')
+end
+
+do
+    local f=fixture();f:load()
+    f.props.path='/media/new-choice.mkv'
+    local count=#f.commands
+    assert(f.X.watch_playback_start()==false and f.left_restore==false)
+    assert(f.props.path=='/media/new-choice.mkv' and #f.commands==count,
+        'Opening a different file leaves the room without restoring over that choice')
+end
+
+do
+    local f=fixture()
+    f.room.state.subtitles={
+        primary={id=2,title='English',cues={{start=33000,['end']=37000,text='A & <literal>'}}},
+        secondary={id=3,title='Japanese',cues={{start=33000,['end']=37000,text='日本語'}}}}
+    f:load()
+    assert(type(f.props.sid)=='number' and type(f.props['secondary-sid'])=='number'
+        and f.props.sid~=f.props['secondary-sid'],'Both text subtitle roles need independent native tracks')
+    local documents={}
+    for _,command in ipairs(f.commands) do if command[1]=='sub-add' then documents[#documents+1]=command[2] end end
+    assert(#documents==2 and documents[1]:find('A &amp; &lt;literal&gt;',1,true))
+    assert(documents[1]:find('00:00:01.200',1,true) and documents[2]:find('00:00:00.700',1,true),
+        'Source timestamps and independent delays must map onto the loaded HLS clock')
+    assert(#f.sent==0,'Loading two subtitle tracks must not echo track selection commands')
+end
+
+do
+    local f=fixture();f:load()
+    local text,hits={},{}
+    f.env.prefs={panel_opacity=80};f.env.C={pearl='white',black='black'}
+    f.env.txt=function(_,_,value) text[#text+1]=value end
+    f.env.hit=function(id) hits[id]=true end
+    f.X.closed_track=function() end
+    load_module('kairo-modules/system/media/playback_controls.lua',f.env)
+    f.props.speed=1.5375;f.room.state.interactive=false
+    f.X.panel_controls(0,0,400,false)
+    assert(text[2]=='SPEED 1.50x' and hits['volume-control'] and not hits['speed-control'],
+        'The player bar shows shared speed, hides drift correction, and keeps local volume in host-only rooms')
+    f.room.state.interactive=true;f.X.panel_controls(0,0,400,false)
+    assert(hits['speed-control'],'Interactive rooms expose the normal shared speed slider')
+end
+
+print('Native Watch: main-player loading, source clock, controls, subtitles, queue restoration and history guards passed')

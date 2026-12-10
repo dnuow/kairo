@@ -100,6 +100,7 @@ function X.wake(kind)
     if ui_timer.timeout>interval+.001 then ui_timer.timeout=interval;ui_timer:kill();ui_timer:resume() end
 end
 function X.timeline_position(now)
+    if X.watch_media then local room,_,position=X.watch_media();if room then return position or 0 end end
     local pos=gn('time-pos',0)
     local a=X.timeline_anchor
     if not a or gb('pause',false) or gb('paused-for-cache',false) or gb('seeking',false) or idle() then return pos end

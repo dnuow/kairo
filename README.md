@@ -72,7 +72,7 @@ FFmpeg and ffprobe support media inspection, previews, and processing. Online pl
 
 ## Update an existing installation
 
-On **0.6.10 or later**, open **Settings → System → Sync from GitHub → Sync now**. KAIRO downloads the current patch and restarts. On **0.6.9**, use the update check in the same menu. The update migrates the application modules to the system directory on the next start.
+On **0.6.10 or later**, open **Settings → System → Sync from GitHub → Sync now**. KAIRO downloads the current patch and restarts. **KAIRO version** in the same menu shows the package version and source revision. On **0.6.9**, use the update check in the same menu. The update migrates the application modules to the system directory on the next start.
 
 To update with KAIRO closed, run the Windows installer with **Keep existing mpv.conf and input.conf** selected, or rerun the Linux installer. Both retain your library and personal data.
 
@@ -108,17 +108,23 @@ The Windows tray menu follows the player’s language setting.
 
 Open **Music player → Jams → Start Jam**, then share the invite privately. Friends choose **Join Jam** in the music lobby. Turn on **Interactive** to let guests control playback, share tracks, and move upcoming songs.
 
-For video, choose **Watch Together** in the top playback bar, then **Start watching** in its own lobby. A local video or supported web video must already be playing on the host. Friends choose **Online media → Watch Together → Join room** and watch in a separate window. The host handles source URLs and request headers; guests receive the shared stream.
+For video, choose **Watch Together** in the top playback bar, then **Start watching** in its own lobby. Friends choose **Online media → Watch Together → Join room**. Guests watch in the main KAIRO window with the normal playback bar, source timeline, fullscreen, keyboard controls, and audio/subtitle menus. **Room** opens invitations, status, and permissions.
 
-Watch Together streams up to 720p at 30 fps and buffers a few seconds to smooth out uneven connections. The room shows playback position and who can control it. Open **Playback controls** for speed, audio, and primary and secondary text subtitles. With **Guest controls** on, guests can change shared playback from the room or their video window. Volume and fullscreen stay local. Live rooms resume at the live edge.
+Play/pause, seeking, speed, previous/next, audio, and both subtitle tracks follow the room. **Guest controls** lets guests change shared playback. Volume, mute, fullscreen, and processing stay personal. A brief readiness wait and bounded clock correction help keep seekable video aligned. Leaving restores the guest's previous local queue and position paused.
 
-![Watch Together room with playback timeline, guest permissions and room actions](docs/screenshots/watch-room.png)
+**Auto** quality starts with up to 1080p at the source frame rate, CRF 18, a 48 Mbps video ceiling, and 192 kbps AAC. It adapts to sustained encoding or delivery trouble and recovers gradually. Fixed High, Balanced, Low, and Economy options are also available. Live rooms return to the live edge when resumed.
+
+![Watch Together room with guest permissions, status and room actions](docs/screenshots/watch-room.png)
 
 ![KAIRO Jams with a connected guest and shared queue](docs/screenshots/jams.png)
 
 | Listening as a guest | Watching as a guest |
 | :---: | :---: |
-| ![Music Jam guest with cover art, shared queue and guest controls](docs/screenshots/music-jam-guest.png) | ![Watch Together guest with timeline, local volume, and video-window access](docs/screenshots/watch-guest.png) |
+| ![Music Jam guest with cover art, shared queue and guest controls](docs/screenshots/music-jam-guest.png) | ![Watch Together video in the main KAIRO player with its ordinary playback controls](docs/screenshots/watch-guest.png) |
+
+The refreshed Watch Together images show the native Linux player streaming
+*Sintel Trailer*, © copyright Blender Foundation | [durian.blender.org](https://durian.blender.org/sharing/),
+under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The other gallery images show Windows.
 
 Jams uses Iroh for direct connections and can use its shared public relays when needed. The relays are rate-limited and availability can vary. Hosting requires FFmpeg. [Read the Jams guide](docs/jams.md).
 
@@ -138,7 +144,7 @@ Music uses the same album-cover image KAIRO displays; videos use a video thumbna
 
 ### Timeline previews
 
-KAIRO uses FFmpeg to prepare video frames in the background. The preview interval sets their spacing. Hover over the timeline to see a preview. If the background pass has not reached that point yet, KAIRO seeks directly to it. Supported seekable web videos generate previews only when you hover. Temporary frames are removed when playback ends. Full includes FFmpeg. For Lite and UI Only, configure FFmpeg in the runtime file or add it to PATH.
+KAIRO uses FFmpeg to prepare video frames in the background. The preview interval sets their spacing. Hover over the timeline to see a preview. If the background pass has not reached that point yet, KAIRO seeks directly to it. Supported seekable web videos generate previews only when you hover. Authenticated server previews reuse the current playback proxy. Protected web previews use a temporary session with scoped headers and cookies, which ends when the preview or media closes. Temporary frames are removed when playback ends. Full includes FFmpeg. For Lite and UI Only, configure FFmpeg in the runtime file or add it to PATH.
 
 ### Web audio and video
 
@@ -152,7 +158,7 @@ Choose a protocol, add the server address, and use **Sign in** for credentials o
 
 Subsonic/OpenSubsonic covers Navidrome, Airsonic, Gonic, and compatible music servers. Jellyfin and Emby expose music and video libraries. WebDAV covers network folders from services such as Nextcloud, ownCloud, rclone, and NAS servers. UPnP/DLNA covers foobar2000's media-server component and other ContentDirectory servers. Direct HTTP/HTTPS media, HLS, and M3U/PLS playlists are also supported.
 
-Browse or search, then play an item or add it to the regular queue. Server media keeps its original quality. Connections and browsing are on demand, with no new resident service or whole-library scan. Saved playlists and history retain a stable item reference instead of connection credentials. [Read the media-server guide](docs/media-servers.md).
+Browse or search, then play an item or add it to the regular queue. Returning to Library restores the server folder, query, selection, and scroll position. Failed requests keep the browsed items available for Retry. Server media keeps its original quality. Connections and browsing are on demand, with no new resident service or whole-library scan. Saved playlists and history retain a stable item reference instead of connection credentials. [Read the media-server guide](docs/media-servers.md).
 
 ### Soulseek
 

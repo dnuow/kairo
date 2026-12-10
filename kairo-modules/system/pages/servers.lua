@@ -287,7 +287,7 @@ local function draw_remove()
                 edit.busy=false
                 if err then edit.error=err;repaint();return end
                 X.media_server_clear_pages()
-                S.edit=nil;S.source=nil;S.items={};S.trail={}
+                S.edit=nil;S.source=nil;S.items={};S.trail={};S.playback_browse=nil
                 for i=#X.ui_stack,1,-1 do
                     if X.ui_stack[i].mode:match('^media%-server') then table.remove(X.ui_stack,i) end
                 end
@@ -559,7 +559,8 @@ function X.draw_media_servers(embedded)
         local edit_w=math.min(68,width*.18)
         local heading_right=left+width-refresh_w-edit_w-16
         X.label(left+2,y+64,S.source.name or '',15,C.pearl,4,EN,{left,y+50,heading_right,y+79},true,true)
-        button('media-action-refresh',left+width-refresh_w-edit_w-6,y+51,refresh_w,28,'再読込','Refresh',X.media_server_refresh)
+        button('media-action-refresh',left+width-refresh_w-edit_w-6,y+51,refresh_w,28,
+            S.error and '再試行' or '再読込',S.error and 'Retry' or 'Refresh',X.media_server_refresh)
         button('media-action-edit',left+width-edit_w,y+51,edit_w,28,'編集','Edit',function() X.media_server_edit(S.source) end)
         local crumbs={}
         local last

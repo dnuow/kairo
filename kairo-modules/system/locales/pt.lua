@@ -1909,3 +1909,58 @@ for e,j in pairs({
     ['matches on this page']='resultados nesta página',
     ['No matching media on this page. Try another page or folder.']='Nenhuma mídia encontrada nesta página. Tente outra página ou pasta.',
 }) do X.translations_pt[e]=j;X.translations_pt_caps[e:upper()]=j end
+
+X.translations_pt['Watch Together quality']='Qualidade do Assistir juntos'
+X.translations_pt['Sharing quality']='Qualidade de compartilhamento'
+X.translations_pt['Quality']='Qualidade'
+X.translations_pt['Economy']='Econômica'
+X.translations_pt['Preparing shared video']='Preparando o vídeo compartilhado'
+X.translations_pt['Adjusted for the connection']='Ajustada à conexão'
+X.translations_pt['Adjusted for host performance']='Ajustada ao desempenho do anfitrião'
+X.translations_pt['Adjusted for smooth playback']='Ajustada para reprodução fluida'
+X.translations_pt['Restoring quality']='Recuperando a qualidade'
+X.translations_pt['Return to video']='Voltar ao vídeo'
+X.translations_pt['Use the normal playback controls']='Use os controles normais de reprodução'
+X.translations_pt['Previous video']='Vídeo anterior'
+X.translations_pt['Next video']='Próximo vídeo'
+
+X.translations_pt['Server connection required']='É necessário conectar ao servidor'
+X.translations_pt['Watch Together room']='Sala do Assistir juntos'
+X.translations_pt['Processing state']='Estado do processamento'
+X.translations_pt['Processing details']='Detalhes do processamento'
+X.translations_pt['BYPASSED']='IGNORADO'
+X.translations_pt['WAITING']='AGUARDANDO'
+X.translations_pt['No video is playing']='Nenhum vídeo em reprodução'
+X.translations_pt['Waiting for video output']='Aguardando a saída de vídeo'
+X.translations_pt['A/B comparison is showing original processing']='A comparação A/B está mostrando o processamento original'
+X.translations_pt['Original renderer settings']='Configurações originais de renderização'
+X.translations_pt['The current video output does not support this processing']='A saída de vídeo atual não suporta este processamento'
+X.translations_pt['Renderer settings are active']='As configurações de renderização estão ativas'
+X.translations_pt['Selected profile differs from current renderer settings']='O perfil selecionado difere das configurações atuais de renderização'
+X.translations_pt['Selected shader chain is not loaded']='A cadeia de shaders selecionada não foi carregada'
+X.translations_pt['Shader render passes are active']='As etapas de renderização dos shaders estão ativas'
+X.translations_pt['Selected shaders are not executing for this frame']='Os shaders selecionados não estão sendo executados neste quadro'
+X.translations_pt['Shader chain is loaded; render-pass status is unavailable']='A cadeia de shaders foi carregada; o estado das etapas de renderização está indisponível'
+
+for e,j in pairs({
+    ['Bookmarks are unavailable for shared video']='Marcadores indisponíveis para vídeos compartilhados',
+    ['Favorites are unavailable for shared video']='Favoritos indisponíveis para vídeos compartilhados',
+}) do X.translations_pt[e]=j;X.translations_pt_caps[e:upper()]=j end
+
+for e,j in pairs({
+    ['High']='Alta',
+    ['Low']='Baixa',
+}) do X.translations_pt[e]=j;X.translations_pt_caps[e:upper()]=j end
+
+X.translations_pt['Waiting for guest…']='Aguardando o convidado…'
+X.translations_pt_caps[('Waiting for guest…'):upper()]='Aguardando o convidado…'
+
+for e,j in pairs({
+    ['Upscaling and restoration passes are active']='As etapas de ampliação e restauração estão ativas',
+    ['Upscaling passes are active']='As etapas de ampliação estão ativas',
+    ['Restoration active; no enlargement needed']='Restauração ativa; não é necessário ampliar',
+    ['Restoration active; neural upscaling is not running']='Restauração ativa; a ampliação neural não está em execução',
+}) do X.translations_pt[e]=j;X.translations_pt_caps[e:upper()]=j end
+
+X.translations_pt['ArtCNN requires the gpu-next video output.']='O ArtCNN requer a saída de vídeo gpu-next.'
+X.translations_pt_caps[('ArtCNN requires the gpu-next video output.'):upper()]='O ArtCNN requer a saída de vídeo gpu-next.'

@@ -166,7 +166,7 @@ end
 X.activity_log('KAIRO','Session started')
 
 local function copy_activity()
-    local lines={'KAIRO '..KAIRO_VERSION}
+    local lines={'KAIRO '..(X.build_version and X.build_version() or KAIRO_VERSION)}
     for i=#activity,1,-1 do
         local entry=activity[i]
         lines[#lines+1]=entry.time..'  ['..entry.area..']  '..entry.event
@@ -186,8 +186,30 @@ local function copy_activity()
     end
 end
 
+local function watch_track_rows(view)
+    local room=X.watch_media and X.watch_media()
+    if not room then return end
+    local target=({audio='watch-audio',subtitles='watch-subtitles',secondary='watch-secondary'})[view]
+    if not target then return end
+    local rows=X.jam_watch_rows(target)
+    for _,row in ipairs(rows) do
+        if row.raw_title or row.title=='Disabled' then
+            local choose=row.fn
+            row.fn=function()
+                local permitted=X.jam_can_control(room)
+                choose()
+                if permitted and not X.return_to_playback_panel() then X.jam_show_video() end
+            end
+        end
+    end
+    return rows
+end
+
 function get_list()
     if mode=='activity-log' then return activity end
+    if mode=='watch-queue' then return X.watch_queue_rows() end
+    local watch_tracks=watch_track_rows(mode)
+    if watch_tracks then return watch_tracks end
     if mode=='jams' or mode=='watch-together' or mode=='jam-track' or mode=='jam-switch' then return X.jam_rows() end
     if mode:match('^soulseek') then return X.soulseek_rows() end
     if mode:match('^media%-server') then return X.media_server_rows() end
@@ -706,6 +728,7 @@ function draw_list()
     local playlist_actions=mode=='saved-track-actions' or mode=='saved-delete'
     local details=mode=='music-details'
     local tracks=mode=='audio' or mode=='subtitles' or mode=='secondary'
+    local watch_guest=tracks and X.watch_media and X.watch_media()
     local chapters=mode=='chapters'
     local active_chapter=chapters and gn('chapter',-1)
     local picker=chapters or tracks
@@ -812,7 +835,9 @@ function draw_list()
         local first=data[offset+1]
         track_section=first and first.raw_title or false
         local heading=track_section and X.language_text('トラック','TRACKS') or X.language_text('選択モード','TRACK SELECTION')
-        txt(x+24,y+112,heading,10,C.jade,4,EN)
+        if watch_guest then heading=X.ui_text(X.jam_can_control(watch_guest) and 'Changes apply to the whole room'
+            or 'Host controls playback') end
+        txt(x+24,y+112,heading,10,watch_guest and C.mute or C.jade,4,EN,{x+22,y+100,x+w-24,y+122},false,true)
         if not track_section then rh=(h-68-top-16)/math.max(1,math.min(#data,count)) end
     end
     local section_gap=0
@@ -940,8 +965,14 @@ function draw_list()
     end
     if mode=='setting-search' and data[sel] then
         add('設定を開く','Open setting',function() local row=get_list()[sel];if row then row.fn() end end,'primary')
-    elseif mode=='audio' and not idle() then
+    elseif mode=='audio' and not idle() and not watch_guest then
         add('音声を追加','Add audio track',function() open_media('audio') end,'primary')
+    elseif watch_guest and (mode=='subtitles' or mode=='secondary') then
+        if mode=='subtitles' then
+            add('第二字幕','Secondary subtitles',function() set_mode('secondary') end,'mode')
+        else
+            add('主字幕','Primary subtitles',function() set_mode('subtitles') end,'mode')
+        end
     elseif (mode=='subtitles' or mode=='secondary') and not idle() then
         local tools=mode=='secondary' and 'secondary-tools' or 'subtitle-tools'
         add('字幕設定','Subtitle tools',function() set_mode(tools) end,'mode')

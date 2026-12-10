@@ -1,3 +1,19 @@
+local function delivered_build()
+    local file=io.open(path('~~/kairo-modules/system/build-info.json'),'rb')
+    if not file then return end
+    local data=file:read(4097);file:close()
+    if not data or #data>4096 then return end
+    local ok,value=pcall(utils.parse_json,data)
+    if not ok or type(value)~='table' or value.schema~=1 or value.version~=KAIRO_VERSION
+        or type(value.revision)~='string' or #value.revision~=40 or value.revision:find('[^0-9a-f]')
+        or type(value.modified)~='boolean' then return end
+    return value
+end
+X.build_info=delivered_build()
+function X.build_version()
+    local info=X.build_info
+    return KAIRO_VERSION..' · '..(info and (info.revision:sub(1,12)..(info.modified and ' + local' or '')) or 'source')
+end
 last_payload,last_width,last_height = nil,nil,nil
 perf = nil
 local perf_timer

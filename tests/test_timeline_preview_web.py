@@ -1,0 +1,148 @@
+"""Decode authenticated web hover frames through the shipped private proxy."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+from urllib.error import HTTPError, URLError
+from urllib.request import urlopen
+
+from test_jams_web import FFMPEG, MPV, make_video, media_server
+
+ROOT = Path(__file__).resolve().parents[1]
+
+DRIVER = r"""
+local mp=require 'mp'
+local utils=require 'mp.utils'
+local function path(value) return mp.command_native({'expand-path',value}) end
+local function read(file)
+    local f=io.open(file,'rb');if not f then return {} end
+    local raw=f:read('*a');f:close();return utils.parse_json(raw) or {}
+end
+local env=setmetatable({mp=mp,utils=utils,path=path,read=read,
+    X={thumbs={},media_loaded=false,audio_only=false},
+    prefs={timeline_preview='yes',thumbnails='yes',timeline_interval=5},
+    gp=function(k,d) return mp.get_property(k,d) end,
+    gb=function(k,d) return mp.get_property_bool(k,d) end,
+    gn=function(k,d) return mp.get_property_number(k,d) end,
+    absolute=function(v) return v end,clamp=function(v,a,b) return math.max(a,math.min(b,v)) end}, {__index=_G})
+local function load(name)
+    local file=os.getenv('KAIRO_PREVIEW_ROOT')..'/kairo-modules/system/'..name..'.lua'
+    local chunk
+    if setfenv then chunk=assert(loadfile(file));setfenv(chunk,env)
+    else chunk=assert(loadfile(file,'t',env)) end
+    chunk()
+end
+load('media/servers');load('media/watch_source');load('media/preview')
+local X=env.X
+local source=os.getenv('KAIRO_PREVIEW_URL')
+local helper_count,decoder_count=0,0
+local native=mp.command_native_async
+mp.command_native_async=function(spec,callback)
+    local args=spec.args or {}
+    for _,value in ipairs(args) do
+        assert(not value:find('preview-private',1,true),'A private header leaked into command arguments')
+    end
+    if args[#args]=='--media-request' then helper_count=helper_count+1 end
+    if args[#args]=='pipe:1' then decoder_count=decoder_count+1 end
+    return native(spec,callback)
+end
+mp.add_hook('on_load',5,function()
+    mp.set_property_native('file-local-options/http-header-fields',{
+        'Authorization: Bearer preview-private-auth','Referer: https://page.example/preview-private-reference'})
+    mp.set_property('file-local-options/user-agent','preview-fixture-client')
+    mp.set_property_bool('file-local-options/cookies',true)
+    mp.set_property('file-local-options/cookies-file',path('~~/cookies.txt'))
+end)
+local done=false
+local function finish(result)
+    if done then return end;done=true
+    X.timeline_sheet_shutdown()
+    local file=assert(io.open(os.getenv('KAIRO_PREVIEW_RESULT'),'wb'))
+    file:write(utils.format_json(result));file:close()
+    mp.commandv('quit',result.ok and '0' or '1')
+end
+mp.register_event('shutdown',X.timeline_sheet_shutdown)
+mp.register_event('file-loaded',function()
+    X.media_loaded=true
+    local ok,err=pcall(function()
+        X.timeline_sheet_start()
+        local sheet=assert(X.timeline_sheet,'No web timeline')
+        assert(sheet.proxy_source,'Authorization did not create a private input')
+        assert(sheet.proxy_source.cookies:find('preview-private-cookie',1,true),'Scoped cookie missing')
+        X.timeline_hover_request(source,7)
+    end)
+    if not ok then finish({ok=false,error=tostring(err)}) end
+end)
+local frames=0
+mp.add_periodic_timer(.15,function()
+    if done then return end
+    local ok,err=pcall(function()
+        local sheet=X.timeline_sheet
+        if not sheet then return end
+        local frame=X.timeline_sheet_frame(source,frames==0 and 7 or 16)
+        if not frame then return end
+        assert(utils.file_info(frame).size==256*128*4,'Malformed decoded frame')
+        frames=frames+1
+        if frames==1 then X.timeline_hover_request(source,16);return end
+        local proxy=assert(sheet.preview_proxy)
+        local url=assert(proxy.url)
+        X.timeline_hover_leave()
+        assert(not sheet.preview_proxy and not utils.file_info(proxy.state_path),'Private helper remained after hover leave')
+        assert(helper_count==1 and decoder_count==2,'Hovering did not reuse one helper')
+        finish({ok=true,frames=frames,helpers=helper_count,decoders=decoder_count,closed_proxy=url})
+    end)
+    if not ok then finish({ok=false,error=tostring(err)}) end
+end)
+mp.add_timeout(15,function() finish({ok=false,error='Authenticated preview timed out'}) end)
+"""
+
+
+@unittest.skipUnless(MPV and FFMPEG, "mpv and FFmpeg are required")
+class TimelinePreviewWeb(unittest.TestCase):
+    def test_selected_headers_cookies_frames_and_cleanup(self):
+        with tempfile.TemporaryDirectory(prefix="kairo-private-preview-") as temporary:
+            root = Path(temporary)
+            media = root / "fixture.mp4"
+            make_video(media, "320x180", "24", "20")
+            required = {"Authorization": "Bearer preview-private-auth",
+                        "Referer": "https://page.example/preview-private-reference",
+                        "User-Agent": "preview-fixture-client", "Cookie": "preview_session=preview-private-cookie"}
+            with media_server({"/media/video.mp4": media}, {"/media/video.mp4": [required]}) as server:
+                url = server.base + "/media/video.mp4"
+                with self.assertRaises(HTTPError) as denied:
+                    urlopen(url, timeout=3)
+                self.assertEqual(denied.exception.code, 403)
+                helper = os.getenv("KAIRO_MEDIA_TEST_HELPER") or str(ROOT / "kairo-modules/system/assets" /
+                    ("kairo-jams-peer.exe" if os.name == "nt" else "kairo-jams-peer"))
+                self.assertTrue(Path(helper).is_file(), "The shipped media helper is required")
+                (root / "kairo-cache").mkdir()
+                (root / "kairo-runtime.json").write_text(json.dumps({"media_helper": helper, "ffmpeg": FFMPEG}))
+                (root / "cookies.txt").write_text("127.0.0.1\tFALSE\t/media/\tFALSE\t0\tpreview_session\tpreview-private-cookie\n")
+                driver = root / "driver.lua"
+                driver.write_text(DRIVER, encoding="utf-8")
+                result_file = root / "result.json"
+                env = dict(os.environ, KAIRO_PREVIEW_ROOT=str(ROOT), KAIRO_PREVIEW_URL=url,
+                           KAIRO_PREVIEW_RESULT=str(result_file))
+                run = subprocess.run([MPV, "--config-dir=" + str(root), "--load-scripts=no", "--script=" + str(driver),
+                                      "--ytdl=no", "--vo=null", "--ao=null", "--pause=yes", "--idle=yes", "--keep-open=yes",
+                                      "--log-file=" + str(root / "player.log"), url], env=env, capture_output=True,
+                                     text=True, timeout=20)
+                result = json.loads(result_file.read_text()) if result_file.exists() else None
+                log = (root / "player.log").read_text(errors="replace") if (root / "player.log").exists() else ""
+                self.assertEqual(run.returncode, 0, (str(result) + run.stderr + log[-2500:])[-4000:])
+                self.assertTrue(result and result["ok"], result)
+                self.assertEqual(result["frames"], 2)
+                with self.assertRaises((URLError, ConnectionError, OSError)):
+                    urlopen(result["closed_proxy"], timeout=2)
+                authorized = [request for request in server.requests if all(
+                    request["headers"].get(key.lower()) == value for key, value in required.items())]
+                self.assertGreaterEqual(len(authorized), 3, "Playback and both preview seeks must keep required credentials")
+                self.assertFalse(list((root / "kairo-cache").iterdir()), "Preview cleanup left files behind")
+                print("Authenticated web preview: two decoded hover frames, one reused helper, origin headers and cookies retained, helper stopped", flush=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

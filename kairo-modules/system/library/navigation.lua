@@ -127,7 +127,9 @@ function X.open_library()
         local desired=2;for i,v in ipairs(X.nav) do if v[1]==prefs.library_view then desired=i end end
         X.browser.nav=desired;X.browser.view=X.nav[desired][2]
     elseif X.browser.saved then X.restore(X.browser.saved) end
-    if X.browser.view=='servers' then X.media_servers_reload() end
+    if X.browser.view=='servers' and not (X.media_server_restore_browse and X.media_server_restore_browse()) then
+        X.media_servers_reload()
+    end
 end
 function X.match(v) return X.query=='' or tostring(v):lower():find(X.query:lower(),1,true)~=nil end
 function X.play(p,force_reload)

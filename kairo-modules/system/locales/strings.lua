@@ -1519,3 +1519,63 @@ for e,j in pairs({
     ["Subtitles at top"]="字幕を上に表示",
     ["Subtitles at bottom"]="字幕を下に表示",
 }) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+
+for e,j in pairs({
+    ['Watch Together quality']='共有画質',
+    ['Sharing quality']='共有画質',
+    ['Quality']='画質',
+    ['Economy']='省帯域',
+    ['Preparing shared video']='共有映像を準備中',
+    ['Adjusted for the connection']='接続に合わせて調整',
+    ['Adjusted for host performance']='ホストの性能に合わせて調整',
+    ['Adjusted for smooth playback']='安定した再生のために調整',
+    ['Restoring quality']='画質を回復中',
+    ['Return to video']='動画に戻る',
+    ['Use the normal playback controls']='通常の再生バーで操作できます',
+    ['Previous video']='前の動画',
+    ['Next video']='次の動画',
+}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+
+for e,j in pairs({
+    ['Server connection required']='サーバーへの接続が必要',
+    ['Watch Together room']='一緒に観るルーム',
+    ['Processing state']='処理状態',
+    ['Processing details']='処理の詳細',
+    ['BYPASSED']='比較中',
+    ['WAITING']='待機中',
+    ['No video is playing']='動画は再生されていません',
+    ['Waiting for video output']='映像出力を待っています',
+    ['A/B comparison is showing original processing']='A/B比較では元の映像処理を表示しています',
+    ['Original renderer settings']='元の描画設定',
+    ['The current video output does not support this processing']='現在の映像出力はこの処理に対応していません',
+    ['Renderer settings are active']='描画設定は適用されています',
+    ['Selected profile differs from current renderer settings']='選択したプロファイルと現在の描画設定が異なります',
+    ['Selected shader chain is not loaded']='選択したシェーダー構成は読み込まれていません',
+    ['Shader render passes are active']='シェーダー処理が実行されています',
+    ['Selected shaders are not executing for this frame']='このフレームでは選択したシェーダーは実行されていません',
+    ['Shader chain is loaded; render-pass status is unavailable']='シェーダーは読み込み済みですが実行状態は取得できません',
+}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+
+for e,j in pairs({
+    ['Bookmarks are unavailable for shared video']='共有動画ではしおりを保存できません',
+    ['Favorites are unavailable for shared video']='共有動画はお気に入りに保存できません',
+}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+
+for e,j in pairs({
+    ['High']='高',
+    ['Low']='低',
+    ['Changes apply to the whole room']='変更はルーム全員に適用されます',
+}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+
+X.translations['Waiting for guest…']='ゲストの準備待ち…'
+X.translation_caps[('Waiting for guest…'):upper()]={'Waiting for guest…','ゲストの準備待ち…'}
+
+for e,j in pairs({
+    ['Upscaling and restoration passes are active']='拡大と復元の処理が実行されています',
+    ['Upscaling passes are active']='拡大処理が実行されています',
+    ['Restoration active; no enlargement needed']='復元処理中・拡大は不要です',
+    ['Restoration active; neural upscaling is not running']='復元処理中・ニューラル拡大処理は実行されていません',
+}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+
+X.translations['ArtCNN requires the gpu-next video output.']='ArtCNN には gpu-next 映像出力が必要です。'
+X.translation_caps[('ArtCNN requires the gpu-next video output.'):upper()]={'ArtCNN requires the gpu-next video output.','ArtCNN には gpu-next 映像出力が必要です。'}

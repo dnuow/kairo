@@ -17,8 +17,8 @@ Capture the native KAIRO window with its installed fonts and icon banks. For ref
 | Jams | Emerald | English only | Host view with shared queue, a connected test guest, and Interactive on | 1920 × 1080 |
 | Jams lobby | Sepia | English only | Start Jam and Join Jam cards | 1586 × 893 |
 | Watch Together | Rosewood | English only | Start watching and Join room cards with a video loaded on the host | 1586 × 893 |
-| Watch Together room | Emerald | English only | Paused host, timeline, Playback controls and guest permissions | 1202 × 752 |
-| Watch Together guest | Emerald | English only | Connected guest with Video window and Playback controls visible | 1202 × 752 |
+| Watch Together room | Obsidian | English only | Connected guest, applied source quality, permissions, and Return to video; native Linux client area | 1202 × 752 |
+| Watch Together guest | Obsidian | English only | *Sintel Trailer* at 00:14, normal playback bar and source timeline in the main guest player; native Linux client area | 1202 × 752 |
 | Music Jam guest | Emerald | English only | Shared queue, cover art, per-track actions, Add a track and Playing status | 1202 × 752 |
 | File browser | Amber | Japanese only | Music folders filtered to Fishmans | 1586 × 893 |
 | Search | Burgundy | English only | Client-area capture of live results for “preview”, over a paused solid-color clip | 1920 × 1080 |
@@ -26,6 +26,17 @@ Capture the native KAIRO window with its installed fonts and icon banks. For ref
 | Full-window Matrix | Marine | EN / JP | Recent Nisemonogatari episodes and advantage Lucy tracks. Use titles and durations from the actual media | 1586 × 893 |
 
 The media-server gallery uses saved example addresses. The server-library view browses real files from the collection over a local WebDAV connection. The Music capture uses a matching local LRC file.
+
+The two refreshed Watch Together images are direct captures of the native Linux
+libmpv framebuffer with KAIRO's installed fonts and icon banks. A separate host
+actually streams the trailer to that guest through the local room transport.
+These images contain no added window decorations or composited interface.
+The remaining gallery images retain their original Windows captures.
+
+*Sintel Trailer*: © copyright Blender Foundation | [durian.blender.org](https://durian.blender.org/sharing/),
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+The trailer is available from [W3C's media sample](https://media.w3.org/2010/05/sintel/trailer.mp4)
+(SHA-256 `b670602fa00934ca27c4351bb0efe7ea7a07fae57284e44226025eeed7c51254`).
 
 Check the entire frame for personal paths, account information and unrelated windows before replacing an image.
 

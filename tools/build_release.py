@@ -25,7 +25,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 MODULE_ROOT = "kairo-modules/system"
 LEGACY_ROOT = "kairo-modules/r6.5-system"
-BASE = "a14c36de0d28055fe1d0705a040d41dcb1f45b71"
+BASE = "8ba7489aa105671770790cb1093a8103cc1579da"
+BUILD_INFO = f"{MODULE_ROOT}/build-info.json"
 
 
 def git(*args: str) -> bytes:
@@ -45,6 +46,40 @@ def read_file(rel: str) -> bytes:
     if file.is_symlink() or not file.is_file():
         raise ValueError(f"Not a regular release file: {rel}")
     return file.read_bytes()
+
+
+def build_info(version: str) -> bytes:
+    """Identify a delivered build without storing a self-referential Git hash."""
+    record = {
+        "schema": 1,
+        "version": version,
+        "revision": git("rev-parse", "HEAD").decode("ascii").strip(),
+        "source_tree": git("rev-parse", "HEAD^{tree}").decode("ascii").strip(),
+        "modified": bool(git("status", "--porcelain").strip()),
+    }
+    return (json.dumps(record, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+
+def validate_helpers() -> None:
+    """Refuse to package native helpers from a different set of source inputs."""
+    inputs = {".github/workflows/build-jams-peer.yml", "tools/build_jams_peer.py",
+              "tools/kairo_jams_peer.py", "tools/kairo_jam_relay.py",
+              "tools/kairo_media_servers.py", "tools/kairo_media_proxy.py",
+              "tools/jams-worker/relay.mjs"}
+    for binary in ("kairo-jams-peer", "kairo-jams-peer.exe"):
+        relative = f"{MODULE_ROOT}/assets/{binary}"
+        record = json.loads(read_file(relative + ".build.json"))
+        if not re.fullmatch(r"[0-9a-f]{40}", record.get("source_revision", "")):
+            raise ValueError(f"Invalid native helper build record: {binary}")
+        if set(record.get("source_files", {})) != inputs:
+            raise ValueError(f"Incomplete native helper source inventory: {binary}")
+        for name, digest in record["source_files"].items():
+            if sha256(read_file(name)) != digest:
+                raise ValueError(f"Rebuild {binary}: its source input changed: {name}")
+        expected = record.get("files", {}).get(binary, {})
+        data = read_file(relative)
+        if len(data) != expected.get("bytes") or sha256(data) != expected.get("sha256"):
+            raise ValueError(f"Native helper differs from its build record: {binary}")
 
 
 def validate() -> tuple[str, dict[str, bytes]]:
@@ -163,6 +198,7 @@ def main() -> None:
     parser.add_argument("--base", default=BASE, help="Base commit for the reviewable Git patch")
     parser.add_argument("--allow-dirty", action="store_true", help="For local QA only; stage all new source files first")
     args = parser.parse_args()
+    validate_helpers()
     version, app = validate()
     state = git("status", "--porcelain").decode("utf-8")
     if state and not args.allow_dirty:
@@ -174,6 +210,7 @@ def main() -> None:
     source = {name: read_file(name) for name in tracked if name}
     if not set(app).issubset(source):
         raise ValueError("Application files must be tracked before packaging")
+    app[BUILD_INFO] = build_info(version)
     diff = git("diff", "--binary", "--full-index", "--no-ext-diff", "--find-renames", base, "--", ".")
     patch = make_patch(app, version, epoch)
     gh = {"source/" + name: data for name, data in source.items()}
@@ -181,6 +218,7 @@ def main() -> None:
         "START-HERE.md": github_instructions(version, base, head),
         f"KAIRO-{version}-changes.patch": diff,
         "release-assets/KAIRO-Patch.tar.gz": patch,
+        "release-assets/build-info.json": app[BUILD_INFO],
     })
     gh["MANIFEST.sha256"] = manifest(gh)
     artifacts = {

@@ -54,7 +54,7 @@ function X.open_matrix()
     dirty=true
 end
 bind('home-key',X.open_matrix)
-bind('end-key',function() input_mode='keyboard';hover_id=nil;if mode=='settings' then if settings_focus=='categories' then X.settings_category(#cats,'categories') else settings_row=#cats[category].rows;rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then sel=math.max(1,#get_list());X.scroll_selection(math.max(1,#get_list()),X.list_capacity(),X.list_step());dirty=true elseif mode=='home' then sel=#menu;dirty=true else mp.commandv('seek','100','absolute-percent') end end)
+bind('end-key',function() input_mode='keyboard';hover_id=nil;if mode=='settings' then if settings_focus=='categories' then X.settings_category(#cats,'categories') else settings_row=#cats[category].rows;rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then sel=math.max(1,#get_list());X.scroll_selection(math.max(1,#get_list()),X.list_capacity(),X.list_step());dirty=true elseif mode=='home' then sel=#menu;dirty=true else local room,_,_,duration=X.watch_media();if room then X.watch_command('seek',duration or 0) else mp.commandv('seek','100','absolute-percent') end end end)
 mp.add_key_binding(nil,'click',function(e)
     X.wake()
     e=e or {event='press'};last_input=mp.get_time()
@@ -70,6 +70,10 @@ mp.add_key_binding(nil,'click',function(e)
     if X.scroll_drag and (e.event=='up' or e.canceled) then if not e.canceled and p and p.y and sh and sh>0 then X.scroll_drag_to(p.y*H/sh) end;X.scroll_drag=nil;dirty=true;return end
     if X.drag and (e.event=='up' or e.canceled) then
         if p and p.x and sw and sw>0 and not e.canceled then X.seek_at(p.x*W/sw,true) end
+        if e.canceled then
+            if X.seek_cancel_pending then X.seek_cancel_pending() end
+            if X.watch_cancel_preview then X.watch_cancel_preview() end
+        end
         X.drag=nil;X.seek_preview=nil;dirty=true;return
     end
     if e.event~='down' and e.event~='press' then return end
@@ -110,7 +114,8 @@ for _,binding in ipairs({
 }) do
     mp.add_key_binding(binding[1],binding[2],function()
         if mode=='clean' or mode=='panel' or mode=='music' then
-            if binding[4] then mp.commandv(binding[3],binding[4]) else mp.commandv(binding[3]) end
+            if binding[4] then if not (X.watch_command and X.watch_command('seek-relative',tonumber(binding[4]))) then mp.commandv(binding[3],binding[4]) end
+            elseif not (X.watch_command and X.watch_command('next')) then mp.commandv(binding[3]) end
         end
     end)
 end

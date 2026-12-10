@@ -18,6 +18,10 @@ end
 
 function X.draw_profiles()
     local defs=X.profile_defs or {}
+    local processing=X.processing_status and X.processing_status() or {state='pending'}
+    local processing_label=X.processing_status_label and X.processing_status_label() or 'SELECTED'
+    local processing_color=processing.active and C.jade
+        or (processing.state=='missing' or processing.state=='unsupported') and C.amber or C.mute
     local n=#defs
     local w,h=X.menu_size(912,488,760)
     local x,y=frame(w,h,'映像プロファイル','VIDEO PROFILES')
@@ -60,10 +64,10 @@ function X.draw_profiles()
                 rect(cx,cy+sink,cw,2,C.jade)
                 rect(cx,cy+sink,3,ch,C.jade)
             end
-            local tag=active and 'ACTIVE' or profile_tag(def)
-            local tag_col=active and (fg=='000000' and '000000' or C.jade) or (fg=='000000' and mix(C.ink,'000000',.3) or C.mute)
+            local tag=active and processing_label or profile_tag(def)
+            local tag_col=active and (fg=='000000' and '000000' or processing_color) or (fg=='000000' and mix(C.ink,'000000',.3) or C.mute)
             txt(cx+12,cy+sink+10,string.format('%02d',i),10,tag_col,7,NUM)
-            txt(cx+cw-10,cy+sink+10,tag,9,tag_col,9,NUM)
+            X.label(cx+cw-10,cy+sink+10,X.ui_text(tag),9,tag_col,9,EN,{cx+31,cy+sink+5,cx+cw-8,cy+sink+24})
             X.label(cx+12,cy+sink+28,def.name,14,fg,7,EN,{cx+10,cy+sink+24,cx+cw-10,cy+sink+48},active,false,nil,true,nil,etch)
             X.label(cx+12,cy+sink+ch-18,X.ui_text(def.description or ''),9,subfg,7,EN,{cx+10,cy+sink+ch-22,cx+cw-10,cy+sink+ch-4},false,true)
             hit(id,cx,cy,cw,ch,function() sel=i;X.profile(def.name) end,i)
@@ -87,12 +91,13 @@ function X.draw_profiles()
         X.label(rx+12,ry+8,label('プロファイル詳細','PIPELINE INSPECTOR'),9,C.jade,7,EN,{rx+10,ry,rx+right_w-10,ry+22},false,true)
         X.label(rx+12,ry+22,X.ui_text(insp.name),14,C.pearl,7,EN,{rx+10,ry+20,rx+right_w-74,ry+42},true,true)
         if is_active then
-            txt(rx+right_w-12,ry+24,X.ui_text('ACTIVE'),9,C.jade,9,EN)
+            X.label(rx+right_w-12,ry+24,X.ui_text(processing_label),9,processing_color,9,EN,
+                {rx+right_w-93,ry+19,rx+right_w-10,ry+41})
         elseif X.ab_saved then
             txt(rx+right_w-12,ry+24,X.ui_text('A/B OFF'),9,C.amber,9,EN)
         end
 
-        local desc_t=X.ui_text(insp.description or '')
+        local desc_t=X.ui_text(is_active and processing.reason or insp.description or '')
         local wrapped=X.wrap_readable and X.wrap_readable(desc_t,right_w-24,11,EN,false) or {desc_t}
         local dy=ry+52
         for k=1,math.min(#wrapped,3) do
@@ -137,7 +142,8 @@ function X.draw_profiles()
         X.label(rx+12,ry+grid_h-19,label('Ctrl+B: 再生中に元映像と処理後を切替','Ctrl+B: Toggle before / after during playback'),9,C.mute,7,EN,{rx+10,ry+grid_h-22,rx+right_w-10,ry+grid_h-4},false,true)
     end
 
-    local status=string.format('%02d / %02d   •   %s: %s%s',sel,n,label('現在','Active'),tostring(prefs.av_profile or 'Original'),X.ab_saved and ('   •   '..label('比較中: 元映像','A/B: ORIGINAL')) or '')
+    local status=string.format('%02d / %02d   •   %s: %s   •   %s',sel,n,label('選択中','Selected'),
+        tostring(prefs.av_profile or 'Original'),X.ui_text(processing_label))
     txt(x+14,y+h-61,status,10,X.ab_saved and C.amber or C.mute,7,NUM,{x+12,y+h-64,x+w-12,y+h-46},false,true)
     X.role_soft(x+10,y+h-44,w-20,{
         {'戻る','Back',back,false,'nav'},

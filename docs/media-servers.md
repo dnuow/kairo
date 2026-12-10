@@ -89,7 +89,7 @@ with the corresponding connection; they are not public sharing URLs.
 The existing Music Jams and Watch Together paths can share a playing server item.
 The host resolves the source and its authentication; room state contains the
 displayed media information and shared stream, not the host's server credentials.
-Watch Together keeps its separate video controls and existing quality settings.
+Watch Together uses the main player controls and its selected streaming quality. Returning from server playback restores the browsed folder, query, selection, and scroll position; Retry preserves that context after a connection error.
 
 ## Resource use and connection storage
 

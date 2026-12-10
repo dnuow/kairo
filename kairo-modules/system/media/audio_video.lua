@@ -81,6 +81,12 @@ function X.shaders()
             rows[#rows+1]={name=name,path=utils.join_path(dir,name)}
         end end
     end
+    for name in pairs(X.compatible_shader_files or {}) do
+        local file=path('~~/kairo-shaders/'..name)
+        if not utils.file_info(file) and X.shader_path and utils.file_info(X.shader_path(file)) then
+            rows[#rows+1]={name=name,path=file}
+        end
+    end
     table.sort(rows,function(a,b) return a.name:lower()<b.name:lower() end)
     X.shader_files=rows;return rows
 end
@@ -89,9 +95,15 @@ function X.shader_rows()
     for _,p in ipairs(mp.get_property_native('glsl-shaders') or {}) do active[X.key(path(p))]=true end
     local rows={}
     for _,entry in ipairs(X.shaders()) do local item=entry
-        rows[#rows+1]={title=item.name,sub=item.path,value=active[X.key(item.path)] and 'ON' or 'OFF',fn=function()
-            local enabled=not active[X.key(item.path)]
-            local ok=mp.commandv('change-list','glsl-shaders',enabled and 'append' or 'remove',item.path)
+        local actual=X.shader_path and X.shader_path(item.path) or item.path
+        local applied=active[X.key(actual)] or active[X.key(item.path)]
+        local supported,reason=true,nil
+        if X.shader_supported then supported,reason=X.shader_supported(actual) end
+        rows[#rows+1]={title=item.name,sub=item.path,value=applied and 'ON' or not supported and 'UNAVAILABLE' or 'OFF',fn=function()
+            local enabled=not applied
+            if enabled and not supported then toast(reason);return end
+            local ok=mp.commandv('change-list','glsl-shaders',enabled and 'append' or 'remove',actual)
+            if not enabled and actual~=item.path then mp.commandv('change-list','glsl-shaders','remove',item.path) end
             if ok then
                 if type(prefs.kairo_shaders)~='table' then prefs.kairo_shaders={} end
                 prefs.kairo_shaders[item.path]=enabled or nil;save_prefs();dirty=true
@@ -99,10 +111,16 @@ function X.shader_rows()
         end}
     end
     rows[#rows+1]={title='Disable KAIRO shader choices',sub='Keep shaders selected elsewhere in your configuration',value='Reset',fn=function()
-        for p in pairs(type(prefs.kairo_shaders)=='table' and prefs.kairo_shaders or {}) do mp.commandv('change-list','glsl-shaders','remove',p) end
+        for p in pairs(type(prefs.kairo_shaders)=='table' and prefs.kairo_shaders or {}) do
+            local actual=X.shader_path and X.shader_path(p) or p
+            mp.commandv('change-list','glsl-shaders','remove',actual)
+            if actual~=p then mp.commandv('change-list','glsl-shaders','remove',p) end
+        end
         prefs.kairo_shaders={};save_prefs();dirty=true
     end}
-    rows[#rows+1]={title='Refresh shader list',sub='Read files from kairo-shaders and shaders',value='↻',fn=function() X.shader_files=nil;dirty=true end}
+    rows[#rows+1]={title='Refresh shader list',sub='Read files from kairo-shaders and shaders',value='↻',fn=function()
+        X.shader_files=nil;if X.shader_paths_reset then X.shader_paths_reset() end;dirty=true
+    end}
     return rows
 end
 local function moving_video(track)

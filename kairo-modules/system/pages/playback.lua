@@ -3,12 +3,12 @@ function X.seek_at(x,final)
     local s=X.seek_geometry;if not s or s.duration<=0 then return end
     local value=clamp((x-s.x)/s.w,0,1)*s.duration
     X.seek_preview=value;dirty=true
-    if final or prefs.seek_live=='yes' then
-        local now=mp.get_time()
-        if final or now-(X.last_seek or 0)>.12 then
-            mp.commandv('seek',string.format('%.6f',value),'absolute','exact');X.last_seek=now
-        end
+    if X.watch_media and X.watch_media() then
+        if final then X.watch_command('seek',value)
+        elseif X.watch_preview_position then X.watch_preview_position(value) end
+        return
     end
+    X.seek_target(value,final)
 end
 function X.timeline_thumb(time,x,y)
     if prefs.timeline_preview~='yes' or prefs.thumbnails~='yes' then return end
@@ -69,12 +69,13 @@ end
 function X.transport_button(id,x,y,w,h,kind,fn)
     local favorite=kind=='favorite' and X.favorite_current_active()
     local fg,_,sink=X.button_face(id,x,y,w,h,false,100)
+    if not fn then fg=C.mute end
     local icon_name=kind=='favorite' and (favorite and 'favorite-on' or 'favorite-off')
         or kind=='close' and 'transport-stop' or 'transport-'..kind
     local cx,cy=x+w/2,y+h/2+sink
     local size=X.control_icon_size(w,h,icon_name)
     if not X.ui_icon(icon_name,cx,cy,size,fg=='000000',fg) then transport_glyph(kind,cx,cy,fg) end
-    hit(id,x,y,w,h,fn)
+    if fn then hit(id,x,y,w,h,fn) end
 end
 
 local function header_button(id,x,y,w,h,j,e,fn)
@@ -83,12 +84,23 @@ local function header_button(id,x,y,w,h,j,e,fn)
     local clip={x+3,y,x+w-3,y+h}
     if second and h>=20 then X.label(x+w/2,y+h*.32+sink,first,11,fg,5,face,clip);X.label(x+w/2,y+h*.76+sink,second,9,sub,5,other,clip)
     else X.label(x+w/2,y+h/2+sink,first,11,fg,5,face,clip) end
-    hit(id,x,y,w,h,fn)
+    if fn then hit(id,x,y,w,h,fn) end
 end
 
 draw_panel=function()
     local h=X.playback_dock_height();local y=H-h
     local duration,pos=gn('duration',0),X.timeline_position();local paused=gb('pause',false)
+    local guest,track,watch_pos,watch_duration
+    if X.watch_media then guest,track,watch_pos,watch_duration=X.watch_media() end
+    local room=X.jam_room and X.jam_room()
+    local watching=room and room.watch
+    if guest then
+        duration,pos=watch_duration or 0,watch_pos or 0
+        paused=(guest.state or {}).status=='paused'
+    elseif watching and room.role=='host' and X.watch_sync_paused then
+        paused=X.watch_sync_paused(room)
+    end
+    local seekable=duration>0 and (not guest or track and track.can_seek~=false and not track.live and X.jam_can_control(guest))
     local gap=8
     local narrow=X.narrow_playback;local lw=clamp(math.floor(W*.148+.5),narrow and 90 or 118,155);local lh=h-(narrow and 54 or 16)
     local show=X.timer_enabled();local opacity=clamp(tonumber(prefs.panel_opacity) or 100,0,100)
@@ -103,8 +115,8 @@ draw_panel=function()
     rect(0,header_h-1,W,1,C.edge,X.alpha(opacity))
     local bw=math.min(78,math.max(52,math.floor((W-110)/4)));local bx=W-8-4*bw-18
     local title_right=bx-8
-    if X.jam_video_available() then
-        local j,e='一緒に観る','Watch Together'
+    if watching or X.jam_video_available() then
+        local j,e=watching and 'ルーム' or '一緒に観る',watching and 'Room' or 'Watch Together'
         local first,second,face,other=names(j,e)
         local label_width=math.max(X.text_width(first,11,face),second and X.text_width(second,9,other) or 0)
         local ww=math.max(bw,math.ceil(label_width)+18)
@@ -112,8 +124,8 @@ draw_panel=function()
         header_button('panel-watch-together',wx,4,ww,header_h-8,j,e,function() X.jam_open(true) end)
         title_right=wx-8
     end
-    txt(14,header_h/2,gp('media-title','KAIRO'),15,C.pearl,4,'KAIRO_MEDIA',{12,0,title_right,header_h},false,true,opacity<60 and C.black or nil)
-    header_button('panel-playlist',bx,4,bw,header_h-8,'キュー','Queue',function() set_mode('playlist') end)
+    txt(14,header_h/2,guest and (track and track.title or X.language_text('動画を待っています','Waiting for video')) or gp('media-title','KAIRO'),15,C.pearl,4,'KAIRO_MEDIA',{12,0,title_right,header_h},false,true,opacity<60 and C.black or nil)
+    header_button('panel-playlist',bx,4,bw,header_h-8,'キュー','Queue',function() set_mode(guest and 'watch-queue' or 'playlist') end)
     header_button('panel-bookmarks',bx+bw+6,4,bw,header_h-8,'しおり','Bookmarks',X.bookmark_open)
     header_button('panel-settings',bx+2*(bw+6),4,bw,header_h-8,'設定','Settings',function() set_mode('settings') end)
     header_button('panel-top-menu',bx+3*(bw+6),4,bw,header_h-8,'メニュー','Menu',home)
@@ -135,7 +147,7 @@ draw_panel=function()
     if not show then X.timer_text(tx,y+5,clock(pos)..' / '..clock(duration),10,C.pearl,7,nil,outline) end
     local progress=clamp(value/math.max(1,duration),0,1)
     X.closed_track(tx,sy,tw,9,0,false)
-    local cache=mp.get_property_native('demuxer-cache-state') or {}
+    local cache=not guest and mp.get_property_native('demuxer-cache-state') or {}
     for _,r in ipairs(cache['seekable-ranges'] or {}) do
         if duration>0 then
             local a=clamp((r.start or 0)/duration,0,1);local b=clamp((r['end'] or 0)/duration,0,1)
@@ -143,11 +155,11 @@ draw_panel=function()
         end
     end
     X.track_fill(tx,sy,tw,9,progress)
-    if prefs.timeline_chapters=='yes' and duration>0 then
+    if not guest and prefs.timeline_chapters=='yes' and duration>0 then
         for _,c in ipairs(mp.get_property_native('chapter-list') or {}) do rect(tx+2+(tw-5)*clamp((c.time or 0)/duration,0,1),sy+2,1,5,C.mute) end
     end
-    if prefs.timeline_bookmarks~='no' and duration>0 then for _,b in ipairs(X.bookmark_markers()) do rect(tx+2+(tw-5)*clamp(b.time/duration,0,1),sy+2,2,5,C.amber) end end
-    if duration>0 then
+    if not guest and prefs.timeline_bookmarks~='no' and duration>0 then for _,b in ipairs(X.bookmark_markers()) do rect(tx+2+(tw-5)*clamp(b.time/duration,0,1),sy+2,2,5,C.amber) end end
+    if not guest and duration>0 then
         local la=mp.get_property_native('ab-loop-a')
         local lb=mp.get_property_native('ab-loop-b')
         if type(la)=='number' then
@@ -161,15 +173,15 @@ draw_panel=function()
         end
     end
     X.track_thumb(tx,sy,tw,9,progress)
-    X.seek_geometry={x=tx,w=tw,y=sy,duration=duration}
-    hit('seek',tx-5,sy-10,tw+10,26,function(x) X.seek_at(x,true) end)
+    X.seek_geometry=seekable and {x=tx,w=tw,y=sy,duration=duration} or nil
+    if seekable then hit('seek',tx-5,sy-10,tw+10,26,function(x) X.seek_at(x,true) end) end
     if duration>0 and (X.drag or (mx>=tx-5 and mx<=tx+tw+5 and my>=sy-10 and my<=sy+16)) then
         local time=X.drag and X.seek_preview or clamp((mx-tx)/tw,0,1)*duration
         local px=clamp(mx-72,12,math.max(12,W-156))
         local py=y-132
-        if prefs.timeline_preview=='yes' and prefs.thumbnails=='yes' then X.timeline_thumb(time,px,py) end
+        if not guest and prefs.timeline_preview=='yes' and prefs.thumbnails=='yes' then X.timeline_thumb(time,px,py) end
         local chapter=''
-        for _,c in ipairs(mp.get_property_native('chapter-list') or {}) do if (c.time or 0)<=time then chapter=c.title or '' end end
+        if not guest then for _,c in ipairs(mp.get_property_native('chapter-list') or {}) do if (c.time or 0)<=time then chapter=c.title or '' end end end
         X.playback_surface(px-3,y-44,150,40,C.chrome,C.deep,math.max(70,opacity))
         X.timer_text(px+72,y-31,string.format('%s.%03d',clock(time),math.floor((time%1)*1000)),11,C.pearl,5)
         if chapter~='' then txt(px+72,y-15,chapter,10,C.mute,5,EN,{px,y-24,px+144,y-4}) end
@@ -189,11 +201,38 @@ draw_panel=function()
         X.panel_controls(tx,y+43,math.min(190,W-tx-20),true)
     else X.panel_controls(tx,bottom_y,left_w,true) end
     local step=tonumber(prefs.seek) or 5
-    local buttons={{'prev','prev',function() mp.commandv('add','chapter',-1) end},{'rew','rew',function() mp.commandv('seek',tostring(-step),'relative','exact') end},{'play',paused and 'play' or 'pause',function() X.transport_command('cycle pause') end},{'ff','ff',function() mp.commandv('seek',tostring(step),'relative','exact') end},{'next','next',function() mp.commandv('add','chapter',1) end}}
+    local controllable=not guest or X.jam_can_control(guest)
+    local function relative_seek(seconds)
+        if X.watch_command and X.watch_command('seek-relative',seconds) then return end
+        mp.commandv('seek',tostring(seconds),'relative','exact')
+    end
+    local function advance(direction)
+        if guest then X.watch_command(direction<0 and 'previous' or 'next')
+        elseif watching then mp.commandv(direction<0 and 'playlist-prev' or 'playlist-next','force')
+        else mp.commandv('add','chapter',direction) end
+    end
+    local buttons={{'prev','prev',controllable and function() advance(-1) end},
+        {'rew','rew',seekable and function() relative_seek(-step) end},
+        {'play',paused and 'play' or 'pause',controllable and function() X.transport_command('cycle pause') end},
+        {'ff','ff',seekable and function() relative_seek(step) end},
+        {'next','next',controllable and function() advance(1) end}}
     for i,b in ipairs(buttons) do X.transport_button('transport-'..b[1],cluster_x+(i-1)*(btn_w+space),bottom_y,btn_w,bh,b[2],b[3]) end
-    local actions={{'audio','audio',function() set_mode('audio') end},{'subtitles','subtitle',function() set_mode('subtitles') end},{'chapters','chapters',function() set_mode('chapters') end},{'fullscreen',gb('fullscreen',false) and 'windowed' or 'fullscreen',function() X.toggle_fullscreen() end},{'info','info',function() set_mode('media-info') end},{'bookmark-add','bookmark-add',X.bookmark_quick},{'favorite','favorite',X.favorite_current},{'close','close',X.close_media}}
+    local actions={{'audio','audio',function() set_mode('audio') end},{'subtitles','subtitle',function() set_mode('subtitles') end},{'chapters','chapters',not guest and function() set_mode('chapters') end},{'fullscreen',gb('fullscreen',false) and 'windowed' or 'fullscreen',function() X.toggle_fullscreen() end},{'info','info',function() set_mode('media-info') end},{'bookmark-add','bookmark-add',not guest and X.bookmark_quick},{'favorite','favorite',not guest and X.favorite_current},{'close','close',guest and X.jam_leave or X.close_media}}
     for i,b in ipairs(actions) do X.transport_button('panel-'..b[1],action_x+(i-1)*(btn_w+space),bottom_y,btn_w,bh,b[2],b[3]) end
     local hints={['panel-bookmark-add']={'しおり追加','Add quick bookmark'},['panel-info']={'メディア情報','Media information'},['panel-audio']={'音声','Audio tracks'},['panel-subtitles']={'字幕','Subtitles'},['panel-chapters']={'チャプター','Chapters'},['panel-fullscreen']={'全画面','Fullscreen / Windowed'},['panel-favorite']={'お気に入り',X.favorite_current_active() and 'Remove favorite' or 'Add favorite'},['panel-close']={'再生終了','Close media'},['transport-prev']={'前のチャプター','Previous chapter'},['transport-next']={'次のチャプター','Next chapter'},['transport-rew']={'早戻し','-'..step..' s'},['transport-ff']={'早送り','+'..step..' s'},['transport-play']={paused and '再生' or '一時停止',paused and 'Play' or 'Pause'}}
+    if watching then
+        hints['transport-prev']={'前の動画','Previous video'}
+        hints['transport-next']={'次の動画','Next video'}
+    end
+    if guest then hints['panel-close']={'ルームから退出','Leave room'} end
     local hint=hints[hover_id]
-    if hint then txt(W-15,y+5,X.language_text(hint[1],hint[2]),10,C.pearl,9,EN,nil,false,false,outline) end
+    if hint then txt(W-15,y+5,X.language_text(hint[1],hint[2]),10,C.pearl,9,EN,nil,false,false,outline)
+    elseif guest then
+        local status=guest.offline and X.language_text('再接続中…','Reconnecting…')
+            or not controllable and X.language_text('ホストが再生を操作','Host controls playback')
+            or X.jam_status_text(guest)
+        txt(W-15,y+5,status,10,C.pearl,9,EN,nil,false,false,outline)
+    elseif watching and room.waiting_for_guest then
+        txt(W-15,y+5,X.language_text('ゲストの準備待ち…','Waiting for guest…'),10,C.pearl,9,EN,nil,false,false,outline)
+    end
 end

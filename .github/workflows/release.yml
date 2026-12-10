@@ -1,8 +1,8 @@
-name: Build and publish KAIRO 0.6.15
+name: Build and publish KAIRO 0.6.16
 
 on:
   push:
-    branches: [release/0.6.15]
+    branches: [release/0.6.16]
   workflow_dispatch:
 
 permissions:
@@ -11,7 +11,7 @@ permissions:
 # Do not interrupt a draft upload. Each publication step also checks that this
 # commit is still the release branch head before changing a tag or release.
 concurrency:
-  group: kairo-release-0.6.15
+  group: kairo-release-0.6.16
   cancel-in-progress: false
 
 env:
@@ -19,6 +19,12 @@ env:
   PYTHONDONTWRITEBYTECODE: '1'
 
 jobs:
+  network:
+    uses: ./.github/workflows/watch-network.yml
+    permissions:
+      contents: read
+      actions: read
+
   windows:
     if: github.repository == 'dnuow/kairo'
     runs-on: windows-latest
@@ -77,6 +83,7 @@ jobs:
           $env:PATH = "$(Join-Path $env:RUNNER_TEMP 'installer-stage/bin');$env:PATH"
           $env:KAIRO_JAMS_TEST_PEER = Join-Path $env:GITHUB_WORKSPACE 'kairo-modules/system/assets/kairo-jams-peer.exe'
           $env:KAIRO_MEDIA_TEST_HELPER = $env:KAIRO_JAMS_TEST_PEER
+          $env:KAIRO_REQUIRE_GPU_TEST = '1'
           python -c "import shutil; from lupa.lua54 import LuaRuntime; missing=[x for x in ('mpv','ffmpeg','ffprobe','curl') if not shutil.which(x)]; assert not missing, 'Missing regression tools: '+', '.join(missing)"
           if ($LASTEXITCODE) { throw 'Regression dependencies are unavailable' }
           & $env:KAIRO_JAMS_TEST_PEER --help | Out-Null
@@ -145,7 +152,7 @@ jobs:
       - name: Install isolated runner test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes mpv ffmpeg lua5.4 curl
+          sudo apt-get install --yes mpv ffmpeg lua5.4 curl xvfb libgl1-mesa-dri
           mkdir -p "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/packages"
       - name: Test Python and Lua behavior with the shipped Linux helper
         env:
@@ -159,9 +166,15 @@ jobs:
           for test in tests/test_*.lua; do
             lua "$test" 2>&1 | tee -a "$RUNNER_TEMP/evidence/lua-linux.log"
           done
+      - name: Verify real GPU processing on local and web video
+        env:
+          KAIRO_REQUIRE_GPU_TEST: '1'
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          xvfb-run -a -s '-screen 0 1280x720x24' python -m unittest discover -s tests -p test_processing_native.py -v 2>&1 | tee "$RUNNER_TEMP/evidence/processing-linux.log"
       - name: Build and verify source and Sync delivery archives
         run: |
-          python tools/build_release.py --base 22e663fc9c163c03bf10779eb9c566545ee5973e --output "$RUNNER_TEMP/packages"
+          python tools/build_release.py --base 8ba7489aa105671770790cb1093a8103cc1579da --output "$RUNNER_TEMP/packages"
           python tools/verify_release.py "$RUNNER_TEMP/packages" --output "$RUNNER_TEMP/evidence/archive-verification.json"
           cp "$RUNNER_TEMP/packages/build-record.json" "$RUNNER_TEMP/evidence/build-record.json"
       - name: Build Linux delivery from the pinned public resources
@@ -173,7 +186,7 @@ jobs:
           path: |
             ${{ runner.temp }}/packages/KAIRO-Linux.tar.gz
             ${{ runner.temp }}/packages/KAIRO-Patch.tar.gz
-            ${{ runner.temp }}/packages/KAIRO-0.6.15-GitHub-Update.zip
+            ${{ runner.temp }}/packages/KAIRO-0.6.16-GitHub-Update.zip
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -186,8 +199,8 @@ jobs:
           retention-days: 14
 
   release:
-    if: github.ref == 'refs/heads/release/0.6.15'
-    needs: [windows, linux]
+    if: github.ref == 'refs/heads/release/0.6.16'
+    needs: [windows, linux, network]
     runs-on: ubuntu-latest
     timeout-minutes: 50
     defaults:

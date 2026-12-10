@@ -13,7 +13,7 @@ local bytes=256*128*4
 local function fixture(options)
     options=options or {}
     local f={jobs={},aborts={},files={},removed={},locked={},cleanup={},labels={},timers={},wakes=0,path='/video/fixture.mp4',
-        duration=options.duration or 40,video=true,runtime=options.runtime or {},props={},now=10.7}
+        duration=options.duration or 40,video=true,runtime=options.runtime or {},props={},now=10.7,json={}}
     f.files[f.path]={size=40000000,mtime=123,is_file=true}
     local env=setmetatable({X={thumbs={}},prefs={timeline_preview='yes',thumbnails='yes',timeline_interval=10},
         C={edge='333333',mute='888888'},shift=0,EN='test',dirty=false,
@@ -28,6 +28,11 @@ local function fixture(options)
         rect=function() end,
         txt=function(_,_,text) f.labels[#f.labels+1]=text end,
         io={open=function(p,mode)
+            if mode=='rb' then
+                local file=f.files[p]
+                if not file then return end
+                return {read=function() return file.data end,close=function() return true end}
+            end
             assert(mode=='wb')
             return {write=function(_,data) f.files[p]={size=#data,is_file=true};return true end,
                 close=function() return true end}
@@ -42,7 +47,7 @@ local function fixture(options)
                 f.files[to]=f.files[from];f.files[from]=nil;return f.files[to]~=nil
             end},
         utils={file_info=function(p) return f.files[p] end,getpid=function() return options.pid or 42 end,
-        parse_json=function() return f.web_formats end},
+        parse_json=function(raw) return f.json[raw] or f.web_formats end},
         mp={get_time=function() return f.now end,
             command_native=function(spec) f.cleanup[#f.cleanup+1]=spec;return {status=0} end,
             get_property_native=function(key)
@@ -419,6 +424,22 @@ do
     check(f.frame(590),'the replacement request supplies the visible frame')
 end
 do
+    local f=fixture({duration=600})
+    f.path='kairo-media://saved-server/item-id'
+    f.env.X.media_server_is_uri=function(value) return value==f.path end
+    f.props.seekable=true
+    local proxy='http://127.0.0.1:4567/temporary-session/root'
+    f.props['stream-open-filename']=proxy
+    local s=f.start()
+    check(s and s.network and s.media==f.path and s.input==proxy,'Server previews keep the saved identity and reuse the active playback proxy')
+    f.hover(595);check(f.fire(.20),'Server previews use the bounded web hover path')
+    local args=f.jobs[1].spec.args
+    check(option(args,'-i')==proxy and option(args,'-headers')==nil and option(args,'-cookies')==nil,
+        'Authenticated server preview requests use the existing proxy without exporting credentials')
+    f.target_complete(1)
+    check(f.frame(595),'A server item receives a correctly keyed hover frame')
+end
+do
     local f=fixture()
     f.path='https://example.invalid/watch?id=1'
     local video='https://cdn.example.invalid/selected.mp4'
@@ -444,5 +465,93 @@ for _,props in ipairs({{seekable=false},{seekable=true,['partially-seekable']=tr
     f.path='https://example.invalid/live.m3u8'
     f.props=props;f.props['stream-open-filename']=f.path
     check(not f.start() and #f.jobs==0,'live, partially seekable and unseekable media start no worker')
+end
+
+local function private_web_fixture(descriptor)
+    local f=fixture({duration=600})
+    f.path='https://page.example/watch/1'
+    f.props.seekable=true
+    f.props['stream-open-filename']=descriptor.url
+    f.env.X.watch_source_get=function() return {video=descriptor,can_seek=true,live=false} end
+    f.env.X.media_server_request=function(request,callback)
+        local id=#f.jobs+1
+        f.jobs[id]={spec=request,callback=callback}
+        return id
+    end
+    function f.proxy_ready(data)
+        local proxy=assert(f.env.X.timeline_sheet.preview_proxy)
+        f.files[proxy.state_path]={data='proxy-ready'};f.json['proxy-ready']=data
+        check(f.fire(.05),'The proxy has a bounded readiness poll')
+    end
+    return f
+end
+
+-- Private headers and scoped cookies stay inside an owned loopback session.
+do
+    local source={url='https://video.example/selected.mp4?key=private-query',
+        headers='Authorization: Bearer private-token\r\nReferer: https://page.example/watch/1\r\nUser-Agent: selected-client\r\n',
+        cookies='session=private-cookie; domain=video.example; path=/; secure;\n'}
+    local f=private_web_fixture(source);local X=f.env.X;local s=f.start()
+    check(s and #f.jobs==0,'Opening an authenticated video creates no idle preview helper')
+    f.hover(15);check(f.fire(.20),'Private previews retain the stable-hover debounce')
+    check(#f.jobs==1 and not s.hover_worker,'FFmpeg waits for an authenticated proxy')
+    local request=f.jobs[1].spec
+    check(request.action=='proxy-session' and request.url==source.url and request.owner==42,
+        'The helper reuses the selected opened rendition and this player owner')
+    check(request.headers.Authorization=='Bearer private-token' and request.cookies==source.cookies,
+        'Required origin headers and scoped cookies reach only the private helper request')
+    local loopback='http://127.0.0.1:4567/opaque-preview-session-123456789/root'
+    f.proxy_ready({ok=true,url=loopback,headers={}})
+    local args=f.jobs[2].spec.args
+    check(option(args,'-i')==loopback and not table.concat(args,' '):find('private-',1,true)
+        and option(args,'-headers')==nil and option(args,'-cookies')==nil,
+        'The FFmpeg command sees only an opaque loopback address')
+    f.target_complete(2);check(f.frame(15),'An authenticated hover publishes a frame')
+    f.hover(95);f.fire(.20)
+    check(#f.jobs==3 and option(f.jobs[3].spec.args,'-i')==loopback,
+        'Moving across the timeline reuses one helper and never re-extracts the page')
+    f.target_complete(3)
+    local old_proxy=s.preview_proxy
+    X.timeline_hover_leave()
+    check(not s.preview_proxy and f.aborts[#f.aborts]==1 and not f.files[old_proxy.state_path],
+        'Leaving the timeline closes the helper and deletes readiness state')
+    f.hover(195);f.fire(.20)
+    local next_proxy=s.preview_proxy
+    check(next_proxy and next_proxy.state_path~=old_proxy.state_path,'A later hover owns a new unique session')
+    f.jobs[1].callback(nil,'late helper exit')
+    check(s.preview_proxy==next_proxy,'An old helper exit cannot cancel the new session')
+    X.timeline_sheet_stop()
+    check(not s.preview_proxy and f.aborts[#f.aborts]==4,'File close cancels a helper that is still starting')
+end
+
+-- User-Agent alone needs no helper; cookies and explicit proxies do.
+do
+    local f=private_web_fixture({url='https://video.example/public.mp4',headers='User-Agent: rendition-client\r\n',cookies=''})
+    f.start();f.hover(25);f.fire(.20)
+    check(#f.jobs==1 and f.jobs[1].spec.name=='subprocess' and option(f.jobs[1].spec.args,'-user_agent')=='rendition-client',
+        'Public playback keeps the lightweight direct path with its selected user agent')
+end
+for _,dependency in ipairs({{cookies='a=b; domain=video.example; path=/;\n'}, {proxy='http://127.0.0.1:8888'}}) do
+    dependency.url='https://video.example/selected.mp4';dependency.headers=''
+    local f=private_web_fixture(dependency);local s=f.start();f.hover(25);f.fire(.20)
+    check(#f.jobs==1 and f.jobs[1].spec.action=='proxy-session','Cookie/proxy dependent inputs use the helper')
+    f.now=f.now+4.1;f.fire(.05)
+    check(not s.preview_proxy and not s.hover_worker and f.aborts[1]==1,
+        'An unready helper has a bounded deadline and no unauthenticated fallback')
+    f.hover(25)
+    check(#f.jobs==1,'A failed private preview cannot create an immediate retry loop')
+end
+for _,invalid in ipairs({{ok=true,url='https://other.example/root',headers={}},
+    {ok=true,url='http://127.0.0.1:4567/opaque-preview-session-123456789/root',headers={Authorization='leak'}}}) do
+    local f=private_web_fixture({url='https://video.example/selected.mp4',headers='Authorization: private\r\n',cookies=''})
+    local s=f.start();f.hover(25);f.fire(.20);f.proxy_ready(invalid)
+    check(not s.preview_proxy and #f.jobs==1 and f.aborts[1]==1,
+        'Unexpected proxy addresses or exported headers never start a decoder')
+end
+do
+    local f=private_web_fixture({url='https://video.example/selected.mp4',headers='Authorization: private\r\n',cookies=''})
+    local s=f.start();f.hover(25);f.fire(.20)
+    f.env.X.preview_buffer_changed(true)
+    check(not s.preview_proxy and f.aborts[1]==1,'Playback buffering cancels a pending authenticated preview')
 end
 print('Timeline preview: '..checks..' checks passed')

@@ -1,0 +1,144 @@
+-- Keep the room's requested playback state separate from temporary waits for
+-- a guest buffer. Encoding may continue while the displayed frame is held.
+local function state(r)
+    if not r or not r.watch or r.role~='host' then return end
+    if not r.watch_sync then
+        r.watch_sync={paused=gb('pause',false),expected=gb('pause',false),held=false}
+    end
+    return r.watch_sync
+end
+
+local function pause(r,value)
+    local s=state(r)
+    if not s then return end
+    s.expected=value
+    if gb('pause',false)~=value then mp.set_property_bool('pause',value) end
+end
+
+local function is_live(r)
+    return r.source and r.source.live or r.state and r.state.track and r.state.track.live
+end
+
+function X.watch_sync_start(r)
+    state(r)
+    if X.watch_keybindings then X.watch_keybindings() end
+end
+
+function X.watch_sync_keybindings()
+    local r=X.jam_room and X.jam_room()
+    local enabled=r and r.watch and r.role=='host' and (mode=='clean' or mode=='panel' or mode:match('^watch%-'))
+    if (enabled and true or false)==(X.watch_host_keys and true or false) then return end
+    X.watch_host_keys=enabled and true or false
+    for _,key in ipairs({'SPACE','p'}) do
+        local name='watch-host-pause-'..key
+        if enabled then mp.add_forced_key_binding(key,name,function() X.watch_sync_transport('cycle pause') end)
+        else mp.remove_key_binding(name) end
+    end
+end
+
+function X.watch_sync_paused(r)
+    local s=state(r)
+    if s then return s.paused end
+    return gb('pause',false)
+end
+
+function X.watch_sync_transport(command)
+    local r=X.jam_room and X.jam_room()
+    local s=state(r)
+    if not s then return false end
+    local paused
+    if command=='cycle pause' then paused=not s.paused
+    elseif command=='set pause yes' then paused=true
+    elseif command=='set pause no' then paused=false
+    else return false end
+    if X.cancel_menu_pause then X.cancel_menu_pause() end
+    s.paused=paused
+    if paused then s.held=false;s.wait_started=nil end
+    pause(r,paused or s.held)
+    r.next_poll=0;dirty=true
+    return true
+end
+
+function X.watch_sync_reset(r)
+    local s=state(r)
+    if not s then return end
+    s.feedback=nil;s.ready_at=nil;s.aligned=false;s.retry_after=nil
+    s.held=not s.paused and not is_live(r) and (r.guest_count or 0)>0
+    s.wait_started=s.held and mp.get_time() or nil
+    pause(r,s.paused or s.held)
+end
+
+function X.watch_sync_status(r,status)
+    local s=state(r)
+    if not s then return status end
+    if is_live(r) then s.held=false;pause(r,s.paused);return status end
+    if s.held and not s.paused and status=='playing' then return 'buffering' end
+    return status
+end
+
+function X.watch_sync_clock(r,source_start)
+    local s=state(r)
+    return {source_start=math.floor((source_start or gn('time-pos',0))*1000+.5),offset=10000,
+        presentation_position=math.floor(math.max(0,(gn('time-pos',0)))*1000+.5),
+        paused=s~=nil and (s.paused or s.held) or s==nil and gb('pause',false),version=r.epoch}
+end
+
+function X.watch_sync_feedback(r,feedback)
+    local s=state(r)
+    if not s then return end
+    local now=mp.get_time()
+    local was_held=s.held
+    if is_live(r) then s.held=false;pause(r,s.paused);return end
+    local guests=r.guest_count or 0
+    local matching=type(feedback)=='table' and tostring(feedback.epoch)==tostring(r.epoch)
+        and feedback.track_id==r.track
+    if matching then
+        s.feedback=feedback
+        if (feedback.count or 0)>0 then s.feedback_seen=true end
+    end
+    local remaining=math.max(0,gn('duration',0)-gn('time-pos',0))
+    local buffer_required=remaining>0 and math.min(600,math.max(0,remaining*1000-100)) or 600
+    local ready=matching and (feedback.count or 0)>=guests and (feedback.ready or 0)>=guests
+        and feedback.starved~=true and (feedback.min_buffer_ms or 0)>=buffer_required
+    if guests==0 then
+        s.held=false;s.wait_started=nil;s.aligned=false
+    elseif not s.paused and not ready and now>=(s.retry_after or 0)
+        and (not s.aligned or matching and feedback.starved==true) then
+        if not s.held then s.held=true;s.wait_started=now end
+    elseif ready then
+        s.held=false;s.wait_started=nil;s.aligned=true
+    end
+    -- A disconnected or very slow guest must not take over the host's player.
+    -- Resume after a bounded wait and allow time to reconnect before holding again.
+    if s.held and s.wait_started and now-s.wait_started>=8 then
+        s.held=false;s.aligned=true;s.wait_started=nil;s.retry_after=now+10
+    end
+    pause(r,s.paused or s.held)
+    r.waiting_for_guest=s.held
+    if was_held~=s.held then r.next_poll=0 end
+end
+
+function X.watch_sync_freeze(r)
+    local s=state(r)
+    local e=r.encoder
+    if not s or not e or not e.sent_list or not e.published_end or is_live(r) then return false end
+    return (s.paused or s.held) and e.published_end>=gn('time-pos',0)+1.25
+end
+
+function X.watch_sync_stop(r)
+    local s=r.watch_sync
+    if not s then return end
+    r.watch_sync=nil;r.waiting_for_guest=nil
+    X.watch_sync_keybindings()
+    if s.held and not s.paused and not X.quitting then mp.set_property_bool('pause',false) end
+end
+
+mp.observe_property('pause','bool',function(_,value)
+    local r=X.jam_room and X.jam_room()
+    local s=state(r)
+    if not s or type(value)~='boolean' or value==s.expected then return end
+    s.paused=value
+    if value then s.held=false;s.wait_started=nil end
+    pause(r,s.paused or s.held)
+    r.next_poll=0;dirty=true
+end)

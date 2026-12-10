@@ -145,7 +145,9 @@ for _,watch in ipairs({true,false}) do
         assert(name=='playlist-pos');return position
     end
     f.env.absolute=function(value) return value end
-    f.X.media_kind=function() return watch and 'Movies' or 'Music' end
+    f.X.media_kind=function(path)
+        return watch and path~=playlist[2].filename and 'Movies' or 'Music'
+    end
     f.X.watch_source_identity=function() return nil end
     f.X.queue_track_title=function(item)
         titled[#titled+1]=item.id;return item.title
@@ -157,10 +159,18 @@ for _,watch in ipairs({true,false}) do
     assert(paths[103]==playlist[3].filename and indices[103]==3,
         'Current-item controls lost their original path or playlist index')
     if watch then
-        assert(#queue==1 and queue[1].id==103 and queue[1].place=='current',
-            'Watch shared entries outside the current playlist item')
-        assert(#titled==1 and titled[1]==103 and not paths[101] and not indices[105],
-            'Watch inspected or exposed unrelated queued media')
+        assert(#queue==5 and queue[1].place=='past' and queue[3].id==103
+            and queue[3].place=='current' and queue[5].place=='next',
+            'Watch must preserve the ordered video queue for shared previous/next controls')
+        assert(paths[101]==playlist[1].filename and indices[101]==1
+            and paths[105]==playlist[5].filename and indices[105]==5,
+            'Shared video navigation must retain the original host playlist indices')
+        assert(queue[2].id==102 and queue[2].place=='unavailable' and queue[2].title=='—'
+            and not paths[102] and indices[102]==2 and #titled==4,
+            'Non-video queue entries must keep their position without publishing their titles or enabling playback')
+        for _,row in ipairs(queue) do
+            assert(row.filename==nil and row.path==nil,'Published video queue rows must never contain source paths')
+        end
     else
         assert(#queue==5 and #titled==5,'Music Jams lost its shared queue')
         assert(queue[1].id==101 and queue[1].place=='past' and queue[3].place=='current'
@@ -177,6 +187,21 @@ for _,watch in ipairs({true,false}) do
         assert(#queue==5 and queue[1].place=='next' and indices[103]==3,
             'Idle Music Jams lost the available queue')
     end
+    if watch then
+        for index=6,250 do
+            playlist[index]={id=100+index,filename='/private/item-'..index,title='Private item '..index}
+        end
+        position=150;titled={}
+        queue,paths,indices,pl,pos=snapshot(room)
+        assert(#queue==120 and #titled==120 and pos==151,
+            'A large Watch queue must remain bounded and retain the selected video')
+        assert(paths[250]==playlist[150].filename and indices[250]==150
+            and paths[251]==playlist[151].filename and indices[251]==151
+            and paths[252]==playlist[152].filename and indices[252]==152,
+            'The bounded window must retain the current video and both adjacent controls')
+        assert(not paths[101] and not indices[350],
+            'Entries outside the published Watch window must not be inspected for sharing')
+    end
 end
 
-print('Watch controls preserve newer actions and share only the current playlist item')
+print('Watch controls preserve newer actions, bounded video navigation and idle queue privacy')

@@ -1,4 +1,5 @@
 function X.feature_changed(key)
+    if key=='watch_quality' and X.watch_quality_changed then X.watch_quality_changed() end
     if key=='pause_video_in_menus' and prefs[key]~='yes' then X.cancel_menu_pause() end
     if key=='close_to_tray' and X.tray_bindings then X.tray_bindings() end
     if key=='discord_enabled' or key=='discord_music_cover_upload' or key=='discord_artwork' or key=='discord_video_thumbnail_upload' or key=='discord_music' or key=='discord_video' then if X.integration_changed then X.integration_changed(key) end end

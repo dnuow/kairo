@@ -33,6 +33,11 @@ def main():
         results['archives'][gh_name]={'files':len(names),'hashes_verified':len(checked),'crc':'passed'}
 
         source={n[len('source/'):]:gh.read(n) for n in names if n.startswith('source/')}
+        identity=gh.read('release-assets/build-info.json')
+        metadata=json.loads(identity)
+        assert metadata['schema']==1 and metadata['version']==version
+        assert metadata['revision']==build['source_revision']
+        assert metadata['modified']==build['dirty_qa_build']
         assert gh.read('release-assets/KAIRO-Patch.tar.gz')==patch_path.read_bytes()
         with tarfile.open(patch_path) as patch:
             marker='kairo-modules/r6.5-system/.kairo-system-bridge'
@@ -48,6 +53,9 @@ def main():
                     assert packed==(version+'\n').encode()
                     continue
                 rel=name.replace('kairo-modules/r6.5-system/','kairo-modules/system/',1)
+                if rel=='kairo-modules/system/build-info.json':
+                    assert packed==identity, 'Sync build identity differs from the release record'
+                    continue
                 assert packed==source[rel],('Sync payload differs from source',rel)
                 if rel=='kairo-modules/system/assets/kairo-jams-peer':
                     assert member.mode & 0o111, 'Linux Jams peer must be executable after Sync'

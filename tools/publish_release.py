@@ -78,30 +78,33 @@ def marker(source: str) -> str:
 
 
 def release_notes(version: str, source: str) -> str:
-    return f"""## Media Servers in Library
+    return f"""## Watch Together in the player
 
-- Open **Library → Media servers** to browse, add, and edit multiple saved connections. Online Media opens the same section.
-- Open server content in **Cards** or **List**. Use the item menu to queue a title or save it to the regular Library. KAIRO caches recently viewed pages and supported artwork.
-- Online Media keeps its stream and integration actions. Playlists and Favorites remain accessible from Matrix.
+- Guests watch in the main KAIRO window, using the normal playback bar, timeline, keyboard shortcuts, fullscreen, audio, and subtitle menus. **Room** opens invitations, connection status, and guest permissions.
+- Play/pause, source position, speed, previous/next, audio selection, and both subtitle tracks follow the room. Volume, mute, fullscreen, output device, and video processing stay personal.
+- Guests report buffer readiness. Seekable rooms briefly wait after a large change, then use bounded clock correction; reconnecting keeps the player window. Leaving restores the guest's previous queue and position paused.
+- **Auto** starts with up to 1080p, the source frame rate, CRF 18, a 48 Mbps video ceiling, and 192 kbps AAC. It steps down after sustained delivery or encoding trouble and recovers gradually. High, Balanced, Low, and Economy are also available as fixed choices.
 
-## Watch Together and Music Jams
+## Web playback and processing
 
-- Watch Together shows the timeline, playback permissions, and audio/subtitle controls together. Guests can restore the video window from the room when it is open.
-- Music Jam guests can see who controls playback, open queue actions on individual tracks, and add a local track from Music when the host enables Interactive.
-- **Auto DJ** keeps a Music queue going with tracks from the current media server or your local Library when you turn it on.
-- Jams and Watch Together buffer more media before starting. Watch Together caps video bandwidth to reduce stalls on slower connections. Music Jams prefetches temporary copies of eligible local tracks.
-- The README screenshots show the updated Windows interface with its native title bar.
+- Timeline dragging shows the requested position immediately and coalesces seeks instead of repeatedly flushing web playback for every pointer move.
+- Authenticated server previews reuse the active playback proxy. Protected web previews use a temporary, scoped session with the current resolved input, without saving credentials or running another site extraction for each hover.
+- Video profiles reapply after file loading settles. Processing status distinguishes selected settings from shader passes that are actually executing; original-image comparison and custom shader choices remain available.
 
-## Updates
+## Library and design
 
-- **Install updates when idle** is on by default. KAIRO verifies official update patches before installing and waits for idle playback, an empty queue, and no active Jam.
-- Turn off automatic installation under **Settings → System** to keep the normal update notification and install manually.
+- Returning from a server item restores its folder, query, selection, and scroll position. Failed requests retain the browsed items and provide Retry.
+- Music Jams and Watch Together retain separate lobbies. The existing metallic controls, themes, Matrix presentation choices, Music layout, and manual queue order are preserved.
+
+## Updating
 
 Update both players to {version}. Windows **Full** includes the player and streaming tools; Lite and UI-only use their documented external dependencies. Linux users should install the dependencies described by `install.sh`.
 
-Existing installations can use **Settings → System → Sync from GitHub**, or run the platform installer. Existing preferences, Library, playlists, history, bookmarks, and configuration are preserved by the update paths. Keep **Keep existing mpv.conf and input.conf** selected in Windows setup.
+Existing installations can use **Settings → System → Sync from GitHub**, or run the platform installer. Preferences, Library, playlists, history, bookmarks, and configuration are preserved by the update paths. Keep **Keep existing mpv.conf and input.conf** selected in Windows setup. Automatic installation still waits for idle playback, an empty queue, and no active room.
 
-The release gates cover Windows and Linux installers and upgrading from 0.6.14.
+**Settings → System → KAIRO version** shows the version and exact source revision of this package. Each native helper is checked against its recorded source inputs before packaging. This is a new patch release; earlier public packages are preserved.
+
+The release gates cover Windows and Linux installers, real renderer processing, and upgrading from 0.6.15. Public relay capacity and each participant's connection still determine sustainable video quality.
 
 All six downloads are listed in **SHA256SUMS.txt**. Source: [{source[:12]}](https://github.com/{REPOSITORY}/commit/{source}).
 

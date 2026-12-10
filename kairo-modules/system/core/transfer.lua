@@ -110,9 +110,23 @@ function X.library_data(data)
 end
 function X.apply_shader_choices(previous)
     local selected=type(prefs.kairo_shaders)=='table' and prefs.kairo_shaders or {}
-    for file in pairs(previous or {}) do if not selected[file] then mp.commandv('change-list','glsl-shaders','remove',file) end end
+    local function resolved(file) return X.shader_path and X.shader_path(file) or path(file) end
+    for file in pairs(previous or {}) do if not selected[file] then
+        mp.commandv('change-list','glsl-shaders','remove',resolved(file))
+        if resolved(file)~=file then mp.commandv('change-list','glsl-shaders','remove',file) end
+    end end
     local active={};for _,file in ipairs(mp.get_property_native('glsl-shaders') or {}) do active[X.key(path(file))]=true end
-    for file in pairs(selected) do if not active[X.key(file)] and utils.file_info(file) then mp.commandv('change-list','glsl-shaders','append',file) end end
+    for file,enabled in pairs(selected) do if enabled then
+        local actual=resolved(file)
+        if not X.shader_supported or X.shader_supported(actual) then
+            if actual~=file and active[X.key(path(file))] then
+                mp.commandv('change-list','glsl-shaders','remove',file);active[X.key(path(file))]=nil
+            end
+            if not active[X.key(actual)] and utils.file_info(actual) then
+                mp.commandv('change-list','glsl-shaders','append',actual);active[X.key(actual)]=true
+            end
+        end
+    end end
 end
 function X.transfer(kind,operation)
     X.file_dialog(operation=='export' and ('Export '..kind) or ('Import '..kind),'KAIRO JSON|*.json|All files|*.*',operation=='export',function(file)

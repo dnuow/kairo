@@ -703,3 +703,7 @@ for name,help in pairs({
     X.setting_guidance[name]=help[2]
     X.japanese_help[name]={help[3],help[4]}
 end
+
+X.descriptions["Watch Together quality"]="Start at high quality and adapt sharing quality when the connection or host needs it. A fixed quality keeps the chosen level."
+X.setting_guidance["Watch Together quality"]="High preserves source frame rate up to 1080p. Auto steps down when needed and recovers carefully. Volume, fullscreen and video processing stay local to each player."
+X.japanese_help["Watch Together quality"]={"高画質から開始し、接続やホストの性能に合わせて共有画質を自動調整します。固定画質では選択した段階を維持します。","High は最大1080pで元のフレームレートを保持します。自動では必要に応じて下げ、安定後に段階的に回復します。音量・全画面・映像処理は各プレーヤーのローカル設定です。"}

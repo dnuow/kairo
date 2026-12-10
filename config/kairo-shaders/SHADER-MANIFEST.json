@@ -1,7 +1,19 @@
 {
   "ArtCNN": {
     "version": "v1.6.2",
-    "source": "https://github.com/Artoriuz/ArtCNN/releases/tag/v1.6.2"
+    "source": "https://github.com/Artoriuz/ArtCNN/releases/tag/v1.6.2",
+    "compatibility_patch": {
+      "id": "guard-optional-fp16-extension",
+      "description": "Place the optional float16 extension directive inside its existing capability guard. Drivers without that extension compile the original FP32 branch; weights, pass layout, and supported FP16 execution remain unchanged.",
+      "files": [
+        "ArtCNN_C4F16.glsl",
+        "ArtCNN_C4F16_DN.glsl",
+        "ArtCNN_C4F16_DS.glsl",
+        "ArtCNN_C4F32.glsl",
+        "ArtCNN_C4F32_DN.glsl",
+        "ArtCNN_C4F32_DS.glsl"
+      ]
+    }
   },
   "Anime4K": {
     "version": "v4.0.1",
@@ -206,32 +218,44 @@
     {
       "file": "ArtCNN_C4F16.glsl",
       "bytes": 212905,
-      "sha256": "03d0b3d31cb82c898a94a46663021a3e8f02c5a21d69c5cfdf0208de4bfd453e"
+      "sha256": "4e6bbdf0625bf8d2b832d12277e2d3b48d6fdd1254b1cf0e7463fcc09e576ea9",
+      "upstream_sha256": "03d0b3d31cb82c898a94a46663021a3e8f02c5a21d69c5cfdf0208de4bfd453e",
+      "upstream_bytes": 212905
     },
     {
       "file": "ArtCNN_C4F16_DN.glsl",
       "bytes": 213279,
-      "sha256": "047f33cd43ca3751b00c7c81206e076ac921c1fbc06d49f23010a0b428271acf"
+      "sha256": "c9ce5452cbf2a0c8993a589a5ec5cac4e6382b711600248a102ba13d27eb2f69",
+      "upstream_sha256": "047f33cd43ca3751b00c7c81206e076ac921c1fbc06d49f23010a0b428271acf",
+      "upstream_bytes": 213279
     },
     {
       "file": "ArtCNN_C4F16_DS.glsl",
       "bytes": 213065,
-      "sha256": "57df650fddec3969e17799f5522c9b03dd2d33b1aeace237fef216bf3858125a"
+      "sha256": "c1b2645cf91c8ecfe150bcc3facff70d21436b46c044451d3713c02d54519f34",
+      "upstream_sha256": "57df650fddec3969e17799f5522c9b03dd2d33b1aeace237fef216bf3858125a",
+      "upstream_bytes": 213065
     },
     {
       "file": "ArtCNN_C4F32.glsl",
       "bytes": 761029,
-      "sha256": "f773bce6cf5fe7e5e5d599a695edd40df5cd7a20c3d08c4d164d07591d5bead3"
+      "sha256": "fca1641f1f1021d822cbae0a28498fa082cc5744d8cbfb20edc61ae2a672025d",
+      "upstream_sha256": "f773bce6cf5fe7e5e5d599a695edd40df5cd7a20c3d08c4d164d07591d5bead3",
+      "upstream_bytes": 761029
     },
     {
       "file": "ArtCNN_C4F32_DN.glsl",
       "bytes": 763012,
-      "sha256": "6b51a6f7d75826c9492c3f78b5e60acffa24a71928e2d47c4a329423922a143c"
+      "sha256": "1d758021d5e40a2c3e868dc05ee96318a5d0344e9cf4ac28a6ea62ec7db015b0",
+      "upstream_sha256": "6b51a6f7d75826c9492c3f78b5e60acffa24a71928e2d47c4a329423922a143c",
+      "upstream_bytes": 763012
     },
     {
       "file": "ArtCNN_C4F32_DS.glsl",
       "bytes": 761546,
-      "sha256": "a04c9cba6fbb8e6db9239d61848390208aedf8e348ef116e12174c803d22077e"
+      "sha256": "48bb498ca02c65d0a8e966f7b18ebab144a7560488e6f6769f8ec9f5b1da2846",
+      "upstream_sha256": "a04c9cba6fbb8e6db9239d61848390208aedf8e348ef116e12174c803d22077e",
+      "upstream_bytes": 761546
     },
     {
       "file": "kairo-gentle-sharpen.glsl",

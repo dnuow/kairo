@@ -115,7 +115,7 @@ function X.media_server_library_add(source,items)
     end
     X.bump_index();X.invalidate()
     if X.search_index_reset then X.search_index_reset() end
-    toast(X.ui_text('Added to Library')..'  ·  '..count)
+    toast(X.ui_text('Added to Library')..'  ·  '..count..'  ·  '..X.ui_text('Server connection required'))
     return true
 end
 
@@ -244,7 +244,7 @@ function X.media_server_play(source,item,append)
     if not uri then toast(X.ui_text('Could not open media'));return false end
     remember_music_scope(uri,item)
     if not append then
-        X.return_library=false
+        X.return_library=X.media_server_remember_browse and X.media_server_remember_browse(source) or false
         update_current();save_history();pending=nil
     end
     local ok=mp.commandv('loadfile',uri,append and 'append' or 'replace')
@@ -325,7 +325,10 @@ local function finish_load(attempt,result,err)
         stop_proxy(attempt)
         active=nil
         mp.set_property('stream-open-filename','memory://')
-        if not X.quitting and not attempt.cancelled then toast(X.ui_text(err or 'Could not open media')) end
+        if not X.quitting and not attempt.cancelled then
+            if X.media_server_browse_error then X.media_server_browse_error(attempt.uri,err) end
+            toast(X.ui_text(err or 'Could not open media'))
+        end
     end
     attempt.hook:cont()
     attempt.hook=nil

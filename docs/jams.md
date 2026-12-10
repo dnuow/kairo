@@ -17,22 +17,42 @@ queue includes per-track actions and **Add a track**.
 
 ## Watch Together
 
-Start playback of a local video or a supported web video in the host's player. Choose **Watch Together** in the top playback bar, then **Start watching** and **Copy invite**. Guests choose **Online media → Watch Together → Join room** and paste the invite. The video opens in a dedicated guest window, which stays open across pause, resume, seeks, and track changes. The room window provides playback status, a full source timeline, **Playback controls**, and room actions. Music Jams has its own shared queue and **Add a track**. Update both players to get the improved stream buffer.
+Start playback of a local video or a supported web video in the host's player. Choose **Watch Together** in the top playback bar, then **Start watching** and **Copy invite**. Guests choose **Online media → Watch Together → Join room** and paste the invite. Update both players to the current release.
 
-Web sources must already play in the host's mpv session. KAIRO uses the resolved media source, including separate video/audio inputs and request headers when needed, to create the room's stream. Source URLs and request headers stay on the host. Guests receive the shared video stream through the room. Website playback may require a working yt-dlp installation and access on the host; protected content and sites that mpv cannot play are not supported.
+The video plays in the main KAIRO window. Use the regular playback bar, timeline, keyboard shortcuts, fullscreen, and audio/subtitle menus. **Room** opens invitations, connection status, quality, and guest permissions. **Return to video** closes that panel. Music Jams retains its own lobby and shared Music queue.
 
-The host streams up to 720p at 30 fps. Smaller sources and slower frame rates keep their original size and cadence. H.264 video is capped at 2.4 Mbps and AAC audio runs at 128 kbps. A short guest buffer smooths out uneven delivery and puts guests a few seconds behind the host.
+### Shared playback
 
-The room follows the host's play/pause state, position, playback speed, selected audio track, and both subtitle selections. **Playback controls** exposes speeds from 0.25× to 4×, the host's available audio/subtitle tracks, and independent subtitle visibility, delay, and position. With **Guest controls** on, guest changes update the host and the other guests. With it off, playback remains under host control. Volume, mute, and fullscreen are local to each guest.
+The room follows play/pause, source position, playback speed, previous/next video, audio selection, and both subtitle selections. With **Guest controls** enabled, guest actions update the host and the other guests. With it disabled, the normal controls indicate that the host controls playback. Volume, mute, output device, fullscreen, and video processing remain personal.
 
-Primary and secondary text subtitles can appear together, including embedded tracks and external text subtitles already loaded by the host. Each track has its own selection, timing, visibility, and position. Guests receive a small rolling text buffer through the room; the source subtitle file and server credentials stay on the host. Text from formats such as SRT, WebVTT, and ASS is shared as plain text. ASS styling, animation, positioning inside the subtitle document, and bitmap subtitles are not reproduced.
+A guest reports its buffer position and readiness. A seekable host can briefly hold its frame after initial loading, a large seek, or starvation so the guest can catch up. The wait is bounded; a guest that remains unavailable does not hold the host indefinitely. Small clock differences use temporary speed correction, while large differences seek to the shared source position. The timeline shows source time, including an immediate preview of the position being dragged.
 
-The guest video window supports Space/P for play/pause, Left/Right for five-second seeks, Up/Down for minute seeks, `[`/`]` for playback speed, and Backspace for normal speed. `#` cycles audio; J cycles primary subtitles and Shift+J cycles secondary subtitles. V and Shift+V toggle primary and secondary visibility. Z/X adjust primary timing by 0.1 seconds; Ctrl+Z/Ctrl+X adjust secondary timing. The room's controls show the complete available track list. The video window's native subtitle selector can switch or disable the two currently shared text tracks.
+Pause/resume keeps the guest's current player and frame. A seek or a change that needs a different encoded stream loads it in the same window. Reconnecting also uses that window. Leaving a room restores the guest's prior local queue, current item, and position **paused**. Temporary room addresses are excluded from History, Favorites, and Bookmarks.
 
-Live rooms disable seeking. When a live room resumes, the host and guests return to the live edge. A speed or audio-track change restarts the shared encoder at the host's current source position; the guest window stays open while the new stream buffers.
+### Quality
 
-Guests can use **Video window** in the room to bring the open video window back
-into view. Local volume stays in the room footer.
+**Settings → Integrations → Watch Together quality** defaults to **Auto**. Auto starts at High, steps down after sustained network, encoding, or buffering pressure, and waits for a sustained recovery before stepping up. A brief stall does not immediately change quality. The room reports the applied tier.
+
+| Tier | Maximum picture size | Frame rate | H.264 CRF / video ceiling | AAC audio |
+| --- | --- | --- | --- | --- |
+| High | 1920 × 1080 | Source | 18 / 48 Mbps | 192 kbps |
+| Balanced | 1920 × 1080 | Source | 20 / 20 Mbps | 192 kbps |
+| Low | 1280 × 720 | Source | 22 / 8 Mbps | 160 kbps |
+| Economy | 854 × 480 | Up to 30 fps | 24 / 3 Mbps | 128 kbps |
+
+The bitrate is a ceiling, not a target that is always consumed. Smaller sources keep their original size. The first three tiers preserve source cadence, including 60 fps and higher; they do not synthesize extra frames. A fixed tier disables automatic tier changes. The stream uses short segments and a bounded rolling window; sustained quality still depends on the host's encoding speed and the route to each guest.
+
+### Web and server sources
+
+Web sources must already play in the host's mpv session. KAIRO uses the resolved media source, including separate video/audio inputs and request headers when needed, to create the room's stream. Source URLs and request headers stay on the host. Guests receive the shared video stream through the room. Website playback may require yt-dlp and access on the host; protected content and sites that mpv cannot play are not supported.
+
+Live rooms disable seeking and do not wait on the seekable-room readiness barrier. When a live room resumes, it returns to the live edge.
+
+### Both subtitle tracks
+
+Primary and secondary text subtitles can appear together, including embedded tracks and external text subtitles already loaded by the host. Each track has its own selection, timing, visibility, and position. Open the regular **Subtitles** menu for the host's available tracks and the second-track controls. Guests receive a small rolling text buffer; source subtitle files and server credentials stay on the host. SRT, WebVTT, and ASS content is shared as plain text. ASS styling, animation, document positioning, and bitmap subtitles are not reproduced.
+
+Normal KAIRO playback shortcuts work in the room. Space/P controls play/pause; Left/Right seeks; `[`/`]` changes speed; Backspace restores normal speed. `#` cycles audio, J cycles primary subtitles, and Shift+J cycles secondary subtitles. V and Shift+V toggle visibility. Z/X adjusts primary timing by 0.1 seconds; Ctrl+Z/Ctrl+X adjusts secondary timing. Track menus show the full shared catalog. Volume and fullscreen shortcuts remain local.
 
 ## Connections
 
@@ -47,9 +67,9 @@ python -m pip install pyinstaller==6.22.3
 python tools/build_jams_peer.py --output /path/to/output
 ```
 
-The **Build Jams peers** workflow builds on Ubuntu 22.04 and Windows with Python 3.12. Run it manually or push a `build/jams-peer-*` branch. Each platform artifact contains its executable, `jams-licenses`, a source/build record and checksums. Verify the recorded source revision and file hashes before placing a rebuilt helper in the application. Restore the Linux executable permission if the artifact download does not retain it.
+The **Build media helpers** workflow builds on Ubuntu 22.04 and Windows with Python 3.12. Run it manually or push a `build/jams-peer-*` branch. Each platform artifact contains its executable, `jams-licenses`, a source/build record and checksums. Verify the recorded source revision and file hashes before placing a rebuilt helper in the application. Restore the Linux executable permission if the artifact download does not retain it.
 
-Include `kairo-jams-peer.exe` on Windows or `kairo-jams-peer` on Linux under `kairo-modules/system/assets/`. Include the generated `jams-licenses/` directory with the distribution. With `KAIRO_JAMS_TEST_PEER` set to the packaged helper, the Jams regression test also exercises normal Start and Join through Iroh. The original loopback room protocol test can run independently.
+Include `kairo-jams-peer.exe` on Windows or `kairo-jams-peer` on Linux under `kairo-modules/system/assets/`, with its matching `.build.json` record. Release packaging verifies the recorded source inputs and executable hash. Include the generated `jams-licenses/` directory with the distribution. With `KAIRO_JAMS_TEST_PEER` set to the packaged helper, the Jams regression test also exercises normal Start and Join through Iroh. The original loopback room protocol test can run independently.
 
 ```sh
 python -m unittest discover -s tests -p test_jams.py -v

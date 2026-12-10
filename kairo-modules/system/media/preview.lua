@@ -171,6 +171,7 @@ local sheet_windows=package.config:sub(1,1)=='\\'
 local sheet_cleanup={}
 local sheet_process_token
 local web_probe
+local stop_preview_proxy
 
 local function remove_sheet_file(file)
     local removed=os.remove(file) or not utils.file_info(file)
@@ -231,6 +232,7 @@ function X.timeline_hover_leave()
     local s=X.timeline_sheet
     if s and s.network then
         stop_hover_worker(s)
+        stop_preview_proxy(s)
         s.failed_index=nil
     else X.timeline_hover_clear() end
 end
@@ -240,6 +242,7 @@ function X.timeline_sheet_stop()
     if not s then return end
     s.canceled=true
     stop_hover_worker(s)
+    stop_preview_proxy(s)
     for _,file in pairs(s.hover_files) do remove_sheet_file(file) end
     local running=s.id
     if running then pcall(mp.abort_async_command,running);s.id=nil end
@@ -260,6 +263,17 @@ local function web_preview_source()
     if not gb('seekable',false) or gb('partially-seekable',false) then return end
     local live=tostring(gp('metadata/by-key/is_live','')):lower()
     if live=='true' or live=='yes' or live=='1' then return end
+    -- Reuse the input mpv already resolved, including its per-rendition
+    -- authorization. A preview must never launch another page extraction.
+    if X.watch_source_get then
+        local source,record=X.watch_source_get(gp('path',''))
+        source=source or record and record.probe_source
+        if source and not source.live and source.can_seek and source.video
+            and http_preview_url(source.video.url) then return source.video.url,source.video end
+        -- A server's existing loopback proxy is independently safe to reuse,
+        -- even while a separate audio track is being registered for sharing.
+        if not (X.media_server_is_uri and X.media_server_is_uri(gp('path',''))) then return end
+    end
     local target=gp('stream-open-filename','')
     if http_preview_url(target) then return target end
     if type(target)~='string' or not target:match('^edl://') then return end
@@ -283,6 +297,7 @@ end
 function X.timeline_media_key(value)
     local original=type(value)=='string' and value:gsub('^ytdl://','')
     if not original or original=='' then return end
+    if X.media_server_is_uri and X.media_server_is_uri(original) then return original end
     if original:match('^%a[%w+.-]*://') then return http_preview_url(original) end
     return absolute(original)
 end
@@ -296,14 +311,14 @@ function X.timeline_sheet_start()
     if not media or not mp.get_property_native('video-params') then X.timeline_sheet_stop();return end
     local dur=tonumber(gn('duration',0)) or 0
     if not (dur>0 and dur<math.huge) then X.timeline_sheet_stop();return end
-    local network=http_preview_url(media)~=nil
+    local network=http_preview_url(media)~=nil or X.media_server_is_uri and X.media_server_is_uri(media) or false
     local current=X.timeline_sheet
     local base_iv=clamp(tonumber(prefs.timeline_interval) or 10,5,60)
-    local input,info
+    local input,info,descriptor
     if network then
         if current and current.media==media and current.network and current.interval==base_iv and current.duration==dur then return end
         if web_probe and web_probe.media==media and mp.get_time()<web_probe.retry_at then return end
-        input=web_preview_source()
+        input,descriptor=web_preview_source()
         if not input then
             X.timeline_sheet_stop()
             web_probe={media=media,retry_at=mp.get_time()+1}
@@ -338,6 +353,17 @@ function X.timeline_sheet_start()
         sheet_w,sheet_h,sheet_pad_w,sheet_h,sheet_w,sheet_h)
     if network then
         local agent=gp('user-agent','')
+        if descriptor then
+            local headers,needed={},descriptor.proxy~=nil or (descriptor.cookies or '')~=''
+            for line in (descriptor.headers or ''):gmatch('[^\r\n]+') do
+                local name,value=line:match('^([^:]+):%s*(.*)$')
+                if name then
+                    headers[name]=value
+                    if name:lower()=='user-agent' then agent=value else needed=true end
+                end
+            end
+            if needed then s.proxy_source={url=input,headers=headers,cookies=descriptor.cookies,proxy=descriptor.proxy} end
+        end
         if type(agent)=='string' and #agent<=512 and not agent:find('%c') then s.user_agent=agent end
         return
     end
@@ -365,6 +391,7 @@ function X.preview_buffer_changed(v)
     if v then
         if perf then perf.buffer_events=(perf.buffer_events or 0)+1 end
         if X.timeline_sheet then stop_hover_worker(X.timeline_sheet) end
+        if X.timeline_sheet then stop_preview_proxy(X.timeline_sheet) end
         if X.timeline_sheet and X.timeline_sheet.id then
             X.timeline_sheet_stop()
             X.preview_interruptions=(X.preview_interruptions or 0)+1
@@ -403,10 +430,77 @@ function X.timeline_sheet_frame(abs_p,time)
     if file then return file,offset,s.w,s.h,s.stride end
 end
 
-local function start_hover_frame(s,idx)
+local start_hover_frame
+
+local function remove_preview_proxy_state(proxy,retries)
+    local removed=os.remove(proxy.state_path) or not utils.file_info(proxy.state_path)
+    local temporary=os.remove(proxy.state_path..'.tmp') or not utils.file_info(proxy.state_path..'.tmp')
+    if (not removed or not temporary) and retries>0 and not X.quitting then
+        mp.add_timeout(.05,function() remove_preview_proxy_state(proxy,retries-1) end)
+    end
+end
+
+stop_preview_proxy=function(s)
+    local proxy=s.preview_proxy
+    if not proxy then return end
+    s.preview_proxy=nil
+    if proxy.timer then proxy.timer:kill();proxy.timer=nil end
+    remove_preview_proxy_state(proxy,10)
+    local job=proxy.job;proxy.job=nil
+    if job then pcall(mp.abort_async_command,job) end
+end
+
+local function preview_proxy(s)
+    local existing=s.preview_proxy
+    if existing then return existing.url end
+    local owner=utils.getpid and tonumber(utils.getpid())
+    if not X.media_server_request or not owner or owner<=0 then
+        s.retry_after=mp.get_time()+3;return
+    end
+    s.proxy_serial=(s.proxy_serial or 0)+1
+    local proxy={state_path=s.path..'.proxy-'..s.proxy_serial..'.json',deadline=mp.get_time()+4}
+    s.preview_proxy=proxy
+    remove_preview_proxy_state(proxy,0)
+    local function failed()
+        if s.preview_proxy~=proxy then remove_preview_proxy_state(proxy,10);return end
+        local index=s.hover_index
+        stop_hover_worker(s);stop_preview_proxy(s)
+        s.failed_index=index;s.retry_after=mp.get_time()+3;wake_preview()
+    end
+    local request={action='proxy-session',owner=owner,state_path=proxy.state_path}
+    for key,value in pairs(s.proxy_source) do request[key]=value end
+    local job=X.media_server_request(request,function() failed() end)
+    if s.preview_proxy~=proxy then return end
+    proxy.job=job
+    if not job then failed();return end
+    local function ready()
+        proxy.timer=nil
+        if s.preview_proxy~=proxy or X.timeline_sheet~=s or s.canceled then return end
+        local file=io.open(proxy.state_path,'rb')
+        if file then
+            local raw=file:read(8193);file:close()
+            local data=raw and #raw<=8192 and utils.parse_json(raw)
+            local port,token
+            if type(data)=='table' and data.ok==true and type(data.url)=='string'
+                and type(data.headers)=='table' and next(data.headers)==nil then
+                port,token=data.url:match('^http://127%.0%.0%.1:(%d+)/([%w_-]+)/root$')
+            end
+            port=tonumber(port)
+            if not port or port<1024 or port>65535 or not token or #token<24 then failed();return end
+            proxy.url=data.url
+            if s.hover_index~=nil then start_hover_frame(s,s.hover_index) end
+        elseif mp.get_time()>=proxy.deadline then failed()
+        else proxy.timer=mp.add_timeout(.05,ready) end
+    end
+    proxy.timer=mp.add_timeout(.05,ready)
+end
+
+start_hover_frame=function(s,idx)
     if X.timeline_sheet~=s or s.hover_index~=idx or s.hover_worker
         or X.buffering or X.preview_wait or s.decoder_missing then return end
     if sheet_slice(s,idx) then wake_preview();return end
+    local input=s.input
+    if s.proxy_source then input=preview_proxy(s);if not input then return end end
     -- Input-side seeking jumps to the requested interval instead of waiting
     -- for the background scan to work its way through a long video.
     s.hover_serial=(s.hover_serial or 0)+1
@@ -416,12 +510,12 @@ local function start_hover_frame(s,idx)
     if s.network then
         for _,arg in ipairs({'-protocol_whitelist','http,https,tcp,tls,crypto,httpproxy','-rw_timeout','3000000',
             '-probesize','1048576','-analyzeduration','1500000'}) do args[#args+1]=arg end
-        if s.input:match('^https://') then args[#args+1]='-tls_verify';args[#args+1]='1' end
-        if s.user_agent and s.user_agent~='' then
+        if input:match('^https://') then args[#args+1]='-tls_verify';args[#args+1]='1' end
+        if not s.proxy_source and s.user_agent and s.user_agent~='' then
             args[#args+1]='-user_agent';args[#args+1]=s.user_agent
         end
     end
-    for _,arg in ipairs({'-threads','1','-filter_threads','1','-i',s.input,'-map','0:V:0','-an','-sn',
+    for _,arg in ipairs({'-threads','1','-filter_threads','1','-i',input,'-map','0:V:0','-an','-sn',
         '-vf',s.filter,'-frames:v','1','-pix_fmt','bgra','-threads','1','-f','rawvideo','pipe:1'}) do args[#args+1]=arg end
     s.hover_worker=worker
     worker.id=mp.command_native_async({name='subprocess',args=args,playback_only=false,

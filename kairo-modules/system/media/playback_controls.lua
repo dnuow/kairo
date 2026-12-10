@@ -26,6 +26,7 @@ function X.apply_video_margins(m)
     X.apply_theme_background()
 end
 function X.close_media(destination)
+    if X.watch_native_guest and X.watch_native_guest() then X.jam_leave();return end
     X.cancel_menu_pause()
     update_current();save_history()
     if X.progress_dirty then X.save_progress() end
@@ -40,6 +41,7 @@ function X.control_set(id,x)
     local g=X.control_geometry and X.control_geometry[id];if not g then return end
     local value=g.min+clamp((x-g.x)/math.max(1,g.w),0,1)*(g.max-g.min)
     if id=='speed-control' then value=math.floor(value*20+.5)/20 end
+    if id=='speed-control' and X.watch_command and X.watch_command('speed',value*1000) then dirty=true;return end
     mp.set_property_number(g.property,value)
     if id=='volume-control' then stored.volume=value end
     dirty=true
@@ -47,20 +49,22 @@ end
 function X.panel_controls(x,y,available,compact)
     X.control_geometry={}
     local maximum=gn('volume-max',100)
+    local guest=X.watch_media and X.watch_media()
     local function slider(id,sx,sy,width,label,property,min,max)
-        local value=gn(property,min)
+        local value=property=='speed' and guest and guest.state.watch and guest.state.watch.speed/1000 or gn(property,min)
         txt(sx,sy,label..(property=='speed' and string.format(' %.2fx',value) or string.format(' %d',math.floor(value+.5))),10,C.pearl,7,NUM,nil,false,false,tonumber(prefs.panel_opacity)<60 and C.black or nil)
         local bx=sx+(compact and 71 or 79)
         X.closed_track(bx,sy+2,width,9,clamp((value-min)/(max-min),0,1),true)
+        if property=='speed' and guest and not X.jam_can_control(guest) then return end
         X.control_geometry[id]={x=bx,w=width,min=min,max=max,property=property,y=sy-3,h=compact and 15 or 20}
         hit(id,bx-4,sy-(compact and 2 or 5),width+8,compact and 15 or 23,function(px) X.control_set(id,px) end)
     end
     if compact then
         local w=math.min(110,math.max(12,available-80))
         slider('volume-control',x,y,w,'VOL','volume',0,maximum)
-        slider('speed-control',x,y+17,w,'SPEED','speed',.25,3)
+        slider('speed-control',x,y+17,w,'SPEED','speed',.25,guest and 4 or 3)
     else
         slider('volume-control',x,y,90,'VOL','volume',0,maximum)
-        slider('speed-control',x+175,y,86,'SPEED','speed',.25,3)
+        slider('speed-control',x+175,y,86,'SPEED','speed',.25,guest and 4 or 3)
     end
 end
