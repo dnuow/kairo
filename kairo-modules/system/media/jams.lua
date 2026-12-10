@@ -581,7 +581,7 @@ local function upload_next(r)
         end
     end
     local root=r.url..'/audio/'..r.epoch..'/'
-    local function send(name,data,done)
+    local function send(name,data,done,bytes)
         local started=mp.get_time()
         e.upload=request(root..name,'PUT',data,function(code)
             e.upload=nil
@@ -589,6 +589,7 @@ local function upload_next(r)
             if code==200 then
                 if r.watch and durations[name] and X.watch_quality_sample(r,{kind='upload',epoch=tostring(r.epoch),
                     at=mp.get_time(),duration=durations[name],elapsed=mp.get_time()-started,
+                    bytes=bytes,segment=name,
                     paused=r.watch_sync and (r.watch_sync.paused or r.watch_sync.held)}) then r.seek=true end
                 done()
             end
@@ -597,7 +598,8 @@ local function upload_next(r)
     for name in list:gmatch('(s%d%d%d%d%d%d%d%d%.ts)[\r\n]') do
         if not e.sent[name] then
             local segment=utils.join_path(e.dir,e.stem..name)
-            if utils.file_info(segment) then send(name,segment,function() e.sent[name]=true;upload_next(r) end) end
+            local info=utils.file_info(segment)
+            if info then send(name,segment,function() e.sent[name]=true;upload_next(r) end,info.size) end
             return
         end
     end

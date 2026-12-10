@@ -138,7 +138,7 @@ def release_notes(version: str, source: str) -> str:
 - Play/pause, source position, speed, previous/next, audio selection, and both subtitle tracks follow the room. Volume, mute, fullscreen, output device, and video processing stay personal.
 - Primary and secondary text subtitles can appear together. SRT, WebVTT, and ASS content is shared as plain text; ASS styling and bitmap subtitles are not reproduced.
 - Guests report buffer readiness. Seekable rooms briefly wait after a large change, then use bounded clock correction; reconnecting keeps the player window. Leaving restores the guest's previous queue and position paused.
-- **Auto** starts with up to 1080p, the source frame rate, CRF 18, a 48 Mbps video ceiling, and 192 kbps AAC. It steps down after sustained delivery or encoding trouble and recovers gradually. High, Balanced, Low, and Economy are also available as fixed choices.
+- **Auto** starts with up to 1080p, the source frame rate, CRF 18, a 48 Mbps video ceiling, and 192 kbps AAC. It responds to repeated buffering with lower tiers and bitrate limits, then recovers gradually during stable playback. High, Balanced, Low, and Economy remain available as fixed choices.
 
 ## Web playback and processing
 

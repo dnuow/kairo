@@ -33,6 +33,8 @@ Pause/resume keeps the guest's current player and frame. A seek or a change that
 
 **Settings → Integrations → Watch Together quality** defaults to **Auto**. Auto starts at High, steps down after sustained network, encoding, or buffering pressure, and waits for a sustained recovery before stepping up. A brief stall does not immediately change quality. The room reports the applied tier.
 
+When guests repeatedly run out of video, Auto also reduces the video bitrate ceiling using the recently encoded stream. This lets it adapt below a tier's nominal limit while retaining that tier's picture size and frame rate. After stable playback, it raises a reduced ceiling in small steps. Choosing a fixed tier keeps that preset's limits; Auto is the appropriate choice when the connection cannot sustain them.
+
 | Tier | Maximum picture size | Frame rate | H.264 CRF / video ceiling | AAC audio |
 | --- | --- | --- | --- | --- |
 | High | 1920 × 1080 | Source | 18 / 48 Mbps | 192 kbps |
@@ -40,7 +42,7 @@ Pause/resume keeps the guest's current player and frame. A seek or a change that
 | Low | 1280 × 720 | Source | 22 / 8 Mbps | 160 kbps |
 | Economy | 854 × 480 | Up to 30 fps | 24 / 3 Mbps | 128 kbps |
 
-The bitrate is a ceiling, not a target that is always consumed. Smaller sources keep their original size. The first three tiers preserve source cadence, including 60 fps and higher; they do not synthesize extra frames. A fixed tier disables automatic tier changes. The stream uses short segments and a bounded rolling window; sustained quality still depends on the host's encoding speed and the route to each guest.
+The table gives each preset's maximum bitrate; actual usage depends on the source. Smaller sources keep their original size. The first three tiers preserve source cadence, including 60 fps and higher; they do not synthesize extra frames. A fixed tier disables automatic tier and bitrate-limit changes. The stream uses short segments and a bounded rolling window; sustained quality still depends on the host's encoding speed and the route to each guest.
 
 ### Web and server sources
 

@@ -9,6 +9,8 @@ local profiles={
 local modes={Auto=1,High=1,Balanced=2,Low=3,Economy=4}
 local reasons={upload='network',encoder='encoding',guest='buffering'}
 local grace,cooldown=8,15
+local guest_window,guest_bad_seconds=12,4
+local minimum_video,mux_reserve=256,64
 
 local function number(value)
     value=tonumber(value)
@@ -38,6 +40,32 @@ local function dimensions(width,height,limit)
     return math.max(2,math.floor(width*factor/2)*2),math.max(2,math.floor(height*factor/2)*2)
 end
 
+local function measure_media(q,sample,t)
+    if sample.kind~='upload' then return end
+    local bytes,duration=number(sample.bytes),number(sample.duration)
+    local segment=type(sample.segment)=='string' and sample.segment:match('^s(%d%d%d%d%d%d%d%d)%.ts$')
+    segment=tonumber(segment)
+    local media=q.media
+    if not media or not segment or not bytes or bytes<=0 or bytes>8*1024*1024 or bytes%1~=0
+        or not duration or duration<=0 or duration>20 or segment<=(media.last or -1)
+        or media.at and t<media.at then return end
+    media.last=segment;media.at=t;media.bytes=media.bytes+bytes;media.duration=media.duration+duration
+    media.segments[#media.segments+1]={bytes,duration}
+    if #media.segments>6 then
+        local old=table.remove(media.segments,1)
+        media.bytes=media.bytes-old[1];media.duration=media.duration-old[2]
+    end
+end
+
+local function guest_budget(q,index,t)
+    local media=q.media
+    if not media or #media.segments<3 or media.duration<1.5 or t-(media.at or 0)>guest_window then return q.cap end
+    local profile=profiles[index]
+    local offered=media.bytes*8/(media.duration*1000)
+    return math.floor(math.max(minimum_video,math.min(q.cap or q.applied.video_kbps,q.applied.video_kbps,profile.video,
+        offered*.65-profile.audio-mux_reserve)))
+end
+
 function X.watch_quality_plan(r,source_fps)
     local q=state(r)
     if not q then return end
@@ -48,13 +76,19 @@ function X.watch_quality_plan(r,source_fps)
     local filter=string.format("scale=w='min(%d,iw)':h='min(%d,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",profile.width,profile.height)
     if profile.fps and fps>profile.fps then filter='fps='..profile.fps..','..filter end
     local width,height=dimensions(number(gn('video-params/w',0)),number(gn('video-params/h',0)),profile)
+    local video=math.min(profile.video,q.cap or profile.video)
     local plan={vf=filter,gop=math.max(1,math.ceil((effective>0 and effective or 30)/2)),fps=effective,
-        video_kbps=profile.video,bufsize_kbps=math.floor(profile.video/4),audio_kbps=profile.audio,
+        video_kbps=video,bufsize_kbps=math.floor(video/4),audio_kbps=profile.audio,
         crf=profile.crf,preset='veryfast',width=width,height=height,
         profile=profile.id,mode=q.mode,reason=q.reason}
     local epoch=tostring(r.epoch or '')
     if q.epoch~=epoch then
-        q.epoch=epoch;q.started=now();q.channels={};q.guest_count=nil;q.guest_ready=false
+        q.epoch=epoch;q.started=now();q.channels={};q.guest_ready=false
+        q.guest_at=nil;q.guest_sequence=nil
+    end
+    local media_key=table.concat({epoch,profile.id,video,profile.audio,effective,width,height},':')
+    if q.media_key~=media_key then
+        q.media_key=media_key;q.media={segments={},bytes=0,duration=0}
     end
     -- Report the plan installed in this encoder, not a requested future tier.
     q.applied=plan
@@ -69,23 +103,72 @@ function X.watch_quality_state(r)
         fps=plan.fps,video_kbps=plan.video_kbps,audio_kbps=plan.audio_kbps}
 end
 
-local function classify(q,sample,t)
+local function guest_presence(q,r,sample,t)
+    if q.guest_at and (t<=q.guest_at or t-q.guest_at<.2) then return false end
+    local sequence=number(sample.sequence)
+    if sequence and q.guest_sequence and sequence<=q.guest_sequence then return false end
+    q.guest_at=t;q.guest_sequence=sequence or q.guest_sequence
+    local count=number(sample.count) or 0
+    local present=math.max(count,number(r.guest_count) or 0)
+    if q.guest_count~=present then
+        q.channels.guest=nil
+        if present>0 and (q.guest_count==nil or present>q.guest_count) then q.guest_grace=t+grace end
+    end
+    q.guest_count=present
+    if count<1 then q.guest_ready=false;q.channels.guest=nil;return false end
+    -- Explicit starvation comes only from an attached decoder. It must be
+    -- able to request a smaller stream before its first successful refill.
+    if (number(sample.ready) or 0)>0 or sample.starved==true or (number(sample.starved) or 0)>0 then q.guest_ready=true end
+    return true
+end
+
+local function guest_pressure(channel,result,t)
+    local intervals=channel.pressure or {}
+    if channel.at and t-channel.at<=4 then
+        -- Credit at most one second after an observed state. Missing feedback
+        -- cannot turn a stale starvation report into a long measured outage.
+        intervals[#intervals+1]={channel.at,channel.at+math.min(t-channel.at,1),channel.result=='bad'}
+    elseif channel.at then intervals={} end
+    local recent,bad,count={},0,0
+    for _,interval in ipairs(intervals) do
+        local first=math.max(interval[1],t-guest_window)
+        if interval[2]>first then
+            interval[1]=first;recent[#recent+1]=interval
+            if interval[3] then bad=bad+interval[2]-first;count=count+1 end
+        end
+    end
+    channel.pressure=recent;channel.result=result
+    return bad>=guest_bad_seconds and count>=4
+end
+
+local function encoder_ratio(channel,elapsed,duration,speed,t)
+    local timing=channel.timing
+    if not timing or channel.at and t-channel.at>4 then
+        timing={samples={},duration=0,elapsed=0};channel.timing=timing
+    end
+    local expected=duration/speed
+    timing.samples[#timing.samples+1]={expected,elapsed}
+    timing.duration=timing.duration+expected;timing.elapsed=timing.elapsed+elapsed
+    -- Production is observed on a timer. Average at least three seconds of
+    -- media so a late poll followed by an early poll is not an encoder stall.
+    while #timing.samples>1 and (timing.duration-timing.samples[1][1]>=3 or #timing.samples>32) do
+        local old=table.remove(timing.samples,1)
+        timing.duration=timing.duration-old[1];timing.elapsed=timing.elapsed-old[2]
+    end
+    return timing.elapsed/timing.duration
+end
+
+local function classify(q,sample,t,channel)
     local kind=sample.kind
     if kind=='guest' then
-        local count=number(sample.count) or 0
+        local count=math.max(number(sample.count) or 0,q.guest_count or 0)
         local ready=number(sample.ready) or 0
-        if count<1 then q.guest_count=0;q.guest_ready=false;return end
-        if q.guest_count==nil or count>q.guest_count then
-            q.guest_grace=t+grace
-        end
-        q.guest_count=count
-        if ready>0 then q.guest_ready=true end
-        if t<(q.guest_grace or 0) or not q.guest_ready then return end
+        if t<(q.guest_grace or 0) then return end
         local buffered=number(sample.min_buffer_ms)
         if not buffered then return end
         local starved=sample.starved==true and 1 or number(sample.starved) or 0
-        if starved>0 or ready>0 and buffered<400 then return 'bad' end
-        if ready>=count and buffered>=2000 then return 'good' end
+        if starved>0 or q.guest_ready and ready<count and buffered<400 then return 'bad' end
+        if ready>=count and buffered>=600 then return 'good' end
         return 'neutral'
     end
     local elapsed,duration=number(sample.elapsed),number(sample.duration)
@@ -97,6 +180,7 @@ local function classify(q,sample,t)
         if ratio>.9 then return 'bad' end
         if ratio<=.5 then return 'good' end
     elseif kind=='encoder' then
+        ratio=encoder_ratio(channel,elapsed,duration,speed,t)
         if ratio>1.15 then return 'bad' end
         if ratio<=1.05 then return 'good' end
     end
@@ -109,17 +193,28 @@ function X.watch_quality_sample(r,sample)
         or not q.applied or q.epoch~=tostring(sample.epoch or '')
         or q.epoch~=tostring(r.epoch or '') then return false end
     local t=number(sample.at) or now()
-    if t<q.started+grace or t>now()+1 or sample.paused or sample.seeking then return false end
+    if t<q.started or t>now()+1 then return false end
+    -- The completed segment measures offered media demand even while startup
+    -- or a display hold suppresses timing-based network/encoder decisions.
+    measure_media(q,sample,t)
+    -- Observe presence during startup too, so an existing guest does not get
+    -- a second join grace after the encoder's seek/startup grace has elapsed.
+    if sample.kind=='guest' and not guest_presence(q,r,sample,t) then return false end
+    if t<q.started+grace or sample.paused or sample.seeking then
+        if sample.kind=='guest' or sample.kind=='encoder' then q.channels[sample.kind]=nil end
+        return false
+    end
     local channel=q.channels[sample.kind]
     if not channel then channel={};q.channels[sample.kind]=channel end
     if channel.at and (t<=channel.at or t-channel.at<.2) then return false end
     local sequence=number(sample.sequence)
     if sequence and channel.sequence and sequence<=channel.sequence then return false end
-    local result=classify(q,sample,t)
+    local result=classify(q,sample,t,channel)
     if not result then return false end
     if channel.at and t-channel.at>4 then
         channel.bad_since=nil;channel.bad_count=0;channel.good_since=nil;channel.good_count=0
     end
+    local pressure=sample.kind=='guest' and guest_pressure(channel,result,t)
     channel.at=t;channel.sequence=sequence or channel.sequence
     if result=='bad' then
         channel.bad_since=channel.bad_since or t;channel.bad_count=(channel.bad_count or 0)+1
@@ -131,12 +226,25 @@ function X.watch_quality_sample(r,sample)
         channel.bad_since=nil;channel.bad_count=0;channel.good_since=nil;channel.good_count=0
     end
     if t-q.changed<cooldown then return false end
-    if result=='bad' and q.index<#profiles and channel.bad_count>=4 and t-channel.bad_since>=4 then
+    local downgrade=sample.kind=='guest' and pressure or sample.kind~='guest' and result=='bad'
+        and channel.bad_count>=4 and t-channel.bad_since>=4
+    if downgrade then
+        local index=math.min(#profiles,q.index+1)
+        local cap=sample.kind=='guest' and guest_budget(q,index,t) or q.cap
+        if index==q.index and (sample.kind~='guest' or not cap or cap>=q.applied.video_kbps) then return false end
         if q.last_up and t-q.last_up<30 then q.recovery_delay=math.min(180,q.recovery_delay*2) end
-        q.index=q.index+1;q.reason=reasons[sample.kind];q.changed=t;q.channels={}
+        q.index=index;q.cap=cap;q.reason=reasons[sample.kind];q.changed=t;q.channels={}
         return true
     end
-    if q.index<=1 or result~='good' then return false end
+    if q.index<=1 and not q.cap or result~='good' then return false end
+    if q.cap then
+        -- A budget set by guest pressure cannot recover on fast local PUTs
+        -- alone while remote feedback or encoder measurements are absent.
+        for _,kind in ipairs({'guest','upload','encoder'}) do
+            local observed=q.channels[kind]
+            if not observed or t-(observed.at or 0)>4 then return false end
+        end
+    end
     local healthy=0
     for _,observed in pairs(q.channels) do
         if t-(observed.at or 0)<=4 then
@@ -149,7 +257,12 @@ function X.watch_quality_sample(r,sample)
     -- based solely on a silent guest or an encoder that stopped producing.
     local upload=q.channels.upload
     if healthy>0 and upload and t-(upload.at or 0)<=4 then
-        q.index=q.index-1;q.reason='recovery';q.changed=t;q.last_up=t;q.channels={}
+        q.index=math.max(1,q.index-1)
+        if q.cap then
+            q.cap=math.min(profiles[q.index].video,math.floor(math.min(q.cap,q.applied.video_kbps)*1.25))
+            if q.cap>=profiles[q.index].video then q.cap=nil end
+        end
+        q.reason='recovery';q.changed=t;q.last_up=t;q.channels={}
         return true
     end
     return false

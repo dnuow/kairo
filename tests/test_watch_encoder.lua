@@ -227,4 +227,50 @@ for _,case in ipairs({{watch=true,target=0,want=1},{watch=true,target=1,want=1},
     assert(requests==1,'An unchanged normalized manifest must not be uploaded repeatedly')
 end
 
+do
+    local f=fixture();local e=f.encoder
+    f.room.url='https://fixture.invalid/host'
+    e.sent={['s00000001.ts']=true,['s00000002.ts']=true}
+    local manifest='#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n'
+        ..'#EXTINF:0.500000,\ns00000000.ts\n#EXTINF:0.500000,\ns00000001.ts\n'
+        ..'#EXTINF:0.500000,\ns00000002.ts\n'
+    upvalue(f.upload,'spool_read',function() return manifest end)
+    f.env.utils.file_info=function(name)
+        assert(name:sub(-12)=='s00000000.ts');return {is_file=true,size=117500}
+    end
+    f.env.io={open=function()
+        return {write=function() return true end,close=function() end}
+    end}
+    local requests,samples={},{}
+    f.X.watch_quality_sample=function(_,sample) samples[#samples+1]=sample;return false end
+    upvalue(f.upload,'request',function(url,method,file,callback)
+        assert(method=='PUT');requests[#requests+1]={url=url,file=file,finish=callback};return #requests
+    end)
+    f.upload(f.room);f.now=10.1;requests[1].finish(503)
+    assert(#samples==0 and not e.sent['s00000000.ts'],
+        'A failed segment upload must not be measured as successfully offered media')
+    f.upload(f.room);f.now=10.3;requests[2].finish(200)
+    assert(#samples==1 and samples[1].kind=='upload' and samples[1].bytes==117500
+        and samples[1].segment=='s00000000.ts' and samples[1].duration==.5
+        and samples[1].epoch=='1' and samples[1].paused==true,
+        'A successful TS upload must report its actual bytes and media duration even during a display hold')
+    assert(e.sent['s00000000.ts'] and #requests==3 and requests[3].url:sub(-9)=='live.m3u8',
+        'Successful media publication must continue through the existing bounded manifest path')
+    requests[3].finish(200);f.upload(f.room)
+    assert(#samples==1 and #requests==3,
+        'A manifest and an already uploaded segment must not add duplicate demand samples')
+end
+
+do
+    local f=fixture();f.env.prefs={watch_quality='Auto'}
+    load_module('kairo-modules/system/media/watch_quality.lua',f.env)
+    f.X.watch_quality_plan(f.room,24)
+    f.room.watch_quality.index=2;f.room.watch_quality.cap=966
+    f.source.audio=f.source.video;f.begin(f.room,f.room.path)
+    local args=f.calls[#f.calls].spec.args
+    assert(options(args,'-maxrate')[1]=='966k' and options(args,'-bufsize')[1]=='241k'
+        and options(args,'-b:a')[1]=='192k',
+        'The real Watch encoder must apply its measured video budget and bounded VBV while retaining profile audio')
+end
+
 print('Watch encoder: held EOF recovery, requested pause, frozen buffers, ownership and manifest publication passed')
