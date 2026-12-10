@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a code-only PC update, a legacy-compatible patch, and a source archive.
+"""Build the KAIRO Sync patch and GitHub source archive.
 
 Fonts, icon banks, media, preferences, and helper runtimes are deliberately not
 read from an installed profile. Full installers require a separately staged,
@@ -132,50 +132,6 @@ def manifest(entries: dict[str, bytes]) -> bytes:
     return ("".join(f"{sha256(data)}  {name}\n" for name, data in sorted(entries.items()))).encode("utf-8")
 
 
-def pc_instructions(version: str) -> bytes:
-    return f"""# Update your PC to KAIRO {version}
-
-This is an application update for your existing KAIRO installation. It reuses
-your installed mpv, fonts, icon banks, shaders, and optional media tools.
-
-1. Extract this entire ZIP to a new folder. Do not run files inside the ZIP.
-2. Close KAIRO/mpv, including its tray instance.
-3. Double-click `Update-KAIRO.cmd`.
-4. Check the success message and its backup-folder path, then reopen KAIRO.
-
-The default target is `%APPDATA%\\mpv`. For a portable/custom configuration,
-open PowerShell in the extracted folder and run:
-
-```powershell
-.\\Update-KAIRO.cmd -ConfigDir "D:\\mpv\\portable_config"
-```
-
-The updater validates and stages the application files before replacing them.
-It backs up the loader and old module trees and restores them if applying the
-update fails. It leaves mpv.conf, input.conf, preferences, library/history,
-bookmarks, favorites, saved playlists, media, fonts, icon banks, and caches in
-place. It does not install a new mpv or change Windows file associations.
-
-The active module path becomes `kairo-modules/system`. The backup may still
-contain `r6.5-system`; keep that backup until you have checked your installation.
-Do not drag the new loader over an old installation by itself.
-
-## Restoring the previous application
-
-If you want to undo a successful update, close mpv first and keep a copy of the
-new application files. In the backup directory printed by the updater, restore
-`kairo.lua` to the configuration's `scripts/kairo.lua`. Restore `r6.5-system`
-and/or `system`, whichever that backup contains, to their original names under
-`kairo-modules/`, moving the current `system` directory aside first. Restore the
-backed-up `kairo-runtime.json` if one is present. Do not combine a new loader
-with old modules. Your settings and media do not need to be moved.
-
-[Release notes](https://github.com/dnuow/kairo/releases/tag/v{version})
-`APP-MANIFEST.sha256` records the included file hashes. No setup EXE or
-administrator access is required by this update.
-""".encode("utf-8")
-
-
 def github_instructions(version: str, base: str, head: str) -> bytes:
     return f"""# KAIRO {version} source and updates
 
@@ -194,11 +150,10 @@ in-app updater. Its marked legacy-named container is necessary for clients
 still running 0.6.9; the new loader migrates it to `system`. Do not manually
 rename the paths inside this archive.
 
-`release-assets/KAIRO-{version}-PC-Update.zip` is the same PC updater delivered
-separately. Both are code-only updates for existing installations. The complete
-source snapshot includes the corrected Windows/Linux installer definitions;
-full installation packages need their external fonts/icon banks and, on
-Windows, runtime binaries and an Inno Setup build. Use the platform installers for a new installation.
+The complete source snapshot includes the Windows and Linux installer
+definitions. Full installation packages need their external fonts and icon
+banks, plus the Windows runtime binaries and Inno Setup for Windows builds.
+Use the platform installers for a new installation.
 
 `MANIFEST.sha256` covers every other file in this archive.
 """.encode("utf-8")
@@ -223,27 +178,14 @@ def main() -> None:
         raise ValueError("Application files must be tracked before packaging")
     diff = git("diff", "--binary", "--full-index", "--no-ext-diff", "--find-renames", base, "--", ".")
     patch = make_patch(app, version, epoch)
-    pc = dict(app)
-    pc.update({
-        "Update-KAIRO.ps1": read_file("installer/Update-KAIRO.ps1"),
-        "Update-KAIRO.cmd": read_file("installer/Update-KAIRO.cmd"),
-        "VERSION": read_file("VERSION"),
-        "LICENSE": read_file("LICENSE"),
-        "README-PC.md": pc_instructions(version),
-    })
-    pc["APP-MANIFEST.sha256"] = manifest(pc)
-    pc_data = make_zip(pc, epoch)
-    pc_name = f"KAIRO-{version}-PC-Update.zip"
     gh = {"source/" + name: data for name, data in source.items()}
     gh.update({
         "START-HERE.md": github_instructions(version, base, head),
         f"KAIRO-{version}-changes.patch": diff,
         "release-assets/KAIRO-Patch.tar.gz": patch,
-        "release-assets/" + pc_name: pc_data,
     })
     gh["MANIFEST.sha256"] = manifest(gh)
     artifacts = {
-        pc_name: pc_data,
         f"KAIRO-{version}-GitHub-Update.zip": make_zip(gh, epoch),
         "KAIRO-Patch.tar.gz": patch,
     }

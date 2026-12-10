@@ -7,14 +7,14 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
 import unittest
 import wave
-import zipfile
 
-from tools.build_release import make_patch, validate
+from tools.build_release import LEGACY_ROOT, MODULE_ROOT, make_patch, validate
 
 
 MPV = shutil.which("mpv.exe") or shutil.which("mpv")
@@ -152,8 +152,8 @@ class SyncRestart(unittest.TestCase):
     def test_sync_can_restore_a_paused_queue_in_order(self):
         self.exercise_sync(queue=True)
 
-    @unittest.skipUnless(os.getenv('KAIRO_PREVIOUS_PC_UPDATE') and os.getenv('KAIRO_CANDIDATE_PATCH'),
-                         'released PC update and candidate patch are required')
+    @unittest.skipUnless(os.getenv('KAIRO_PREVIOUS_PATCH') and os.getenv('KAIRO_CANDIDATE_PATCH'),
+                         'published previous and candidate patches are required')
     def test_published_previous_version_syncs_and_recovers_queue(self):
         self.exercise_sync(queue=True, cross_version=True)
 
@@ -164,11 +164,20 @@ class SyncRestart(unittest.TestCase):
             version, app = validate()
             before, original = version, app.copy()
             if cross_version:
-                with zipfile.ZipFile(os.environ['KAIRO_PREVIOUS_PC_UPDATE']) as previous:
-                    before = previous.read('VERSION').decode('ascii').strip()
+                with tarfile.open(os.environ['KAIRO_PREVIOUS_PATCH']) as previous:
+                    marker = LEGACY_ROOT + '/.kairo-system-bridge'
+                    before = previous.extractfile(marker).read().decode('ascii').strip()
                     self.assertLess(tuple(map(int, before.split('.'))), tuple(map(int, version.split('.'))))
-                    original = {name: previous.read(name) for name in previous.namelist()
-                                if name == 'scripts/kairo.lua' or name.startswith('kairo-modules/system/')}
+                    original = {}
+                    for item in previous.getmembers():
+                        name = item.name
+                        if name == marker:
+                            continue
+                        self.assertTrue(item.isfile() and '..' not in Path(name).parts and '\\' not in name, name)
+                        self.assertTrue(name == 'scripts/kairo.lua' or name.startswith(LEGACY_ROOT + '/'), name)
+                        installed = name.replace(LEGACY_ROOT + '/', MODULE_ROOT + '/', 1)
+                        self.assertNotIn(installed, original)
+                        original[installed] = previous.extractfile(item).read()
                 patch = Path(os.environ['KAIRO_CANDIDATE_PATCH']).read_bytes()
             else:
                 app['scripts/kairo.lua'] += b'\n-- Sync test replacement\n'

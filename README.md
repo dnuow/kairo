@@ -68,7 +68,7 @@ FFmpeg and ffprobe support media inspection, previews, and processing. Online pl
 
 On **0.6.10 or later**, open **Settings → System → Sync from GitHub → Sync now**. KAIRO downloads the current patch and restarts. On **0.6.9**, use the update check in the same menu. The update migrates the application modules to the system directory on the next start.
 
-For a manual Windows update, close mpv, extract the PC update ZIP, and run Update-KAIRO.cmd. The updater prints the backup location and keeps your settings and library. For a new installation, use a Windows installer or the Linux package above.
+To update with KAIRO closed, run the Windows installer with **Keep existing mpv.conf and input.conf** selected, or rerun the Linux installer. Both retain your library and personal data.
 
 ## Features
 
