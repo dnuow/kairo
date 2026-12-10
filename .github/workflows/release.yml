@@ -84,6 +84,7 @@ jobs:
           $env:KAIRO_JAMS_TEST_PEER = Join-Path $env:GITHUB_WORKSPACE 'kairo-modules/system/assets/kairo-jams-peer.exe'
           $env:KAIRO_MEDIA_TEST_HELPER = $env:KAIRO_JAMS_TEST_PEER
           $env:KAIRO_REQUIRE_GPU_TEST = '1'
+          $env:KAIRO_TEST_LOG_DIR = Join-Path $env:RUNNER_TEMP 'evidence/players'
           python -c "import shutil; from lupa.lua54 import LuaRuntime; missing=[x for x in ('mpv','ffmpeg','ffprobe','curl') if not shutil.which(x)]; assert not missing, 'Missing regression tools: '+', '.join(missing)"
           if ($LASTEXITCODE) { throw 'Regression dependencies are unavailable' }
           & $env:KAIRO_JAMS_TEST_PEER --help | Out-Null
@@ -158,6 +159,9 @@ jobs:
         env:
           KAIRO_JAMS_TEST_PEER: ${{ github.workspace }}/kairo-modules/system/assets/kairo-jams-peer
           KAIRO_MEDIA_TEST_HELPER: ${{ github.workspace }}/kairo-modules/system/assets/kairo-jams-peer
+          KAIRO_REQUIRE_GPU_TEST: '1'
+          KAIRO_TEST_LOG_DIR: ${{ runner.temp }}/evidence/players
+          LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
           python -c "import shutil; assert all(shutil.which(x) for x in ('mpv','ffmpeg','ffprobe','curl','lua')), 'A required regression runtime is missing'"
           test -x "$KAIRO_JAMS_TEST_PEER"
@@ -166,12 +170,6 @@ jobs:
           for test in tests/test_*.lua; do
             lua "$test" 2>&1 | tee -a "$RUNNER_TEMP/evidence/lua-linux.log"
           done
-      - name: Verify real GPU processing on local and web video
-        env:
-          KAIRO_REQUIRE_GPU_TEST: '1'
-          LIBGL_ALWAYS_SOFTWARE: '1'
-        run: |
-          xvfb-run -a -s '-screen 0 1280x720x24' python -m unittest discover -s tests -p test_processing_native.py -v 2>&1 | tee "$RUNNER_TEMP/evidence/processing-linux.log"
       - name: Build and verify source and Sync delivery archives
         run: |
           python tools/build_release.py --base 8ba7489aa105671770790cb1093a8103cc1579da --output "$RUNNER_TEMP/packages"

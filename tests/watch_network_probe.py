@@ -8,6 +8,7 @@ from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import hashlib
 import io
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -163,6 +164,30 @@ def wait_for(predicate, label, deadline, limit=45):
             pass
         time.sleep(.15)
     raise ProbeFailure("Timed out: " + label)
+
+
+def watch_seek_progress(state, decoded, previous_epoch, baseline=None):
+    """Accept only fresh movement in the playing, newly sought presentation."""
+    from test_jams_web import watch_source_position
+    epoch = state.get("epoch")
+    stream = decoded.get("path", "")
+    clock = state.get("clock") or {}
+    if (not epoch or epoch == previous_epoch or state.get("status") != "playing"
+            or clock.get("paused") is not False or decoded.get("pause") is not False
+            or not stream.endswith("/audio/" + str(epoch) + "/live.m3u8")):
+        return None, None
+    source = watch_source_position(state, decoded)
+    duration = (state.get("track") or {}).get("duration")
+    if (source is None or type(duration) not in (int, float) or not math.isfinite(duration)
+            or duration <= 0 or not duration / 2000 - 3 <= source <= duration / 2000 + 35):
+        return None, None
+    position = decoded["time-pos"]
+    if baseline is None or baseline[:2] != (epoch, stream) or position < baseline[2]:
+        return (epoch, stream, position), None
+    progress = position - baseline[2]
+    if progress <= .5:
+        return baseline, None
+    return baseline, {"source_seconds": round(source, 3), "decoded_progress_seconds": round(progress, 6)}
 
 
 def process_tree():
@@ -407,19 +432,23 @@ def run_guest(args):
                     started = time.monotonic()
                     loads = len(list(root.glob("video-info-1-*")))
                     (root / "control-seek").touch()
+                    seek_baseline, progress_started = None, None
                     def sought():
+                        nonlocal seek_baseline, progress_started
                         current, decoded = state(), probe()
-                        clock = current.get("clock") or {}
-                        if current["epoch"] == epoch or len(list(root.glob("video-info-1-*"))) <= loads:
+                        if len(list(root.glob("video-info-1-*"))) <= loads:
+                            seek_baseline, progress_started = None, None
                             return False
-                        if not decoded.get("path", "").endswith("/audio/" + str(current["epoch"]) + "/live.m3u8"):
+                        previous_baseline = seek_baseline
+                        seek_baseline, progress = watch_seek_progress(current, decoded, epoch, seek_baseline)
+                        observed = time.monotonic()
+                        if seek_baseline != previous_baseline:
+                            progress_started = observed if seek_baseline else None
+                        if not progress:
                             return False
-                        source = decoded.get("time-pos", 0) + decoded.get("demuxer-start-time", 0) \
-                            - clock.get("offset", 0) / 1000 + clock.get("source_start", 0) / 1000
-                        duration = current.get("track", {}).get("duration", 0) / 1000
-                        return {"seconds": round(time.monotonic() - started, 3), "source_seconds": round(source, 3)} \
-                            if duration > 0 and duration / 2 - 3 <= source <= duration / 2 + 35 else False
-                    result["source_seek"] = wait_for(sought, "decoded frame at the requested source time", deadline, 70)
+                        return dict(progress, seconds=round(observed - started, 3),
+                                    progress_observation_seconds=round(observed - progress_started, 3))
+                    result["source_seek"] = wait_for(sought, "advancing playback at the requested source time", deadline, 70)
                     wait_for(lambda: "Network primary" in probe().get("sub-text", "")
                              and "Network secondary" in probe().get("secondary-sub-text", ""),
                              "both subtitle roles after source seek", deadline)
@@ -461,7 +490,31 @@ def self_test():
             assert accepted
         except ProbeFailure:
             assert not accepted
-    print("Network handoff identity, expiry and archive checks passed.")
+    state = {"epoch": "2", "status": "playing", "track": {"duration": 600000},
+             "clock": {"paused": False, "offset": 1000, "source_start": 300000}}
+    decoded = {"path": "http://127.0.0.1:1234/audio/2/live.m3u8", "pause": False,
+               "time-pos": 1, "demuxer-start-time": 0}
+    baseline, progress = watch_seek_progress(state, decoded, "1")
+    assert baseline and progress is None, "A newly loaded frame must not prove playback progress"
+    for invalid_state, invalid_decoded in (
+            (dict(state, epoch="1"), decoded),
+            (dict(state, status="paused"), decoded),
+            (dict(state, clock=dict(state["clock"], paused=True)), decoded),
+            (dict(state, clock={}), decoded),
+            (state, dict(decoded, pause=True)),
+            (state, dict(decoded, path="http://127.0.0.1:1234/audio/1/live.m3u8")),
+            (state, dict(decoded, **{"time-pos": float("nan")}))):
+        assert watch_seek_progress(invalid_state, invalid_decoded, "1", baseline) == (None, None), \
+            "A stale, paused or invalid snapshot retained seek progress"
+    assert watch_seek_progress(state, dict(decoded, **{"time-pos": 1.5}), "1", baseline)[1] is None
+    _, progress = watch_seek_progress(state, dict(decoded, **{"time-pos": 1.75}), "1", baseline)
+    assert progress == {"source_seconds": 300.75, "decoded_progress_seconds": .75}
+    new_path = dict(decoded, path="http://127.0.0.1:1235/audio/2/live.m3u8", **{"time-pos": 1.75})
+    changed, progress = watch_seek_progress(state, new_path, "1", baseline)
+    assert changed != baseline and progress is None, "A replacement path reused prior decoder progress"
+    assert watch_seek_progress(state, dict(decoded, **{"time-pos": 40}), "1", baseline) == (None, None), \
+        "Playback outside the requested source window passed"
+    print("Network handoff identity, expiry, archive and fresh seek-playback checks passed.")
     return 0
 
 

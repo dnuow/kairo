@@ -1,5 +1,6 @@
 """Exercise protected playback without sending saved headers to other origins."""
 from contextlib import contextmanager
+from http.client import HTTPResponse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -291,13 +292,25 @@ class MediaProxyTests(unittest.TestCase):
                 proxy.manifest(cycle, self.first.base + "/binary", "root")
             with patch.object(proxy_module, "MAX_MANIFEST", 64), self.assertRaises(ProxyError):
                 proxy.manifest(b"#EXTM3U\n#EXT-X-VERSION:3\n" + b" " * 65, self.first.base, "root")
+        with self.session() as proxy:
             for _ in range(proxy_module.MAX_CONNECTIONS):
                 self.assertTrue(proxy.server.slots.acquire(timeout=1))
             try:
-                self.assertEqual(get(proxy.url)[0], 503)
+                calls = len(self.first.calls)
+                # Saturation rejects a connection before parsing its request.
+                # Read that response before a client write can race the close
+                # and surface a Winsock reset instead of the HTTP status.
+                target = urlsplit(proxy.url)
+                with socket.create_connection((target.hostname, target.port), timeout=5) as denied:
+                    with HTTPResponse(denied) as response:
+                        response.begin()
+                        self.assertEqual(response.status, 503)
+                        self.assertEqual(response.read(), b"")
+                self.assertEqual(len(self.first.calls), calls, "Rejected connections reached the origin")
             finally:
                 for _ in range(proxy_module.MAX_CONNECTIONS):
                     proxy.server.slots.release()
+            self.assertEqual(get(proxy.url, headers={"Range": "bytes=0-0"})[2], MEDIA[:1])
             self.assertEqual(get(proxy.url, headers={"Range": "bytes=0-1,3-4"})[0], 416)
         with self.session("/redirect/0") as proxy:
             self.first.calls.clear()

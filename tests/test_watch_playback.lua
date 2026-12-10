@@ -96,6 +96,8 @@ do
     assert(f.updated==1 and f.saved==1 and f.X.watch_native_guest())
     assert(f.commands[1][5]['save-position-on-quit']=='no' and f.commands[1][5]['ab-loop-a']=='no',
         'Ephemeral streams must not enter native watch-later state or inherit a local A/B loop')
+    assert(f.commands[1][5]['keep-open']=='yes' and f.commands[1][5]['keep-open-pause']=='no',
+        'Old-stream EOF must retain the guest window without manufacturing a shared pause')
     assert(f.commands[1][1]=='loadfile' and f.commands[1][3]=='replace',
         'Watch must load the existing player rather than spawn another process')
 end
@@ -134,6 +136,18 @@ do
     assert(f.props.pause and f.props['time-pos']==42 and f.props.speed==1.25
         and f.props['secondary-sub-visibility']==false,'Restoration resumes at the prior time paused with local preferences')
     assert(f.X.watch_is_transient(r.url..'/audio/7/live.m3u8'),'Late stream events must remain excluded from history')
+end
+
+do
+    local f=fixture();f:load()
+    f.X.watch_command('seek',70)
+    f.props['eof-reached']=true
+    f.env.mp.set_property_native('pause',true)
+    assert(#f.sent==2 and f.sent[2].action=='pause',
+        'A deliberate native pause during a pending seek remains a shared command')
+    f.keys['watch-native-pause'].fn()
+    assert(#f.sent==3 and f.sent[3].action=='toggle',
+        'Guest keyboard controls stay responsive at the old stream EOF')
 end
 
 do

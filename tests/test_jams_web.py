@@ -153,6 +153,84 @@ def read_json(path):
         return None
 
 
+def watch_source_position(state, decoded):
+    clock = state.get("clock") or {}
+    values = (decoded.get("time-pos"), decoded.get("demuxer-start-time"),
+              clock.get("offset"), clock.get("source_start"))
+    if not all(type(value) in (int, float) and math.isfinite(value) for value in values):
+        return None
+    position, start, offset, source = values
+    return position + start - offset / 1000 + source / 1000
+
+
+def wait_for_watch_playback(guest, url, label, timeout=25):
+    """Require fresh decoded progress in the current shared presentation."""
+    baseline = None
+
+    def advancing():
+        nonlocal baseline
+        state = api(url + "/state")
+        decoded = read_json(guest / "subtitle-state-1") or {}
+        position = decoded.get("time-pos")
+        epoch = state.get("epoch")
+        current = decoded.get("path", "")
+        if not decoded:
+            return None
+        if (state.get("status") != "playing" or decoded.get("pause") is not False
+                or (state.get("clock") or {}).get("paused") is not False
+                or not epoch or not current.endswith("/audio/" + str(epoch) + "/live.m3u8")
+                or type(position) not in (int, float) or not math.isfinite(position)):
+            baseline = None
+            return None
+        if baseline is None or baseline[:2] != (epoch, current):
+            baseline = epoch, current, position
+            return None
+        return (state, decoded) if position > baseline[2] + .5 else None
+
+    return wait_until(advancing, label, timeout)
+
+
+def assert_watch_pause_resume(test, host, guest, url):
+    state, decoded = wait_for_watch_playback(guest, url, "guest decoded playback is ready")
+    epoch, stream = state["epoch"], decoded["path"]
+    main_pid = (guest / "native-watch-player").read_text().strip()
+    test.assertTrue(main_pid.isdigit() and int(main_pid) > 0, "The native main player was not identified")
+    loads = len(list(guest.glob("video-info-1-*")))
+    (host / "interactive").touch()
+    wait_until(lambda: api(url + "/state")["interactive"]
+               and (read_json(guest / "watch-state") or {}).get("can_control") is True,
+               "guest received shared playback permissions")
+    (guest / "control-pause").touch()
+
+    def paused_on_shared_frame():
+        state = api(url + "/state")
+        decoded = read_json(guest / "subtitle-state-1") or {}
+        clock = state.get("clock") or {}
+        source = watch_source_position(state, decoded)
+        target = clock.get("presentation_position")
+        return decoded if (state.get("status") == "paused" and state.get("epoch") == epoch
+                           and decoded.get("pause") is True and clock.get("paused") is True
+                           and decoded.get("path") == stream and source is not None
+                           and type(target) in (int, float) and abs(source - target / 1000) < .15) else None
+
+    paused = wait_until(paused_on_shared_frame, "guest paused on the shared source frame")
+    time.sleep(.8)
+    held = read_json(guest / "subtitle-state-1") or {}
+    test.assertIs(held.get("pause"), True, "The native guest did not remain paused")
+    test.assertIsNotNone(held.get("time-pos"), "The paused decoder position is unavailable")
+    test.assertLess(abs(held["time-pos"] - paused["time-pos"]), .15, "Decoded video advanced while paused")
+    test.assertEqual(api(url + "/state")["epoch"], epoch, "Pause replaced the buffered stream")
+    (guest / "control-play").touch()
+    state, resumed = wait_for_watch_playback(guest, url, "guest decoded video advances after resume")
+    test.assertGreater(resumed["time-pos"], paused["time-pos"] + .5)
+    test.assertEqual(state["epoch"], epoch, "Resume replaced the buffered stream")
+    test.assertTrue(resumed["path"] == stream, "Resume loaded another stream")
+    test.assertEqual(len(list(guest.glob("video-info-1-*"))), loads, "Pause/resume reloaded the native decoder")
+    test.assertEqual((guest / "native-watch-player").read_text().strip(), main_pid)
+    test.assertFalse(list(guest.glob("listener-*.log")), "Watch spawned a separate guest player")
+    return epoch, main_pid
+
+
 def host_snapshot(host, number):
     (host / f"capture-state-{number}").touch()
     return wait_until(lambda: read_json(host / f"host-state-{number}"), "host state capture")
@@ -212,7 +290,7 @@ class WebWatch(unittest.TestCase):
         with relay_server(handler) as (relay, relay_url):
             with player(host, "host", JAM_RELAY=relay_url, **params):
                 wait_until((host / "invite").exists, "host sharing web video", 35)
-                with player(guest, "guest", JAM_INVITE=(host / "invite").read_text()):
+                with player(guest, "guest", JAM_INVITE=(host / "invite").read_text(), JAM_WATCH_PROBE="1"):
                     wait_until((guest / "video-1-1").exists, "guest decoded web video", 30)
                     wait_until((guest / "audio-1").exists, "guest decoded audio", 15)
                     wait_until((guest / "room-ui").exists, "guest room navigation checks")
@@ -220,17 +298,21 @@ class WebWatch(unittest.TestCase):
                     yield host, guest, url, relay
 
     def controls(self, host, guest, url, seek=True):
-        (host / "interactive").touch()
-        wait_until(lambda: api(url + "/state")["interactive"], "guest controls enabled")
-        (guest / "control-pause").touch()
-        wait_until(lambda: api(url + "/state")["status"] == "paused", "guest paused the source")
-        (guest / "control-play").touch()
-        wait_until((guest / "video-1-2").exists, "guest resumed in the same player", 25)
+        epoch, main_pid = assert_watch_pause_resume(self, host, guest, url)
         if seek:
+            loads = len(list(guest.glob("video-info-1-*")))
             (guest / "control-seek").touch()
-            wait_until((guest / "video-1-3").exists, "guest decoded after seeking", 25)
-            self.assertGreater(api(url + "/state")["track"]["position"], 30_000)
-        self.assertFalse((guest / "listener-2.log").exists())
+            wait_until(lambda: api(url + "/state")["epoch"] != epoch
+                       and len(list(guest.glob("video-info-1-*"))) > loads,
+                       "seek loaded a new stream in the same guest player", 25)
+            state, decoded = wait_for_watch_playback(guest, url, "guest decoded video advances after seeking")
+            self.assertNotEqual(state["epoch"], epoch)
+            source = watch_source_position(state, decoded)
+            self.assertIsNotNone(source, "The decoded source position is unavailable")
+            self.assertGreater(source, 30, "The guest did not decode the requested source position")
+            self.assertGreater(state["track"]["position"], 30_000)
+        self.assertEqual((guest / "native-watch-player").read_text().strip(), main_pid)
+        self.assertFalse(list(guest.glob("listener-*.log")))
 
     def test_direct_http_video_uses_current_headers_and_private_query(self):
         secret = "fixture-playback-key-927416"

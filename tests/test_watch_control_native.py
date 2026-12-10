@@ -100,6 +100,8 @@ class WatchControls(unittest.TestCase):
                     self.assertEqual(restored["index"],1)
                     self.assertEqual(restored["path"],str(second))
                     self.assertTrue(restored["pause"])
+                    self.assertFalse(restored["seeking"])
+                    self.assertTrue(restored["playback_restarted"])
                     self.assertAlmostEqual(restored["position"],previous["position"],delta=.1)
                     self.assertEqual(restored["speed"],1.25)
                     history=(guest/"config"/"kairo-history.json").read_text()

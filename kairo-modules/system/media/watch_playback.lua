@@ -340,7 +340,9 @@ function X.watch_playback_update(r,received)
         s.roles={};s.expected={pause=true};s.ignore_seek=mp.get_time()+1
         r.listen_epoch=epoch;r.listener=true
         local title=state.track and state.track.title or 'Watch Together'
-        local options={pause='yes',idle='yes',['keep-open']='yes',ytdl='no',['tls-verify']='yes',
+        -- Retain the window at an old epoch's EOF without changing pause:
+        -- that property represents a shared user command, not decoder state.
+        local options={pause='yes',idle='yes',['keep-open']='yes',['keep-open-pause']='no',ytdl='no',['tls-verify']='yes',
             ['save-position-on-quit']='no',['resume-playback']='no',['loop-file']='no',
             ['ab-loop-a']='no',['ab-loop-b']='no',
             ['network-timeout']='8',cache='yes',['cache-secs']='3',['demuxer-readahead-secs']='3',

@@ -18,7 +18,7 @@ from urllib.parse import quote, urlsplit
 from xml.sax.saxutils import escape
 
 from test_jams import DRIVER as JAM_DRIVER, DECODED, api, make_cover, player, wait_until
-from test_jams_web import relay_server
+from test_jams_web import assert_watch_pause_resume, relay_server, wait_for_watch_playback
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -885,23 +885,17 @@ class MediaServerPlayback(unittest.TestCase):
             host, guest = Path(tmp) / "host", Path(tmp) / "guest"
             with self.sharing_host(host, base, relay, True) as (_, uri):
                 wait_until((host / "invite").exists, "server video shared by host", 25)
-                with player(guest, "guest", JAM_INVITE=(host / "invite").read_text()):
+                with player(guest, "guest", JAM_INVITE=(host / "invite").read_text(), JAM_WATCH_PROBE="1"):
                     wait_until((guest / "video-1-1").exists, "guest decoded authenticated server video", 25)
                     wait_until((guest / "audio-1").exists, "guest decoded server video audio", 15)
                     room = (guest / "guest-url").read_text()
-                    state = api(room + "/state")
+                    state, _ = wait_for_watch_playback(guest, room, "authenticated server video is playing")
                     self.inspect_room(state, base, uri)
                     self.assertEqual(state["track"]["title"], "Clip one")
                     self.assertEqual(state["media_kind"], "video")
                     self.assertEqual((guest / "video-1-1").read_text(), "320x180")
                     self.assertTrue(state["track"]["can_seek"])
-                    (host / "interactive").touch()
-                    wait_until(lambda: api(room + "/state")["interactive"], "server video guest controls enabled")
-                    (guest / "control-pause").touch()
-                    wait_until(lambda: api(room + "/state")["status"] == "paused", "guest paused server playback")
-                    (guest / "control-play").touch()
-                    wait_until((guest / "video-1-2").exists, "server video resumed in original guest window", 25)
-                    self.assertFalse((guest / "listener-2.log").exists())
+                    assert_watch_pause_resume(self, host, guest, room)
             requests = [row for row in server.requests if row["method"] == "GET" and row["path"] == MEDIA_PATH]
             self.assertGreaterEqual(len(requests), 2)
             self.assertTrue(all(row["headers"].get("authorization") == AUTHORIZATION for row in requests))

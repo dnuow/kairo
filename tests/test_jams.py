@@ -122,6 +122,8 @@ mp.command_native_async=function(spec,callback)
 end
 local c=dofile(mp.command_native({'expand-path','~~/scripts/kairo.lua'}))
 local X=c.X
+local prior_watch_session,restore_probe
+local passed={}
 if role=='guest' then
     local enter=X.watch_playback_enter
     local attached=false
@@ -131,13 +133,32 @@ if role=='guest' then
             dofile(root..'/decoded.lua')
             mark('native-watch-player',tostring(util.getpid()))
         end
-        mark('prior-watch-session',util.format_json({playlist=mp.get_property_native('playlist'),
-            index=mp.get_property_number('playlist-pos'),position=mp.get_property_number('time-pos'),
-            speed=mp.get_property_number('speed')}))
+        if not room.native_watch then
+            -- Native decoding can finish before the next consume timer tick.
+            -- Publish its room address before the main player starts loading it.
+            mark('guest-url',room.url)
+            passed['guest-url']=true
+            -- enter is idempotent; retain the first saved session if later
+            -- stream updates attach to the same native Watch player again.
+            prior_watch_session={path=mp.get_property('path'),playlist=mp.get_property_native('playlist'),
+                index=mp.get_property_number('playlist-pos'),position=mp.get_property_number('time-pos'),
+                speed=mp.get_property_number('speed')}
+            mark('prior-watch-session',util.format_json(prior_watch_session))
+        end
         return enter(room)
     end
 end
-local passed={}
+mp.register_event('seek',function()
+    if restore_probe and mp.get_property('path')==restore_probe.path then
+        restore_probe.seek=true;restore_probe.restarted=false;restore_probe.stable_at=nil
+    end
+end)
+mp.register_event('playback-restart',function()
+    if restore_probe and mp.get_property('path')==restore_probe.path
+        and (restore_probe.seek or (restore_probe.position or 0)<=0) then
+        restore_probe.restarted=true;restore_probe.stable_at=nil
+    end
+end)
 local function once(key,value)
     if not passed[key] then passed[key]=true;mark(key,value) end
 end
@@ -459,13 +480,26 @@ mp.add_periodic_timer(.15,function()
         return
     end
     if read_marker('leave-room') and not passed.left_room then
+        restore_probe=prior_watch_session and {path=prior_watch_session.path,position=prior_watch_session.position}
         passed.left_room=true;X.jam_leave()
     end
     if role=='host' then serve() else consume() end
-    if passed.left_room and not X.jam_room() and not X.watch_restoring() and mp.get_property('path') then
-        mark('restored-session',util.format_json({path=mp.get_property('path'),playlist=mp.get_property_native('playlist'),
-            index=mp.get_property_number('playlist-pos'),position=mp.get_property_number('time-pos'),
-            pause=mp.get_property_bool('pause'),speed=mp.get_property_number('speed')}))
+    if restore_probe and restore_probe.restarted and not X.jam_room() and not X.watch_restoring()
+        and mp.get_property('path')==restore_probe.path and mp.get_property_bool('pause')
+        and not mp.get_property_bool('seeking',false) then
+        -- file-loaded initiates an asynchronous exact restore seek. Its frame
+        -- is ready only after playback-restart, then must remain stationary.
+        local position=mp.get_property_number('time-pos')
+        if type(position)=='number' then
+            if not restore_probe.stable_at or math.abs(position-(restore_probe.last_position or position))>.01 then
+                restore_probe.stable_at=mp.get_time()
+            elseif mp.get_time()-restore_probe.stable_at>=.3 then
+                once('restored-session',util.format_json({path=mp.get_property('path'),playlist=mp.get_property_native('playlist'),
+                    index=mp.get_property_number('playlist-pos'),position=position,pause=mp.get_property_bool('pause'),
+                    speed=mp.get_property_number('speed'),seeking=false,playback_restarted=true}))
+            end
+            restore_probe.last_position=position
+        end
     end
     if os.getenv('JAM_WATCH_PROBE')=='1' then
         local room=X.jam_room()

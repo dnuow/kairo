@@ -35,6 +35,7 @@ jobs:
         run: |
           for command in iptables ip6tables; do
             sudo "$command" -N KAIRO_WATCH_TCP
+            sudo "$command" -A KAIRO_WATCH_TCP -o lo -j RETURN
             sudo "$command" -A KAIRO_WATCH_TCP -p udp --dport 53 -j RETURN
             sudo "$command" -A KAIRO_WATCH_TCP -p udp -j REJECT
             sudo "$command" -I OUTPUT 1 -j KAIRO_WATCH_TCP
@@ -91,6 +92,7 @@ jobs:
         run: |
           for command in iptables ip6tables; do
             sudo "$command" -N KAIRO_WATCH_TCP
+            sudo "$command" -A KAIRO_WATCH_TCP -o lo -j RETURN
             sudo "$command" -A KAIRO_WATCH_TCP -p udp --dport 53 -j RETURN
             sudo "$command" -A KAIRO_WATCH_TCP -p udp -j REJECT
             sudo "$command" -I OUTPUT 1 -j KAIRO_WATCH_TCP
@@ -102,13 +104,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python tests/watch_network_probe.py guest --timeout 420 --work "$RUNNER_TEMP/watch-guest" --result "$RUNNER_TEMP/watch-results/guest-result.json" --artifact "watch-invite-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: watch-guest-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/watch-results/guest-result.json
-          if-no-files-found: warn
-          retention-days: 1
       - name: Remove temporary firewall rules
         if: always()
         run: |
@@ -117,3 +112,10 @@ jobs:
             sudo "$command" -F KAIRO_WATCH_TCP 2>/dev/null || true
             sudo "$command" -X KAIRO_WATCH_TCP 2>/dev/null || true
           done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: watch-guest-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/watch-results/guest-result.json
+          if-no-files-found: warn
+          retention-days: 1

@@ -1,12 +1,16 @@
 """Decode authenticated web hover frames through the shipped private proxy."""
+import errno
 import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import tempfile
+import time
 import unittest
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
 from urllib.request import urlopen
 
 from test_jams_web import FFMPEG, MPV, make_video, media_server
@@ -50,8 +54,12 @@ mp.command_native_async=function(spec,callback)
     return native(spec,callback)
 end
 mp.add_hook('on_load',5,function()
+    -- Some libavformat versions compare a cookie domain to host:port. Use an
+    -- explicit header only to establish native playback on this random port.
+    -- The preview below must independently use the scoped cookie file.
     mp.set_property_native('file-local-options/http-header-fields',{
-        'Authorization: Bearer preview-private-auth','Referer: https://page.example/preview-private-reference'})
+        'Authorization: Bearer preview-private-auth','Referer: https://page.example/preview-private-reference',
+        'Cookie: preview_session=preview-private-cookie'})
     mp.set_property('file-local-options/user-agent','preview-fixture-client')
     mp.set_property_bool('file-local-options/cookies',true)
     mp.set_property('file-local-options/cookies-file',path('~~/cookies.txt'))
@@ -68,10 +76,16 @@ mp.register_event('shutdown',X.timeline_sheet_shutdown)
 mp.register_event('file-loaded',function()
     X.media_loaded=true
     local ok,err=pcall(function()
+        mp.set_property_native('file-local-options/http-header-fields',{
+            'Authorization: Bearer preview-private-auth','Referer: https://page.example/preview-private-reference'})
         X.timeline_sheet_start()
         local sheet=assert(X.timeline_sheet,'No web timeline')
         assert(sheet.proxy_source,'Authorization did not create a private input')
         assert(sheet.proxy_source.cookies:find('preview-private-cookie',1,true),'Scoped cookie missing')
+        assert(sheet.proxy_source.cookies:find('domain=127.0.0.1; path=/media/;',1,true),'Cookie scope missing')
+        for name in pairs(sheet.proxy_source.headers) do
+            assert(name:lower()~='cookie','Preview reused the initial playback Cookie header')
+        end
         X.timeline_hover_request(source,7)
     end)
     if not ok then finish({ok=false,error=tostring(err)}) end
@@ -132,11 +146,34 @@ class TimelinePreviewWeb(unittest.TestCase):
                                      text=True, timeout=20)
                 result = json.loads(result_file.read_text()) if result_file.exists() else None
                 log = (root / "player.log").read_text(errors="replace") if (root / "player.log").exists() else ""
-                self.assertEqual(run.returncode, 0, (str(result) + run.stderr + log[-2500:])[-4000:])
+                credentials = [{key: request['headers'].get(key.lower()) == value
+                                for key, value in required.items()} for request in server.requests]
+                self.assertEqual(run.returncode, 0,
+                                 (str(result) + run.stderr + log[-2500:])[-4000:] +
+                                 '\nRequired credentials by request: ' + str(credentials))
                 self.assertTrue(result and result["ok"], result)
                 self.assertEqual(result["frames"], 2)
-                with self.assertRaises((URLError, ConnectionError, OSError)):
-                    urlopen(result["closed_proxy"], timeout=2)
+                # State deletion requests asynchronous helper shutdown. Give
+                # the already-running listener its bounded cleanup interval.
+                endpoint = urlsplit(result["closed_proxy"])
+                self.assertEqual((endpoint.scheme, endpoint.hostname), ('http', '127.0.0.1'))
+                self.assertIsNotNone(endpoint.port)
+                stopped = False
+                deadline = time.monotonic() + 3
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    try:
+                        with socket.create_connection((endpoint.hostname, endpoint.port),
+                                                      timeout=min(.5, remaining)):
+                            pass
+                    except OSError as error:
+                        if isinstance(error, ConnectionRefusedError) or error.errno == errno.ECONNREFUSED:
+                            stopped = True
+                            break
+                    time.sleep(max(0, min(.05, deadline - time.monotonic())))
+                self.assertTrue(stopped, 'The private preview helper did not stop after hover leave')
                 authorized = [request for request in server.requests if all(
                     request["headers"].get(key.lower()) == value for key, value in required.items())]
                 self.assertGreaterEqual(len(authorized), 3, "Playback and both preview seeks must keep required credentials")
