@@ -228,6 +228,25 @@ local function run()
     local source_id,item_id=X.media_server_parse(uri)
     assert(source_id==fixture.source.id and item_id==fixture.item.id,'Stable media URI did not round trip')
     assert(not uri:find(fixture.base,1,true),'Server address escaped into the portable media ID')
+    if fixture.auto_dj then
+        X.media_server_open(fixture.source)
+        until_true(function() return not X.media_servers.loading end,'Online catalog did not load')
+        assert(#X.media_servers.items==2 and #X.library.files==0)
+        local first,second=X.media_servers.items[1],X.media_servers.items[2]
+        local expected=assert(X.media_server_uri(fixture.source,second))
+        c.prefs.music_auto_dj='yes'
+        assert(X.media_server_play(fixture.source,first,false))
+        expect_loaded(uri,0)
+        mp.commandv('seek','22','absolute+exact')
+        until_true(function() return mp.get_property_number('playlist-count')==2 end,'Auto DJ did not continue on the server')
+        assert(mp.get_property_native('playlist')[2].filename==expected,'Auto DJ queued an unexpected source')
+        mp.commandv('playlist-next','force')
+        expect_loaded(expected,1)
+        assert(mp.get_property('media-title')==second.title,'Auto DJ track did not decode with its saved title')
+        mp.commandv('stop')
+        until_true(function() return not X.media_server_active() end,'Auto DJ proxy did not close')
+        return
+    end
     if fixture.cancel_resolve then
         local deferred
         local resolve=X.media_server_resolve
@@ -598,6 +617,21 @@ class MediaServerPlayback(unittest.TestCase):
             except OSError:
                 return True
         wait_until(closed, "the idle playback proxy to stop listening", timeout=1)
+
+    def test_auto_dj_continues_in_an_authenticated_online_library(self):
+        with tempfile.TemporaryDirectory(prefix="kairo-media-dj-") as tmp, media_server(self.video, self.audio) as (server, base):
+            config = Path(tmp)
+            fixture = self.prepare(config, base, audio=True)
+            server.hls_files["/music.m3u"] = b"#EXTM3U\n#EXTINF:35,First song\n/music.m4a\n#EXTINF:35,Next song\n/second.m4a\n"
+            server.hls_files["/second.m4a"] = self.audio.read_bytes()
+            source = self.request(config, "save", source={"name": "Online music", "type": "http",
+                "url": base + "/music.m3u", "username": USERNAME, "password": PASSWORD,
+                "headers": {"X-Tunnel-Token": TUNNEL_TOKEN}})["source"]
+            items = self.request(config, "browse", source_id=source["id"])["items"]
+            self.assertEqual([item["kind"] for item in items], ["audio", "audio"])
+            fixture.update(source=source, item=items[0], auto_dj=True)
+            (config / "media-fixture.json").write_text(json.dumps(fixture), encoding="utf-8")
+            self.run_player(config)
 
     def test_authenticated_playback_seek_mixed_queue_and_portable_history(self):
         with tempfile.TemporaryDirectory(prefix="kairo-media-profile-") as tmp, media_server(self.video) as (server, base):

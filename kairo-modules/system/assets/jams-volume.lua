@@ -1,4 +1,4 @@
-local options={path='',stream=''}
+local options={path='',stream='',copy=false,audio_stream=false}
 require('mp.options').read_options(options,'jam_volume')
 if options.path=='' then return end
 
@@ -15,6 +15,59 @@ mp.add_periodic_timer(.12,function()
     mp.set_property_number('volume',tonumber(volume))
     mp.set_property_bool('mute',mute=='1')
 end)
+
+if options.copy then
+    local utils=require 'mp.utils'
+    local next_sync,received=0,0
+    local last_raw,last_epoch
+    mp.add_periodic_timer(.15,function()
+        local file=io.open(options.path..'.music','rb')
+        if not file then return end
+        local raw=file:read(1024)
+        file:close()
+        local state=raw and utils.parse_json(raw)
+        if type(state)~='table' then return end
+        local now=mp.get_time()
+        if last_raw~=raw then last_raw=raw;received=now end
+        if now-received>2 then return end
+        local changed_epoch=state.epoch~='' and state.epoch~=last_epoch
+        if changed_epoch then last_epoch=state.epoch;next_sync=0 end
+        if type(state.pause)=='boolean' and mp.get_property_bool('pause')~=state.pause then
+            mp.set_property_bool('pause',state.pause)
+        end
+        if type(state.speed)=='number' and state.speed>=.25 and state.speed<=4
+            and mp.get_property_number('speed')~=state.speed then
+            mp.set_property_number('speed',state.speed)
+        end
+        local position=mp.get_property_number('time-pos')
+        local target=type(state.position)=='number' and state.position
+        if target and not state.pause then target=target+(now-received)*mp.get_property_number('speed',1) end
+        local duration=mp.get_property_number('duration',0)
+        if position and target and target<duration and math.abs(position-target)>(changed_epoch and .35 or 1.6)
+            and (changed_epoch or not mp.get_property_bool('eof-reached',false)) and now>=next_sync then
+            next_sync=now+1.25
+            mp.commandv('seek',tostring(math.max(0,target)),'absolute','exact')
+        end
+    end)
+    return
+end
+
+if options.audio_stream then
+    local stalled_at,reported
+    mp.add_periodic_timer(.25,function()
+        if not mp.get_property_bool('paused-for-cache',false) then
+            stalled_at=nil
+            if reported then os.remove(options.path..'.starved');reported=nil end
+            return
+        end
+        local now=mp.get_time()
+        stalled_at=stalled_at or now
+        if not reported and now-stalled_at>=1.25 then
+            local marker=io.open(options.path..'.starved','wb')
+            if marker then marker:close();reported=true end
+        end
+    end)
+end
 
 if options.stream=='' then return end
 

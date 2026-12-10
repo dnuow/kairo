@@ -724,6 +724,7 @@ X.translations_pt={
     ["Install updates when idle"]="Instalar atualizações quando ocioso",
     ["Auto DJ"]="DJ automático",
     ["Auto DJ queued"]="DJ automático adicionou",
+    ["Playing from copy"]="Reproduzindo cópia temporária",
     ["Hide to tray"]="Ocultar na bandeja",
     ["Minimize to tray"]="Minimizar para a bandeja",
     ["Close to tray"]="Fechar para a bandeja",

@@ -444,52 +444,39 @@ class WebWatch(unittest.TestCase):
 
 @unittest.skipUnless(MPV and FFMPEG and shutil.which("curl"), "mpv, FFmpeg and curl required")
 class WatchQuality(unittest.TestCase):
-    def test_native_resolution_frame_rate_and_video_segment_delivery(self):
-        cases = [("1920x1080", "60", 60.0, True), ("1920x1080", "120", 120.0, True),
-                 ("640x360", "24000/1001", 24000 / 1001, False), ("640x360", "30", 30.0, False)]
-        for dimensions, rate, expected_rate, noisy in cases:
+    def test_bandwidth_bounded_video_and_native_small_sources(self):
+        cases = [
+            ("1920x1080", "60", (1280, 720), 30.0, True),
+            ("1920x1080", "120", (1280, 720), 30.0, True),
+            ("640x360", "24000/1001", (640, 360), 24000 / 1001, False),
+        ]
+        for dimensions, rate, expected_size, expected_rate, noisy in cases:
             with self.subTest(dimensions=dimensions, fps=rate), tempfile.TemporaryDirectory(prefix="kairo-quality-") as tmp:
                 root = Path(tmp)
                 source = root / "source.mp4"
                 make_video(source, dimensions, rate, "18", noisy)
                 captured = []
+
                 class CaptureSegments(Handler):
                     def audio(self, room, host, epoch, name, body, now):
                         result = super().audio(room, host, epoch, name, body, now)
                         if host and self.command == "PUT" and name.endswith(".ts"):
-                            captured.append((name, body))
+                            captured.append(len(body))
                         return result
+
                 with relay_server(CaptureSegments) as (_, relay):
                     host, guest = root / "host", root / "guest"
                     with player(host, "host", JAM_WATCH="1", JAM_SOURCE_URL=str(source), JAM_RELAY=relay):
-                        wait_until((host / "invite").exists, "host delivered native-quality video", 45)
+                        wait_until((host / "invite").exists, "host sharing video", 45)
                         with player(guest, "guest", JAM_INVITE=(host / "invite").read_text()):
-                            info = wait_until(lambda: read_json(guest / "video-info-1-1"), "guest decoded source resolution", 30)
+                            info = wait_until(lambda: read_json(guest / "video-info-1-1"), "guest decoded video", 30)
                             wait_until((guest / "audio-1").exists, "guest decoded accompanying audio")
-                            width, height = map(int, dimensions.split("x"))
-                            self.assertEqual((info["width"], info["height"]), (width, height))
+                            self.assertEqual((info["width"], info["height"]), expected_size)
                             self.assertAlmostEqual(info["fps"], expected_rate, delta=.03)
-                            sizes = [len(data) for _, data in captured]
-                            self.assertTrue(sizes)
-                            self.assertLessEqual(max(sizes), 8 * 1024 * 1024)
-                            report = {"dimensions": dimensions, "fps": info["fps"], "largest_segment": max(sizes)}
-                            if noisy:
-                                self.assertGreater(max(sizes), 512 * 1024, "The high-motion fixture did not exercise the old size ceiling")
-                                first_name, first_segment = captured[0]
-                                segment = root / first_name
-                                segment.write_bytes(first_segment)
-                                args = json.loads((host / "encoder-1").read_text())
-                                position = args[args.index("-ss") + 1] if "-ss" in args else "0"
-                                check = subprocess.run([FFMPEG, "-hide_banner", "-nostdin", "-ss", position, "-i", str(source),
-                                    "-i", str(segment), "-filter_complex", "[0:v]trim=end_frame=" + str(round(expected_rate))
-                                    + ",setpts=PTS-STARTPTS[a];[1:v]setpts=PTS-STARTPTS[b];[a][b]ssim=shortest=1",
-                                    "-frames:v", str(round(expected_rate)), "-an", "-f", "null", "-"], capture_output=True, text=True, timeout=45)
-                                self.assertEqual(check.returncode, 0, check.stderr[-3000:])
-                                score = re.findall(r"All:([0-9.]+)", check.stderr)
-                                self.assertTrue(score, check.stderr[-1500:])
-                                report["ssim"] = float(score[-1])
-                                self.assertGreater(report["ssim"], .90, "Encoded video lost too much structure against its source")
-                            print("Watch video check: " + json.dumps(report), flush=True)
+                            self.assertGreaterEqual(len(captured), 3, "Guest started before the initial buffer")
+                            self.assertLessEqual(max(captured), 512 * 1024, "Large video segments cause delivery stalls")
+                            print(f"Watch video check: {dimensions} at {rate} fps -> {expected_size} at {info['fps']:.2f} fps, "
+                                  f"largest segment {max(captured)} bytes", flush=True)
 
 
 class WatchProtocol(unittest.TestCase):

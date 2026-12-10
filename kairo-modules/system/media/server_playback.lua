@@ -42,7 +42,7 @@ local function remember_metadata(uri,item)
     metadata[uri]={title=text(item.title,old.title or 'Media server item'),
         artist=text(item.artist,old.artist),album=text(item.album,old.album),
         kind=item.kind=='audio' and 'audio' or item.kind=='video' and 'video' or old.kind,
-        duration=tonumber(item.duration) or old.duration}
+        duration=tonumber(item.duration) or old.duration,music_scope=old.music_scope}
     return metadata[uri]
 end
 
@@ -105,9 +105,70 @@ function X.media_server_resolve(uri,callback)
     end)
 end
 
+local function remember_music_scope(uri,item)
+    local browser=X.media_servers
+    local source_id=X.media_server_parse(uri)
+    if type(item)~='table' or item.kind~='audio' or not browser or not browser.source
+        or browser.source.id~=source_id then return end
+    for _,row in ipairs(browser.items) do
+        if row.id==item.id then
+            metadata[uri].music_scope={items=browser.items,container=browser.container,
+                query=browser.query,next_offset=browser.next_offset}
+            return
+        end
+    end
+end
+
+function X.media_server_dj(source,recent,excluded,current,callback)
+    local source_id=X.media_server_parse(source)
+    local seed=X.media_server_metadata(source)
+    if not source_id or not seed then callback();return end
+    local function pick(scope)
+        local selected,score
+        local artist=(seed.artist or ''):lower()
+        for _,item in ipairs(scope.items or {}) do
+            if item.kind=='audio' then
+                local uri=X.media_server_uri(source_id,item.id)
+                local key=uri and X.key(uri)
+                if key and not excluded[key] then
+                    local candidate=(recent[key] and 0 or 8)+math.random()
+                    if artist~='' and (item.artist or ''):lower()==artist then candidate=candidate+4 end
+                    if not score or candidate>score then selected,score=item,candidate end
+                end
+            end
+        end
+        if not selected then return end
+        local uri=X.media_server_uri(source_id,selected)
+        if not uri then return end
+        metadata[uri].music_scope=scope
+        return uri,selected.title
+    end
+
+    local scope=seed.music_scope
+    if scope then
+        local uri,title=pick(scope)
+        if uri and not recent[X.key(uri)] then callback(uri,title);return end
+    end
+    local query
+    if scope and scope.next_offset then query=scope.query
+    elseif seed.artist and seed.artist~='' then query=seed.artist end
+    if query=='' then query=nil end
+    local container=scope and scope.next_offset and scope.container or nil
+    X.media_server_request({action=query and 'search' or 'browse',source_id=source_id,container=container,
+        query=query,offset=scope and scope.next_offset or 0,limit=60},function(result)
+        if not current() then return end
+        if result then
+            local uri,title=pick({items=result.items,container=container,query=query,next_offset=result.next_offset})
+            if uri then callback(uri,title);return end
+        end
+        if scope then callback(pick(scope)) else callback() end
+    end)
+end
+
 function X.media_server_play(source,item,append)
     local uri=X.media_server_uri(source,item)
     if not uri then toast(X.ui_text('Could not open media'));return false end
+    remember_music_scope(uri,item)
     if not append then
         X.return_library=false
         update_current();save_history();pending=nil

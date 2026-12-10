@@ -48,7 +48,15 @@ mp.register_event('shutdown',function()
 end)
 mp.observe_property('time-pos','number',function(_,v) if v then X.play_pos=v;if current then current.pos=v end;X.timeline_changed() end end)
 mp.observe_property('duration','number',function(_,v) if v then X.play_duration=v;if current then current.duration=v end;dirty=true;X.wake('background') end end)
-mp.observe_property('idle-active','bool',function(_,v) if X.quitting then return end;X.osd_policy();if v and not dialog and not X.idle_menu_dismissed then if X.close_target=='library' then X.open_library() elseif X.close_target=='music' then set_mode('music') else set_mode('home') end;X.close_target=nil end; mp.set_property('title',v and 'KAIRO / Media Player' or 'KAIRO / ${media-title}') end)
+function X.update_window_title()
+    local room=X.jam_room and X.jam_room()
+    local title
+    if room and room.role=='guest' then
+        title=room.watch and X.language_text('一緒に観る','Watch Together') or X.language_text('ジャム','Jams')
+    else title=idle() and 'Media Player' or '${media-title}' end
+    mp.set_property('title','KAIRO / '..title)
+end
+mp.observe_property('idle-active','bool',function(_,v) if X.quitting then return end;X.osd_policy();if v and not dialog and not X.idle_menu_dismissed then if X.close_target=='library' then X.open_library() elseif X.close_target=='music' then set_mode('music') else set_mode('home') end;X.close_target=nil end; X.update_window_title() end)
 mp.observe_property('focused','bool',function(_,focused) if focused==false then X.cancel_drag();if X.settings_search_finish then X.settings_search_finish() end end end)
 mp.observe_property('track-list','native',function()
     if X.media_loaded and not idle() and not X.visualizer_owned then

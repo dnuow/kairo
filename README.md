@@ -58,7 +58,7 @@ Existing `mpv.conf` and `input.conf` files are preserved by default. Keep the co
 
 ### Linux
 
-Install mpv with your distribution's package manager, download `KAIRO-Linux.tar.gz`, and run:
+The bundled helper targets glibc-based Linux on x86-64. Install mpv with your distribution's package manager, download `KAIRO-Linux.tar.gz`, and run:
 
 ```bash
 tar -xzf KAIRO-Linux.tar.gz
@@ -84,12 +84,12 @@ To update with KAIRO closed, run the Windows installer with **Keep existing mpv.
 | Media library | `Ctrl+L`; indexed browsing, albums and tracks, favorites, folders, previews, and search |
 | Global search | `Ctrl+K`; search media, bookmarks, favorites, history, the queue, and settings |
 | Music player | `Ctrl+M`; album art, lyrics, queue controls, and audio visualizers |
-| Jams | Share local music using a short invite. The host can give guests playback and queue controls. |
+| Jams | Share music using a short invite. Temporary track copies help guests play through connection hiccups. The host can give guests playback and queue controls. |
 | Watch Together | Share a local video or supported web video already playing in the host's player. Start and join video rooms from a dedicated lobby. |
 | Last.fm | Scrobble music and queue eligible listens while offline. |
 | Discord on Windows | Show music and video activity with customizable details and artwork. |
 | Queue and playlists | `Ctrl+P` opens the queue. Use `Tab` and `Shift+Tab` to reach actions in Queue, Saved Playlists, and Bookmarks. Saved playlists support portable M3U8 export. |
-| Auto DJ | Turn it on in the Music queue or **Settings → Music** to keep playing from your local Library when the queue runs out. |
+| Auto DJ | Turn it on in the Music queue or **Settings → Music** to keep playing from the current media server or your local Library when the queue runs out. |
 | Equalizer | `Ctrl+E`; ten bands, draggable faders, presets, and automatic headroom |
 | Video profiles | `Ctrl+Shift+P`; processing profiles and comparison with the original image using `Ctrl+B` |
 | Web audio and video | `Ctrl+U`; play or queue URLs, choose a quality limit, and revisit recent streams. |
@@ -110,7 +110,7 @@ Open **Music player → Jams → Start Jam**, then share the invite privately. F
 
 For video, choose **Watch Together** in the top playback bar, then **Start watching** in its own lobby. A local video or supported web video must already be playing on the host. Friends choose **Online media → Watch Together → Join room** and watch in a separate window. The host handles source URLs and request headers; guests receive the shared stream.
 
-Watch Together shares up to 1080p at the source frame rate. The room shows playback position and who can control it. Open **Playback controls** for speed, audio, and primary and secondary text subtitles. With **Guest controls** on, guests can change shared playback from the room or their video window. Volume and fullscreen stay local. Live rooms resume at the live edge.
+Watch Together streams up to 720p at 30 fps and buffers a few seconds to smooth out uneven connections. The room shows playback position and who can control it. Open **Playback controls** for speed, audio, and primary and secondary text subtitles. With **Guest controls** on, guests can change shared playback from the room or their video window. Volume and fullscreen stay local. Live rooms resume at the live edge.
 
 ![Watch Together room with playback timeline, guest permissions and room actions](docs/screenshots/watch-room.png)
 
@@ -118,7 +118,7 @@ Watch Together shares up to 1080p at the source frame rate. The room shows playb
 
 | Listening as a guest | Watching as a guest |
 | :---: | :---: |
-| ![Music Jam guest with cover art, shared queue and guest controls](docs/screenshots/music-jam-guest.png) | ![Watch Together guest with timeline, local volume, and video-window access](docs/screenshots/watch-guest.png) |
+| ![Music Jam guest playing a temporary copy with cover art, shared queue and guest controls](docs/screenshots/music-jam-guest.png) | ![Watch Together guest with timeline, local volume, and video-window access](docs/screenshots/watch-guest.png) |
 
 Jams uses Iroh for direct connections and can use its shared public relays when needed. The relays are rate-limited and availability can vary. Hosting requires FFmpeg. [Read the Jams guide](docs/jams.md).
 

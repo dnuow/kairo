@@ -88,7 +88,8 @@ def release_notes(version: str, source: str) -> str:
 
 - Watch Together shows the timeline, playback permissions, and audio/subtitle controls together. Guests can restore the video window from the room when it is open.
 - Music Jam guests can see who controls playback, open queue actions on individual tracks, and add a local track from Music when the host enables Interactive.
-- **Auto DJ** keeps a Music queue going with tracks from your local Library when you turn it on.
+- **Auto DJ** keeps a Music queue going with tracks from the current media server or your local Library when you turn it on.
+- Jams and Watch Together buffer more media before starting. Watch Together caps video bandwidth to reduce stalls on slower connections. Music Jams prefetches temporary copies of eligible local tracks.
 - The README screenshots show the updated Windows interface with its native title bar.
 
 ## Updates

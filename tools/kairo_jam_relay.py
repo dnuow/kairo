@@ -53,6 +53,7 @@ class Room:
     uploads: int = 0
     uploading: bool = False
     offer: tuple | None = None
+    tracks: dict = field(default_factory=dict)
 
     def clear_audio(self, epoch=""):
         self.audio_epoch = epoch
@@ -69,6 +70,10 @@ class Room:
 
     def track_id(self):
         return self.state.get("track", {}).get("id")
+
+    def copy_ids(self):
+        upcoming = next((row["id"] for row in self.state["queue"] if row["place"] == "next"), None)
+        return {self.track_id(), upcoming} - {None}
 
 
 class RequestError(Exception):
@@ -173,6 +178,8 @@ def checked_state(data):
                 raise RequestError(400)
             state["clock"] = {"source_start": integer(clock.get("source_start"), 0, MAX_TRACK_TIME_MS),
                               "offset": integer(clock.get("offset"), 0, 60000)}
+    if "media_kind" not in state and "audio_speed" in data:
+        state["audio_speed"] = integer(data["audio_speed"], 250, 4000)
     track = data.get("track")
     if track is not None:
         if not isinstance(track, dict):
@@ -286,7 +293,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Connection", "close")
         self.end_headers()
         self.close_connection = True
-        self.wfile.write(data)
+        if content_type == "audio/mp4":
+            for start in range(0, len(data), 64 * 1024):
+                self.wfile.write(data[start:start + 64 * 1024])
+        else:
+            self.wfile.write(data)
 
     def body(self, limit):
         if self.headers.get("Transfer-Encoding", "").lower() == "chunked":
@@ -338,7 +349,7 @@ class Handler(BaseHTTPRequestHandler):
                 len(route) == 3 and (route[2], self.command) in (
                     ("state", "GET"), ("queue", "POST"), ("offer", "PUT")
                 )
-                or len(route) == 4 and route[2] == "cover" and self.command == "GET"
+                or len(route) == 4 and route[2] in ("cover", "track") and self.command == "GET"
                 or len(route) == 5 and route[2] == "audio" and self.command == "GET"):
             raise RequestError(404)
         if self.server.guest_only and self.command == "PUT" and len(route) == 3 and route[2] == "offer":
@@ -346,6 +357,11 @@ class Handler(BaseHTTPRequestHandler):
         limit = MAX_SEGMENT
         if self.command == "PUT" and len(route) == 5 and route[2] == "audio":
             limit = 4096 if route[4] == PLAYLIST else MAX_VIDEO_SEGMENT
+        track_upload = self.command == "PUT" and len(route) == 4 and route[2] == "track"
+        if track_upload:
+            if route[0] != PEER_ROOM or self.server.guest_only:
+                raise RequestError(404)
+            limit = MAX_OFFER_BYTES
         body = self.body(limit) if self.command in ("POST", "PUT") else b""
         with self.server.lock:
             now = time.monotonic()
@@ -382,6 +398,8 @@ class Handler(BaseHTTPRequestHandler):
                     state["guest_count"] = room.guest_count(now, self.headers.get("X-Kairo-Jam-Listener"))
                     state["has_cover"] = bool(room.cover)
                     state["can_offer"] = key == PEER_ROOM and room.uploads < MAX_OFFERS and state.get("media_kind") != "video"
+                    if room.tracks:
+                        state["track_copies"] = {str(track): len(data) for track, data in room.tracks.items()}
                     if state["status"] == "playing" and (not room.playlist or now - room.latest_segment > 5):
                         state["status"] = "buffering"
                     return 200, state
@@ -397,6 +415,9 @@ class Handler(BaseHTTPRequestHandler):
                     if state.get("track", {}).get("id") != room.track_id():
                         room.cover = b""
                     room.state = state
+                    if room.tracks:
+                        keep = room.copy_ids() if state.get("media_kind") != "video" else set()
+                        room.tracks = {track: data for track, data in room.tracks.items() if track in keep}
                     room.touched = now
                     if state["status"] == "playing":
                         if room.audio_epoch != state["epoch"]:
@@ -426,6 +447,18 @@ class Handler(BaseHTTPRequestHandler):
                 if self.command == "POST":
                     room.offer = None
                     return 200, {}
+            if action == "track" and key == PEER_ROOM and len(suffix) == 1:
+                identifier = suffix[0]
+                if not re.fullmatch(r"[1-9][0-9]{0,15}", identifier):
+                    raise RequestError(404)
+                track = int(identifier)
+                if self.command == "PUT" and host and room.state.get("media_kind") != "video" and track in room.copy_ids():
+                    if len(body) < 32 or body[4:8] != b"ftyp":
+                        raise RequestError(400)
+                    room.tracks[track] = body
+                    return 200, {}
+                if self.command == "GET" and not host and track in room.tracks:
+                    return 200, room.tracks[track], "audio/mp4"
             if action == "audio" and len(suffix) == 2:
                 return self.audio(room, host, *suffix, body, now)
             raise RequestError(404)

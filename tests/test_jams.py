@@ -104,11 +104,12 @@ mp.command_native_async=function(spec,callback)
             mp.add_timeout(.05,function() callback(false,nil) end)
             return -1
         end
-        local video=false
+        local video,copy=false,false
         for _,arg in ipairs(args) do
-            if arg:find('jam_volume%-stream=') then video=true;break end
+            if arg:find('jam_volume%-stream=') then video=true end
+            if arg=='--script-opts-append=jam_volume-copy=yes' then copy=true end
         end
-        if video or (args[#args] and args[#args]:match('/live%.m3u8$')) then
+        if video or copy or (args[#args] and args[#args]:match('/live%.m3u8$')) then
             starts=starts+1
             table.insert(args,2,'--ao=null')
             if video then table.insert(args,2,'--vo=null') end
@@ -297,7 +298,19 @@ local function consume()
         mp.set_property_bool('mute',true)
     end
     if state.status=='paused' and not room.listener then once('guest-paused') end
-    if not room.watch and state.interactive and state.status=='playing' and not room.offline and state.queue and #state.queue>=3 then
+    if os.getenv('JAM_COPY_PROBE')=='1' then
+        for _,row in ipairs(state.queue) do
+            if row.place=='next' and room.music_copies and room.music_copies[row.id] then once('next-copy-ready');break end
+        end
+        if room.music_copy_id then
+            once('using-copy',tostring(starts))
+            if read_marker('copy-outage') and not passed.copy_drop then
+                once('copy_drop')
+                mark('offline')
+                mp.add_timeout(3,function() os.remove(root..'/offline') end)
+            end
+        end
+    elseif not room.watch and state.interactive and state.status=='playing' and not room.offline and state.queue and #state.queue>=3 then
         if not passed.add then
             once('add');X.jam_queue('add',state.queue[1].id)
         elseif #state.queue==4 and not passed.move then
@@ -362,7 +375,7 @@ local function join_from_online_media()
         for _,size in ipairs(sizes) do
             target=nil
             assert(c.layout(size[1],size[2]));c.hits={};X.draw_online_deck()
-            for _,control in ipairs(c.hits) do if control.id=='soft6' then target=control end end
+            for _,control in ipairs(c.hits) do if control.id=='soft4' then target=control end end
             assert(target and target.x>=0 and target.y>=0 and target.x+target.w<=c.W
                 and target.y+target.h<=c.H,language..': Watch Together entry is missing or outside the viewport')
         end
@@ -426,7 +439,7 @@ local index=assert((mp.get_property_native('script-opts') or {}).jam_probe_index
 local count=0
 local video_loads=0
 local video_pauses=0
-if os.getenv('JAM_SUBTITLE_PROBE')=='1' or os.getenv('JAM_WATCH_PROBE')=='1' then
+if os.getenv('JAM_SUBTITLE_PROBE')=='1' or os.getenv('JAM_WATCH_PROBE')=='1' or os.getenv('JAM_COPY_PROBE')=='1' then
     mp.add_periodic_timer(.1,function()
         local command=io.open(root..'/child-command','rb')
         if command then
@@ -440,11 +453,19 @@ if os.getenv('JAM_SUBTITLE_PROBE')=='1' or os.getenv('JAM_WATCH_PROBE')=='1' the
             'sub-visibility','secondary-sub-visibility','sub-delay','secondary-sub-delay',
             'sub-pos','secondary-sub-pos','pause','speed','user-data/kairo-watch-interactive'}
         local snapshot={}
-        for _,name in ipairs(names) do snapshot[name]=mp.get_property_native(name) end
+        for _,name in ipairs(names) do
+            local value=mp.get_property_native(name)
+            local kind=type(value)
+            if kind=='string' or kind=='boolean' or kind=='number' and value==value and math.abs(value)<math.huge then
+                snapshot[name]=value
+            end
+        end
+        local payload=require('mp.utils').format_json(snapshot)
+        if not payload then return end
         local target=root..'/subtitle-state-'..index
         local file=io.open(target..'.tmp','wb')
         if not file then return end
-        local written=file:write(require('mp.utils').format_json(snapshot))
+        local written=file:write(payload)
         local closed=file:close()
         if written and closed and not os.rename(target..'.tmp',target) then
             -- Windows cannot replace a snapshot while the Python reader holds
@@ -562,7 +583,7 @@ def player(root, role, **params):
     elif role == "host":
         for title, frequency in (("Alpha",440), ("Beta",550), ("Gamma",660)):
             track = root / f"{title}.wav"
-            make_tone(track, frequency, 120)
+            make_tone(track, frequency, int(params.get("JAM_MUSIC_DURATION", "120")))
             media.append(str(track))
     else:
         make_tone(root / "Delta from guest.wav", 730, 30)
@@ -573,6 +594,7 @@ def player(root, role, **params):
         [MPV, "--config-dir="+str(cfg), "--load-scripts=no", "--ao=null", "--vo=null",
          "--idle=yes", "--force-window=no", "--loop-file=inf" if role == "host" else "--loop-file=no",
          "--script="+str(driver), "--log-file="+str(root/"player.log"),
+         "--script-opts-append=kairo_jams-track_copies=" + ("yes" if params.get("JAM_COPY_PROBE") else "no"),
          *(["--ytdl=no"] if params.get("JAM_SOURCE_SETUP") else []), *media],
         env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
@@ -710,6 +732,42 @@ class Jams(unittest.TestCase):
     def test_bundled_iroh_players_and_reconnect(self):
         with tempfile.TemporaryDirectory(prefix="kairo-jams-iroh-") as tmp:
             self.exercise(Path(tmp), None)
+
+    @unittest.skipUnless(os.getenv("KAIRO_JAMS_TEST_PEER"), "packaged Iroh helper is required")
+    def test_bundled_iroh_cached_track_keeps_playing_after_a_brief_drop(self):
+        with tempfile.TemporaryDirectory(prefix="kairo-jams-copy-") as tmp:
+            root = Path(tmp)
+            host, guest = root / "host", root / "guest"
+            with player(host, "host", JAM_NATIVE="1", JAM_COPY_PROBE="1", JAM_MUSIC_DURATION="28"):
+                wait_until((host / "invite").exists, "native Jam", 30)
+                with player(guest, "guest", JAM_NATIVE="1", JAM_COPY_PROBE="1", JAM_INVITE=(host / "invite").read_text()):
+                    wait_until((guest / "next-copy-ready").exists, "upcoming track cached before playback", 30)
+                    url = (guest / "guest-url").read_text()
+                    self.assertIn("track_copies", api(url + "/state"))
+                    (host / "interactive").touch()
+                    wait_until(lambda: api(url + "/state")["interactive"], "guest playback controls")
+                    (guest / "control-next").touch()
+                    child = wait_until(lambda: (guest / "using-copy").read_text() or None
+                                       if (guest / "using-copy").exists() else None, "guest playing the temporary copy")
+                    probe = guest / ("subtitle-state-" + child)
+
+                    def position():
+                        try:
+                            state = json.loads(probe.read_text())
+                            path = state.get("path", "")
+                            if "-receive-" in path and path.endswith(".m4a"):
+                                return state.get("time-pos", 0)
+                        except (OSError, ValueError):
+                            pass
+                        return 0
+
+                    start = wait_until(position, "local file decoding")
+                    (guest / "copy-outage").touch()
+                    wait_until((guest / "offline").exists, "short guest outage began")
+                    self.assertTrue(wait_until(lambda: position() > start + 1.5, "copy kept playing through the outage", 3))
+                    self.assertTrue((guest / "offline").exists())
+                    (guest / "exit").touch()
+                self.assertFalse(list((guest / "spool").glob("*-receive-*.m4a")))
 
     def test_watch_together_decodes_and_resumes_in_the_same_player(self):
         with Relay(("127.0.0.1", 0)) as relay, tempfile.TemporaryDirectory(prefix="kairo-watch-") as tmp:

@@ -58,7 +58,9 @@ end
 
 local function continue_music()
     local track,source=dj_context()
-    if not track or track==dj_track or dj_job or not source or #X.library.files==0 then return end
+    if not track or track==dj_track or dj_job or not source then return end
+    local server=X.media_server_is_uri and X.media_server_is_uri(source)
+    if not server and #X.library.files==0 then return end
     local job={}
     dj_job=job
     local seed=X.tags(source)
@@ -78,40 +80,53 @@ local function continue_music()
         dj_job=nil
         return false
     end
-    X.index_records(function(records)
-        if not current() then return end
-        local revision=X.records_rev
-        X.schedule_catalog_work(function(checkpoint)
-            local chosen={}
-            for i,row in ipairs(records) do
-                if row.kind=='Music' and not excluded[row.key] then
-                    local score=(recent[row.key] and 0 or 8)
-                    if artist~='' and artist~='unknown artist' and row.artist:lower()==artist then
-                        score=score+(row.album:lower()==album and 3 or 4)
+    local function finish()
+        dj_job=nil
+        dj_track=track
+    end
+    local function append(path,title)
+        if not mp.commandv('loadfile',path,'append') then return false end
+        X.music_queue_cache=nil
+        toast(X.language_text('自動選曲','Auto DJ queued')..' · '..(title or X.title(path)))
+        return true
+    end
+    local function from_local()
+        if #X.library.files==0 then finish();return end
+        X.index_records(function(records)
+            if not current() then return end
+            local revision=X.records_rev
+            X.schedule_catalog_work(function(checkpoint)
+                local chosen={}
+                for i,row in ipairs(records) do
+                    if row.kind=='Music' and not excluded[row.key] then
+                        local score=(recent[row.key] and 0 or 8)
+                        if artist~='' and artist~='unknown artist' and row.artist:lower()==artist then
+                            score=score+(row.album:lower()==album and 3 or 4)
+                        end
+                        score=score+math.random()
+                        if #chosen<12 or score>chosen[#chosen].score then
+                            chosen[#chosen+1]={score=score,row=row}
+                            table.sort(chosen,function(a,b) return a.score>b.score end)
+                            chosen[13]=nil
+                        end
                     end
-                    score=score+math.random()
-                    if #chosen<12 or score>chosen[#chosen].score then
-                        chosen[#chosen+1]={score=score,row=row}
-                        table.sort(chosen,function(a,b) return a.score>b.score end)
-                        chosen[13]=nil
-                    end
+                    if i%64==0 then checkpoint() end
                 end
-                if i%64==0 then checkpoint() end
-            end
-            return chosen
-        end,function() return current(revision) end,function(chosen)
-            dj_job=nil
-            dj_track=track
-            for _,entry in ipairs(chosen) do
-                local row=entry.row
-                local file=utils.file_info(row.path)
-                if file and file.is_file and mp.commandv('loadfile',row.path,'append') then
-                    X.music_queue_cache=nil
-                    toast(X.language_text('自動選曲','Auto DJ queued')..' · '..row.title)
-                    break
+                return chosen
+            end,function() return current(revision) end,function(chosen)
+                finish()
+                for _,entry in ipairs(chosen) do
+                    local row=entry.row
+                    local file=utils.file_info(row.path)
+                    if file and file.is_file and append(row.path,row.title) then break end
                 end
-            end
+            end)
         end)
+    end
+    if not server then from_local();return end
+    X.media_server_dj(source,recent,excluded,current,function(uri,title)
+        if not current() then return end
+        if uri and append(uri,title) then finish() else from_local() end
     end)
 end
 mp.register_event('file-loaded',function() dj_track=nil;dj_job=nil end)

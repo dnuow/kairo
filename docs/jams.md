@@ -10,16 +10,18 @@ The host controls playback by default. With **Interactive** on, guests can also 
 
 The room display shows how many guests are connected, including when audio is paused. Guests see the host's track, artist, album, artwork and playback position in Music. Audio can trail the host's clock briefly while it buffers. Guests can adjust their own listening volume in the room or in Music. Local playback is paused while listening to another Jam.
 
+KAIRO prepares temporary copies of eligible local songs and can fetch the next song while you listen. A ready copy plays from disk with synchronized controls. KAIRO keeps at most two copies of up to 12 MiB each and removes them when they leave the current and next queue slots or when you leave the room. Guests can listen to the buffered stream while a copy downloads.
+
 In Music, use **Room** to return to the Jam. When Interactive is on, the shared
 queue includes per-track actions and **Add a track**.
 
 ## Watch Together
 
-Start playback of a local video or a supported web video in the host's player. Choose **Watch Together** in the top playback bar, then **Start watching** and **Copy invite**. Guests choose **Online media → Watch Together → Join room** and paste the invite. The video opens in a dedicated guest window, which stays open across pause, resume, seeks, and track changes. The room window provides playback status, a full source timeline, **Playback controls**, and room actions. Music Jams has its own shared queue and **Add a track**. Update both players to 0.6.14 for these controls.
+Start playback of a local video or a supported web video in the host's player. Choose **Watch Together** in the top playback bar, then **Start watching** and **Copy invite**. Guests choose **Online media → Watch Together → Join room** and paste the invite. The video opens in a dedicated guest window, which stays open across pause, resume, seeks, and track changes. The room window provides playback status, a full source timeline, **Playback controls**, and room actions. Music Jams has its own shared queue and **Add a track**. Update both players to get the improved stream buffer.
 
 Web sources must already play in the host's mpv session. KAIRO uses the resolved media source, including separate video/audio inputs and request headers when needed, to create the room's stream. Source URLs and request headers stay on the host. Guests receive the shared video stream through the room. Website playback may require a working yt-dlp installation and access on the host; protected content and sites that mpv cannot play are not supported.
 
-The host shares up to 1080p with audio and preserves the source frame rate, including 60 fps and higher. Smaller sources are not upscaled, and frames are not duplicated to inflate the rate. H.264 quality encoding uses CRF 18 with a 48 Mbps video bitrate ceiling; audio uses AAC at 192 kbps. Real-time sharing depends on the host's encoding capacity and upload bandwidth, especially at high frame rates. Guests remain a few seconds behind the host while the stream buffers.
+The host streams up to 720p at 30 fps. Smaller sources and slower frame rates keep their original size and cadence. H.264 video is capped at 2.4 Mbps and AAC audio runs at 128 kbps. A short guest buffer smooths out uneven delivery and puts guests a few seconds behind the host.
 
 The room follows the host's play/pause state, position, playback speed, selected audio track, and both subtitle selections. **Playback controls** exposes speeds from 0.25× to 4×, the host's available audio/subtitle tracks, and independent subtitle visibility, delay, and position. With **Guest controls** on, guest changes update the host and the other guests. With it off, playback remains under host control. Volume, mute, and fullscreen are local to each guest.
 
@@ -34,7 +36,7 @@ into view. Local volume stays in the room footer.
 
 ## Connections
 
-The public relays are shared, rate-limited, and intended for development and testing. They have no uptime guarantee. A dropped guest stops playback while reconnecting and times out after 90 seconds if it cannot return.
+The public relays are shared, rate-limited, and intended for development and testing. They have no uptime guarantee. A short delivery gap can play through the current buffer. If the connection stays down, the guest reconnects and returns to the stream. The room times out after 90 seconds.
 
 ## Bundling the transport
 
