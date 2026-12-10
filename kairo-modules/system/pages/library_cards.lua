@@ -143,7 +143,8 @@ function X.draw_cards(data,rx,y,rw,h,top_y)
         txt(cx+pad+2,value_y,v.value or '',dense and 9 or 10,subfg,7,NUM,{cx+pad,value_y-4,cx+cw-(dense and 28 or 34),value_y+(dense and 12 or 14)})
         if v.progress and v.progress>0 then rect(cx+pad+2,cy+ch-(dense and 6 or 8),cw-(pad+2)*2,3,C.line);rect(cx+pad+2,cy+ch-(dense and 6 or 8),(cw-(pad+2)*2)*v.progress,3,C.jade) end
         X.mark_badge(v,cx+6,cy+5)
-        local mx_btn,my_btn=cx+cw-(dense and 24 or 28),title_y-1
+        local mx_btn=cx+cw-(dense and 24 or 28)
+        local my_btn=math.min(title_y+3,cy+ch-(dense and 28 or 30))
         local act_hot=hover_id=='cardact'..i
         if sel_here or hot then
             local dot_color=X.key_face(mx_btn,my_btn,20,20,act_hot and .85 or .12)

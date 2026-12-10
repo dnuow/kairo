@@ -8,11 +8,11 @@ from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[1]
 ART = ROOT / "tools" / "icon-artwork"
-OUTPUT = ROOT / "kairo-modules" / "system" / "assets" / "control-icons-v5.bgra"
+OUTPUT = ROOT / "kairo-modules" / "system" / "assets" / "control-icons-v6.bgra"
 ICONS = ("stop", "trash", "search", "queue", "copy", "refresh", "dots",
          "repeat-off", "shuffle-off", "favorite-off", "favorite-on",
          "play", "pause", "prev", "next", "ff", "rew", "repeat", "repeat-one", "shuffle",
-         "audio", "sub", "chapter", "fullscreen", "windowed", "info", "bookmark-add")
+         "audio", "sub", "chapter", "fullscreen", "windowed", "info", "bookmark-add", "filter")
 TINTED = ("stop", "queue", "copy", "favorite-on",
           "play", "pause", "prev", "next", "ff", "rew", "repeat", "repeat-one", "shuffle")
 TILE_SIZES = (12, 16, 20, 24, 32, 44, 64)

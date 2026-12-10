@@ -26,7 +26,7 @@ local control_tiles={['repeat']=0,['repeat-one']=1,shuffle=2,['favorite-off']=3,
 local compact_names={'stop','trash','search','queue','copy','refresh','dots',
     'repeat-off','shuffle-off','favorite-off','favorite-on',
     'play','pause','prev','next','ff','rew','repeat','repeat-one','shuffle',
-    'audio','sub','chapter','fullscreen','windowed','info','bookmark-add'}
+    'audio','sub','chapter','fullscreen','windowed','info','bookmark-add','filter'}
 local tinted_names={'stop','queue','copy','favorite-on',
     'play','pause','prev','next','ff','rew','repeat','repeat-one','shuffle'}
 local compact_tiles,compact_tinted={},{}
@@ -44,7 +44,7 @@ local function prefiltered_atlas(name,sizes,tiles_per_size)
     end
     return atlas
 end
-local compact_art=prefiltered_atlas('control-icons-v5.bgra',{12,16,20,24,32,44,64},
+local compact_art=prefiltered_atlas('control-icons-v6.bgra',{12,16,20,24,32,44,64},
     (neutral_start+#compact_names)*2*6)
 local nav_art=prefiltered_atlas('navigation-icons-v2.bgra',{24,34,40,56,80},13*2*6*nav_count)
 local function prefiltered_icon(atlas,choice,x,y,size,max_target)

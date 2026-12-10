@@ -526,7 +526,7 @@ function X.draw_browser()
     local items={
         close,
         {'検索','Search',X.search,false,'mode',icon='search'},
-        {'絞込','Filter',X.filter_cycle,false,'mode'},
+        {'絞込','Filter',X.filter_cycle,false,'mode',icon='filter'},
         {'表示',prefs.library_layout,function() local all={'Cards','List','Details','Cover flow'};local n=1;for i,v in ipairs(all) do if v==prefs.library_layout then n=i end end;prefs.library_layout=all[n%#all+1];offset=0;sel=1;save_prefs();dirty=true end,false,'mode'},
         {'管理','Manage',function() X.nav_to(X.nav_index('manage')) end,false,'utility'},
         {'再読込','Reload page',function() X.reload_page(data,offset+1,count) end,false,'primary',icon='refresh'}
