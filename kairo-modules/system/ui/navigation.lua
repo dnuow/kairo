@@ -8,6 +8,7 @@ function X.ui_transition(target,restoring,forward)
     if target=='clean' or target=='home' or target=='panel' then X.ui_stack={};return end
     local top=X.ui_stack[#X.ui_stack]
     if top and top.mode==target and not forward then table.remove(X.ui_stack);return end
+    if mode=='soulseek-sign-in' then return end
     if mode=='clean' and idle() then return end
     if X.close_target and target==X.close_target then X.ui_stack={};return end
     X.ui_stack[#X.ui_stack+1]=X.ui_capture()
@@ -33,6 +34,7 @@ function X.mouse_back()
     if X.dropdown then X.dropdown=nil;dirty=true;return end
     if mode=='text-entry' then X.text_entry_cancel();return end
     if mode=='online-input' then X.url_cancel();return end
+    if mode=='soulseek-sign-in' then back();return end
     if mode=='soulseek' and X.soulseek_cancel_search_edit() then return end
     if X.inline_setting then X.settings_search_finish();return end
     if X.settings_search_edit then X.settings_search_finish() end

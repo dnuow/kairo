@@ -127,7 +127,7 @@ Open **Online Media** and paste a direct stream URL or a link from a supported s
 
 ### Soulseek
 
-Open **Matrix → Online Media → Soulseek** and choose **Sign in**. Use your Soulseek credentials or choose a username and password if you are new. KAIRO downloads and verifies slskd on first use and reconnects when you reopen Soulseek. Windows protects your sign-in with your Windows account. Linux uses the desktop keyring when available and offers private, user-only storage otherwise. Linux setup uses Python 3.9+, curl, Zenity or KDialog, and the distribution’s ICU runtime.
+Open **Matrix → Online Media → Soulseek → Sign in** and enter your username and password inside KAIRO. If you are new to Soulseek, choose a username and password. KAIRO downloads and verifies slskd on first use and reconnects when you reopen Soulseek. Windows protects your sign-in with your Windows account. Linux uses the desktop keyring when available and offers private, user-only storage otherwise. Linux needs Python 3.9+, curl, and the distribution’s ICU runtime. Folder pickers and the Linux storage confirmation use Zenity or KDialog.
 
 When a Library music search has no matches, choose **Find on Soulseek** to reuse the query. **Back** returns to the same Library search.
 
@@ -155,6 +155,10 @@ Choose **Dense** or **Extra Dense** in the Library size picker for more covers o
 Open an album to browse its tracks by disc and track number. Use a track’s action menu to mark it for reload. The selection bar lets you reload tags and artwork or clear the selection. To find new files, use **Manage library → Folders and indexing → Rescan all roots**.
 
 **Manage library → Artwork → Cache album covers** prepares thumbnails up to the cache limit. In portrait mode, use the Queue and Lyrics tabs to switch panes during playback. The visualizer defaults to Off.
+
+### Activity log
+
+Open **Settings → System → Activity log** to see playback errors, Soulseek connections, Jams events, and Sync results from this session. **Copy log** makes it easy to share the diagnostics in a bug report.
 
 ## Source and release packaging
 

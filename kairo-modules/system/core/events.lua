@@ -36,6 +36,9 @@ mp.register_event('file-loaded',function()
     X.loading_media=nil;X.buffering=false;X.music_tag_cache=nil;
     X.osd_ready_at=mp.get_time()+.5;X.media_loaded=true;X.osd_policy();X.music_session=false;X.idle_menu_dismissed=false;X.audio_only=X.audio_file();if X.timeline_sheet_start then mp.add_timeout(.4,X.timeline_sheet_start) end;X.apply_eq();X.playing=gp('path');X.play_pos=0;X.play_duration=gn('duration',0);X.remember_tags();X.normalize_apply();remember();if X.online_loaded then X.online_loaded() end;if X.integration_track_start then X.integration_track_start() end;if pending then local t=pending;pending=nil;local p=gp('path');if p and absolute(p):gsub('^ytdl://','')==t.path and t.pos>0 and gb('seekable',true) then mp.commandv('seek',tostring(t.pos),'absolute','exact') end end;X.ui_stack={};set_mode(X.audio_only and prefs.music_mode=='yes' and 'music' or 'clean',true)
 end)
+mp.register_event('end-file',function(event)
+    if event.reason=='error' then X.activity_log('Playback','Could not open media') end
+end)
 mp.register_event('end-file',function(e) X.cancel_menu_pause();X.loading_media=nil;X.buffering=false;X.music_visualizer_full=nil;if X.timeline_sheet_stop then X.timeline_sheet_stop() end;if X.integration_track_end then X.integration_track_end() end; if e.reason=='quit' then X.begin_shutdown() end;X.osd_event=nil;X.osd_seek_pending=nil;X.media_loaded=false;X.music_session=false;if not X.quitting then X.visualizer_restore() end;X.audio_only=false;X.capture_progress(e.reason=='eof');if X.progress_dirty then X.save_progress() end;X.playing=nil;if current and e.reason=='eof' then current.pos=0 end;save_history();current=nil;if e.reason=='error' then if X.online_failed then X.online_failed(e) end;pending=nil;toast('Could not open media') end end)
 mp.register_event('shutdown',function()
     if mode=='settings' then X.remember_settings_tab() end

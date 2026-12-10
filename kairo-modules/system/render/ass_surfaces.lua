@@ -386,7 +386,8 @@ function X.text_field_click(g,x)
     local at=points[lo];local prev=math.max(g.left,points[lo-1] or 0)
     local w1,w2=width(prev),width(at)
     local best=math.max(g.left,target<(w1+w2)/2 and prev or at)
-    X.settings_search_cursor=best;X.settings_search_anchor=nil;dirty=true;X.wake();return true
+    X.settings_search_cursor=g.offsets and g.offsets[best+1] or best
+    X.settings_search_anchor=nil;dirty=true;X.wake();return true
 end
 
 function X.wrap_readable(text,width,size,face,bold)

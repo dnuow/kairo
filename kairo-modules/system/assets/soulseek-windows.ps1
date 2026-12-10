@@ -127,6 +127,36 @@ function Save-PrivateFile($destination,$contents) {
     }
 }
 
+function Read-InPlayerSignIn($request) {
+    $name = 'kairo-soulseek-' + [Guid]::NewGuid().ToString('N')
+    $ready = $request + '.ready'
+    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $security = [IO.Pipes.PipeSecurity]::new()
+    $security.SetAccessRuleProtection($true,$false)
+    $security.AddAccessRule([IO.Pipes.PipeAccessRule]::new($sid,'FullControl','Allow'))
+    $pipe = [IO.Pipes.NamedPipeServerStream]::new($name,'In',1,'Byte','Asynchronous',4096,4096,$security)
+    try {
+        Save-PrivateFile $ready $name
+        if (!$pipe.WaitForConnectionAsync().Wait(12000)) { return }
+        $reader = [IO.StreamReader]::new($pipe,$utf8)
+        try {
+            $line = $reader.ReadLineAsync()
+            if (!$line.Wait(8000) -or !$line.Result -or $line.Result.Length -gt 2048) { return }
+            $login = $line.Result | ConvertFrom-Json
+            if ($login.username -isnot [string] -or $login.password -isnot [string] -or
+                !$login.username.Trim() -or !$login.password -or $login.username.Length -gt 255 -or
+                $login.password.Length -gt 255 -or ($login.username + $login.password) -match '[\x00-\x1f\x7f]') { return }
+            $password = [Security.SecureString]::new()
+            foreach ($character in $login.password.ToCharArray()) { $password.AppendChar($character) }
+            $password.MakeReadOnly()
+            [Management.Automation.PSCredential]::new($login.username.Trim(),$password)
+        } finally { $reader.Dispose() }
+    } finally {
+        $pipe.Dispose()
+        [IO.File]::Delete($ready)
+    }
+}
+
 function Get-ServerState {
     if (!$port -or !$key) { return }
     try {
@@ -548,7 +578,10 @@ try {
         exit 5
     }
     if ($Action -eq 'SignIn') {
-        $credential = Read-SignIn
+        if ($InputFile) {
+            try { $credential = Read-InPlayerSignIn $InputFile } catch { exit 20 }
+            if (!$credential) { exit 20 }
+        } else { $credential = Read-SignIn }
         if (!$credential) { exit 2 }
     } else {
         if (!(Test-Path -LiteralPath $credentialFile)) { exit 3 }

@@ -269,8 +269,25 @@ local connection_errors={
     [17]='Restore the original download location to resume or retry',
     [18]='Finish active Soulseek transfers before signing out',
     [19]='Could not sign out of Soulseek',
+    [20]='Could not open the Soulseek sign-in',
 }
-local function managed_action(action,input,callback)
+local function deliver_sign_in(ready,login)
+    local file=io.open(ready,'rb')
+    if not file then return false end
+    local endpoint=file:read(4096)
+    file:close()
+    if windows then
+        if not endpoint or #endpoint~=47 or not endpoint:match('^kairo%-soulseek%-%x+$') then return false end
+        endpoint='\\\\.\\pipe\\'..endpoint
+    elseif not endpoint or endpoint:sub(1,1)~='/' or endpoint:find('%c')
+        or not endpoint:match('/kairo%-soulseek%-signin%-[%w_%-]+/credentials$') then return false end
+    local stream=io.open(endpoint,windows and 'wb' or 'r+b')
+    if not stream then return false end
+    local written=stream:write(utils.format_json(login)..'\n')
+    local closed=stream:close()
+    return written~=nil and closed~=nil
+end
+local function managed_action(action,input,callback,login)
     local input_file=stage_request(input)
     if input and not input_file then callback(4);return end
     local language=prefs.language
@@ -287,8 +304,21 @@ local function managed_action(action,input,callback)
         args[#args+1]=windows and '-InputFile' or '--input-file'
         args[#args+1]=input_file
     end
+    local delivery,ready
+    if login then
+        ready=input_file..'.ready'
+        request_files[ready]=true
+        local deadline=mp.get_time()+16
+        delivery=mp.add_periodic_timer(.08,function()
+            if mp.get_time()>=deadline or deliver_sign_in(ready,login) then
+                login=nil
+                delivery:kill()
+            end
+        end)
+    end
     mp.command_native_async({name='subprocess',args=args,playback_only=false,
         capture_stdout=action~='DownloadFolder' and action~='SignOut'},function(ok,result)
+        if delivery then delivery:kill();login=nil;discard_request(ready) end
         discard_request(input_file)
         if not X.quitting then callback(ok and result and result.status,result and result.stdout) end
     end)
@@ -390,18 +420,20 @@ function X.soulseek_check_connection()
         set_account(c,connected and data.username or (c.managed and c.username))
         if c.managed then S.configured=connected end
         S.connection_status=connected and 'Connected to Soulseek' or err or 'Soulseek is offline'
+        X.activity_log('Soulseek',S.connection_status)
         if connected and c.managed then refresh_folder(c) end
         repaint()
     end)
     repaint()
 end
-function X.soulseek_connect(sign_in)
+function X.soulseek_connect(sign_in,login)
     if S.connecting or S.signing_out or not S.managed_setup
         or (S.config and (not S.config.managed or (S.config.signed_out and not sign_in))) then return end
     S.connecting=true
     S.configured=false
     S.connection_status=sign_in and 'Setting up Soulseek…' or 'Connecting to Soulseek…'
-    managed_action(sign_in and 'SignIn' or 'Start',nil,function(status,stdout)
+    X.activity_log('Soulseek',S.connection_status)
+    managed_action(sign_in and 'SignIn' or 'Start',login and 'in-player',function(status,stdout)
         S.connecting=false
         reload_config()
         S.configured=status==0 and S.config~=nil
@@ -415,9 +447,10 @@ function X.soulseek_connect(sign_in)
             set_account(S.config,type(reply)=='table' and reply.username)
             refresh_folder(S.config);read_shared(S.config)
         end
+        X.activity_log('Soulseek',S.configured and 'Connected to Soulseek' or S.connection_status or 'Sign-in cancelled')
         submit_library_query()
         repaint()
-    end)
+    end,login)
     repaint()
 end
 function X.soulseek_can_sign_out()
@@ -437,7 +470,9 @@ function X.soulseek_sign_out()
             S.configured=false
             S.connection_status=nil
             notify('Signed out of Soulseek')
+            X.activity_log('Soulseek','Signed out of Soulseek')
         else
+            X.activity_log('Soulseek',connection_errors[status] or 'Could not sign out of Soulseek')
             S.connection_status=nil
             if status~=18 then X.soulseek_check_connection() end
             notify(connection_errors[status] or 'Could not sign out of Soulseek')

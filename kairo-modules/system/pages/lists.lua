@@ -157,7 +157,37 @@ function X.playlist_clear()
     toast(X.language_text('再生一覧を消去しました','Queue cleared'))
     dirty=true
 end
+local activity={}
+function X.activity_log(area,event)
+    table.insert(activity,1,{time=os.date('%H:%M:%S'),area=area,event=event})
+    if #activity>80 then activity[#activity]=nil end
+    if mode=='activity-log' then dirty=true;X.wake('background') end
+end
+X.activity_log('KAIRO','Session started')
+
+local function copy_activity()
+    local lines={'KAIRO '..KAIRO_VERSION}
+    for i=#activity,1,-1 do
+        local entry=activity[i]
+        lines[#lines+1]=entry.time..'  ['..entry.area..']  '..entry.event
+    end
+    local value=table.concat(lines,'\n')
+    local function done(ok)
+        toast(X.ui_text(ok and 'Activity log copied' or 'Clipboard unavailable'))
+    end
+    local ok,result=pcall(mp.set_property_native,'clipboard/text',value)
+    if ok and result then done(true)
+    elseif package.config:sub(1,1)=='\\' then
+        X.ps('Set-Clipboard -Value '..X.psquote(value),done)
+    else
+        mp.command_native_async({name='subprocess',args={'sh','-c',
+            'if command -v wl-copy >/dev/null 2>&1; then printf "%s" "$1" | wl-copy; elif command -v xclip >/dev/null 2>&1; then printf "%s" "$1" | xclip -selection clipboard; else exit 1; fi','_',value},
+            playback_only=false},function(success,res) done(success and res and res.status==0) end)
+    end
+end
+
 function get_list()
+    if mode=='activity-log' then return activity end
     if mode=='jams' or mode=='jam-track' then return X.jam_rows() end
     if mode:match('^soulseek') then return X.soulseek_rows() end
     if mode=='saved-playlists' or mode=='playlist-picker' or mode=='saved-tracks' or mode=='saved-delete' or mode=='saved-options' or mode=='saved-track-actions' then return X.saved_playlist_rows() end
@@ -210,6 +240,7 @@ list_names['palette-presets']={'配色プリセット','COLOR PRESETS'};list_nam
 list_names['language-priority']={'字幕の言語優先順位','SUBTITLE LANGUAGE PRIORITY'};list_names['language-priority-item']={'優先順位の変更','CHANGE PRIORITY'};list_names['language-priority-input']={'言語コードを編集','EDIT LANGUAGE CODES'}
 list_names['online-input']={'URL 入力','OPEN URL'}
 list_names['media-info']={'メディア情報','MEDIA INFORMATION'}
+list_names['activity-log']={'操作ログ','Activity log'}
 for k,v in pairs({['file-browser']={'ファイルブラウザー','FILE BROWSER'},['browser-file-actions']={'ファイル操作','FILE ACTIONS'},favorites={'お気に入り','FAVORITES'},['favorite-actions']={'お気に入り操作','FAVORITE ACTIONS'},['favorite-remove']={'登録解除','REMOVE FAVORITE'},['online-media']={'オンラインメディア','ONLINE MEDIA'},['online-format']={'画質','STREAMING QUALITY'},['online-clear']={'履歴消去','CLEAR URL HISTORY'},['global-search']={'全体検索','GLOBAL SEARCH'},guide={'操作ガイド','GUIDE'},['guide-detail']={'操作ガイド','GUIDE'}}) do list_names[k]=v end
 
 local function hovered_item_index()
@@ -602,7 +633,40 @@ local function draw_sync_resume()
     X.role_soft(x+10,y+h-51,w-20,actions,42,nil,true)
 end
 
+local function draw_activity()
+    local w,h=X.menu_size(760,380,450)
+    local x,y=frame(w,h,'操作ログ','Activity log')
+    local left,top,width,height=x+13,y+75,w-26,h-125
+    local pitch=26
+    local count=math.max(1,math.floor((height-8)/pitch))
+    local max_offset=math.max(0,#activity-count)
+    sel=clamp(sel,1,#activity)
+    offset=clamp(offset,0,max_offset)
+    if input_mode=='keyboard' then X.scroll_selection(#activity,count) end
+    X.label(left+2,y+59,X.ui_text('This session · newest first'),11,C.mute,4,EN,{left,y+48,left+width,y+71},false,true)
+    bevel(left,top,width,height,C.deep,C.line,1)
+    local message_x=left+math.min(161,math.floor(width*.47))
+    for i=1,math.min(count,#activity-offset) do
+        local entry=activity[i+offset]
+        local ry=top+4+(i-1)*pitch
+        local current=input_mode=='keyboard' and not X.collection_focus and i+offset==sel
+        if current then rect(left+4,ry,width-12,pitch,C.line) end
+        if i>1 then rect(left+7,ry,width-18,1,C.line) end
+        txt(left+11,ry+pitch/2,entry.time,10,C.mute,4,NUM)
+        X.label(left+70,ry+pitch/2,X.ui_text(entry.area),10,C.jade,4,EN,{left+68,ry,message_x-7,ry+pitch},false,true)
+        X.label(message_x,ry+pitch/2,X.ui_text(entry.event),11,C.pearl,4,EN,{message_x,ry,left+width-16,ry+pitch},false,true)
+    end
+    X.list_geometry={mode=mode,count=count,x=left,y=top,w=width,h=height,scroll=function(direction)
+        offset=clamp(offset+direction,0,max_offset);dirty=true
+    end}
+    X.scrollbar('activity-scroll',left+width-10,top+4,height-8,#activity,count,offset,function(value)
+        offset=value;dirty=true
+    end,6)
+    X.role_soft(left,y+h-42,width,{{'戻る','Back',back},{'ログをコピー','Copy log',copy_activity}},34)
+end
+
 function draw_list()
+    if mode=='activity-log' then draw_activity();return end
     if mode=='music-queue-clear' then X.draw_music_queue_clear();return end
     if mode=='jams' or mode=='jam-track' then X.draw_jams();return end
     if mode:match('^soulseek') then X.draw_soulseek();return end

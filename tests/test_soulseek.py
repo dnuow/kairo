@@ -19,6 +19,120 @@ SEARCH_ID = 'a1111111-1111-4111-a111-111111111111'
 BATCH_ID = 'b2222222-2222-4222-b222-222222222222'
 NEXT_BATCH_ID = 'c3333333-3333-4333-c333-333333333333'
 FOLDER = r'@@peer\Music\Fixture Album'
+SIGN_IN_PASSWORD = 'disposable-vérification-ログ'
+
+SIGN_IN_DRIVER = """
+local c=dofile(os.getenv('KAIRO_ROOT')..'/scripts/kairo.lua')
+local X=c.X
+local function hit_id(id)
+    for _,hit in ipairs(c.hits) do if hit.id==id then return hit end end
+end
+local function draw(w,h)
+    assert(c.layout(w,h))
+    c.hits={};X.draw_soulseek()
+end
+local function key(id)
+    mp.commandv('script-binding',mp.get_script_name()..'/settings-search-'..id)
+    coroutine.yield()
+end
+local work=coroutine.create(function()
+    c.set_mode('soulseek')
+    draw(960,540)
+    hit_id('soulseek-action-sign-in').fn()
+    assert(c.mode=='soulseek-sign-in' and X.inline_setting.row.id=='username')
+    key('enter')
+    assert(X.inline_setting.secure)
+    key('enter')
+    assert(X.inline_setting.row.id=='username' and X.soulseek.sign_in.error)
+    key('tab')
+    assert(X.inline_setting.secure)
+    key('tab-back')
+    assert(X.inline_setting.row.id=='username')
+    X.mouse_back()
+    assert(c.mode=='soulseek' and not X.soulseek.sign_in and not X.inline_setting)
+    draw(960,540)
+    hit_id('soulseek-action-sign-in').fn()
+    X.inline_setting.text='fixture-user'
+    X.inline_setting.on_change('fixture-user')
+    key('enter')
+    local canary=os.getenv('KAIRO_SIGN_IN_CANARY')
+    X.inline_setting.text=canary
+    X.inline_setting.on_change(canary)
+    X.settings_search_cursor=#canary
+    for _,size in ipairs({{432,768},{640,360},{960,540}}) do
+        for _,language in ipairs({'JP / EN','EN / JP','English only','Japanese only','Português'}) do
+            c.prefs.language=language
+            draw(size[1],size[2])
+            local field=assert(hit_id('soulseek-sign-in-password'))
+            assert(field.y+field.h<hit_id('soft1').y and hit_id('soft2'))
+            assert(X.inline_setting.geometry.q==X.masked_text(canary))
+            assert(not X.inline_setting.geometry.q:find(canary,1,true))
+            field.fn(field.x+8)
+            assert(X.settings_search_cursor==0)
+        end
+    end
+    key('enter')
+    assert(c.mode=='soulseek' and not X.soulseek.sign_in and not X.inline_setting)
+    while X.soulseek.connecting do coroutine.yield() end
+    assert(X.soulseek.configured and X.soulseek.config.username=='fixture-user',X.soulseek.connection_status)
+    X.soulseek_connect()
+    while X.soulseek.connecting do coroutine.yield() end
+    assert(X.soulseek.configured and X.soulseek.config.username=='fixture-user',X.soulseek.connection_status)
+    c.set_mode('activity-log')
+    local log=c.get_list()
+    assert(log[1].event=='Connected to Soulseek')
+    assert(not c.utils.format_json(log):find(canary,1,true))
+    mp.commandv('quit','0')
+end)
+mp.add_periodic_timer(.06,function()
+    if coroutine.status(work)=='dead' then return end
+    local ok,err=coroutine.resume(work)
+    if not ok then mp.msg.error(err);mp.commandv('quit','1') end
+end)
+mp.add_timeout(30,function() mp.commandv('quit','2') end)
+"""
+
+WINDOWS_FIXTURE_BACKEND = """
+# Exercise the real PowerShell credential handoff and persistence against a
+# disposable backend. All of the profile, login and restart logic stays intact.
+function Install-Backend {}
+function Start-Backend($login) {
+    if ($login.UserName -ne 'fixture-user' -or
+        $login.GetNetworkCredential().Password -cne $env:KAIRO_SIGN_IN_CANARY) { throw 'Fixture login mismatch' }
+    $script:fixtureLoggedIn = $true
+}
+function Get-ServerState {
+    if ($fixtureLoggedIn) { @{isLoggedIn=$true;username='fixture-user'} }
+}
+"""
+
+LINUX_FIXTURE_BACKEND = """
+import importlib.util
+import os
+from pathlib import Path
+import sys
+
+spec = importlib.util.spec_from_file_location('soulseek', Path(os.environ['KAIRO_ROOT']) /
+    'kairo-modules/system/assets/soulseek-linux.py')
+helper = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(helper)
+helper.install_backend = lambda root: None
+helper.server_state = lambda *_: None
+helper.wait_for_login = lambda *_: {'username': 'fixture-user'}
+
+def keyring(action, profile, password=None):
+    if action == 'store':
+        return password == os.environ['KAIRO_SIGN_IN_CANARY']
+    return os.environ['KAIRO_SIGN_IN_CANARY']
+
+def start(binary, directory, port, key, username, password, errors):
+    if username != 'fixture-user' or password != os.environ['KAIRO_SIGN_IN_CANARY']:
+        raise ValueError('Fixture login mismatch')
+
+helper.keyring = keyring
+helper.start_backend = start
+sys.exit(helper.main())
+"""
 
 DRIVER = """
 local c=dofile(os.getenv('KAIRO_ROOT')..'/scripts/kairo.lua')
@@ -349,6 +463,47 @@ class Fixture(BaseHTTPRequestHandler):
 
 @unittest.skipUnless(MPV and CURL, 'mpv and curl are required')
 class Soulseek(unittest.TestCase):
+    def test_in_player_sign_in_and_saved_reconnect(self):
+        with tempfile.TemporaryDirectory(prefix='kairo-soulseek-login-') as tmp:
+            cfg = Path(tmp).resolve()
+            assets = cfg / 'kairo-modules/system/assets'
+            shutil.copytree(ROOT / 'kairo-modules/system', assets.parent)
+            if os.name == 'nt':
+                name = 'soulseek-windows.ps1'
+                source = (ROOT / 'kairo-modules/system/assets' / name).read_text('utf-8')
+                source = source.replace('$locked = $false', WINDOWS_FIXTURE_BACKEND + '\n$locked = $false', 1)
+            else:
+                name = 'soulseek-linux.py'
+                source = LINUX_FIXTURE_BACKEND
+            (assets / name).write_text(source, encoding='utf-8')
+            (cfg / 'kairo-preferences.json').write_text('{"ui":{"auto_update_check":"no"}}')
+            script = cfg / 'driver.lua'
+            script.write_text(SIGN_IN_DRIVER, encoding='utf-8')
+            log = cfg / 'player.log'
+            runtime = cfg / 'runtime'
+            result = subprocess.run([MPV, '--config-dir=' + str(cfg), '--load-scripts=no',
+                                     '--script=' + str(script), '--idle=yes', '--vo=null', '--ao=null',
+                                     '--force-window=no', '--log-file=' + str(log)],
+                                    env=dict(os.environ, KAIRO_ROOT=ROOT.as_posix(),
+                                             KAIRO_SIGN_IN_CANARY=SIGN_IN_PASSWORD,
+                                             LOCALAPPDATA=str(runtime), XDG_DATA_HOME=str(runtime)),
+                                    capture_output=True, timeout=35)
+            details = log.read_text(encoding='utf-8', errors='replace')
+            self.assertNotIn(SIGN_IN_PASSWORD, details)
+            errors = '\n'.join(line for line in details.splitlines() if any(
+                marker in line for marker in ('[e][driver]', '[f][driver]', 'status:', 'soulseek-windows.ps1"')))
+            self.assertEqual(result.returncode, 0, errors or details[-3000:])
+            self.assertFalse(list(cfg.glob('kairo-soulseek-*.tmp*')))
+            self.assertFalse(list(runtime.rglob('credentials')))
+            settings = json.loads((cfg / 'kairo-soulseek.json').read_bytes())
+            self.assertEqual(settings['managed'], 'windows' if os.name == 'nt' else 'linux')
+            if os.name == 'nt':
+                saved, = runtime.rglob('kairo-soulseek-login.clixml')
+                self.assertNotIn(SIGN_IN_PASSWORD, saved.read_text('utf-8'))
+            else:
+                saved, = runtime.rglob('login.json')
+                self.assertEqual(json.loads(saved.read_bytes()), {'username': 'fixture-user'})
+
     def test_search_folder_queue_completion_import_and_reopen(self):
         self.exercise_import(partial=False)
 

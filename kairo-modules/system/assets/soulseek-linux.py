@@ -11,6 +11,7 @@ from pathlib import Path, PurePosixPath
 import platform
 import re
 import secrets
+import select
 import shutil
 import signal
 import socket
@@ -46,6 +47,7 @@ CANCELLED, SIGN_IN_REQUIRED, START_FAILED, LOGIN_FAILED, BUSY, INSTALL_FAILED, N
 NO_ICU = 9
 DOWNLOADS_ACTIVE, BAD_FOLDER, FOLDER_FAILED = range(10, 13)
 TRANSFERS_ACTIVE, SIGN_OUT_FAILED = 18, 19
+SIGN_IN_INPUT_FAILED = 20
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
@@ -108,6 +110,39 @@ def read_sign_in(labels):
         message = required
 
 
+def read_in_player_sign_in(request, root):
+    ready = request.with_name(request.name + '.ready')
+    try:
+        with tempfile.TemporaryDirectory(prefix='kairo-soulseek-signin-', dir=root) as directory:
+            pipe = Path(directory) / 'credentials'
+            os.mkfifo(pipe, 0o600)
+            # Keep a reader present before publishing the endpoint.
+            fd = os.open(pipe, os.O_RDWR | os.O_NONBLOCK)
+            try:
+                save_private(ready, str(pipe))
+                deadline = time.monotonic() + 12
+                data = b''
+                while b'\n' not in data and len(data) < 2048:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0 or not select.select([fd], [], [], remaining)[0]:
+                        raise StopSetup(SIGN_IN_INPUT_FAILED)
+                    data += os.read(fd, 2048 - len(data))
+            finally:
+                os.close(fd)
+        line, separator, trailing = data.partition(b'\n')
+        if not separator or trailing:
+            raise StopSetup(SIGN_IN_INPUT_FAILED)
+        login = json.loads(line)
+        username, password = login['username'].strip(), login['password']
+        if not username or not password or len(username) > 255 or len(password) > 255 or re.search(r'[\x00-\x1f\x7f]', username + password):
+            raise StopSetup(SIGN_IN_INPUT_FAILED)
+        return username, password
+    except (OSError, ValueError, TypeError, AttributeError, KeyError):
+        raise StopSetup(SIGN_IN_INPUT_FAILED) from None
+    finally:
+        ready.unlink(missing_ok=True)
+
+
 def keyring(action, profile, password=None):
     tool = shutil.which('secret-tool')
     if not tool:
@@ -130,8 +165,13 @@ def keyring(action, profile, password=None):
 def offer_private_storage(labels):
     title, _, _, _, prompt, _ = labels
     tool = shutil.which('zenity')
-    args = [tool, '--question', '--title', title, '--text', prompt] if tool else [
-        'kdialog', '--title', title, '--yesno', prompt]
+    if tool:
+        args = [tool, '--question', '--title', title, '--text', prompt]
+    else:
+        tool = shutil.which('kdialog')
+        if not tool:
+            return False
+        args = [tool, '--title', title, '--yesno', prompt]
     return run_dialog(args).returncode == 0
 
 
@@ -542,7 +582,7 @@ def connect(config, root, profile, sign_in, labels, action=None, input_file=None
         if state:
             # Give the running client its chance to reconnect without interrupting transfers.
             raise StopSetup(LOGIN_FAILED)
-        username, password = read_sign_in(labels)
+        username, password = read_in_player_sign_in(input_file, root) if input_file else read_sign_in(labels)
     else:
         username = saved.get('username')
         password = saved.get('password') or (keyring('lookup', profile) if username else None)

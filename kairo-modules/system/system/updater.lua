@@ -397,6 +397,7 @@ end
 local function start_github_sync()
     if sync_busy or X.updater.state=='downloading' or X.updater.state=='installing' then return end
     sync_busy=true;dirty=true
+    X.activity_log('Sync','Download started')
     toast(label('GitHub から最新を取得しています…','Syncing latest from GitHub…'))
     local patch_url='https://github.com/'..repo..'/releases/latest/download/KAIRO-Patch.tar.gz'
     local dst=temp_path('kairo-github-sync','.tar.gz')
@@ -404,6 +405,7 @@ local function start_github_sync()
     mp.command_native_async({name='subprocess',args={curl_bin(),'-fsSL','--retry','2','--max-time','30','-o',dst,patch_url},capture_stderr=true,playback_only=false},function(ok,res)
         if not ok or not res or res.status~=0 or not download_complete(dst) then
             os.remove(dst);sync_busy=false;dirty=true
+            X.activity_log('Sync','GitHub sync failed')
             toast(label('GitHub からの同期に失敗しました','GitHub sync failed'))
             return
         end
@@ -412,9 +414,11 @@ local function start_github_sync()
             dirty=true
             if not ok2 or not res2 or res2.status~=0 then
                 sync_busy=false
+                X.activity_log('Sync','Could not apply GitHub sync')
                 toast(label('ファイルの展開に失敗しました','Could not apply GitHub sync'))
                 return
             end
+            X.activity_log('Sync','Update applied')
             toast(label('GitHub と同期しました — 再起動しています…','Synced with GitHub — restarting…'))
             mp.add_timeout(0.8,relaunch_kairo)
         end)

@@ -71,6 +71,7 @@ set_mode=function(m,restoring,forward)
     if m==mode and X.mode_initialized and not restoring then dirty=true;return end
     X.mode_initialized=true
     if m~=mode then
+        if mode=='soulseek-sign-in' then X.soulseek.sign_in=nil end
         if mode=='global-search' then X.search_request=nil end
         if X.release_playlist_rows then X.release_playlist_rows() end
         X.exit_scene=nil
@@ -116,10 +117,11 @@ set_mode=function(m,restoring,forward)
     mp.set_property('cursor-autohide',(m=='clean') and '1500' or 'no')
     if X.exit_scene and X.wake then X.wake() end
 end
-local collection_modes={playlist=true,['saved-playlists']=true,bookmarks=true,['online-media']=true,jams=true,['jam-track']=true,
+local collection_modes={playlist=true,['saved-playlists']=true,bookmarks=true,['online-media']=true,jams=true,['jam-track']=true,['activity-log']=true,
     soulseek=true,['soulseek-folder']=true,['soulseek-downloads']=true,['soulseek-transfer']=true,
     ['soulseek-cancel-download']=true,['soulseek-share']=true,['soulseek-connection']=true,['soulseek-sign-out']=true}
 function X.collection_tab(step)
+    if mode=='soulseek-sign-in' then X.soulseek_sign_in_tab(step);return true end
     if not collection_modes[mode] then return false end
     if X.editing or X.dialog or X.inline_setting then return true end
     local actions={}

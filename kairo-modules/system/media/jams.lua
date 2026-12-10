@@ -122,6 +122,7 @@ end
 local function open_failed(attempt,j,e)
     if opening~=attempt then return end
     stop_opening()
+    X.activity_log('Jams',e)
     toast(X.language_text(j,e))
 end
 
@@ -597,6 +598,7 @@ local function guest_tick(r)
 end
 
 local function join(r)
+    X.activity_log('Jams',r.role=='host' and 'Jam hosted' or 'Jam joined')
     room_serial=room_serial+1
     local dir=os.getenv(win and 'TEMP' or 'TMPDIR') or (win and path('~~/') or '/tmp')
     r.stem=utils.join_path(dir,'kairo-jam-'..utils.getpid()..'-'..os.time()..'-room-'..room_serial)

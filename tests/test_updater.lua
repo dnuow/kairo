@@ -13,7 +13,7 @@ local function fixture(windows,variant,config)
     local runtime={mpv=windows and 'C:/Programs/mpv.exe' or '/opt/test/mpv',variant=variant or 'full'}
     local response
     local env=setmetatable({
-        X={},prefs={auto_update_check='no'},KAIRO_VERSION='0.6.10',
+        X={activity_log=function() end},prefs={auto_update_check='no'},KAIRO_VERSION='0.6.10',
         idle=function() return true end,gn=function(_,default) return default end,
         set_mode=function() end,back=function() end,
         package={config=windows and '\\\n;\n?\n!\n-' or '/\n;\n?\n!\n-'},

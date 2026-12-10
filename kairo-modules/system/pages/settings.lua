@@ -46,6 +46,7 @@ function X.settings_search_focus(inline)
         return q,math.min(a,c),math.max(a,c),c
     end
     local undo,redo={},{}
+    local secure=inline and inline.secure
     local function snapshot() local q=inline and inline.text or X.settings_query or '';return {q=q,c=X.settings_search_cursor or #q,a=X.settings_search_anchor} end
     local function restore(v)
         if inline then
@@ -93,7 +94,9 @@ function X.settings_search_focus(inline)
         text=tostring(text or ''):gsub('[%c]','')
         local updated=q:sub(1,a)..text..q:sub(b+1)
         if #updated>limit or updated==q then return end
-        undo[#undo+1]=snapshot();if #undo>100 then table.remove(undo,1) end;redo={}
+        if not secure then
+            undo[#undo+1]=snapshot();if #undo>100 then table.remove(undo,1) end;redo={}
+        end
         if inline then
             if #updated<=limit then
                 inline.text=updated;X.settings_search_cursor=a+#text;X.settings_search_anchor=nil
@@ -138,8 +141,14 @@ function X.settings_search_focus(inline)
             end
         end
     end
-    bind('Ctrl+c','copy',function() local q,a,b=range();clipboard_write(q:sub(a+1,b)) end)
-    bind('Ctrl+x','cut',function() local q,a,b=range();if a~=b then clipboard_write(q:sub(a+1,b));replace('') end end)
+    bind('Ctrl+c','copy',function() if not secure then local q,a,b=range();clipboard_write(q:sub(a+1,b)) end end)
+    bind('Ctrl+x','cut',function()
+        local q,a,b=range()
+        if a~=b then
+            if not secure then clipboard_write(q:sub(a+1,b)) end
+            replace('')
+        end
+    end)
     bind('Ctrl+v','paste',function()
         local text=gp('clipboard/text',nil)
         if text~=nil then replace(text);return end
@@ -177,10 +186,10 @@ function X.settings_search_focus(inline)
     end)
     bind('TAB','tab',function()
         X.settings_search_finish()
-        if mode=='soulseek' or mode=='online-media' then X.collection_tab(1)
+        if mode=='soulseek-sign-in' or mode=='soulseek' or mode=='online-media' then X.collection_tab(1)
         elseif inline and mode~='online-input' then inline.commit(inline.text) end
     end)
-    if mode=='soulseek' or mode=='online-media' then
+    if mode=='soulseek-sign-in' or mode=='soulseek' or mode=='online-media' then
         bind('Shift+TAB','tab-back',function() X.settings_search_finish();X.collection_tab(-1) end)
     end
     for c in ('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'):gmatch('.') do
@@ -200,17 +209,28 @@ function X.settings_search_focus(inline)
     bind('UP','up',function() if not inline then X.settings_search_finish();sel=1;dirty=true end end)
     for _,k in ipairs({'PGUP','PGDWN'}) do bind(k,k,function() if not inline then X.settings_search_finish();move(k=='PGUP' and 'left' or 'right') end end) end
 end
-function X.inline_begin(r,value,commit,limit,on_change,placeholder,on_cancel)
+function X.inline_begin(r,value,commit,limit,on_change,placeholder,on_cancel,secure)
     X.settings_search_finish()
-    local e={row=r,text=tostring(value or ''),commit=commit,limit=limit,on_change=on_change,placeholder=placeholder,on_cancel=on_cancel}
+    local e={row=r,text=tostring(value or ''),commit=commit,limit=limit,on_change=on_change,placeholder=placeholder,on_cancel=on_cancel,secure=secure}
     X.settings_search_focus(e)
     if X.inline_setting==e then X.settings_search_cursor=#e.text;X.settings_search_anchor=0;dirty=true end
+end
+function X.masked_text(value)
+    return string.rep('*',#X.text_boundaries(value)-1)
 end
 function X.inline_field(r,x,y,w,h,bare)
     local e=X.inline_setting;if not e or e.row~=r then return false end
     if not bare then rect(x,y,w,h,C.deep);rect(x,y+h-1,w,1,C.jade) end
     local q=e.text;local cursor=X.settings_search_cursor or #q;local anchor=X.settings_search_anchor or cursor
+    local offsets
+    if e.secure then
+        offsets=X.text_boundaries(q)
+        cursor=#X.masked_text(q:sub(1,cursor))
+        anchor=#X.masked_text(q:sub(1,anchor))
+        q=string.rep('*',#offsets-1)
+    end
     local g=X.text_field_layout(q,cursor,anchor,x+8,y,w-16,h,EN)
+    g.offsets=offsets
     e.geometry=g
     local ph=e.placeholder or (mode=='online-input' and X.language_text('URL を貼り付け','Paste a URL') or nil)
     if q=='' then

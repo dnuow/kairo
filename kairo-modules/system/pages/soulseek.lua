@@ -8,6 +8,11 @@ local transfer_page='soulseek-transfer'
 local share_page='soulseek-share'
 local cancel_page='soulseek-cancel-download'
 local sign_out_page='soulseek-sign-out'
+local sign_in_page='soulseek-sign-in'
+local sign_in_fields={
+    {id='username',label='Username'},
+    {id='password',label='Password',secure=true},
+}
 local transfer_anchors={}
 local format_picker={}
 list_names[search_page]={'ソウルシーク','Soulseek'}
@@ -18,6 +23,49 @@ list_names[cancel_page]={'ダウンロードの中止','Cancel downloads'}
 list_names[transfer_page]={'転送の詳細','Transfer details'}
 list_names[connection_page]={'接続','Connection'}
 list_names[sign_out_page]={'サインアウト','Sign out'}
+list_names[sign_in_page]={'サインイン','Sign in'}
+
+local focus_sign_in
+local function submit_sign_in()
+    local login=S.sign_in
+    if not login then return end
+    local username=login.username:match('^%s*(.-)%s*$')
+    if username=='' or login.password=='' then
+        login.error='Enter both your Soulseek username and password.'
+        focus_sign_in(username=='' and 1 or 2)
+        return
+    end
+    local credentials={username=username,password=login.password}
+    back()
+    X.soulseek_connect(true,credentials)
+end
+focus_sign_in=function(i)
+    local login=S.sign_in
+    if not login then return end
+    login.focus=i
+    local field=sign_in_fields[i]
+    if field then
+        X.collection_focus=nil
+        X.inline_begin(field,login[field.id],function()
+            if i==1 then focus_sign_in(2) else submit_sign_in() end
+        end,255,function(value) login[field.id]=value;login.error=nil end,nil,back,field.secure)
+        X.settings_search_anchor=nil
+    else
+        X.settings_search_finish()
+        X.collection_focus='soft'..(i-2)
+    end
+    dirty=true
+end
+function X.soulseek_sign_in_tab(step)
+    if not S.sign_in then return end
+    input_mode='keyboard';hover_id=nil
+    focus_sign_in((S.sign_in.focus-1+step)%4+1)
+end
+local function open_sign_in()
+    set_mode(sign_in_page)
+    S.sign_in={username='',password=''}
+    focus_sign_in(1)
+end
 
 local function tracks(n)
     return tostring(n)..' '..X.ui_text(n==1 and 'track' or 'tracks')
@@ -293,7 +341,7 @@ local function draw_connection(left,top,width,bottom)
     end
     if can_set_up and not S.configured and not S.connecting and not S.signing_out then
         button('soulseek-action-sign-in',rx,y+height-37,math.min(172,rw),30,'サインイン','Sign in',
-            function() X.soulseek_connect(true) end,false,nil,1,nil,.40)
+            open_sign_in,false,nil,1,nil,.40)
     end
 end
 local function draw_rows(rows,left,top,width,body)
@@ -459,7 +507,45 @@ local function draw_sign_out_confirmation()
         {'サインアウト','Sign out',function() back();X.soulseek_sign_out() end}})
 end
 
+local function draw_sign_in()
+    local login=S.sign_in
+    if not login then return end
+    local w,h=math.min(585,W-24),math.min(241,H-14)
+    local x,y=frame(w,h,'サインイン','Sign in')
+    local left,right=x+16,x+w-16
+    local note=login.error or 'Use your Soulseek login, or choose a username and password if you are new.'
+    local note_y=y+54
+    for i,line in ipairs(X.wrap_readable(X.ui_text(note),right-left,11,EN,false)) do
+        if i>2 then break end
+        local top=note_y+(i-1)*14
+        txt(left,top,line,11,login.error and C.amber or C.mute,7,EN,{left,top,right,top+14},false,true)
+    end
+    local pitch=math.min(51,math.floor((h-130)/2))
+    local field_h=pitch-17
+    for i,field in ipairs(sign_in_fields) do
+        local top=y+85+(i-1)*pitch
+        txt(left,top,X.ui_text(field.label),11,C.pearl,7,EN,nil,false,true)
+        local fy=top+15
+        local active=X.inline_setting and X.inline_setting.row==field
+        bevel(left,fy,right-left,field_h,C.deep,active and C.jade or C.line,1)
+        if not X.inline_field(field,left,fy,right-left,field_h,true) then
+            local value=login[field.id]
+            if field.secure then value=X.masked_text(value) end
+            txt(left+8,fy+field_h/2,value,X.text_field_size(field_h),C.pearl,4,EN,{left+6,fy,right-6,fy+field_h},false,true)
+        end
+        hit('soulseek-sign-in-'..field.id,left,fy,right-left,field_h,function(px)
+            if active and X.inline_setting then X.text_field_click(X.inline_setting.geometry,px)
+            else focus_sign_in(i) end
+        end)
+    end
+    X.role_soft(x+12,y+h-43,w-24,{
+        {'取消','Cancel',back},
+        {'サインイン','Sign in',submit_sign_in,false,'primary'},
+    },35,nil,true)
+end
+
 function X.draw_soulseek()
+    if mode==sign_in_page then draw_sign_in();return end
     if mode==share_page then draw_share_confirmation();return end
     if mode==cancel_page then draw_cancel_confirmation();return end
     if mode==sign_out_page then draw_sign_out_confirmation();return end
