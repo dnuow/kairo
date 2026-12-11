@@ -242,22 +242,25 @@ local function correction_target(s,target,position)
         -- demuxer-cache-duration reserve when playback is running.
         available=held and forward or math.min(available,forward)
     end
-    if available>=target-position+reserve then return target end
-    if held and edge and current and available>.65 and not gb('seekable',true) then
+    if held and edge and current and not gb('seekable',true) then
         -- A paused reader cannot refill beyond its forward cache limit. Move
         -- through an available frame to make space for the held target.
+        local wanted=current+target-position
         local next_position
         for _,range in ipairs(type(cache)=='table' and cache['seekable-ranges'] or {}) do
             local first,last=finite(range.start),finite(range['end'])
             if first and last then
-                local limit=math.min(current+available-.15,last-.15)
-                if limit>=first and limit-current>=.5 then
+                if available>=target-position and wanted>=first and wanted<=last then return target end
+                local limit=math.min(current+available-.15,last-.15,wanted-.15)
+                if available>.65 and limit>=first and limit-current>=.5 then
                     next_position=math.max(next_position or current,limit)
                 end
             end
         end
         if next_position then return position+next_position-current end
+        return
     end
+    if available>=target-position+reserve then return target end
 end
 
 local function apply_state(s,force)

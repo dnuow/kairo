@@ -229,12 +229,12 @@ do
     f.room.state.clock.source_start=375;f.room.state.clock.presentation_position=8167
     f.props['time-pos']=4.396333;f.props['demuxer-start-time']=9.978667
     f.props.seekable=false;f.props['demuxer-cache-duration']=3.02
-    f.props['demuxer-cache-state']={['cache-end']=7.416333,
+    f.props['demuxer-cache-state']={['cache-end']=8.2,
         ['seekable-ranges']={{start=4.3,['end']=7.416333}}}
     local before=#f.commands
     f.X.watch_playback_update(f.room,true)
     assert(#f.commands==before+1 and math.abs(f.props['time-pos']-7.266333)<.000001 and f.props.pause,
-        'A paused HLS guest must advance within its full cache when the held frame is beyond that cache')
+        'A paused HLS guest must advance within its seekable cache even when cache-end includes later decoder packets')
     assert(not f.X.watch_playback_feedback(f.room).ready and #f.sent==0,
         'An intermediate frame must not release the host or submit a playback control')
     f.now=12.25;f.X.watch_playback_update(f.room,true)
