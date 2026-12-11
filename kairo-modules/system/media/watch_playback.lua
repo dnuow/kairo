@@ -408,12 +408,13 @@ function X.watch_playback_update(r,received)
             ytdl=direct and 'yes' or 'no',['tls-verify']='yes',
             ['save-position-on-quit']='no',['resume-playback']='no',['loop-file']='no',
             ['ab-loop-a']='no',['ab-loop-b']='no',['force-media-title']=title}
-        -- A paused segment connection can expire while the manifest keeps polling.
-        -- Use fresh loopback requests so resume cannot mistake a stale socket for EOF.
+        -- A held encoder deliberately stops advancing its live playlist. Some
+        -- FFmpeg builds stop after three reloads, even with healthy responses.
+        -- Allow a bounded wait across pauses without retrying bad segments more.
         local stream_options={
             ['network-timeout']='8',cache='yes',['cache-secs']='3',['demuxer-readahead-secs']='3',
             ['cache-pause-initial']='yes',['cache-pause-wait']='0.6',['demuxer-lavf-format']='hls',
-            ['demuxer-lavf-o']='live_start_index='..start_index..',seg_max_retry=3,http_persistent=0'}
+            ['demuxer-lavf-o']='live_start_index='..start_index..',seg_max_retry=3,max_reload=120'}
         if direct then options.vid='auto'
         else for key,value in pairs(stream_options) do options[key]=value end end
         local ok=mp.command_native({name='loadfile',url=s.url,flags='replace',options=options})

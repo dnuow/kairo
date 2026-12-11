@@ -112,7 +112,7 @@ for _,live in ipairs({false,true}) do
     local f=fixture();f.room.state.track.live=live
     f.X.watch_playback_enter(f.room);f.X.watch_playback_update(f.room,true)
     local options=f.commands[1][5]
-    assert(options['demuxer-lavf-o']=='live_start_index='..(live and '-4' or '0')..',seg_max_retry=3,http_persistent=0',
+    assert(options['demuxer-lavf-o']=='live_start_index='..(live and '-4' or '0')..',seg_max_retry=3,max_reload=120',
         'A buffered file must retain its first published frame while live streams keep their existing start position')
 end
 

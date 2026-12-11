@@ -13,6 +13,13 @@ from test_jams_web import read_json, relay_server, wait_for_watch_playback, watc
 @unittest.skipUnless(MPV and shutil.which("curl") and shutil.which("ffmpeg"), "mpv, curl and FFmpeg required")
 class WatchRecovery(unittest.TestCase):
     def test_rejoining_a_paused_room_resumes_without_repeated_stream_loads(self):
+        self.check_paused_rejoin(0)
+
+    def test_rejoin_survives_an_unchanged_manifest_while_paused(self):
+        # Keep the playlist stationary past several HLS refresh cycles.
+        self.check_paused_rejoin(6)
+
+    def check_paused_rejoin(self, hold_seconds):
         with tempfile.TemporaryDirectory(prefix="kairo-watch-rejoin-") as tmp:
             host, guest = Path(tmp) / "host", Path(tmp) / "guest"
             with relay_server() as (_, relay), player(host, "host", JAM_RELAY=relay,
@@ -36,6 +43,10 @@ class WatchRecovery(unittest.TestCase):
                     wait_until(lambda: (read_json(guest / "subtitle-state-1") or {}).get("pause") is True,
                                "rejoined guest remains on the held frame")
                     self.assertEqual(api(url + "/state")["status"], "paused")
+                    if hold_seconds:
+                        time.sleep(hold_seconds)
+                        self.assertTrue(read_json(guest / "subtitle-state-1")["pause"])
+                        self.assertEqual(len(list(guest.glob("video-info-1-*"))), before + 1)
                     (host / "resume").touch()
                     state, first = wait_for_watch_playback(guest, url, "rejoined guest follows resumed host")
                     position = watch_source_position(state, first)
