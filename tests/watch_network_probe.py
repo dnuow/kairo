@@ -609,6 +609,7 @@ def run_host(args):
                     atomic_json(args.handoff, handoff)
                     result["phase"] = "waiting-for-guest"
                     ready_at = None
+                    ready_epoch = None
                     resume_at = None
                     seek_at = None
                     while time.monotonic() < deadline and not (work / "stop").exists():
@@ -616,12 +617,19 @@ def run_host(args):
                         timing.record(snapshot)
                         now = time.monotonic()
                         if resume_at is None:
-                            if snapshot.get("ready_count") and not snapshot.get("held"):
-                                if ready_at is None:
+                            host_position = snapshot.get("source_seconds")
+                            guest_position = snapshot.get("guest_min_seconds")
+                            if (snapshot.get("ready_count") and not snapshot.get("held")
+                                    and finite_number(host_position) and finite_number(guest_position)
+                                    and abs(host_position - guest_position) <= 1.1):
+                                if ready_at is None or ready_epoch != snapshot.get("epoch"):
                                     ready_at = now
-                                if now - ready_at >= 8:
+                                    ready_epoch = snapshot.get("epoch")
+                                if now - ready_at >= 2:
                                     (root / "pause").touch()
                                     resume_at = now + 12
+                            else:
+                                ready_at = None
                         elif seek_at is None and now >= resume_at:
                             (root / "resume").touch()
                             seek_at = now + 12
@@ -745,19 +753,32 @@ def run_guest(args):
                     result.update(decoded_video=info, decoded_audio=True, dual_subtitles=True)
                     result["phase"] = "pause-resume"
                     epoch = initial["epoch"]
-                    wait_for(lambda: state().get("status") == "paused" and probe().get("pause") is True,
-                             "shared pause", deadline)
+
+                    def saw_pause():
+                        nonlocal epoch
+                        current = state()
+                        if current.get("status") in ("playing", "buffering"):
+                            epoch = current["epoch"]
+                        return current.get("status") == "paused" and probe().get("pause") is True
+
+                    wait_for(saw_pause, "shared pause", deadline, 70)
+
                     def aligned_pause():
                         current, decoded = state(), probe()
                         clock = current.get("clock") or {}
-                        source = decoded.get("time-pos", 0) + decoded.get("demuxer-start-time", 0) \
-                            - clock.get("offset", 0) / 1000 + clock.get("source_start", 0) / 1000
-                        return decoded.get("pause") is True and "presentation_position" in clock \
-                            and abs(source - clock["presentation_position"] / 1000) < .15
-                    wait_for(aligned_pause, "guest aligned to the shared paused frame", deadline)
-                    position = probe().get("time-pos", 0)
+                        position, start = decoded.get("time-pos"), decoded.get("demuxer-start-time")
+                        if (current.get("status") != "paused" or decoded.get("pause") is not True
+                                or decoded.get("seeking") or not finite_number(position) or not finite_number(start)
+                                or "presentation_position" not in clock):
+                            return None
+                        source = position + start - clock["offset"] / 1000 + clock["source_start"] / 1000
+                        if abs(source - clock["presentation_position"] / 1000) < .15:
+                            return position, source
+
+                    position, paused_source = wait_for(aligned_pause, "guest aligned to the shared paused frame", deadline)
                     time.sleep(.8)
-                    require(abs(probe().get("time-pos", 0) - position) < .15, "Guest frame advanced while paused")
+                    _, held_source = wait_for(aligned_pause, "guest retained the shared paused frame", deadline, 3)
+                    require(abs(held_source - paused_source) < .15, "Guest frame advanced while paused")
                     require(state()["epoch"] == epoch, "Pause restarted the stream")
                     wait_for(lambda: state().get("status") == "playing" and probe().get("pause") is False
                              and probe().get("time-pos", 0) > position + .5, "shared resume", deadline)

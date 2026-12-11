@@ -1246,18 +1246,23 @@ class Jams(unittest.TestCase):
                            "guest playback to follow the host's pause")
                 def aligned_pause():
                     state, probe = api(url+"/state"), decoded()
-                    source = probe.get("time-pos", 0)+probe.get("demuxer-start-time", 0)\
-                        -state["clock"]["offset"]/1000+state["clock"]["source_start"]/1000
-                    return probe.get("pause") is True and abs(source-state["clock"]["presentation_position"]/1000)<.1
-                wait_until(aligned_pause, "guest paused on the shared frame")
-                paused_position = decoded().get("time-pos", 0)
+                    position, start = probe.get("time-pos"), probe.get("demuxer-start-time")
+                    if (probe.get("pause") is not True or probe.get("seeking")
+                            or not isinstance(position, (int, float)) or not isinstance(start, (int, float))):
+                        return None
+                    clock = state["clock"]
+                    source = position + start - clock["offset"]/1000 + clock["source_start"]/1000
+                    if state["status"] == "paused" and abs(source-clock["presentation_position"]/1000)<.1:
+                        return probe, source
+                paused, paused_source = wait_until(aligned_pause, "guest paused on the shared frame")
                 time.sleep(1.6)
-                self.assertLess(abs(decoded().get("time-pos", 0)-paused_position), .1)
+                _, held_source = wait_until(aligned_pause, "guest retained the shared frame", 3)
+                self.assertLess(abs(held_source-paused_source), .1)
                 self.assertEqual(api(url+"/state")["epoch"], epoch, "Pause retains the existing buffered stream")
                 (host/"resume").touch()
                 wait_until(lambda: api(url+"/state")["status"] == "playing" and decoded().get("pause") is False,
                            "same guest player resumes the retained stream")
-                wait_until(lambda: decoded().get("time-pos", 0)>paused_position+1, "resumed HLS timestamps advance")
+                wait_until(lambda: decoded().get("time-pos", 0)>paused["time-pos"]+1, "resumed HLS timestamps advance")
                 self.assertEqual(api(url+"/state")["epoch"], epoch)
                 seeking_at=time.monotonic()
                 previous_loads=len(list(guest.glob('video-info-1-*')))
