@@ -8,7 +8,9 @@ Jams uses Iroh to connect directly where possible and automatically uses a publi
 
 The host controls playback by default. With **Interactive** on, guests can also pause, resume, seek, and change tracks from Music. They can repeat a shared track, move upcoming tracks or use **Add a track** to share a local audio file. KAIRO sends a temporary AAC copy directly to the host's Jam. It joins the shared queue once the transfer completes and can then play even if the guest leaves. Copies stay outside the Library and are removed when the Jam ends or the active track finishes.
 
-The room display shows how many guests are connected, including when audio is paused. Guests see the host's track, artist, album, artwork and playback position in Music. Audio can trail the host's clock briefly while it buffers. Guests can adjust their own listening volume in the room or in Music. Local playback is paused while listening to another Jam.
+The room display shows how many guests are connected, including when audio is paused. Joining a Music Jam opens the compact Music player with the host's track, artwork, shared queue and playback position. Guests can adjust their own listening volume. Audio can trail the host's clock briefly while it buffers. Local playback is paused while listening to another Jam.
+
+To share a music link, play it in **Online media**, then open **Jams**. Music Jams stream the audio from supported HTTP and HTTPS sources that already play in KAIRO, including music sites and direct streams. Live streams do not support seeking.
 
 KAIRO prepares temporary copies of eligible local songs and can fetch the next song while you listen. A ready copy plays from disk with synchronized controls. KAIRO keeps at most two copies of up to 12 MiB each and removes them when they leave the current and next queue slots or when you leave the room. Guests can listen to the buffered stream while a copy downloads.
 

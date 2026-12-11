@@ -118,11 +118,13 @@ function X.music_focus_queue()
     X.music_queue_focus=not X.music_queue_focus;local a,i=X.music_queue_data();X.music_queue_selected=clamp(i+1,1,math.max(1,#a));dirty=true
 end
 function X.music_queue_key(delta)
+    if X.jam_music_media() then return end
     local a,i=X.music_queue_data();local g=X.music_queue_geometry;if not g or #a==0 then return end
     local n=clamp((X.music_queue_selected or i+1)+delta,1,#a);X.music_queue_selected=n
     local o=X.music_queue_offset or 0;if n<=o then o=n-1 elseif n>o+g.count then o=n-g.count end;X.music_queue_offset=clamp(o,0,math.max(0,#a-g.count));dirty=true
 end
 function X.music_queue_activate()
+    if X.jam_music_media() then return end
     local rows=X.music_queue_data()
     local row=rows[X.music_queue_selected or 0]
     if row then X.music_queue_action(row.id,'play') end
@@ -415,9 +417,10 @@ local function draw_music_guest(r,track,pos,dur)
     X.timer_text(W-p,y,known and clock(dur) or '—',13,C.pearl,6)
     local rail,rail_w=p+72,W-2*p-144
     local interactive=X.jam_can_control(r)
-    music_slider(rail,y,rail_w,9,known and pos/dur or 0,interactive and known)
+    local can_seek=interactive and known and track and track.can_seek~=false and track.live~=true
+    music_slider(rail,y,rail_w,9,known and pos/dur or 0,can_seek)
     X.seek_geometry=nil
-    if interactive and known then
+    if can_seek then
         hit('jam-music-seek',rail,y-5,rail_w,19,function(px)
             X.jam_control('seek',clamp((px-rail)/rail_w,0,1)*dur)
         end)

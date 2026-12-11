@@ -82,6 +82,24 @@ do
     end
 end
 
+do
+    local f=fixture()
+    local page='https://soundcloud.com/artist/track'
+    local initial='https://audio.example/track.mp3?token=initial'
+    local refreshed='https://audio.example/track.mp3?token=refreshed'
+    local function info(url)
+        return {id='soundcloud-track',webpage_url=page,title='SoundCloud track',
+            format_id='http_mp3_128',url=url,acodec='mp3',vcodec='none'}
+    end
+    f:open(page,initial,info(initial),{{type='audio',id=1,selected=true,['ff-index']=0}})
+    local source=assert(f.X.watch_source_get(page))
+    check(source.audio.url==initial and not source.video,'SoundCloud must resolve as audio without a video input')
+    local result
+    f.X.watch_source_refresh(page,function(value) result=value end)
+    f:reply(f.serial,info(refreshed))
+    check(result and result.audio.url==refreshed and result.audio_index==0,'Refreshing SoundCloud lost its audio source')
+end
+
 for _,requested_key in ipairs({'requested_formats','requested_downloads'}) do
     local f=fixture()
     local page='https://pages.example/watch/1'

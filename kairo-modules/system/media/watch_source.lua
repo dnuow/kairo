@@ -296,16 +296,19 @@ local function descriptor(record,info,refresh)
     local target=record.refreshed and record.refreshed.url or record.stream
     if record.refreshed then info={title=record.refreshed.title,http_headers=record.refreshed.headers,kairo_media_server=true} end
     local video,audio=record.video,record.audio
-    if not video and not (record.server and audio) then return end
+    if not video and not (record.server and audio) and not record.audio_only then return end
     local source={original=record.original,identity=record,info_id=info and info.id}
     if info and (target:match('^edl://') or refresh) then
         local previous=refresh and record.source
-        local vf=choose_format(info,target,'video',video,previous and previous.video.format_id,refresh)
-        if not vf then return end
-        source.video=input(vf.url,info,vf)
+        local vf
+        if not record.audio_only then
+            vf=choose_format(info,target,'video',video,previous and previous.video.format_id,refresh)
+            if not vf then return end
+            source.video=input(vf.url,info,vf)
+        end
         if audio and not audio.external then
             local af=choose_format(info,target,'audio',audio,previous and previous.audio and previous.audio.format_id,refresh)
-            if not af and vf.acodec and vf.acodec~='none' then af=vf end
+            if not af and vf and vf.acodec and vf.acodec~='none' then af=vf end
             if not af then return end
             source.audio=input(af.url,info,af)
         end
@@ -314,8 +317,10 @@ local function descriptor(record,info,refresh)
         if info then
             for _,f in ipairs(formats(info)) do if f.url==target then format=f;break end end
         end
-        source.video=input(target,info,format)
-        source.video_index=video and video['ff-index']
+        if not record.audio_only then
+            source.video=input(target,info,format)
+            source.video_index=video and video['ff-index']
+        end
         source.direct_mapping=true
         if audio and not audio.external then
             source.audio=input(target,info,format)
@@ -334,14 +339,16 @@ local function descriptor(record,info,refresh)
             source.audio=input(url,format and info or {},format or {})
         end
     end
-    if not source.video or audio and not source.audio then return end
-    if refresh and record.source and record.source.direct_mapping
-        and record.source.video.format_id==source.video.format_id
-        and (not source.audio or audio.external or source.audio.url==source.video.url) then
+    if (not source.video and not record.audio_only) or (audio and not source.audio) then return end
+    local previous=record.source
+    local primary=source.video or source.audio
+    local previous_primary=previous and (previous.video or previous.audio)
+    if refresh and previous and previous.direct_mapping and previous_primary.format_id==primary.format_id
+        and (not source.audio or audio.external or source.audio.url==primary.url) then
         source.direct_mapping=true
-        source.video_index=record.source.video_index
-        if source.audio and source.audio.url==source.video.url and not (audio and audio.external) then
-            source.audio_index=record.source.audio_index
+        source.video_index=previous.video_index
+        if source.audio and source.audio.url==primary.url and not audio.external then
+            source.audio_index=previous.audio_index
         end
     end
     source.live=live_info(info,record.hls_live)
@@ -355,7 +362,8 @@ local function needs_hls_check(record,source)
     local info=record.info
     if info and (type(info.is_live)=='boolean' or info.live_status=='is_live' or info.live_status=='is_upcoming'
         or info.live_status=='not_live' or info.live_status=='was_live') then return false end
-    local target=source.video.url:match('^[^?#]+') or ''
+    local primary=source.video or source.audio
+    local target=primary.url:match('^[^?#]+') or ''
     return target:lower():match('%.m3u8$')~=nil or gp('file-format',''):lower():find('hls',1,true)~=nil
 end
 
@@ -391,8 +399,9 @@ local function source_record(p)
     if info and not belongs(info,original,stream) then info=nil end
     local active=X.media_server_active and X.media_server_active(original)
     if active then info={title=active.source.title,http_headers=active.source.headers,kairo_media_server=true} end
+    local server=X.media_server_is_uri and X.media_server_is_uri(original)
     current={original=original,id=id,stream=stream,selection=selection,video=video,audio=audio,json=json,info=info,
-        server=X.media_server_is_uri and X.media_server_is_uri(original)}
+        audio_only=not video and audio~=nil and not server,server=server}
     local source=descriptor(current,info)
     if needs_hls_check(current,source) then current.probe_source=source;current.hls_pending=true
     else current.source=source end
@@ -451,19 +460,20 @@ local function finish_source(record,source,callback)
     end
     record.hls_pending=true
     local headers={}
-    for line in source.video.headers:gmatch('[^\r\n]+') do
+    local primary=source.video or source.audio
+    for line in primary.headers:gmatch('[^\r\n]+') do
         local name,value=line:match('^([^:]+):%s*(.*)$')
         if name then headers[name]=value end
     end
     local cookies={}
-    for line in source.video.cookies:gmatch('[^\n]+') do cookies[#cookies+1]=line:match('^[^;]+') end
+    for line in primary.cookies:gmatch('[^\n]+') do cookies[#cookies+1]=line:match('^[^;]+') end
     if #cookies>0 then
         local key='Cookie'
         for name in pairs(headers) do if name:lower()=='cookie' then key=name;break end end
         headers[key]=(headers[key] and headers[key]..'; ' or '')..table.concat(cookies,'; ')
     end
     source_request(record,function(done)
-        return X.media_server_request({action='inspect-media',url=source.video.url,headers=headers},done)
+        return X.media_server_request({action='inspect-media',url=primary.url,headers=headers},done)
     end,function(result,err)
         if not result then callback(nil,err);return end
         if result.is_hls and type(result.is_live)~='boolean' then callback(nil,'unsupported');return end
@@ -512,12 +522,13 @@ function X.watch_source_refresh(p,callback)
     local args={resolver_path(),'--ignore-config','--no-cache-dir','--no-playlist','--simulate',
         '--dump-single-json','--no-warnings','--socket-timeout','10','--retries','1','--extractor-retries','1'}
     local ids={}
-    for _,entry in ipairs(record.source and {record.source.video,record.source.audio} or {}) do
+    local source=record.source
+    for _,entry in ipairs(source and {source.video or source.audio,source.audio} or {}) do
         local id=entry and entry.format_id
         if type(id)=='string' and id:match('^[%w_.%-]+$') and (#ids==0 or ids[1]~=id) then ids[#ids+1]=id end
     end
     local selector=#ids>0 and table.concat(ids,'+') or gp('ytdl-format','')
-    if selector=='' or selector=='ytdl' then selector='bestvideo*+bestaudio/best' end
+    if selector=='' or selector=='ytdl' then selector=record.audio_only and 'bestaudio/best' or 'bestvideo*+bestaudio/best' end
     args[#args+1]='--format';args[#args+1]=selector
     local _,headers=effective_headers()
     for _,header in pairs(headers or {}) do

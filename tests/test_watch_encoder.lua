@@ -54,6 +54,7 @@ local function fixture()
     f.source={video={url=source_url,headers='',cookies=''},can_seek=true,live=false}
     X.path_slashes=function(value) return value:gsub('\\','/') end
     X.watch_source_identity=function(value) return value==source_url and value end
+    X.watch_source_url=function() return nil end
     X.watch_source_get=function() return f.source end
     X.watch_source_refresh=function(value,callback)
         assert(value==source_url);f.refreshes=f.refreshes+1;callback(f.source)

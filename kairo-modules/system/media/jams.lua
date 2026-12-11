@@ -25,6 +25,20 @@ local function room_text(r,j,e,wj,we)
     return X.language_text(r and r.watch and (wj or j) or j,r and r.watch and (we or e) or e)
 end
 
+local function shared_label(value)
+    if #value<=160 and not value:find('[%c\\"]') then return value end
+    local parts,size={},0
+    -- Keep a full queue snapshot below Windows' process argument limit.
+    -- Account for JSON and command-line escapes and keep UTF-8 characters whole.
+    for char in value:gmatch('[%z\1-\127\194-\244][\128-\191]*') do
+        if char:match('^[%z\1-\31\127]$') then char=' ' end
+        size=size+#char+((char=='"' or char=='\\') and 3 or 0)
+        if size>160 then break end
+        parts[#parts+1]=char
+    end
+    return table.concat(parts)
+end
+
 local function base_url(value)
     value=tostring(value or ''):match('^%s*(.-)%s*$'):gsub('/+$','')
     if value:match('^https://[A-Za-z0-9][A-Za-z0-9%.%-]*:?%d*$') or value:match('^http://127%.0%.0%.1:%d+$') then
@@ -273,7 +287,10 @@ local function finish(r,keep_transport,restore)
     if r.role=='guest' and X.update_window_title then X.update_window_title() end
     if timer then timer:kill();timer=nil end
     stop_encoder(r)
-    if r.watch and r.role=='host' then X.watch_source_cancel();X.watch_sync_stop(r) end
+    if r.role=='host' then
+        if r.watch or r.resolving then X.watch_source_cancel() end
+        if r.watch then X.watch_sync_stop(r) end
+    end
     if r.feedback_job then mp.abort_async_command(r.feedback_job);r.feedback_job=nil end
     if r.native_watch and X.watch_playback_stop then X.watch_playback_stop(r,restore) else stop_listener(r) end
     discard_copy_job(r,'copy_upload')
@@ -322,6 +339,7 @@ end
 
 local function shared_source(r,p,verify)
     if r.watch then return X.watch_source_identity(p) or local_video(p,verify) end
+    if X.watch_source_url(p) then return p end
     local remote=X.media_server_metadata and X.media_server_metadata(p)
     if remote and (remote.kind=='audio' or p==gp('path') and X.audio_only) then return p end
     return local_audio(p,verify)
@@ -332,7 +350,8 @@ local function playback_snapshot(r)
     local source=id and shared_source(r,gp('path'))
     local state='waiting'
     if id and X.media_loaded and not X.loading_media and not r.live_reload then
-        if not source or (r.watch and not X.playing_video_track()) or (not r.watch and not X.audio_only)
+        local music=X.audio_only or X.watch_source_url(source) and gn('aid',0)>0
+        if not source or (r.watch and not X.playing_video_track()) or (not r.watch and not music)
             or gn('speed',1)<.25 or gn('speed',1)>4 then state='unsupported'
         elseif (r.watch and X.watch_sync_paused(r)) or (not r.watch and gb('pause',false)) then state='paused'
         elseif r.watch or not gb('seeking',false) then state='playing' end
@@ -354,8 +373,12 @@ local function snapshot(r)
             paths[item.id]=p
             indices[item.id]=i
             local title=p and X.queue_track_title(item) or '—'
-            if p and X.watch_source_identity(p) then title=X.watch_source_title(p,item.title) end
-            queue[#queue+1]={id=item.id,title=title,
+            if p and X.watch_source_identity(p) then
+                local web=not r.watch and X.watch_source_url(p)
+                local name=web and X.online_display(web,item.title,false) or item.title
+                title=X.watch_source_title(p,name)
+            end
+            queue[#queue+1]={id=item.id,title=shared_label(title),
                 place=not p and 'unavailable' or i==pos and 'current' or i<pos and 'past' or 'next'}
         end
     end
@@ -383,7 +406,8 @@ local function apply_guest(r,command)
         elseif action=='seek' then
             local duration=gn('duration',0)
             local position=tonumber(command.position)
-            if duration>0 and position and position>=0 and position<=math.floor(duration*1000+.5) then
+            if duration>0 and position and position>=0 and position<=math.floor(duration*1000+.5)
+                and not (r.source and r.source.can_seek==false) then
                 mp.commandv('seek',tostring(math.min(duration,position/1000)),'absolute','exact')
             end
         else
@@ -411,7 +435,7 @@ end
 
 local function begin_encoder(r,p,resume)
     if not shared_source(r,p,true) then r.encoder_error=true;return end
-    local network=(r.watch and X.watch_source_identity(p)) or (X.media_server_is_uri and X.media_server_is_uri(p) and p) or nil
+    local network=X.watch_source_identity(p)
     if r.resolving or r.encoder_retry_at and mp.get_time()<r.encoder_retry_at then return end
     local source=network and X.watch_source_get(p) or nil
     if network and (not source or r.refresh_source) then
@@ -446,8 +470,10 @@ local function begin_encoder(r,p,resume)
     if r.watch then r.source_start=e.start_position;r.clock_offset=e.clock_offset;r.next_poll=0 end
     local speed=string.format('%.3f',clamp(gn('speed',1),.25,4))
     local args={ffmpeg(),'-nostdin','-hide_banner','-loglevel','error','-y'}
-    local split_audio=source and source.audio and (source.audio.url~=source.video.url
-        or source.audio.headers~=source.video.headers or source.audio.cookies~=source.video.cookies)
+    local web_music=not r.watch and X.watch_source_url(p)
+    local primary=source and (web_music and source.audio or source.video or source.audio)
+    local split_audio=source and source.audio and (source.audio.url~=primary.url
+        or source.audio.headers~=primary.headers or source.audio.cookies~=primary.cookies)
     local function add_input(value)
         args[#args+1]='-protocol_whitelist';args[#args+1]=network and 'http,https,tcp,tls,crypto,httpproxy' or 'file'
         if network then
@@ -463,7 +489,7 @@ local function begin_encoder(r,p,resume)
         end
         args[#args+1]='-i';args[#args+1]=network and value.url or p
     end
-    add_input(source and source.video)
+    add_input(primary)
     if split_audio then add_input(source.audio) end
     for _,arg in ipairs({'-sn','-dn','-map_metadata','-1'}) do args[#args+1]=arg end
     local video_index=source and source.video_index or not network and local_stream_index('video')
@@ -623,6 +649,10 @@ local function media_track(r,id,p)
     end
     local track={id=id,title=tags.title or X.jam_shared_title(p) or gp('media-title',''),artist=tags.artist or '',album=tags.album or '',
         position=time('time-pos'),duration=time('duration')}
+    if not r.watch and X.watch_source_url(p) then
+        track.title=X.watch_source_title(p,tags.title or r.source and r.source.title or track.title)
+        track.can_seek,track.live=X.watch_source_capabilities()
+    end
     if r.watch then
         track.can_seek=gb('seekable',false) and not gb('partially-seekable',false) and track.duration>0
         track.live=false
@@ -633,6 +663,7 @@ local function media_track(r,id,p)
             track.can_seek,track.live=X.watch_source_capabilities()
         end
     end
+    track.title,track.artist,track.album=shared_label(track.title),shared_label(track.artist),shared_label(track.album)
     return track
 end
 
@@ -665,9 +696,15 @@ local function share_cover(r,track,p)
         end)
     end
     if cover.prepared and X.thumb_ok(cover.path,COVER_EDGE,COVER_EDGE) then upload();return end
+    local source
+    local web=X.watch_source_url(p)
+    if web then
+        local _,art=X.online_display(web,nil,true)
+        if not art then return end
+        source=art.path
+    else source=X.cover_source({path=p}) or p end
     cover.renders=(cover.renders or 0)+1
     if cover.renders>3 then cover.failed=true;remove_temporary_file(cover.path);return end
-    local source=X.cover_source({path=p}) or p
     local edge=tostring(COVER_EDGE)
     local filter='scale='..edge..':'..edge..':force_original_aspect_ratio=decrease,pad='..edge..':'..edge..':(ow-iw)/2:(oh-ih)/2'
     cover.job=start_job({ffmpeg(),'-nostdin','-hide_banner','-loglevel','error',
@@ -886,7 +923,7 @@ local function host_tick(r)
         r.encoder_retries=0;r.encoder_retry_at=nil;r.refresh_source=nil;r.resolving=nil;r.source=nil;r.live_paused=nil;r.live_aligned=nil
     end
     local source,source_identity
-    if (r.watch and X.watch_source_identity(p)) or (X.media_server_is_uri and X.media_server_is_uri(p)) then
+    if X.watch_source_identity(p) then
         source,source_identity=X.watch_source_get(p)
     elseif p then
         source_identity='local:'..gp('vid','')..'/'..gp('aid','')
@@ -1342,7 +1379,7 @@ mp.register_event('file-loaded',function()
         if room~=r or r.live_reload~=reload then return end
         r.live_reload=nil;r.seek=true;r.next_poll=0
         local id=mp.get_property_number('playlist/'..gn('playlist-pos',-1)..'/id')
-        if id~=reload.id or X.watch_source_identity(gp('path'))~=reload.path then return end
+        if id~=reload.id or X.watch_source_identity(gp('path'))~=X.watch_source_identity(reload.path) then return end
         if mode=='clean' or mode=='music' then
             X.ui_stack=reload.stack
             set_mode(reload.view,true)

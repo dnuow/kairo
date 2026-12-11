@@ -19,7 +19,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
-from test_jams import MPV, api, player, wait_until
+from test_jams import MPV, api, make_tone, player, wait_until
 from tools.kairo_jam_relay import Handler, MAX_VIDEO_SEGMENT, Relay
 
 FFMPEG = shutil.which("ffmpeg")
@@ -256,6 +256,64 @@ def verify_audio_tone(test, url, state, selected=440, unselected=880):
         imaginary = sum(value * math.sin(2 * math.pi * hz * n / 8000) for n, value in enumerate(samples))
         return real * real + imaginary * imaginary
     test.assertGreater(power(selected), power(unselected) * 5, "The guest heard an unselected audio rendition")
+
+
+@unittest.skipUnless(MPV and FFMPEG and shutil.which("curl"), "mpv, FFmpeg and curl required")
+class WebMusicJam(unittest.TestCase):
+    def test_soundcloud_audio_is_shared_without_exposing_its_source(self):
+        page = "https://api-v2.soundcloud.com/tracks/1234?secret_token=fixture-track-key"
+        secret = "soundcloud-fixture-playback-token"
+        with tempfile.TemporaryDirectory(prefix="kairo-soundcloud-jam-") as tmp:
+            root = Path(tmp)
+            tone, vod = root / "tone.wav", root / "audio"
+            vod.mkdir()
+            make_tone(tone, 440, 55)
+            subprocess.run([FFMPEG, "-nostdin", "-v", "error", "-i", str(tone), "-c:a", "aac",
+                            "-f", "hls", "-hls_time", "1", "-hls_list_size", "0", "-hls_playlist_type", "vod",
+                            str(vod / "index.m3u8")], check=True, timeout=30)
+            with media_server({"/audio/": vod}, {"/audio/": [{"X-Playback-Key": secret}]}) as server, \
+                    relay_server() as (_, relay):
+                media = server.base + "/audio/index.m3u8"
+                setup = root / "source.json"
+                setup.write_text(json.dumps({"url": page, "opened_url": media, "title": "Fixture track",
+                    "headers": ["X-Playback-Key: " + secret], "metadata": {
+                        "id": "fixture", "title": "Fixture track", "webpage_url": page, "url": media,
+                        "protocol": "m3u8_native", "acodec": "aac", "vcodec": "none",
+                        "http_headers": {"X-Playback-Key": secret}}}), encoding="utf-8")
+                host, guest = root / "host", root / "guest"
+                with player(host, "host", JAM_RELAY=relay, JAM_SOURCE_URL=page, JAM_SOURCE_SETUP=str(setup)):
+                    wait_until((host / "invite").exists, "host streaming SoundCloud in a Music Jam", 25)
+                    with player(guest, "guest", JAM_INVITE=(host / "invite").read_text()):
+                        wait_until((guest / "decoded-1").exists, "guest decoding the SoundCloud track", 25)
+                        wait_until((guest / "room-ui").exists, "guest Music player navigation")
+                        room_url = (guest / "guest-url").read_text()
+                        state = api(room_url + "/state")
+                        self.assertEqual(state["status"], "playing")
+                        self.assertEqual(state["track"]["title"], "Fixture track")
+                        self.assertEqual(state["queue"][0]["place"], "current")
+                        assert_private_state(self, state, [page, "fixture-track-key", server.base, secret])
+
+    def test_music_jam_streams_only_audio_from_a_direct_web_video(self):
+        with tempfile.TemporaryDirectory(prefix="kairo-web-audio-jam-") as tmp:
+            root = Path(tmp)
+            clip = root / "music.mp4"
+            make_video(clip, dimensions="320x180", seconds="45")
+            with media_server({"/music.mp4": clip}) as server, relay_server() as (_, relay):
+                source = server.base + "/music.mp4"
+                host, guest = root / "host", root / "guest"
+                with player(host, "host", JAM_RELAY=relay, JAM_SOURCE_URL=source):
+                    wait_until((host / "invite").exists, "host sharing audio from the web link", 25)
+                    with player(guest, "guest", JAM_INVITE=(host / "invite").read_text()):
+                        wait_until((guest / "decoded-1").exists, "guest decoding audio from the web link", 25)
+                        wait_until((guest / "room-ui").exists, "guest Music player navigation")
+                        state = api((guest / "guest-url").read_text() + "/state")
+                        self.assertEqual(state["status"], "playing")
+                        self.assertTrue(state["track"]["can_seek"])
+                        self.assertFalse(state["track"]["live"])
+                        encoder = read_json(host / "encoder-1")
+                        self.assertIn("-vn", encoder)
+                        self.assertEqual(encoder.count("-i"), 1)
+                        assert_private_state(self, state, [source, server.base])
 
 
 @unittest.skipUnless(MPV and FFMPEG and shutil.which("curl"), "mpv, FFmpeg and curl required")

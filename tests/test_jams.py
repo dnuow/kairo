@@ -267,9 +267,12 @@ local function inspect_room_modes(r)
     if r.watch and role=='guest' then
         assert(c.mode=='panel','Joining video must land on the normal player surface')
         X.jam_open(true)
+    elseif role=='guest' then
+        assert(c.mode=='music','Joining a Music Jam must open the Music player')
+        X.jam_open()
     else
         assert(c.mode==expected,'Joined invite must route to its actual room kind')
-        local origin=role=='guest' and 'online-media' or watch and 'panel' or 'music'
+        local origin=watch and 'panel' or 'music'
         c.back()
         assert(c.mode==origin,'Back must return to the playback that opened the room')
         X.jam_open(r.watch)
@@ -290,6 +293,21 @@ local function inspect_room_modes(r)
                     ..' room control is outside '..c.W..'x'..c.H..': '
                     ..control.x..','..control.y..','..control.w..','..control.h)
             end
+            if not r.watch and role=='guest' then
+                local player=assert(controls['jam-music-player'],'Room must offer a route back to the Music player')
+                player.fn();assert(c.mode=='music')
+                c.hits={};X.draw_music()
+                local music={}
+                for _,control in ipairs(c.hits) do music[control.id]=control end
+                assert(music['music-jams'] and music['volume-control'] and music['music-jam-leave'])
+                assert(not music['music-stop'] and not music['music-queue-clear-all'] and not music['music-auto-dj'],
+                    'Guest Music exposed actions for the local queue')
+                assert((music['jam-music-toggle']~=nil)==(X.jam_can_control(r) and true or false),
+                    'Guest Music transport disagreed with the room permissions')
+                assert(X.music_queue_geometry and X.music_queue_geometry.total==#r.state.queue,'Music must render the shared queue')
+                assert(not X.music_lyric_geometry and not music['pane-lyrics'],'The compact Jam view must preserve its layout')
+                X.jam_open()
+            end
             X.jam_open(not r.watch)
             assert(c.mode==(r.watch and 'jams' or 'watch-together'))
             assert(c.layout(size[1],size[2]));check_lobby(not r.watch)
@@ -306,6 +324,7 @@ local function inspect_room_modes(r)
         'Cancel must preserve the existing room')
     c.back();assert(c.mode==expected and X.jam_room()==r)
     if r.watch and role=='guest' then X.jam_show_video() end
+    if not r.watch and role=='guest' then c.back();assert(c.mode=='music') end
     once('room-ui')
 end
 local function record_host_timing(room)
@@ -438,9 +457,9 @@ local function consume()
         once('seek-rejected')
     end
     if room.cover and room.cover.ready then once('guest-cover') end
-    if read_marker('offer-track') and not passed.offered then
+    if read_marker('offer-track') and state.interactive and state.can_offer and not passed.offered then
         once('offered')
-        X.jam_offer_track(root..'/Delta from guest.wav')
+        X.jam_offer_track(os.getenv('JAM_OFFER_SOURCE') or root..'/Delta from guest.wav')
     end
     if read_marker('volume-test') and not passed.volume then
         once('volume')
@@ -881,7 +900,7 @@ def player(root, role, **params):
     env = dict(os.environ, JAM_FIXTURE=root.as_posix(), JAM_ROLE=role, TEMP=str(tmp), TMPDIR=str(tmp), **params)
     process = subprocess.Popen(
         [MPV, "--config-dir="+str(cfg), "--load-scripts=no", "--ao=null", "--vo=null",
-         "--idle=yes", "--force-window=no", "--loop-file=inf" if role == "host" else "--loop-file=no",
+         "--idle=yes", "--force-window=no", "--loop-file="+params.get("JAM_LOOP_FILE", "inf" if role == "host" else "no"),
          "--script="+str(driver), "--log-file="+str(root/"player.log"),
          "--script-opts-append=kairo_jams-track_copies=" + ("yes" if params.get("JAM_COPY_PROBE") else "no"),
          *(["--ytdl=no"] if params.get("JAM_SOURCE_SETUP") else []),
@@ -1096,6 +1115,50 @@ class Jams(unittest.TestCase):
     def test_bundled_iroh_players_and_reconnect(self):
         with tempfile.TemporaryDirectory(prefix="kairo-jams-iroh-") as tmp:
             self.exercise(Path(tmp), None)
+
+    @unittest.skipUnless(os.getenv("KAIRO_JAMS_TEST_PEER"), "packaged Iroh helper is required")
+    def test_guest_m4a_with_long_metadata_plays_at_the_queue_boundary(self):
+        with tempfile.TemporaryDirectory(prefix="kairo-jams-m4a-") as tmp:
+            root = Path(tmp)
+            host, guest = root / "host", root / "guest"
+            first, offered = root / "Host track.wav", root / "Guest song.m4a"
+            make_tone(first, 440, 55)
+            metadata = root / "track.ffmeta"
+            artist_prefix = "a" * 159
+            metadata.write_text(";FFMETADATA1\nartist=" + artist_prefix + "\U0001f3b5" + "b" * 40_000 + "\n", encoding="utf-8")
+            subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "sine=frequency=730",
+                            "-f", "ffmetadata", "-i", str(metadata), "-map_metadata", "1", "-t", "30",
+                            "-c:a", "alac", str(offered)], check=True, timeout=15)
+            with player(host, "host", JAM_NATIVE="1", JAM_SOURCE_URL=str(first), JAM_LOOP_FILE="no"):
+                wait_until((host / "invite").exists, "host Music Jam", 35)
+                with player(guest, "guest", JAM_NATIVE="1", JAM_SUBTITLE_PROBE="1", JAM_OFFER_SOURCE=offered.as_posix(),
+                            JAM_INVITE=(host / "invite").read_text()):
+                    wait_until((guest / "decoded-1").exists, "guest decoding the host track", 30)
+                    url = (guest / "guest-url").read_text()
+                    (host / "interactive").touch()
+                    (guest / "offer-track").touch()
+                    row = wait_until(lambda: next((row for row in api(url + "/state")["queue"]
+                                                  if row["title"] == "Guest song"), None), "guest M4A queued", 30)
+                    # Advance by reaching the preceding track's end.
+                    (host / "seek-to").write_text("49")
+
+                    def playing_offer():
+                        state = api(url + "/state")
+                        current = state.get("track") or {}
+                        if current.get("id") != row["id"] or state["status"] != "playing":
+                            return None
+                        for sample in guest.glob("subtitle-state-*"):
+                            try:
+                                decoded = json.loads(sample.read_text(encoding="utf-8"))
+                            except (OSError, ValueError):
+                                continue
+                            if (decoded.get("path", "").endswith(f"/audio/{state['epoch']}/live.m3u8")
+                                    and (decoded.get("time-pos") or 0) > 1):
+                                return current
+
+                    current = wait_until(playing_offer, "guest decoding the offered M4A", 25)
+                    self.assertEqual(current["title"], "Guest song")
+                    self.assertEqual(current["artist"], artist_prefix)
 
     @unittest.skipUnless(os.getenv("KAIRO_JAMS_TEST_PEER"), "packaged Iroh helper is required")
     def test_bundled_iroh_cached_track_keeps_playing_after_a_brief_drop(self):

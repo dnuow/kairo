@@ -105,6 +105,7 @@ for _,watch in ipairs({true,false}) do
         return watch and path~=playlist[2].filename and 'Movies' or 'Music'
     end
     f.X.watch_source_identity=function() return nil end
+    f.X.watch_source_url=function() return nil end
     f.X.queue_track_title=function(item)
         titled[#titled+1]=item.id;return item.title
     end

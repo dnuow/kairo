@@ -55,6 +55,8 @@ end
 function X.jam_view_joined(r)
     if r.watch and r.role=='guest' then
         set_mode('panel')
+    elseif r.role=='guest' then
+        set_mode('music',true)
     elseif mode=='jams' or mode=='watch-together' then
         set_mode(r.watch and 'watch-together' or 'jams',true)
     end
@@ -436,7 +438,9 @@ end
 local function room_footer(r,x,y,w)
     local back_w=math.min(120,math.floor(w*.19))
     local end_w=math.min(142,math.floor(w*.22))
-    back_button(x,y,back_w)
+    if not r.watch and r.role=='guest' then
+        button('jam-music-player',x,y,back_w,36,'音楽プレーヤー','Music player',function() set_mode('music') end)
+    else back_button(x,y,back_w) end
     local end_x=x+w-end_w
     if r.role=='host' then
         local toggle_w=r.watch and 0 or math.min(228,math.floor(w*.38))

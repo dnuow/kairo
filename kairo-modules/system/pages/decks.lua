@@ -249,7 +249,8 @@ function X.draw_online_deck()
         {'戻る','Back',back,false,'nav'},
         {'メディアサーバー','Media servers',X.media_servers_open,false,'nav'},
         {'Soulseek','Soulseek',X.soulseek_open,false,'nav'},
-        {'一緒に観る','Watch Together',function() X.jam_open(true) end,false,'nav'}
+        {'一緒に観る','Watch Together',function() X.jam_open(true) end,false,'nav'},
+        {'ジャム','Jams',X.jam_open,false,'nav'}
     })
 end
 

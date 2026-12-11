@@ -140,6 +140,12 @@ def release_notes(version: str, source: str) -> str:
 - Guests report buffer readiness. Seekable rooms briefly wait after a large change, then use bounded clock correction; reconnecting keeps the player window. Leaving restores the guest's previous queue and position paused.
 - **Auto** starts with up to 1080p, the source frame rate, CRF 18, a 48 Mbps video ceiling, and 192 kbps AAC. It responds to repeated buffering with lower tiers and bitrate limits, then recovers gradually during stable playback. High, Balanced, Low, and Economy remain available as fixed choices.
 
+## Music Jams
+
+- Play a supported music link in **Online media**, then open **Jams** to share its audio. KAIRO can share playable links from music sites and direct web streams.
+- Joining a Music Jam opens the compact Music player with the host's artwork, shared queue, and playback position. The host's **Interactive** setting controls guest playback actions.
+- Fixed a Windows issue where long metadata on a guest-added M4A could stall playback updates and cause the Jam to expire.
+
 ## Web playback and processing
 
 - Timeline dragging shows the requested position immediately and coalesces seeks instead of repeatedly flushing web playback for every pointer move.
