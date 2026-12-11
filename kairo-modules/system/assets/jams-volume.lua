@@ -3,18 +3,27 @@ require('mp.options').read_options(options,'jam_volume')
 if options.path=='' then return end
 
 if options.ready_path~='' then
-    local ready
+    local ready,reported,next_sample
     mp.add_periodic_timer(.25,function()
         local playing=mp.get_property_native('audio-params')~=nil
             and mp.get_property_number('time-pos')~=nil
             and not mp.get_property_bool('paused-for-cache',false)
             and not mp.get_property_bool('idle-active',false)
-        if playing==ready then return end
+        if playing==ready and (not playing or mp.get_time()<next_sample) then return end
         if playing then
+            next_sample=mp.get_time()+5
+            local params=mp.get_property_native('audio-params') or {}
+            local codec=mp.get_property('audio-codec-name',''):upper():gsub('[^%w_.%-]',''):sub(1,24)
+            local rate=math.floor(mp.get_property_number('audio-bitrate',0)/1000)
+            local info=string.format('%s %d %d',codec,params.samplerate or 0,rate)
+            if info==reported then return end
             local marker=io.open(options.ready_path,'wb')
             if not marker then return end
+            marker:write(info)
             marker:close()
+            reported=info
         else
+            reported=nil
             os.remove(options.ready_path)
         end
         ready=playing

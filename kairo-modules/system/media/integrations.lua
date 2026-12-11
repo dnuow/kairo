@@ -55,7 +55,7 @@ function X.integration_guest()
         r.integration_id=t.id
         r.integration_key='jam://track/'..guest_serial
     end
-    return {path=r.integration_key,paused=not playing,pos=pos or 0,duration=dur or 0,
+    return {path=r.integration_key,codec=r.audio_info and r.audio_info.codec or '',paused=not playing,pos=pos or 0,duration=dur or 0,
         speed=math.max(.25,(state.audio_speed or 1000)/1000),
         meta={title=t.title or '',artist=t.artist or '',album=t.album or ''}}
 end
@@ -150,7 +150,7 @@ end
 local function upload_current(job)
     return artwork_pending==job and not job.canceled and job.generation==artwork_generation
         and upload_allowed(job.kind) and discord_ready() and current_media(job.kind,job.path)
-        and X.thumb_path(job.item)==job.thumb
+        and (job.shared and X.jam_music_cover()==job.thumb or not job.shared and X.thumb_path(job.item)==job.thumb)
         and artwork_stamp(job.thumb,job.w,job.h)==job.stamp
 end
 
@@ -229,10 +229,38 @@ local function begin_artwork_upload(job)
     job.prepared=nil;job.uploading=true;artwork_next=mp.get_time()+15
     local curl=package.config:sub(1,1)=='\\' and 'curl.exe' or 'curl'
     artwork_status('Uploading artwork')
-    upload_command(job,{curl,'-fsSL','-m','15','-F','reqtype=fileupload','-F','time=24h',
-        '-F','fileToUpload=@'..job.jpg,'https://litterbox.catbox.moe/resources/internals/api.php'},function(ok,result)
-        local url=ok and result and result.status==0 and litterbox_url(tostring(result.stdout or ''):match('^%s*(.-)%s*$')) or nil
-        finish_upload(job,url,'Artwork upload failed')
+    -- curl treats commas and semicolons as multipart syntax, even in a local path.
+    local file=job.jpg
+    if file:find('[,;"]') then file='"'..file:gsub('([\\"])','\\%1')..'"' end
+    upload_command(job,{curl,'-fsS','--connect-timeout','7','-m','15','--retry','1',
+        '--retry-delay','2','--retry-connrefused','--retry-max-time','20','-w','\n%{http_code}',
+        '-F','reqtype=fileupload','-F','time=24h','-F','fileToUpload=@'..file,
+        'https://litterbox.catbox.moe/resources/internals/api.php'},function(ok,result)
+        local code=result and result.status
+        local body=tostring(result and result.stdout or '')
+        local http=body:match('\n(%d%d%d)%s*$')
+        if http then body=body:gsub('\n%d%d%d%s*$','') end
+        local url=ok and code==0 and (not http or http=='200') and litterbox_url(body:match('^%s*(.-)%s*$')) or nil
+        local reason='Artwork upload failed'
+        if code==28 then reason='Artwork upload timed out'
+        elseif code==6 or code==7 then reason='Artwork service unreachable'
+        elseif code==35 or code==60 then reason='Artwork secure connection failed'
+        elseif code==26 then reason='Cannot read the cover image'
+        elseif http=='429' then reason='Artwork service rate limited'
+        elseif http and http:match('^5') then reason='Artwork service unavailable'
+        elseif code==22 then reason='Artwork service rejected the upload'
+        elseif code==0 and not url then reason='Invalid artwork service response' end
+        if not url then finish_upload(job,nil,reason);return end
+        -- The upload API and image server can fail independently. Validate the
+        -- small JPEG once before caching its URL for the whole album.
+        local image=utils.file_info(job.jpg)
+        if not image then finish_upload(job,nil,'Cannot read the cover image');return end
+        upload_command(job,{curl,'-fsS','-m','8','--max-filesize','524288','-o',job.jpg,
+            '-w','%{http_code} %{content_type} %{size_download}',url},function(success,response)
+            local size=response and tostring(response.stdout or ''):match('^200 image/jpeg (%d+)%s*$')
+            local valid=success and response.status==0 and size and tonumber(size)==image.size
+            finish_upload(job,valid and url or nil,'Artwork link unavailable')
+        end)
     end)
 end
 
@@ -262,13 +290,22 @@ end
 function X.discord_local_artwork(kind,p)
     if not upload_allowed(kind) then return nil end
     p=media_path(p)
-    if not p or p:match('^%a[%w+.-]*://') then return nil,'No local media' end
+    local shared=kind=='music' and p and p:match('^jam://')
+    if not p or not shared and p:match('^%a[%w+.-]*://') then return nil,'No local media' end
     if not current_media(kind,p) then return nil,'Waiting for playback' end
-    local info=utils.file_info(p)
-    if not info or info.is_file==false then return nil,'No local media' end
-    local item={path=p,duration=gn('duration',0),silent_preview=true,preview_shape=kind=='music' and 'music-cover' or nil,discord_artwork=kind}
-    if kind=='video' then item.preview_time=math.max(0,item.duration*clamp(tonumber(prefs.thumbnail_position) or 20,0,100)/100) end
-    local thumb=X.thumb_path(item);local w,h=X.thumb_dims(item)
+    local item,thumb,w,h
+    if shared then
+        if X.jam_music_cover then thumb,w=X.jam_music_cover() end
+        if not thumb then return nil,'No local media' end
+        h=w
+    else
+        local info=utils.file_info(p)
+        if not info or info.is_file==false then return nil,'No local media' end
+        item={path=p,duration=gn('duration',0),silent_preview=true,preview_shape=kind=='music' and 'music-cover' or nil,discord_artwork=kind}
+        if kind=='video' then item.preview_time=math.max(0,item.duration*clamp(tonumber(prefs.thumbnail_position) or 20,0,100)/100) end
+        thumb=X.thumb_path(item)
+        w,h=X.thumb_dims(item)
+    end
     local stamp=artwork_stamp(thumb,w,h)
     if artwork_pending and (artwork_pending.thumb~=thumb or artwork_pending.path~=p or artwork_pending.kind~=kind or artwork_pending.stamp~=stamp) then X.cancel_artwork_upload() end
     local current=artwork_cache[thumb];local now=os.time()
@@ -281,14 +318,14 @@ function X.discord_local_artwork(kind,p)
     end
     if not discord_ready() then return nil,'Waiting for Discord' end
     if not X.thumb_ok(thumb,w,h) then
-        if X.failed[thumb] then return nil,'No local artwork' end
+        if shared or X.failed[thumb] then return nil,'No local artwork' end
         if not X.busy then X.make_thumb(item,thumb) end
         return nil,'Waiting for artwork'
     end
     if not stamp then return nil,'No local artwork' end
     artwork_serial=artwork_serial+1
     local pid=utils.getpid and utils.getpid() or 0
-    local job={kind=kind,path=p,item=item,thumb=thumb,w=w,h=h,stamp=stamp,generation=artwork_generation,
+    local job={kind=kind,path=p,item=item,shared=shared,thumb=thumb,w=w,h=h,stamp=stamp,generation=artwork_generation,
         jpg=path('~~/kairo-cache/discord-art-'..pid..'-'..os.time()..'-'..artwork_serial..'.jpg')}
     artwork_pending=job
     start_upload(job,w,h)
@@ -661,7 +698,7 @@ function X.discord_tick(now)
     local image=X.presence_artwork(kind,meta,path)
     local fields={title=title,artist=artist,album=album,type=kind,
         status=paused and 'Paused' or kind=='music' and 'Listening' or 'Watching',duration=clock(dur),
-        codec=guest and '' or gp(kind=='music' and 'audio-codec-name' or 'video-codec','')}
+        codec=guest and guest.codec or gp(kind=='music' and 'audio-codec-name' or 'video-codec','')}
     local details=X.presence_format(prefs['discord_'..kind..'_details'],fields)
     local state_tpl=prefs['discord_'..kind..'_state']
     if kind=='music' and image and album~='' and state_tpl=='{artist} / {album}' and artist~='' then state_tpl='{artist}' end

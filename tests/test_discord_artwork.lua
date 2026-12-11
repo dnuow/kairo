@@ -47,6 +47,11 @@ local function fixture(options)
                 if key=='track-list' then return f.kind=='video' and {{type='audio'},{type='video'}} or {{type='audio'}} end
             end,
             command_native_async=function(spec,callback)
+                if spec.args[#spec.args]:match('^https://litter%.catbox%.moe/') then
+                    f.probes=(f.probes or 0)+1
+                    callback(true,{status=0,stdout=f.probe or '200 image/jpeg 1234'})
+                    return 9999
+                end
                 local id=#f.jobs+1;f.jobs[id]={spec=spec,callback=callback};return id
             end,
             abort_async_command=function(id) f.aborted[#f.aborted+1]=id end,
@@ -158,6 +163,17 @@ do
     f.public_reply(3,{results={{artistName=track.artist,collectionName=track.album,artworkUrl100='https://example.org/guest.jpg'}}})
     f.discord_tick(f.now)
     check(X.discord_activity.assets.large_image=='https://example.org/guest.jpg','Matching public guest artwork')
+    X.jam_music_cover=function() return '/shared/album.bgra',144 end
+    f.files['/shared/album.bgra']={size=144*144*4}
+    prefs.discord_music_cover_upload='Off'
+    f.discord_tick(f.now)
+    check(#f.jobs==3,'Guest upload Off keeps the public cover')
+    prefs.discord_music_cover_upload='Follow RPC'
+    f.discord_tick(f.now)
+    check(f.jobs[4].spec.args[11]=='144x144' and f.jobs[4].spec.args[13]=='/shared/album.bgra','Encode the actual shared cover')
+    f.encode(4,true);f.upload(5)
+    f.discord_tick(f.now)
+    check(X.discord_activity.assets.large_image=='https://litter.catbox.moe/abc123.jpg','Jam cover takes priority over public lookup')
     r=nil
     check(not X.integration_media_kind(),'Leaving Jam restores idle player')
 end
@@ -279,8 +295,29 @@ do
 end
 do
     local f=fixture();f.presence();f.encode(1,true);f.complete(2,false,{status=28,stderr='timeout'})
-    check(f.env.X.discord_artwork_status()=='Artwork upload failed','network failure has an upload-specific status')
+    check(f.env.X.discord_artwork_status()=='Artwork upload timed out','network failure has an upload-specific status')
     f.advance(299);f.presence();check(#f.jobs==2,'upload failure does not repeat every tick')
+end
+do
+    local f=fixture()
+    f.env.path=function(v) return (v:gsub('^~~/','C:/test, one; two/')) end
+    f.presence();f.encode(1,true)
+    local args=table.concat(f.jobs[2].spec.args,' ')
+    check(args:find('--retry 1',1,true) and args:find('fileToUpload=@"C:/test, one; two/',1,true),'One bounded retry and quoted multipart file')
+    f.complete(2,true,{status=0,stdout='https://litter.catbox.moe/art.jpg\r\n\n200'})
+    check(f.presence()=='https://litter.catbox.moe/art.jpg','Validated host response with HTTP status')
+end
+for _,bad in ipairs({'200 text/html 1234','404 image/jpeg 1234','200 image/jpeg 1',''}) do
+    local f=fixture()
+    f.probe=bad
+    f.env.prefs.discord_artwork='yes';f.meta.cover_url='https://example.org/fallback.jpg'
+    f.presence();f.encode(1,true);f.upload(2)
+    check(f.probes==1 and f.presence()==f.meta.cover_url,'Unavailable images fall back to public artwork')
+end
+for _,pair in ipairs({{429,'Artwork service rate limited'},{503,'Artwork service unavailable'},{403,'Artwork service rejected the upload'}}) do
+    local f=fixture();f.presence();f.encode(1,true)
+    f.complete(2,true,{status=22,stdout='\n'..pair[1]})
+    check(f.env.X.discord_artwork_status()==pair[2],'HTTP failure status without response body')
 end
 for _,digest in ipairs({'','bad',string.rep('g',64),string.rep('a',63),string.rep('a',65)}) do
     local f=fixture();f.presence();f.encode(1,true,digest)

@@ -518,12 +518,13 @@ function X.draw_music()
         end)
     end
     if not loaded and not guest then txt(tx,ay+56,X.language_text('ファイルを開くかアルバムを選択','Open media or browse Albums'),11,C.mute,7,EN,clip,false,true) end
-    if not guest and loaded and g.infoh>=112 then
-        local ap=mp.get_property_native('audio-params') or {}
-        local bitrate=gn('audio-bitrate',0)
-        local format=(gp('audio-codec-name','') or ''):upper()
-        if ap.samplerate then format=format..'  /  '..string.format('%.1f kHz',ap.samplerate/1000) end
-        if bitrate>0 then format=format..'  /  '..math.floor(bitrate/1000)..' kbps' end
+    local received=guest and guest.listener_ready and guest.audio_info
+    if (received or not guest and loaded) and g.infoh>=112 then
+        local ap=received or mp.get_property_native('audio-params') or {}
+        local kbps=received and received.kbps or math.floor(gn('audio-bitrate',0)/1000)
+        local format=received and received.codec or (gp('audio-codec-name','') or ''):upper()
+        if (ap.samplerate or 0)>0 then format=format..'  /  '..string.format('%.1f kHz',ap.samplerate/1000) end
+        if kbps>0 then format=format..'  /  '..kbps..' kbps' end
         X.label(tx,ay+91,format,10,C.mute,7,NUM,clip,false,true)
     end
     local current_path=file or ''

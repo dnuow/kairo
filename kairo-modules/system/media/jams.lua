@@ -307,6 +307,7 @@ end
 local function stop_listener(r)
     if r.native_watch then return end
     r.music_copy_id=nil;r.music_copy_remote=nil;r.music_direct_url=nil;r.music_direct_track=nil;r.listener_ready=false
+    r.audio_info=nil;r.audio_info_at=nil
     if r.listener_ready_path then os.remove(r.listener_ready_path);r.listener_ready_path=nil end
     if r.listener then
         local listener=r.listener
@@ -811,6 +812,13 @@ function X.jam_music_media()
     if room and room.watch~=true then return X.jam_guest_media() end
 end
 
+function X.jam_music_cover()
+    local r=room
+    local cover=r and r.cover
+    if r and r.role=='guest' and not r.watch and cover and cover.ready
+        and r.state.track and r.state.track.id==cover.id then return cover.path,COVER_EDGE end
+end
+
 function X.jam_draw_cover(r,x,y,size)
     local cover=r.cover
     if not cover or not cover.ready or prefs.thumbnails~='yes' then return false end
@@ -917,7 +925,7 @@ function X.jam_offer_track(file,play)
     local function extract_cover(file,map,callback)
         r.offer_job=start_job({ffmpeg(),'-nostdin','-hide_banner','-loglevel','error','-y',
             '-protocol_whitelist','file','-i',file,'-map',map,'-frames:v','1',
-            '-vf','scale=144:144:force_original_aspect_ratio=decrease','-update','1',cover},function(ok)
+            '-vf','scale=320:320:force_original_aspect_ratio=decrease','-update','1',cover},function(ok)
             if room~=r then return end
             callback(ok and utils.file_info(cover)~=nil)
         end)
@@ -969,7 +977,7 @@ end
 function X.jam_choose_track()
     local r=room
     if not r or r.watch or r.role~='guest' or r.offline or not r.state.interactive or not r.state.can_offer then return end
-    X.open_library()
+    X.open_library(false,'music')
 end
 
 local function upcoming_track(queue)
@@ -1274,7 +1282,7 @@ local function listen(r,epoch,copy,direct,remote_format)
     local job
     job=start_job(args,function(ok)
         if room~=r or r.listener~=job then return end
-        r.listener=nil;r.listener_ready=false
+        r.listener=nil;r.listener_ready=false;r.audio_info=nil;r.audio_info_at=nil
         os.remove(ready_path);r.listener_ready_path=nil
         if r.music_copy_id then
             local id=r.music_copy_id
@@ -1391,7 +1399,18 @@ local function guest_tick(r)
             r.offline_since=nil
             r.state=state
             r.state_roundtrip=mp.get_time()-sent_at
-            if not r.watch then r.listener_ready=r.listener_ready_path and utils.file_info(r.listener_ready_path)~=nil end
+            if not r.watch then
+                r.listener_ready=r.listener_ready_path and utils.file_info(r.listener_ready_path)~=nil
+                if r.listener_ready and mp.get_time()>=(r.audio_info_at or 0) then
+                    r.audio_info_at=mp.get_time()+5
+                    local marker=io.open(r.listener_ready_path,'rb')
+                    if marker then
+                        local codec,hz,kbps=(marker:read(64) or ''):match('^([%w_.%-]+) (%d+) (%d+)$')
+                        marker:close()
+                        if codec then r.audio_info={codec=codec,samplerate=tonumber(hz),kbps=tonumber(kbps)} end
+                    end
+                end
+            end
             if r.pending_offers and #r.pending_offers>0 and not r.offer_job then
                 if not state.interactive or not state.can_offer then
                     r.pending_offers=nil

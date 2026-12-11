@@ -454,6 +454,7 @@ local function consume()
     once('joined')
     once('guest-url',room.url)
     if room.listener_ready and not room.watch and room.state.status=='playing' then
+        if room.audio_info and room.audio_info.codec~='' and room.audio_info.samplerate>0 then once('guest-format') end
         local guest=X.integration_guest()
         if guest and not guest.paused and guest.meta and guest.meta.title==room.state.track.title
             and guest.duration>0 and X.integration_media_kind()=='music' then once('guest-integrations') end
@@ -560,6 +561,8 @@ local function consume()
         for _,control in ipairs(c.hits) do if control.id=='jam-music-add' then add=control end end
         assert(add,'Interactive Music player must offer Add track').fn()
         assert(c.mode=='library' and X.jam_room()==room,'Add track must open the full Library')
+        assert(X.browser.view=='music' and X.browser.nav==X.nav_index('music') and X.query=='',
+            'Guest Add track must open Library > Music without a stale filter')
         X.context={path=os.getenv('JAM_OFFER_SOURCE') or root..'/Delta from guest.wav'}
         for _,action in ipairs(X.context_rows(true)) do
             local action_title=os.getenv('JAM_OFFER_PLAY')=='1' and 'Play' or 'Add to queue'
@@ -1279,6 +1282,7 @@ class Jams(unittest.TestCase):
                 with player(guest, "guest", JAM_NATIVE="1", JAM_QUEUE_EDIT="1",
                             JAM_INVITE=(host/"invite").read_text()):
                     wait_until((guest/"decoded-1").exists, "guest audio")
+                    wait_until((guest/"guest-format").exists, "guest audio format", 10)
                     wait_until((guest/"guest-integrations").exists, "guest music for Discord and Last.fm", 10)
                     url = (guest/"guest-url").read_text()
                     (host/"interactive").touch()

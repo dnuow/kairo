@@ -105,7 +105,7 @@ function X.browser_back()
     local b=X.browser
     if #b.stack>0 then X.restore(table.remove(b.stack)) elseif not X.ui_back() then set_mode(idle() and 'home' or 'clean') end
 end
-function X.open_library(restore_server)
+function X.open_library(restore_server,initial_view)
     if restore_server and (mode=='media-server-browser' or X.media_server_restore_browse()) then return end
     if mode=='library' then return end
     X.library_viewed_at=mp.get_time()
@@ -122,6 +122,12 @@ function X.open_library(restore_server)
             if upgrade_album_order then X.library.album_order_revision=1 end
             X.save_library()
         end
+    end
+    if initial_view then
+        X.browser.initialized=true
+        X.nav_to(X.nav_index(initial_view))
+        X.browser.stack={}
+        return
     end
     if not X.browser.initialized then
         X.browser.initialized=true

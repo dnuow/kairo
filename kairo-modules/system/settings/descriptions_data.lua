@@ -611,8 +611,8 @@ X.setting_guidance['Discord Rich Presence']='Enable with Discord desktop running
 X.japanese_help['Discord Rich Presence']={'Discord に音楽や動画の再生情報を表示します。','Discord デスクトップ版を起動し、アクティビティの共有を有効にしてから音楽または動画を再生してください。送信済みは Discord が要求を受理した状態です。エラーの詳細は現在の状態で確認できます。アプリ登録は不要です。'}
 
 X.descriptions["Upload local music covers"]="Use the same local music cover shown in KAIRO for Discord."
-X.setting_guidance["Upload local music covers"]="Follow RPC sends KAIRO's cover to Litterbox when RPC and music activity are on. Off keeps text and public fallback. Matching images reuse their URL and original 24-hour expiry in this session. Sends a 320×320 JPEG; audio and filenames stay local."
-X.japanese_help["Upload local music covers"]={"KAIRO と同じローカルの音楽カバーを Discord に表示します。","「RPC に連動」は連携と音楽表示が有効なときに Litterbox へ送信します。「無効」では文字と公開画像を使えます。同じ画像は起動中に URL を再利用し、期限は初回送信から24時間です。送るのは320×320の JPEG のみで、音声や元のファイル名は送信しません。"}
+X.setting_guidance["Upload local music covers"]="Follow RPC sends the displayed cover, including Jam covers, to Litterbox as a JPEG when RPC and music activity are on. The link lasts 24 hours. Off keeps text and public fallback. Audio and source filenames stay local."
+X.japanese_help["Upload local music covers"]={"KAIRO と同じローカルの音楽カバーを Discord に表示します。","「RPC に連動」は連携と音楽表示が有効なときに Litterbox へ送信します。「無効」では文字と公開画像を使えます。同じ画像は起動中に URL を再利用し、期限は初回送信から24時間です。ジャムのカバーも対象です。送るのは JPEG のみで、音声や元のファイル名は送信しません。"}
 X.descriptions["Upload local video thumbnails"]="Upload a fixed local video thumbnail to Litterbox for Discord."
 X.setting_guidance["Upload local video thumbnails"]="Follow RPC sends one JPEG when RPC and video activity are on. Off keeps text and public fallback. The image can reveal video content and is accessible to anyone with its URL for 24 hours. Identical images reuse their original URL and expiry during this session."
 X.japanese_help["Upload local video thumbnails"]={"固定位置の動画サムネイルを Litterbox に送信して Discord に表示します。","「RPC に連動」は連携と動画表示が有効なときに JPEG を送信します。「無効」では文字と公開画像を使えます。画像から動画の内容が分かる場合があり、URL を知っている人は24時間閲覧できます。同じ画像は起動中に初回の URL と期限を再利用します。"}
