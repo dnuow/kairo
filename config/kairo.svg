@@ -11,7 +11,7 @@
     <linearGradient id="metal" x2="0" y2="1">
       <stop stop-color="#ffffff"/><stop offset=".5" stop-color="#e1e6ed"/><stop offset="1" stop-color="#afb9c7"/>
     </linearGradient>
-    <path id="k" d="M62 52H97V111L155 52H199L126 126L203 204H156L97 143V204H62Z"/>
+    <path id="k" d="M62 52H97V120L148 76H194L126 135L201 204H154L97 151V204H62Z"/>
   </defs>
   <rect x="4" y="4" width="248" height="248" rx="12" fill="#0a0b0d"/>
   <rect x="8" y="8" width="240" height="240" rx="8" fill="url(#edge)"/>
