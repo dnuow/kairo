@@ -1,4 +1,7 @@
 X.translations_pt={
+    ["Get this album"]="Obter álbum",
+    ["Find track"]="Buscar faixa",
+    ["Search on Soulseek"]="Buscar no Soulseek",
     ["Disc / track"]="Disco / faixa",
     ["Already downloading"]="Download em andamento",
     ["Read only"]="Somente leitura",

@@ -432,6 +432,22 @@ local function draw_lyrics(lx,ly,lw,lh,file,pos,force_header,track,duration,seek
     if body_h>28 then X.scrollbar('scroll-music-lyrics',lx+lw-6,body_y+3,body_h-6,#lines,n,first-1,X.music_lyric_set) end
 end
 
+local function guest_search(track)
+    local function clean(value)
+        return (tostring(value or ''):gsub('[%c%s]+',' '):match('^%s*(.-)%s*$'))
+    end
+    local artist,album=clean(track.artist),clean(track.album)
+    if artist=='Unknown artist' then artist='' end
+    local has_album=album~='' and album~='Unknown album'
+    local term=has_album and album or clean(track.title)
+    if term=='' or term:match('^%a[%w+.-]*://') then return end
+    local query=artist~='' and artist~=term and artist..' '..term or term
+    if #query>256 then query=term end
+    if #query>256 then query=query:sub(1,257):gsub('[%z\1-\127\194-\244][\128-\191]*$','') end
+    local function search() X.soulseek_open(query) end
+    return {has_album and 'アルバムを入手' or '曲を検索',has_album and 'Get this album' or 'Find track',search,id='music-jam-soulseek'}
+end
+
 function X.draw_music()
     local guest,track,jam_pos,jam_duration=X.jam_music_media()
     local g=X.music_geometry()
@@ -777,7 +793,9 @@ function X.draw_music()
         {'可視化','Visualizer',function() set_mode('music-visualizer') end}
     }
     if guest then
-        footer={{'ジャムから退出','Leave Jam',X.jam_leave,id='music-jam-leave'}}
+        footer={}
+        if track then footer[1]=guest_search(track) end
+        footer[#footer+1]={'ジャムから退出','Leave Jam',X.jam_leave,id='music-jam-leave'}
     end
     if not wide_actions then
         footer[#footer+1]={'アルバム','Albums',function() X.open_library();X.nav_to(X.nav_index('albums')) end}
@@ -788,7 +806,9 @@ function X.draw_music()
     local footer_x=guest and W-p-footer_w or p
     local bw2=(footer_w-4*(#footer-1))/#footer
     local hint
-    if hover_id=='music-mute' then
+    if hover_id=='music-jam-soulseek' then
+        hint=X.language_text('Soulseek で検索','Search on Soulseek')
+    elseif hover_id=='music-mute' then
         hint=muted and X.language_text('消音解除','Unmute') or X.language_text('消音','Mute')
     elseif (hover_id and hover_id:match('^music%-track%d+%-drag$')) or X.music_queue_drag then
         hint=X.language_text('ドラッグして並べ替え','Drag to reorder')

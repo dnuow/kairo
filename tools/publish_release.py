@@ -135,6 +135,7 @@ def release_notes(version: str, source: str) -> str:
     return f"""## What's new in this 0.6.16 refresh
 
 - Music Jam guests can use Discord Rich Presence and Last.fm with their own settings. Scrobbling counts listening time and excludes pauses and buffering.
+- Jam guests can use **Get this album** to search Soulseek without leaving playback. **Find track** appears when the album tag is missing.
 - Both guest Add track buttons open the Music section of the Library. Guests can see their playback codec, sample rate and bitrate when available. Discord uses the shared cover when music cover uploads are enabled and retries temporary network errors.
 - Windows retries a temporary file lock during Jam startup. Jams and Watch Together give clearer feedback when a helper is missing, blocked or slow to start.
 - Choose Aubergine, Midnight Gold, Petrol or Ochre under **Settings > Appearance > Color theme**.

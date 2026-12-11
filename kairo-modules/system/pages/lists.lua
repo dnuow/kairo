@@ -415,7 +415,7 @@ function X.draw_browser()
             txt(pill_x+85,pill_y+10,X.language_text('曲一覧','Tracks'),9,not albums_on and C.pearl or C.mute,5,EN)
             hit('music-view-tracks',pill_x+58,pill_y,54,21,function() if prefs.music_library_view~='Tracks' then prefs.music_library_view='Tracks';sel=1;offset=0;save_prefs();X.invalidate() end end)
         end
-        local filter_str=X.query~='' and X.ui_text('Search: '..X.query) or X.ui_text('Filter: '..(prefs.library_filter or 'All'))
+        local filter_str=X.query~='' and X.ui_text('Search: '..X.query) or X.ui_text('Filter: '..X.library_active_filter())
         if info_right>rx+35 then txt(rx+2,controls+4,filter_str..(X.scan_busy and ('   ·   '..X.ui_text(X.scan_stage=='tags' and 'Reading music tags' or 'Discovering media files')) or ''),11,C.mute,7,EN,{rx,controls-1,info_right,controls+22}) end
         local dens_label=X.library_density_label()
         rect(dens_x,controls,76,21,hover_id=='density' and C.chrome or C.deep);rect(dens_x,controls+20,76,1,hover_id=='density' and C.jade or C.line)

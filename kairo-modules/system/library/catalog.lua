@@ -174,8 +174,18 @@ function X.remember_tags()
     if playback_tags_timer then playback_tags_timer:kill() end
     playback_tags_timer=mp.add_timeout(2,X.flush_playback_tags)
 end
+local function guest_music_view()
+    local view=X.browser.view
+    return (view=='music' or view=='albums' or view=='artists') and X.jam_music_media and X.jam_music_media()
+end
+function X.library_active_filter()
+    local filter=prefs.library_filter or 'All'
+    if filter=='Video' and guest_music_view() then return 'All' end
+    return filter
+end
 function X.filter_cycle()
     local values={'All','Video','Music','Unwatched','In progress','Watched'}
+    if guest_music_view() then table.remove(values,2) end
     local index=1;for i,v in ipairs(values) do if v==prefs.library_filter then index=i end end
     prefs.library_filter=values[index%#values+1];sel=1;offset=0;save_prefs();X.invalidate()
 end
@@ -526,7 +536,7 @@ local function make_rows(records,checkpoint)
         for i=1,#history do local entry=history[i];if entry.path then local k=X.key(entry.path);if not history_progress[k] then history_progress[k]=entry end end end
         local progress_map=X.library.progress
         local fav_map=X.library.favorites
-        local filter=prefs.library_filter or 'All'
+        local filter=X.library_active_filter()
         local query=(X.query or ''):lower():match('^%s*(.-)%s*$')
         local sort=prefs.library_sort
         local completed_pct=tonumber(prefs.library_completed) or 95
@@ -679,7 +689,7 @@ end
 
 function X.library_soulseek_query(rows)
     local view=X.browser.view
-    local filter=prefs.library_filter or 'All'
+    local filter=X.library_active_filter()
     local music=view=='music' or view=='artists' or view=='albums'
         or (filter=='Music' and (view=='all' or view=='search'))
     local query=(X.query or ''):match('^%s*(.-)%s*$')

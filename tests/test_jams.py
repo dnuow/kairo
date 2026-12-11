@@ -559,10 +559,32 @@ local function consume()
         c.set_mode('music');assert(c.layout(700,430));c.hits={};X.draw_music()
         local add
         for _,control in ipairs(c.hits) do if control.id=='jam-music-add' then add=control end end
+        local original,open=X.jam_music_media,X.soulseek_open
+        local song={title='Track',artist='Guest Artist',album='Guest Album'}
+        local query
+        X.jam_music_media=function() return room,song,0,180 end
+        X.soulseek_open=function(text) query=text end
+        for _,expected in ipairs({'Guest Artist Guest Album','Guest Artist Track'}) do
+            c.hits={};X.draw_music()
+            query=nil
+            for _,control in ipairs(c.hits) do if control.id=='music-jam-soulseek' then control.fn() end end
+            assert(query==expected and X.jam_room()==room,'Guest Soulseek search uses the current release')
+            song.album=nil
+        end
+        X.jam_music_media,X.soulseek_open=original,open
+        assert(not X.soulseek.configured,'The isolated guest should have no Soulseek credentials')
+        X.soulseek_open('Guest Artist Guest Album')
+        assert(c.mode=='soulseek' and X.soulseek.library_query=='Guest Artist Guest Album')
+        c.back()
+        assert(c.mode=='music' and X.jam_room()==room,'Back from Soulseek must restore the guest player')
+        local filter=c.prefs.library_filter
+        c.prefs.library_filter='Video'
         assert(add,'Interactive Music player must offer Add track').fn()
         assert(c.mode=='library' and X.jam_room()==room,'Add track must open the full Library')
         assert(X.browser.view=='music' and X.browser.nav==X.nav_index('music') and X.query=='',
             'Guest Add track must open Library > Music without a stale filter')
+        assert(X.library_active_filter()=='All' and c.prefs.library_filter=='Video')
+        c.prefs.library_filter=filter
         X.context={path=os.getenv('JAM_OFFER_SOURCE') or root..'/Delta from guest.wav'}
         for _,action in ipairs(X.context_rows(true)) do
             local action_title=os.getenv('JAM_OFFER_PLAY')=='1' and 'Play' or 'Add to queue'
