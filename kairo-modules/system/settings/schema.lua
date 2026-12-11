@@ -97,7 +97,7 @@ cats={
  {j='外観',e='Appearance',rows={
     uin('UI倍率','Interface scale (%)','ui_scale',80,120,5,100),
     act('カスタム配色','Color presets',function() set_mode('palette-presets') end),
-    ui('配色','Color theme','color_theme',theme_names,'Emerald'),
+    ui('配色','Color theme','color_theme',theme_names,'Obsidian'),
     uin('アイコンサイズ','Icon size','icon_size',24,44,2,40),
     ui('アイコン配色','Icon coloration','icon_color',{'Original','Monochrome'},'Original'),
     uin('アイコン不透明度','Icon opacity (%)','icon_opacity',50,100,10,100),

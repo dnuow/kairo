@@ -1,7 +1,28 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-<defs><linearGradient id="glass" x2="0" y2="1"><stop stop-color="#597d65"/><stop offset=".46" stop-color="#284636"/><stop offset="1" stop-color="#101d16"/></linearGradient><linearGradient id="jade" x2="0" y2="1"><stop stop-color="#e6ede2"/><stop offset="1" stop-color="#80b58b"/></linearGradient></defs>
-<rect x="8" y="8" width="240" height="240" rx="48" fill="#060b08"/>
-<rect x="13" y="13" width="230" height="230" rx="43" fill="url(#glass)" stroke="#80b58b" stroke-width="3"/>
-<path d="M65 58H93V117L153 58H193L123 126L197 198H154L93 138V198H65Z" fill="url(#jade)"/>
-<path d="M27 61Q27 27 61 27H195Q229 27 229 61V78Q128 116 27 78Z" fill="#fff" opacity=".11"/>
+  <title>KAIRO Obsidian</title>
+  <defs>
+    <linearGradient id="rim" x2="0" y2="1">
+      <stop stop-color="#f1f6fc"/><stop offset=".23" stop-color="#8993a1"/>
+      <stop offset=".65" stop-color="#464d57"/><stop offset="1" stop-color="#a8b2c0"/>
+    </linearGradient>
+    <linearGradient id="face" x2="0" y2="1">
+      <stop stop-color="#4a5059"/><stop offset=".36" stop-color="#292d33"/>
+      <stop offset=".64" stop-color="#191c20"/><stop offset="1" stop-color="#08090b"/>
+    </linearGradient>
+    <linearGradient id="steel" x2=".18" y2="1">
+      <stop stop-color="#ffffff"/><stop offset=".32" stop-color="#e8edf3"/>
+      <stop offset=".55" stop-color="#b4bfce"/><stop offset=".58" stop-color="#99a6b7"/>
+      <stop offset=".8" stop-color="#e8eef6"/><stop offset="1" stop-color="#c4cedc"/>
+    </linearGradient>
+    <path id="k" d="M52 67 A19 19 0 0 1 90 67 V106 L146 53 A18 18 0 0 1 172 79 L122 126 L176 179 A18 18 0 0 1 150 206 L90 146 V190 A19 19 0 0 1 52 190Z"/>
+  </defs>
+  <rect x="4" y="4" width="248" height="248" rx="61" fill="#08090b"/>
+  <rect x="7" y="7" width="242" height="242" rx="58" fill="url(#rim)"/>
+  <rect x="13" y="13" width="230" height="230" rx="52" fill="url(#face)" stroke="#111419" stroke-width="3"/>
+  <path d="M19 66Q19 19 66 19H190Q237 19 237 66" fill="none" stroke="#9fa7b0" stroke-opacity=".47" stroke-width="2"/>
+  <use href="#k" y="5" fill="#030405" stroke="#030405" stroke-width="6" stroke-linejoin="round"/>
+  <use href="#k" y="3" fill="#6a7686"/>
+  <use href="#k" fill="url(#steel)" stroke="#f4f7fc" stroke-width="1.5"/>
+  <path d="M165 111Q165 99 176 105L210 125Q219 131 210 137L176 157Q165 163 165 151Z" fill="#08090b" stroke="#07090b" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M165 107Q165 95 176 101L210 121Q219 127 210 133L176 153Q165 159 165 147Z" fill="url(#steel)" stroke="#f4f7fc" stroke-width="1.5" stroke-linejoin="round"/>
 </svg>

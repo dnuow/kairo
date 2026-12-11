@@ -155,8 +155,11 @@ function X.sync_icons(blocked)
     if X.osd_w and X.osd_h and (sw~=X.osd_w or sh~=X.osd_h) then blocked=true end
     local wanted={}
     if not blocked then
-        for i,t in ipairs(X.icons) do
-            local id=i-1
+        -- Hover buttons can be inserted before the footer in draw order.
+        -- Reserve every unchanged bitmap before reusing any of its slots.
+        local previous,pending={},{}
+        for id,key in pairs(X.icon_shown) do previous[key]=id end
+        for _,t in ipairs(X.icons) do
             local w=math.max(1,math.floor(t.size*sw/W+.5))
             local h=t.square and w or math.max(1,math.floor(t.size*sh/H+.5))
             local x,y=math.floor(t.x*sw/W+.5),math.floor(t.y*sh/H+.5)
@@ -168,15 +171,26 @@ function X.sync_icons(blocked)
             local covered=popup and x<math.ceil(popup[3]*sw/W) and x+w>math.floor(popup[1]*sw/W)
                 and y<math.ceil(popup[4]*sh/H) and y+h>math.floor(popup[2]*sh/H)
             if not covered then
-                local pixels=t.pixels or 128
-                local key=table.concat({t.file,t.offset or 0,x,y,w,h,sw,sh},':')
-                if X.icon_shown[id]~=key then
-                    local ok,ret=pcall(mp.commandv,'overlay-add',tostring(id),tostring(x),tostring(y),t.file,tostring(t.offset or 0),'bgra',tostring(pixels),tostring(pixels),tostring(pixels*4),tostring(w),tostring(h))
-                    if ok and ret then X.icon_shown[id]=key else
-                        X.icon_failed[t.file]=true;X.icon_retry=true
-                    end
+                local key=table.concat({t.file,t.offset or 0,t.pixels or 128,x,y,w,h,sw,sh},':')
+                local id=previous[key]
+                if id then
+                    wanted[id]=true
+                else
+                    pending[#pending+1]={icon=t,key=key,x=x,y=y,w=w,h=h}
                 end
-                if X.icon_shown[id]==key then wanted[id]=true end
+            end
+        end
+        local id=0
+        for _,p in ipairs(pending) do
+            while wanted[id] do id=id+1 end
+            if id>icon_limit then break end -- artwork starts at 21
+            local t=p.icon
+            local pixels=t.pixels or 128
+            local ok,ret=pcall(mp.commandv,'overlay-add',tostring(id),tostring(p.x),tostring(p.y),t.file,tostring(t.offset or 0),'bgra',tostring(pixels),tostring(pixels),tostring(pixels*4),tostring(p.w),tostring(p.h))
+            if ok and ret then
+                X.icon_shown[id]=p.key;wanted[id]=true
+            else
+                X.icon_failed[t.file]=true;X.icon_retry=true
             end
         end
     end

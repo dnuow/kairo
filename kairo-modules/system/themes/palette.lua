@@ -106,7 +106,7 @@ function X.palette_delete_rows()
     local name=X.palette_target;return {{title='Cancel',sub=name,fn=back},{title='Confirm deletion',sub=name,fn=function()
         if not X.builtin_theme_names[name] then
             local before=X.palette_snapshot(name)
-            if not X.palette_save({name=name,active=prefs.color_theme==name and 'Emerald' or prefs.color_theme}) then return end
+            if not X.palette_save({name=name,active=prefs.color_theme==name and 'Obsidian' or prefs.color_theme}) then return end
             X.palette_record(before)
         end
         back();back()

@@ -4,7 +4,7 @@ function X.clear_color_cache()
 end
 function rgb(s)
     if s:sub(1,1)=='!' then return s:sub(6,7)..s:sub(4,5)..s:sub(2,3) end
-    local theme=prefs.color_theme or 'Emerald'
+    local theme=prefs.color_theme or 'Obsidian'
     local cache=color_cache[theme]
     if not cache then color_cache={[theme]={_n=0}};cache=color_cache[theme] end
     if cache[s] then return cache[s] end
