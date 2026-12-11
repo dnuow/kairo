@@ -1,4 +1,8 @@
 X.translations_pt={
+    ["Add URL"]="Adicionar URL",
+    ["Add files"]="Adicionar arquivos",
+    ["Actions"]="Ações",
+    ["Add files or a URL to start your queue"]="Adicione arquivos ou uma URL para iniciar a fila",
     ["Room"]="Sala",
     ["Room playback controls"]="Controles de reprodução da sala",
     ["Shared audio track"]="Faixa de áudio compartilhada",

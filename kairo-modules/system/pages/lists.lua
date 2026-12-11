@@ -539,9 +539,9 @@ function X.draw_browser()
     end
     txt(rx+2,y+h-68,list_position(#data,count),10,C.mute,7,EN,{rx,y+h-72,rx+rw,y+h-48})
     X.sync_mark_key()
-    local close={'閉じる','Close',home,false,'nav'}
+    local back_action={'戻る','Back',home,false,'nav'}
     local items={
-        close,
+        back_action,
         {'検索','Search',X.search,false,'mode',icon='search'},
         {'絞込','Filter',X.filter_cycle,false,'mode',icon='filter'},
         {'表示',prefs.library_layout,function() local all={'Cards','List','Details','Cover flow'};local n=1;for i,v in ipairs(all) do if v==prefs.library_layout then n=i end end;prefs.library_layout=all[n%#all+1];offset=0;sel=1;save_prefs();dirty=true end,false,'mode'},

@@ -6,7 +6,7 @@ Capture the native KAIRO window with its installed fonts and icon banks. For ref
 | --- | --- | --- | --- | --- |
 | Playback | Obsidian | English only | *Tsukihi Phoenix, Part 4*, around 16:40, both playback bars with Watch Together visible | 1920 × 1079 |
 | Matrix | Indigo | EN / JP | Hanging panel over video, populated Recent Media | 1908 × 1060 |
-| Library | Emerald | English only | Albums, Dense cards, real covers and the Media servers sidebar entry | 1202 × 752 |
+| Library | Emerald | English only | Soundtrack excerpts and video from *Sintel Trailer*, real cover frames, the Media servers sidebar entry, and Back; native Linux client area | 1202 × 752 |
 | Video profiles | Sakura | English only | Profile chooser | 1920 × 1079 |
 | Equalizer | Glacier | Português | Warm preset | 1920 × 1080 |
 | Settings | Olive | English only | Interface, App presentation and pause setting visible | 1920 × 1080 |
@@ -19,7 +19,9 @@ Capture the native KAIRO window with its installed fonts and icon banks. For ref
 | Watch Together | Rosewood | English only | Start watching and Join room cards with a video loaded on the host | 1586 × 893 |
 | Watch Together room | Obsidian | English only | Connected guest, host playback status, applied source quality, and Return to video; native Linux client area | 1202 × 752 |
 | Watch Together guest | Obsidian | English only | *Sintel Trailer* at 00:14, normal playback bar and source timeline in the main guest player; native Linux client area | 1202 × 752 |
-| Music Jam guest | Emerald | English only | Shared queue, cover art, per-track actions, Add a track and Playing status | 1202 × 752 |
+| Music Jam guest | Emerald | English only | Full Music layout, shared queue, cover art, lyrics pane, per-track actions and transport; native Linux client area | 1202 × 752 |
+| Appearance preview | Emerald | English only | Colored Play icon with Icon coloration set to Original; native Linux client area | 1202 × 752 |
+| Queue URLs | Obsidian | English only | Empty queue with Add files and Add URL; native Linux client area | 1202 × 752 |
 | File browser | Amber | Japanese only | Music folders filtered to Fishmans | 1586 × 893 |
 | Search | Burgundy | English only | Client-area capture of live results for “preview”, over a paused solid-color clip | 1920 × 1080 |
 | Album tracks | Copper | English only | Nujabes feat. Shing02, *Luv(sic) Hexalogy* | 1920 × 1080 |
@@ -27,11 +29,7 @@ Capture the native KAIRO window with its installed fonts and icon banks. For ref
 
 The media-server gallery uses saved example addresses. The server-library view browses real files from the collection over a local WebDAV connection. The Music capture uses a matching local LRC file.
 
-The two refreshed Watch Together images are direct captures of the native Linux
-libmpv framebuffer with KAIRO's installed fonts and icon banks. A separate host
-actually streams the trailer to that guest through the local room transport.
-These images contain no added window decorations or composited interface.
-The remaining gallery images retain their original Windows captures.
+The Watch Together, Music Jam guest, Library, Appearance preview, and Queue URL images are direct captures of the native Linux libmpv framebuffer with KAIRO's installed fonts and icon banks. A separate host actually streams the trailer or its soundtrack to the guest through the local room transport. The Music Jam capture has Interactive enabled; Add a track remains disabled because this capture transport does not accept guest file transfers. The lyrics lookup is disabled in the capture configuration. Initialize its cache directory before capturing Library so artwork can finish loading. These images contain no added window decorations or composited interface. The remaining gallery images retain their original Windows captures.
 
 *Sintel Trailer*: © copyright Blender Foundation | [durian.blender.org](https://durian.blender.org/sharing/),
 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).

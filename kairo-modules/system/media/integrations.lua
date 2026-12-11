@@ -416,8 +416,8 @@ end
 
 local lyrics_file=path('~~/kairo-lyrics-cache.json')
 local lyrics_cache
-function X.lrclib_lookup(meta,dur)
-    if prefs.lrclib_enabled~='yes' or X.integration_media_kind()~='music' or not meta.title or meta.title=='' or not meta.artist or meta.artist=='' or dur<=0 then return nil end
+function X.lrclib_lookup(meta,dur,shared_music)
+    if prefs.lrclib_enabled~='yes' or (not (shared_music and X.jam_music_media and X.jam_music_media()) and X.integration_media_kind()~='music') or not meta.title or meta.title=='' or not meta.artist or meta.artist=='' or dur<=0 then return nil end
     local key=table.concat({meta.artist,meta.title,meta.album or '',tostring(math.floor(dur+.5))},'\n')
     if not lyrics_cache then lyrics_cache=read(lyrics_file) end
     local entry=lyrics_cache[key];local now=os.time()

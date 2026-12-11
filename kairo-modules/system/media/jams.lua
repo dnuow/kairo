@@ -696,28 +696,39 @@ local function share_cover(r,track,p)
         end)
     end
     if cover.prepared and X.thumb_ok(cover.path,COVER_EDGE,COVER_EDGE) then upload();return end
-    local source
+    local source=p
     local web=X.watch_source_url(p)
     if web then
         local _,art=X.online_display(web,nil,true)
         if not art then return end
         source=art.path
-    else source=X.cover_source({path=p}) or p end
+    end
     cover.renders=(cover.renders or 0)+1
     if cover.renders>3 then cover.failed=true;remove_temporary_file(cover.path);return end
     local edge=tostring(COVER_EDGE)
     local filter='scale='..edge..':'..edge..':force_original_aspect_ratio=decrease,pad='..edge..':'..edge..':(ow-iw)/2:(oh-ih)/2'
-    cover.job=start_job({ffmpeg(),'-nostdin','-hide_banner','-loglevel','error',
-        '-y','-threads','2','-filter_threads','1','-i',source,'-map','0:v:0','-frames:v','1','-an','-sn','-vf',filter,
-        '-pix_fmt','bgra','-threads','1','-f','rawvideo',cover.path},function(ok)
-        cover.job=nil
-        if room~=r or r.cover~=cover then remove_temporary_file(cover.path);return end
-        if not ok or not X.thumb_ok(cover.path,COVER_EDGE,COVER_EDGE) then
-            remove_temporary_file(cover.path);failed(cover.renders);return
-        end
-        cover.prepared=true
-        upload()
-    end)
+    local function render(input,embedded)
+        cover.job=start_job({ffmpeg(),'-nostdin','-hide_banner','-loglevel','error',
+            '-y','-threads','2','-filter_threads','1','-i',input,
+            '-map',embedded and '0:v:disp:attached_pic:0' or '0:v:0','-frames:v','1','-an','-sn','-vf',filter,
+            '-pix_fmt','bgra','-threads','1','-f','rawvideo',cover.path},function(ok)
+            cover.job=nil
+            if room~=r or r.cover~=cover then remove_temporary_file(cover.path);return end
+            if not ok or not X.thumb_ok(cover.path,COVER_EDGE,COVER_EDGE) then
+                remove_temporary_file(cover.path)
+                -- Received songs live in a shared temporary directory. Only
+                -- their embedded artwork belongs to the track.
+                local fallback=embedded and not shared_files[X.key(p)]
+                    and X.cover_source({path=p,strict_cover=true})
+                if fallback then render(fallback,false);return end
+                failed(cover.renders);return
+            end
+            cover.prepared=true
+            upload()
+        end)
+    end
+    -- Match the local music player: try embedded album artwork first.
+    render(source,not web)
 end
 
 local function receive_cover(r,state)
@@ -812,20 +823,33 @@ function X.jam_offer_track(file)
         repaint()
     end
     r.offer_file=staged
-    local args={ffmpeg(),'-nostdin','-hide_banner','-loglevel','error','-y','-protocol_whitelist','file','-i',source}
-    local cover=X.cover_source({path=source})
-    if cover then
-        for _,v in ipairs({'-protocol_whitelist','file','-i',cover}) do args[#args+1]=v end
-    end
-    for _,v in ipairs({'-map','0:a:0','-map',cover and '1:v:0' or '0:v:disp:attached_pic?','-sn','-dn','-map_metadata','0',
-        '-metadata','description='..X.basename(source):gsub('%.[^.]+$',''),'-c:a','aac','-b:a','128k',
-        '-c:v','mjpeg','-vf','scale=144:144:force_original_aspect_ratio=decrease',
-        '-disposition:v:0','attached_pic','-ac','2','-ar','48000','-fs',tostring(MAX_OFFER_BYTES),
-        '-movflags','+faststart',staged}) do args[#args+1]=v end
-    r.offer_job=start_job(args,function(ok)
-        local info=ok and utils.file_info(staged)
-        if room~=r or not info or info.size>=MAX_OFFER_BYTES-65536 then done(false,info~=nil);return end
-        r.offer_job=request(r.url..'/offer','PUT',staged,function(code) done(code==202) end,r.listener_id,180)
+    -- Check the attached picture before choosing a sidecar. Encoding a nearby
+    -- image first would replace valid album art in the file sent to the host.
+    r.offer_job=start_job({ffmpeg(),'-nostdin','-hide_banner','-loglevel','error',
+        '-protocol_whitelist','file','-i',source,'-map','0:v:disp:attached_pic:0',
+        '-frames:v','1','-an','-sn','-f','null','-'},function(embedded)
+        if room~=r then done(false);return end
+        local cover=not embedded and X.cover_source({path=source,strict_cover=true})
+        local args={ffmpeg(),'-nostdin','-hide_banner','-loglevel','error','-y','-protocol_whitelist','file','-i',source}
+        if cover then
+            for _,v in ipairs({'-protocol_whitelist','file','-i',cover}) do args[#args+1]=v end
+        end
+        for _,v in ipairs({'-map','0:a:0'}) do args[#args+1]=v end
+        local video=cover and '1:v:0' or embedded and '0:v:disp:attached_pic:0'
+        if video then args[#args+1]='-map';args[#args+1]=video end
+        for _,v in ipairs({'-sn','-dn','-map_metadata','0',
+            '-metadata','description='..X.basename(source):gsub('%.[^.]+$',''),'-c:a','aac','-b:a','128k'}) do args[#args+1]=v end
+        if video then
+            for _,v in ipairs({'-c:v','mjpeg','-vf','scale=144:144:force_original_aspect_ratio=decrease',
+                '-disposition:v:0','attached_pic'}) do args[#args+1]=v end
+        end
+        for _,v in ipairs({'-ac','2','-ar','48000','-fs',tostring(MAX_OFFER_BYTES),
+            '-movflags','+faststart',staged}) do args[#args+1]=v end
+        r.offer_job=start_job(args,function(ok)
+            local info=ok and utils.file_info(staged)
+            if room~=r or not info or info.size>=MAX_OFFER_BYTES-65536 then done(false,info~=nil);return end
+            r.offer_job=request(r.url..'/offer','PUT',staged,function(code) done(code==202) end,r.listener_id,180)
+        end)
     end)
     repaint()
 end

@@ -39,6 +39,19 @@ local function read_marker(name)
     if not file then return end
     local value=file:read('*a');file:close();return value
 end
+-- A busy renderer can delay the script's seek/restart notifications beyond
+-- the old fixed acknowledgement window without changing the command's owner.
+if role=='guest' and os.getenv('JAM_DELAY_WATCH_EVENTS') then
+    local register=mp.register_event
+    mp.register_event=function(name,callback)
+        if name=='seek' or name=='playback-restart' then
+            return register(name,function(event)
+                mp.add_timeout(tonumber(os.getenv('JAM_DELAY_WATCH_EVENTS')),function() callback(event) end)
+            end)
+        end
+        return register(name,callback)
+    end
+end
 local native=mp.command_native_async
 local starts=0
 local before_outage
@@ -300,12 +313,29 @@ local function inspect_room_modes(r)
                 local music={}
                 for _,control in ipairs(c.hits) do music[control.id]=control end
                 assert(music['music-jams'] and music['volume-control'] and music['music-jam-leave'])
-                assert(not music['music-stop'] and not music['music-queue-clear-all'] and not music['music-auto-dj'],
-                    'Guest Music exposed actions for the local queue')
+                assert(not music['music-stop'] and not music['music-queue-clear-all'] and not music['music-auto-dj']
+                    and not music['music-repeat'] and not music['music-shuffle'] and not music['music-favorite']
+                    and not music['speed-control'] and not music['music-queue-url'],
+                    'Guest Music exposed actions for the local player or queue')
+                for _,control in ipairs(c.hits) do
+                    assert(control.x>=0 and control.y>=0 and control.x+control.w<=c.W
+                        and control.y+control.h<=c.H,language..': guest Music control is outside the viewport: '..control.id)
+                    if not r.state.interactive then
+                        assert(not control.id:match('^jam%-music%-row%-') and not control.id:match('^music%-track')
+                            and control.id~='jam-music-add' and control.id~='jam-music-seek',
+                            'Read-only guests must not expose shared queue mutations or seeking')
+                    end
+                end
+                local details=X.music_details_rows()
+                for i,key in ipairs({'title','artist','album'}) do
+                    assert(details[i].sub==(r.state.track and r.state.track[key] or '—'),
+                        'Guest details must use the shared track metadata: '..key)
+                end
                 assert((music['jam-music-toggle']~=nil)==(X.jam_can_control(r) and true or false),
                     'Guest Music transport disagreed with the room permissions')
                 assert(X.music_queue_geometry and X.music_queue_geometry.total==#r.state.queue,'Music must render the shared queue')
-                assert(not X.music_lyric_geometry and not music['pane-lyrics'],'The compact Jam view must preserve its layout')
+                assert(X.music_geometry().tabs_y and music['pane-lyrics'] or X.music_lyric_geometry,
+                    'The guest must share the full Music layout, including its lyrics panel')
                 X.jam_open()
             end
             X.jam_open(not r.watch)
@@ -587,6 +617,11 @@ else
             if prepared then return end
             prepared=true;mp.set_property_bool('pause',true);mp.set_property_number('speed',1.25)
             mp.commandv('seek','5','absolute','exact')
+            if os.getenv('JAM_PRELOAD_VISUALIZER') then
+                c.prefs.visualizer=os.getenv('JAM_PRELOAD_VISUALIZER');c.prefs.music_mode='yes'
+                X.audio_only=true;c.set_mode('music')
+                mark('prior-visualizer',mp.get_property('lavfi-complex',''))
+            end
         end)
     end
     mp.add_timeout(.4,join_from_online_media)
@@ -602,6 +637,10 @@ mp.add_periodic_timer(.15,function()
     if read_marker('leave-room') and not passed.left_room then
         restore_probe=prior_watch_session and {path=prior_watch_session.path,position=prior_watch_session.position}
         passed.left_room=true;X.jam_leave()
+    end
+    if role=='guest' and read_marker('rejoin-room') then
+        os.remove(root..'/rejoin-room')
+        X.jam_join(os.getenv('JAM_INVITE'))
     end
     if role=='host' then serve() else consume() end
     if restore_probe and restore_probe.restarted and not X.jam_room() and not X.watch_restoring()
@@ -652,6 +691,7 @@ if os.getenv('JAM_SUBTITLE_PROBE')=='1' or os.getenv('JAM_WATCH_PROBE')=='1' or 
             'secondary-sub-text','sub-start','sub-end','secondary-sub-start','secondary-sub-end',
             'sub-visibility','secondary-sub-visibility','sub-delay','secondary-sub-delay',
             'sub-pos','secondary-sub-pos','pause','speed','save-position-on-quit','user-data/kairo-watch-interactive',
+            'lavfi-complex',
             'seeking','paused-for-cache','demuxer-cache-duration'}
         local snapshot={['decoder-seek-count']=decoder_seeks}
         for _,name in ipairs(names) do

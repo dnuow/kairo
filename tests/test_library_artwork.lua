@@ -21,4 +21,13 @@ assert(X.cover_source({path='/media/Song.flac',library_preview=true})==cover,'Al
 X.library.artwork[first]=cover
 X.reset_cover_lookup()
 assert(X.cover_source({path=first,library_preview=true})==cover,'Explicit per-file artwork should take priority')
+assert(X.cover_source({path=first,strict_cover=true})==cover,'Strict lookup must retain explicit artwork')
+assert(X.cover_source({path='/media/Second.mp4',strict_cover=true})==specific,'Strict lookup must retain exact sidecars')
+assert(X.cover_source({path='/media/Song.flac',strict_cover=true})==cover,'Strict lookup must retain named album covers')
+X.library.artwork={};files[cover]=nil;files[specific]=nil
+local avatar='/media/discord-avatar.png';files[avatar]=true
+utils.readdir=function() return {'discord-avatar.png'} end
+X.reset_cover_lookup()
+assert(X.cover_source({path=first})==avatar,'Ordinary local artwork lookup behavior should stay unchanged')
+assert(X.cover_source({path=first,strict_cover=true})==nil,'Strict lookup must not reuse arbitrary cached folder images')
 print('Library artwork lookup checks passed')

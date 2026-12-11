@@ -26,7 +26,7 @@ end
 function X.watch_native_guest() return native_room()~=nil end
 function X.watch_internal_seek()
     local s=native_room()
-    return s and mp.get_time()<(s.ignore_seek or 0) or false
+    return s and (s.pending_seek~=nil or mp.get_time()<(s.ignore_seek or 0)) or false
 end
 function X.watch_restoring() return restoring~=nil end
 
@@ -198,18 +198,32 @@ end
 
 local function seek_source(s,target)
     local start=mp.get_property_number('demuxer-start-time')
-    if not start or not s.loaded then return false end
+    if not start or not s.loaded or s.pending_seek then return false end
     local clock=s.room.state.clock or {}
     local position=target-finite(clock.source_start,0)/1000+finite(clock.offset,10000)/1000-start
     if position<-.15 then return false end
-    s.ignore_seek=mp.get_time()+.65
+    if not gb('seekable',true) then
+        local cache=mp.get_property_native('demuxer-cache-state')
+        local available=false
+        for _,range in ipairs(type(cache)=='table' and cache['seekable-ranges'] or {}) do
+            local first,last=finite(range.start),finite(range['end'])
+            if first and last and position>=first and position<=last then available=true;break end
+        end
+        -- Live HLS can only seek inside its cache. A rejected decoder seek
+        -- has no seek/restart events, so it must not acquire ownership.
+        if not available then return false end
+    end
+    -- Keep ownership until the decoder acknowledges this seek. A busy video
+    -- renderer can deliver its events after a fixed grace period has expired.
+    s.pending_seek={observed=false}
     s.last_correction=mp.get_time()
-    mp.commandv('seek',tostring(math.max(0,position)),'absolute','exact')
-    return true
+    local ok=mp.commandv('seek',tostring(math.max(0,position)),'absolute','exact')
+    if not ok then s.pending_seek=nil end
+    return ok and true or false
 end
 
 local function correction_ready(s,target,position)
-    if gb('seeking',false) or gb('paused-for-cache',false) or not position then return false end
+    if s.pending_seek or gb('seeking',false) or gb('paused-for-cache',false) or not position then return false end
     if target<=position then return true end
     local duration=finite(s.room.state.track and s.room.state.track.duration,0)/1000
     local state=s.room.state
@@ -295,6 +309,9 @@ function X.watch_playback_enter(r)
         snapshot.queue[#snapshot.queue+1]={filename=entry.filename,title=entry.title}
     end
     for _,key in ipairs(tracked) do snapshot.values[key]=mp.get_property_native(key) end
+    -- The music graph owns mpv's video output. Release it before the room takes
+    -- ownership; the room's end-file path intentionally skips local cleanup.
+    if X.visualizer_restore then X.visualizer_restore() end
     active={room=r,prefix=r.url..'/audio/',snapshot=snapshot,expected={},roles={},received_at=mp.get_time()}
     current=nil
     r.native_watch=true
@@ -322,7 +339,7 @@ function X.watch_playback_update(r,received)
     if epoch and (s.epoch~=epoch or s.retry_at and mp.get_time()>=s.retry_at
         and (not s.loaded or state.status~='paused')) then
         s.epoch=epoch;s.url=s.prefix..epoch..'/live.m3u8';s.loading=true;s.loaded=false;s.retry_at=nil
-        s.roles={};s.expected={pause=true};s.ignore_seek=mp.get_time()+1
+        s.roles={};s.expected={pause=true};s.pending_seek=nil;s.ignore_seek=mp.get_time()+1
         r.listen_epoch=epoch;r.listener=true
         local title=state.track and state.track.title or 'Watch Together'
         -- A held file frame can be in the first entry of a refilled manifest.
@@ -403,7 +420,7 @@ function X.watch_playback_feedback(r)
     local duration=finite(r.state.track.duration,0)/1000
     local remaining=position and math.max(0,duration-position) or duration
     local aligned=position and (r.state.clock and r.state.clock.paused~=true or math.abs(position-target_position(s))<.45)
-    local ready=s.loaded and not s.loading and position~=nil and aligned and not starved and not gb('seeking',false)
+    local ready=s.loaded and not s.loading and not s.pending_seek and position~=nil and aligned and not starved and not gb('seeking',false)
         and (buffer>=.6 or duration>0 and remaining<=buffer+.15 or gb('eof-reached',false))
     return {epoch=s.epoch,track_id=r.state.track.id,ready=ready,buffer_ms=math.floor(math.min(buffer,60)*1000+.5),
         position=math.floor(math.max(0,position or target_position(s))*1000+.5),starved=starved}
@@ -425,13 +442,20 @@ for _,property in ipairs({'pause','speed','aid','sid','secondary-sid','sub-delay
 end
 mp.register_event('seek',function()
     local s=native_room()
+    if s and s.pending_seek then s.pending_seek.observed=true;return end
     if not s or not s.loaded or s.applying or mp.get_time()<(s.ignore_seek or 0) then return end
     denied()
     seek_source(s,target_position(s))
 end)
+mp.register_event('playback-restart',function()
+    local s=native_room()
+    -- A restart queued by the initial file load can precede our seek event.
+    -- Only the restart following an observed seek completes that correction.
+    if s and s.pending_seek and s.pending_seek.observed then s.pending_seek=nil end
+end)
 mp.register_event('end-file',function(event)
     local s=active
     if not s then return end
-    s.loaded=false
+    s.loaded=false;s.pending_seek=nil
     if event.reason=='error' then s.loading=false;s.retry_at=mp.get_time()+1 end
 end)

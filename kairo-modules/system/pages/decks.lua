@@ -325,7 +325,7 @@ function X.draw_playlist_deck()
     if input_mode=='keyboard' then X.scroll_selection(#data,count) end
     X.list_geometry={x=x+12,y=y+top,w=w-24,h=h-66-top,mode=mode,count=count}
     if #data==0 then
-        pair(x+w/2,y+(#pl==0 and 164 or h*.46),'項目がありません',#pl==0 and 'Queue is empty — add media from Library or File browser' or 'No matching tracks',15,C.mute,C.mute,8,{x+20,y+70,x+w-20,y+h-54})
+        pair(x+w/2,y+(#pl==0 and 164 or h*.46),#pl==0 and 'ファイルまたは URL を追加してください' or '項目がありません',#pl==0 and 'Add files or a URL to start your queue' or 'No matching tracks',15,C.mute,C.mute,8,{x+20,y+70,x+w-20,y+h-54})
     end
     for j=1,count do local i=offset+j;local v=data[i];if v then
         local by=y+top+(j-1)*rh;local ch=rh-4
@@ -358,14 +358,14 @@ function X.draw_playlist_deck()
     end end
     X.scrollbar('scroll-list',x+w-9,y+top,h-66-top,#data,count,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.max(offset+1,math.min(#data,offset+count))) end)
     if #pl==0 then
-        local actions={{'戻る','Back',back,false,'nav'},{'プレイリスト','Playlists',function() set_mode('saved-playlists') end,false,'nav'},{'ファイル追加','Add to queue',function() open_media('queue') end,false,'primary'}}
+        local actions={{'戻る','Back',back,false,'nav'},{'プレイリスト','Playlists',function() set_mode('saved-playlists') end,false,'nav'},{'ファイル追加','Add files',function() open_media('queue') end,false,'primary'},{'URL を追加','Add URL',function() X.online_prompt(true) end,false,'primary'}}
         if X.can_restore_sync_queue() then
             table.insert(actions,2,{'キューを復元','Restore queue',function() set_mode('sync-resume') end,false,'primary'})
         end
-        X.role_soft(x+10,y+math.min(h-44,207),math.min(w-20,490),actions)
+        X.role_soft(x+10,y+math.min(h-44,207),w-20,actions)
         return
     end
-    X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',function() if X.playlist_remove_mode then X.playlist_remove_mode=nil;dirty=true else back() end end,false,'nav'},{'プレイリスト','Playlists',function() set_mode('saved-playlists') end,false,'nav'},{'ファイル追加','Add to queue',function() open_media('queue') end,false,'primary'}})
+    X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',function() if X.playlist_remove_mode then X.playlist_remove_mode=nil;dirty=true else back() end end,false,'nav'},{'プレイリスト','Playlists',function() set_mode('saved-playlists') end,false,'nav'},{'ファイル追加','Add files',function() open_media('queue') end,false,'primary'},{'URL を追加','Add URL',function() X.online_prompt(true) end,false,'primary'}})
 end
 
 function X.favorites_rows()

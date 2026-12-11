@@ -7,9 +7,9 @@ function X.draw_theme_preview(x,y,w,h)
     bevel(bx,by,w-24,108*f,C.chrome,C.deep,1)
     local icon_y=by+35*f
     if f<.85 then
-        if not X.ui_icon('file',x+w/2,icon_y,math.min(tonumber(prefs.icon_size) or 40,36*f),false,C.pearl) then icon(x+w/2,icon_y,'file',C.pearl,C.chrome) end
-    else icon(x+w/2,icon_y,'file',C.pearl,C.chrome) end
-    pair(x+w/2,by+64*f,'ファイル','Open media',14*f,C.pearl,C.mute,8,{bx,by,bx+w-24,by+108*f})
+        if not X.ui_icon('play',x+w/2,icon_y,math.min(tonumber(prefs.icon_size) or 40,36*f),false,C.pearl) then icon(x+w/2,icon_y,'play',C.pearl,C.chrome) end
+    else icon(x+w/2,icon_y,'play',C.pearl,C.chrome) end
+    pair(x+w/2,by+64*f,'再生','Play',14*f,C.pearl,C.mute,8,{bx,by,bx+w-24,by+108*f})
     if X.timer_enabled() then
         local a,b,fg=X.timer_colors();local opacity=X.timer_alpha()
         X.playback_surface(x+12,py(187),w-24,47*f,a,b,opacity)
@@ -24,6 +24,16 @@ function X.draw_theme_preview(x,y,w,h)
     txt(x+12,py(298),prefs.icon_style,10*f,C.mute,7,EN,{x+10,py(292),x+w-10,y+h-4})
 end
 function X.music_details_rows()
+    local guest,track,_,duration=X.jam_music_media()
+    if guest then
+        track=track or {}
+        local rows={}
+        for _,spec in ipairs({{'title','Title'},{'artist','Artist'},{'album','Album'}}) do
+            rows[#rows+1]={title=spec[2],sub=track[spec[1]] or '—',fn=function() end}
+        end
+        rows[#rows+1]={title='Duration',sub=duration and duration>0 and clock(duration) or '—',fn=function() end}
+        return rows
+    end
     local raw=mp.get_property_native('metadata') or {}
     local tags={};for k,v in pairs(raw) do tags[tostring(k):lower()]=tostring(v) end
     local rows={}
