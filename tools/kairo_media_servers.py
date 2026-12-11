@@ -304,8 +304,6 @@ class Store:
             raise MediaError("The media-server settings cannot be opened safely.")
         fd = os.open(self.lockfile, os.O_RDWR | os.O_CREAT, 0o600)
         with os.fdopen(fd, "r+b", buffering=0) as stream:
-            if os.fstat(stream.fileno()).st_size == 0:
-                stream.write(b"0")
             deadline = time.monotonic() + 5
             while True:
                 try:
@@ -322,6 +320,8 @@ class Store:
                         raise MediaError("Media-server settings are busy. Try again.") from None
                     time.sleep(0.025)
             try:
+                if os.fstat(stream.fileno()).st_size == 0:
+                    stream.write(b"0")
                 yield
             finally:
                 if os.name == "nt":
