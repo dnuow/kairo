@@ -92,6 +92,40 @@ local function fixture(image)
     return f
 end
 
+local function startup(missing)
+    local f=fixture()
+    local attempt={}
+    local start=upvalue(f.X.jam_start,'open_transport')
+    upvalue(f.X.jam_start,'opening',attempt)
+    f.env.win=true
+    f.env.utils.file_info=function() if not missing then return {is_file=true} end end
+    f.env.mp.add_periodic_timer=function(_,tick)
+        f.poll=tick
+        return {kill=function() f.stopped=true end}
+    end
+    f.env.io={open=function() return {close=function() end} end}
+    f.X.activity_log=function(_,message) f.message=message end
+    start(attempt,'host',nil,function(base) f.base=base end)
+    return f
+end
+
+do
+    local f=startup(true)
+    assert(f.message=="kairo-jams-peer.exe is missing. Check antivirus history." and #f.calls==0)
+    f=startup()
+    f.poll()
+    assert(not f.stopped and not f.message and not f.base)
+    f.env.read=function() return {port=5000,ticket='endpoint'..string.rep('a',40)} end
+    f.poll()
+    assert(f.stopped and f.base=='http://127.0.0.1:5000')
+    f=startup();f.now=f.now+25;f.poll()
+    assert(f.stopped and f.message=='Could not read the connection helper status.')
+    f=startup();f.calls[1].callback(true,{status=1,stderr='Iroh did not start: private data'})
+    assert(f.message=='Iroh connection timed out. Check your network and try again.')
+    f=startup();f.calls[1].callback(false,nil)
+    assert(f.message=='Cannot launch the connection helper. Check app permissions.')
+end
+
 do
     local f=fixture()
     local guest={native_watch=true,state={clock={paused=true}},url='http://localhost'}

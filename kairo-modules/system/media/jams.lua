@@ -53,7 +53,7 @@ end
 local function start_job(args,callback)
     return mp.command_native_async({name='subprocess',args=args,playback_only=false,
         capture_stdout=true,capture_stderr=true,capture_size=131072},function(ok,result)
-        callback(ok and result and result.status==0,result and result.stdout or '')
+        callback(ok and result and result.status==0,result and result.stdout or '',result)
     end)
 end
 
@@ -172,10 +172,10 @@ local function stop_opening()
     repaint()
 end
 
-local function open_failed(attempt,j,e)
+local function open_failed(attempt,j,e,transport_error)
     if opening~=attempt then return end
     stop_opening()
-    if attempt.watch then j='ルームに接続できません';e='Could not connect to the room' end
+    if attempt.watch and not transport_error then j='ルームに接続できません';e='Could not connect to the room' end
     X.activity_log(attempt.watch and 'Watch Together' or 'Jams',e)
     toast(X.language_text(j,e))
 end
@@ -188,7 +188,11 @@ local function open_transport(attempt,role,ticket,ready)
     local helper=path('~~/kairo-modules/system/assets/'..
         (win and 'kairo-jams-peer.exe' or 'kairo-jams-peer'))
     if not utils.file_info(helper) then
-        open_failed(attempt,'ジャムの通信機能が見つかりません','Jams transport is missing')
+        if win then
+            open_failed(attempt,'kairo-jams-peer.exe がありません。ウイルス対策ソフトの履歴を確認してください','kairo-jams-peer.exe is missing. Check antivirus history.',true)
+        else
+            open_failed(attempt,'ジャムの通信機能が見つかりません','Jams transport is missing',true)
+        end
         return
     end
     transport_serial=transport_serial+1
@@ -201,12 +205,19 @@ local function open_transport(attempt,role,ticket,ready)
     end
     local t={stem=stem}
     attempt.transport=t
-    t.job=start_job(args,function()
+    t.job=start_job(args,function(_,_,result)
         t.job=nil
         if t.watch then t.watch:kill();t.watch=nil end
         os.remove(status);os.remove(stem..'.stop')
         if opening==attempt then
-            open_failed(attempt,'ジャムの接続を開始できません','Could not start the Jam connection')
+            -- Never put raw helper output or invitation data in the activity log.
+            if not result or not result.status or result.status<0 then
+                open_failed(attempt,'通信ヘルパーを起動できません。アプリの権限を確認してください','Cannot launch the connection helper. Check app permissions.',true)
+            elseif (result.stderr or ''):find('Iroh did not start',1,true) then
+                open_failed(attempt,'Iroh の接続がタイムアウトしました','Iroh connection timed out. Check your network and try again.',true)
+            else
+                open_failed(attempt,'接続中に通信ヘルパーが終了しました','The connection helper stopped during startup.',true)
+            end
         elseif room and room.transport==t then
             local r=room
             X.jam_leave()
@@ -217,15 +228,17 @@ local function open_transport(attempt,role,ticket,ready)
     t.watch=mp.add_periodic_timer(.15,function()
         if utils.file_info(status) then
             local data=read(status)
-            os.remove(status)
-            t.watch:kill();t.watch=nil
             local port=data.port
             if type(port)=='number' and port==math.floor(port) and port>=1024 and port<=65535
                 and (role=='guest' or valid_ticket(data.ticket)) then
+                os.remove(status)
+                t.watch:kill();t.watch=nil
                 ready('http://127.0.0.1:'..port,data)
-            else open_failed(attempt,'ジャムの接続を開始できません','Could not start the Jam connection') end
+            elseif mp.get_time()>=deadline then
+                open_failed(attempt,'通信ヘルパーの状態を読み取れません','Could not read the connection helper status.',true)
+            end
         elseif mp.get_time()>=deadline then
-            open_failed(attempt,'ジャムの接続を開始できません','Could not start the Jam connection')
+            open_failed(attempt,'通信ヘルパーの起動がタイムアウトしました','Connection helper startup timed out. Try again.',true)
         end
     end)
 end
