@@ -83,7 +83,9 @@ jobs:
           if ($LASTEXITCODE) { throw 'Lua test runtime installation failed' }
           choco install ffmpeg --yes --no-progress
           if ($LASTEXITCODE) { throw 'Metadata test tools installation failed' }
-          $env:PATH = "$(Join-Path $env:RUNNER_TEMP 'installer-stage/bin');$env:PATH"
+          $mediaExecutables = @(Get-ChildItem (Join-Path $env:ChocolateyInstall 'lib/ffmpeg/tools') -Filter ffmpeg.exe -File -Recurse)
+          if ($mediaExecutables.Count -ne 1) { throw 'Expected one installed FFmpeg executable' }
+          $env:PATH = "$(Join-Path $env:RUNNER_TEMP 'installer-stage/bin');$($mediaExecutables[0].DirectoryName);$env:PATH"
           $env:KAIRO_JAMS_TEST_PEER = Join-Path $env:GITHUB_WORKSPACE 'kairo-modules/system/assets/kairo-jams-peer.exe'
           $env:KAIRO_MEDIA_TEST_HELPER = $env:KAIRO_JAMS_TEST_PEER
           $env:KAIRO_REQUIRE_GPU_TEST = '1'
