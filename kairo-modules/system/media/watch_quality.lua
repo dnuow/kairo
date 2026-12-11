@@ -167,7 +167,10 @@ local function classify(q,sample,t,channel)
         local buffered=number(sample.min_buffer_ms)
         if not buffered then return end
         local starved=sample.starved==true and 1 or number(sample.starved) or 0
-        if starved>0 or q.guest_ready and ready<count and buffered<400 then return 'bad' end
+        -- An automatic hold still waits for the guest's 600 ms readiness
+        -- reserve. Do not discard that refill time as neutral delivery.
+        local reserve=sample.held==true and 600 or 400
+        if starved>0 or q.guest_ready and ready<count and buffered<reserve then return 'bad' end
         if ready>=count and buffered>=600 then return 'good' end
         return 'neutral'
     end

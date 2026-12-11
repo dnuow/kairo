@@ -973,7 +973,8 @@ local function host_tick(r)
                 X.watch_sync_feedback(r,feedback)
                 if type(feedback)=='table' and X.watch_quality_sample(r,{kind='guest',epoch=tostring(r.epoch),
                     at=mp.get_time(),count=feedback.count,ready=feedback.ready,min_buffer_ms=feedback.min_buffer_ms,
-                    starved=feedback.starved,paused=X.watch_sync_paused(r)}) then r.seek=true end
+                    starved=feedback.starved,held=r.watch_sync and r.watch_sync.held==true,
+                    paused=X.watch_sync_paused(r)}) then r.seek=true end
             end
             if epoch==r.epoch and (status=='playing' or r.watch and status=='paused' and not (source and source.live))
                 and not r.encoder and not r.encoder_error and not r.seek then begin_encoder(r,p) end
@@ -1105,7 +1106,8 @@ local function guest_tick(r)
     request(r.url..'/state','GET',nil,function(code,state)
         if room~=r then return end
         r.polling=false
-        r.next_poll=mp.get_time()+.65
+        -- Relay response time also consumes the video clock's prediction window.
+        r.next_poll=mp.get_time()+(r.watch and .35 or .65)
         if code==404 then finish(r);toast(room_text(r,'ジャムが終了しました','Jam ended','ルームが終了しました','Room ended'));return end
         r.offline=code~=200 or type(state)~='table' or type(state.queue)~='table'
         if r.offline then

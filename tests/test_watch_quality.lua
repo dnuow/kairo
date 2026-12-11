@@ -120,6 +120,40 @@ do
 end
 
 do
+    local f=fixture();f:plan();f:guest(1)
+    local held_refill={held=true,ready=0,min_buffer_ms=500,starved=false}
+    for t=9,12 do
+        check(not f:guest(t,held_refill),'An automatic hold below the readiness reserve still requires measured pressure')
+    end
+    check(f:guest(13,held_refill),'An established guest repeatedly holding below 600 ms must request a smaller stream')
+    check(f:plan().reason=='buffering','An incomplete held refill reports buffering pressure')
+
+    for _,case in ipairs({'active','enough_buffer','all_ready','unresolved','manual','not_boolean'}) do
+        f=fixture(case=='manual' and 'High' or 'Auto');f:plan()
+        if case~='unresolved' then f:guest(1) end
+        local value={held=true,ready=0,min_buffer_ms=500,starved=false}
+        if case=='active' then value.held=false
+        elseif case=='enough_buffer' then value.min_buffer_ms=600
+        elseif case=='all_ready' then value.ready=1
+        elseif case=='not_boolean' then value.held='true' end
+        for t=9,24 do
+            check(not f:guest(t,value),'Held refill pressure must retain its evidence guards: '..case)
+        end
+    end
+
+    for _,flag in ipairs({'paused','seeking'}) do
+        f=fixture();f:plan();f:guest(1)
+        for t=9,11 do f:guest(t,held_refill) end
+        local interrupted={held=true,ready=0,min_buffer_ms=500,starved=false};interrupted[flag]=true
+        check(not f:guest(12,interrupted),'An explicit pause or seek suppresses held refill pressure')
+        for t=13,16 do
+            check(not f:guest(t,held_refill),'An interruption clears the earlier held refill history')
+        end
+        check(f:guest(17,held_refill),'Fresh established hold pressure can adapt after the interruption')
+    end
+end
+
+do
     local f=fixture();f:plan()
     for t=1,8 do check(not f:guest(t,bad),'Loaded starvation must respect initial join grace') end
     check(pressure(f,9),'A loaded decoder may need a smaller stream before its first successful refill')
