@@ -19,6 +19,15 @@ local function is_live(r)
     return r.source and r.source.live or r.state and r.state.track and r.state.track.live
 end
 
+local function buffered_until()
+    local position,duration=gn('time-pos',0),gn('duration',0)
+    -- Retain enough published media for encoder restart, delivery and the
+    -- guest's resume correction, leaving a segment inside the HLS window.
+    local ahead=2.5
+    if duration>0 then ahead=math.min(ahead,math.max(0,duration-position-.1)) end
+    return position+ahead
+end
+
 function X.watch_sync_start(r)
     state(r)
     if X.watch_keybindings then X.watch_keybindings() end
@@ -101,6 +110,12 @@ function X.watch_sync_feedback(r,feedback)
     local ready=matching and (feedback.count or 0)>=guests and (feedback.ready or 0)>=guests
         and feedback.starved~=true and (feedback.min_buffer_ms or 0)>=buffer_required
     if ready and s.held then
+        -- A ready frame alone can exhaust its small refill while the encoder
+        -- restarts. Build the same bounded runway that a paused encoder keeps.
+        local e=r.encoder
+        ready=e and e.sent_list and e.published_end and e.published_end>=buffered_until() or false
+    end
+    if ready and s.held then
         -- Ready feedback may have been sent before the guest saw this hold.
         -- Check its displayed frame against the target that is still held.
         local target=gn('time-pos',0)*1000
@@ -129,7 +144,7 @@ function X.watch_sync_freeze(r)
     local s=state(r)
     local e=r.encoder
     if not s or not e or not e.sent_list or not e.published_end or is_live(r) then return false end
-    return (s.paused or s.held) and e.published_end>=gn('time-pos',0)+1.25
+    return (s.paused or s.held) and e.published_end>=buffered_until()
 end
 
 function X.watch_sync_stop(r)

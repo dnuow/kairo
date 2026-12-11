@@ -611,7 +611,14 @@ local function upload_next(r)
     if not written then return end
     send('live.m3u8',manifest,function()
         e.sent_list=list
-        if r.watch then e.published_end=e.produced_end end
+        if r.watch then
+            e.published_end=e.produced_end
+            -- At higher playback speeds another host tick can let the HLS
+            -- window move past its held frame. Stop at publication instead.
+            if e.job and not e.frozen and X.watch_sync_freeze(r) then
+                e.frozen=true;mp.abort_async_command(e.job)
+            end
+        end
         r.encoder_retries=0;r.encoder_retry_at=nil
         -- Track only files in the current manifest.
         for name in pairs(e.sent) do if not list:find(name,1,true) then e.sent[name]=nil end end

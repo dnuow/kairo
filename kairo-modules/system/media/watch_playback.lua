@@ -131,6 +131,7 @@ function X.watch_command(action,value)
         if track.can_seek==false or track.live==true or finite(track.duration,0)<=0 then return true end
         value=clamp(finite(value,0),0,track.duration/1000)
         X.watch_preview_position(value)
+        s.resume_correction=nil
         s.pending_seek=value;s.pending_seek_at=mp.get_time()
         X.jam_control('seek',value)
         if X.osd_emit then X.osd_emit('再生位置','Seek',clock(value),track.duration>0 and value*1000/track.duration or nil) end
@@ -328,12 +329,17 @@ local function apply_state(s,force)
     local live=state.track and state.track.live==true
     local drift=not live and position and target-position or 0
     local resumed=s.applied_pause==true and not paused
+    if changed or paused or live or s.pending_seek or position and math.abs(drift)<=.1 then
+        s.resume_correction=nil
+    elseif resumed then s.resume_correction=true end
     s.applied_pause=paused
     s.applying=true
     if not live and (force or changed or correction_ready(s,target,position))
-        and (force or changed or resumed and math.abs(drift)>.1 or paused and math.abs(drift)>.08 or math.abs(drift)>1.1) and not s.pending_seek
+        and (force or changed or s.resume_correction and math.abs(drift)>.1 or paused and math.abs(drift)>.08 or math.abs(drift)>1.1) and not s.pending_seek
         and (not s.last_correction or now-s.last_correction>(paused and .2 or 1)) then
-        seek_source(s,target)
+        -- A resume correction may need a later refill to retain its reserve.
+        -- Keep it pending only until that correction or normal playback aligns.
+        if seek_source(s,target) then s.resume_correction=nil end
     end
     put(s,'pause',paused)
     local speed=watch_speed(s)
@@ -403,6 +409,9 @@ function X.watch_playback_update(r,received)
         s.roles={};s.expected={pause=true};s.ignore_seek=mp.get_time()+1
         r.listen_epoch=epoch;r.listener=true
         local title=state.track and state.track.title or 'Watch Together'
+        -- A held file frame can be in the first entry of a refilled manifest.
+        -- Starting four entries from its end would skip that frame entirely.
+        local start_index=state.track and state.track.live==true and -4 or 0
         -- Retain the window at an old epoch's EOF without changing pause:
         -- that property represents a shared user command, not decoder state.
         local options={pause='yes',idle='yes',['keep-open']='yes',['keep-open-pause']='no',ytdl='no',['tls-verify']='yes',
@@ -410,7 +419,7 @@ function X.watch_playback_update(r,received)
             ['ab-loop-a']='no',['ab-loop-b']='no',
             ['network-timeout']='8',cache='yes',['cache-secs']='3',['demuxer-readahead-secs']='3',
             ['cache-pause-initial']='yes',['cache-pause-wait']='0.6',['demuxer-lavf-format']='hls',
-            ['demuxer-lavf-o']='live_start_index=-4,seg_max_retry=3',['force-media-title']=title}
+            ['demuxer-lavf-o']='live_start_index='..start_index..',seg_max_retry=3',['force-media-title']=title}
         local ok=mp.command_native({name='loadfile',url=s.url,flags='replace',options=options})
         if ok==nil or ok==false then s.retry_at=mp.get_time()+1 end
     else apply_state(s) end

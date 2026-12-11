@@ -102,6 +102,14 @@ do
         'Watch must load the existing player rather than spawn another process')
 end
 
+for _,live in ipairs({false,true}) do
+    local f=fixture();f.room.state.track.live=live
+    f.X.watch_playback_enter(f.room);f.X.watch_playback_update(f.room,true)
+    local options=f.commands[1][5]
+    assert(options['demuxer-lavf-o']=='live_start_index='..(live and '-4' or '0')..',seg_max_retry=3',
+        'A buffered file must retain its first published frame while live streams keep their existing start position')
+end
+
 do
     local f=fixture();f:load()
     local room,track,position,duration=f.X.watch_media()
@@ -194,6 +202,92 @@ for _,observed in ipairs({{jump=.469,buffer=.958333},{jump=1.115,buffer=1.333333
     f.now=13.25;f.X.watch_playback_update(f.room,true)
     assert(#f.commands==before+1 and math.abs(f.props['time-pos']-2-observed.jump)<.000001,
         'A resumed forward correction remains available once the demuxer reserve can survive it')
+end
+
+local function deferred_resume()
+    local f=fixture();f.room.state.watch.speed=1000;f:load();f.now=12
+    f.room.state.status='buffering';f.room.state.clock.paused=true
+    f.props['demuxer-cache-duration']=.9
+    f.X.watch_playback_update(f.room,true)
+    f.room.state.status='playing';f.room.state.clock.paused=false
+    f.room.state.clock.presentation_position=34500
+    f.now=12.25
+    local before=#f.commands
+    f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before and not f.props.pause,
+        'A resumed clock must leave a half-second correction pending until its reserve is available')
+    return f,before
+end
+
+do
+    local f,before=deferred_resume()
+    for _,blocked in ipairs({'low_buffer','seeking','cache_pause'}) do
+        f.props['demuxer-cache-duration']=blocked=='low_buffer' and 1.09 or 1.2
+        f.props.seeking=blocked=='seeking';f.props['paused-for-cache']=blocked=='cache_pause'
+        f.now=f.now+.25;f.X.watch_playback_update(f.room,true)
+        assert(#f.commands==before and not f.props.pause,
+            'A deferred resume must keep the existing correction safeguards: '..blocked)
+    end
+    f.props.seeking=false;f.props['paused-for-cache']=false;f.now=f.now+.25
+    f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before+1 and f.props['time-pos']==2.5 and #f.sent==0,
+        'The first safe refill after resume must align the guest without another shared pause')
+    f.now=f.now+1.25;f.room.state.clock.presentation_position=35000
+    f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before+1,
+        'Completing a deferred resume must not turn later small clock drift into repeated seeks')
+end
+
+do
+    local f,before=deferred_resume()
+    f.props['time-pos']=2.45;f.now=12.5
+    f.X.watch_playback_update(f.room,true)
+    f.props['demuxer-cache-duration']=1.2;f.room.state.clock.presentation_position=34950;f.now=13.5
+    f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before,
+        'Reaching the resumed frame through normal playback must clear deferred alignment')
+end
+
+do
+    local f,before=deferred_resume()
+    f.X.watch_command('seek',70)
+    f.props['demuxer-cache-duration']=1.2;f.now=12.5
+    f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before and f.sent[1].action=='seek' and f.sent[1].value==70,
+        'An explicit source seek must take priority over deferred resume alignment')
+    f.now=18;f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before,
+        'An expired explicit seek must not revive the prior deferred resume')
+end
+
+do
+    local f,before=deferred_resume()
+    f.room.state.status='paused';f.room.state.clock.paused=true
+    f.props['demuxer-cache-duration']=.1;f.now=12.5
+    f.X.watch_playback_update(f.room,true)
+    assert(f.props.pause and #f.commands==before,
+        'A new shared pause must hold the player while its target is still unavailable')
+    f.room.state.clock.presentation_position=34000;f.now=12.75
+    f.X.watch_playback_update(f.room,true)
+    f.room.state.status='playing';f.room.state.clock.paused=false;f.now=13
+    f.X.watch_playback_update(f.room,true)
+    f.props['demuxer-cache-duration']=1.2;f.room.state.clock.presentation_position=34500;f.now=14.25
+    f.X.watch_playback_update(f.room,true)
+    assert(not f.props.pause and #f.commands==before,
+        'A new aligned pause and resume must discard the prior deferred correction')
+end
+
+do
+    local f=deferred_resume()
+    f.room.state.epoch='8';f.room.state.clock.source_start=60000;f.room.state.clock.presentation_position=60000
+    f.now=12.5;f.X.watch_playback_update(f.room,true)
+    f.props['demuxer-start-time']=10;f.props['time-pos']=0
+    f.X.watch_playback_loaded()
+    local before=#f.commands
+    f.props['demuxer-cache-duration']=1.2;f.room.state.clock.presentation_position=60500;f.now=14
+    f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before,
+        'A replacement stream must not inherit deferred alignment from the prior epoch')
 end
 
 do

@@ -22,7 +22,8 @@ local function fixture()
     env.X.cancel_menu_pause=function() f.menu_cancelled=true end
     load_module('kairo-modules/system/media/watch_sync.lua',env)
     f.X=env.X;f.env=env
-    f.room={role='host',watch=true,epoch=7,track=2,guest_count=1}
+    f.room={role='host',watch=true,epoch=7,track=2,guest_count=1,
+        encoder={sent_list='ready',published_end=23}}
     f.X.watch_sync_start(f.room)
     return f
 end
@@ -77,6 +78,8 @@ do
     assert(not f.props.pause and not r.watch_sync.held,'Live video must not acquire a seekable-file readiness barrier')
     r.source=nil;f.X.watch_sync_reset(r)
     r.encoder={sent_list='ready',published_end=21.5}
+    assert(not f.X.watch_sync_freeze(r),'A short held buffer must leave the encoder running for resume runway')
+    r.encoder.published_end=23
     assert(f.X.watch_sync_freeze(r),'The encoder should stop growing after the held frame has a bounded buffer')
     f.room=nil;f.X.watch_sync_stop(r)
     assert(not f.props.pause,'Ending a room releases only its own automatic hold')
@@ -95,6 +98,7 @@ end
 for _,observed in ipairs({{63792,62416},{68875,66583}}) do
     local f=fixture();local r=f.room
     f.props['time-pos']=observed[1]/1000
+    r.encoder.published_end=f.props['time-pos']+3
     f.X.watch_sync_reset(r)
     local report=feedback(true,false)
     report.min_position=observed[2];report.max_position=observed[2]
@@ -134,6 +138,54 @@ do
         'An unaligned guest must retain the bounded readiness timeout')
     f.now=10;f.X.watch_sync_feedback(r,feedback(false,true))
     assert(not f.props.pause,'Timeout recovery must retain its reconnect grace period')
+end
+
+do
+    local f=fixture();local r=f.room
+    f.X.watch_sync_reset(r)
+    local report=feedback(true,false)
+    r.encoder.published_end=21.5;r.encoder.produced_end=23
+    f.X.watch_sync_feedback(r,report)
+    assert(f.props.pause and r.watch_sync.held and not f.X.watch_sync_freeze(r),
+        'A ready guest must wait for published runway instead of consuming its refill during encoder restart')
+    r.encoder.published_end=22.499
+    f.X.watch_sync_feedback(r,report)
+    assert(f.props.pause,'Unpublished production does not satisfy the resume runway')
+    r.encoder.published_end=22.5
+    assert(f.X.watch_sync_freeze(r),'The refill remains bounded within the current three-second manifest')
+    f.X.watch_sync_feedback(r,report)
+    assert(not f.props.pause and not r.watch_sync.held,
+        'An aligned guest and the published runway release the original shared Play intent')
+end
+
+do
+    local f=fixture();local r=f.room
+    f.X.watch_sync_reset(r)
+    r.encoder=nil
+    f.X.watch_sync_feedback(r,feedback(true,false))
+    assert(f.props.pause,'Readiness cannot release a hold before its encoder has published media')
+    f.now=9;f.X.watch_sync_feedback(r,feedback(true,false))
+    assert(not f.props.pause and not r.watch_sync.held,
+        'An unavailable runway preserves the bounded wait for a failed or slow encoder')
+end
+
+do
+    local f=fixture();local r=f.room
+    f.props['time-pos']=119.4
+    f.X.watch_sync_reset(r)
+    local report=feedback(true,false)
+    report.min_position=119400;report.max_position=119400;report.min_buffer_ms=550
+    r.encoder.published_end=119.8
+    f.X.watch_sync_feedback(r,report)
+    assert(f.props.pause,'An ending video still waits for its available final media')
+    r.encoder.published_end=119.95
+    assert(f.X.watch_sync_freeze(r),'The runway must not demand media beyond the source ending')
+    f.X.watch_sync_feedback(r,report)
+    assert(not f.props.pause,'A buffered final half-second resumes without an eight-second timeout')
+    f.X.watch_sync_transport('set pause yes')
+    f.X.watch_sync_feedback(r,report)
+    assert(f.props.pause and f.X.watch_sync_paused(r),
+        'Published runway never overrides a deliberate user pause')
 end
 
 print('Watch clock: readiness, held-frame alignment, starvation, bounded waits, live streams and pause ownership passed')

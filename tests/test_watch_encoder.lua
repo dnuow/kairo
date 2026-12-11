@@ -19,7 +19,7 @@ end
 
 local function fixture()
     local source_url='https://fixture.invalid/watch'
-    local f={now=10,calls={},observers={},refreshes=0,props={pause=false,['time-pos']=3.523,
+    local f={now=10,calls={},aborted={},observers={},refreshes=0,props={pause=false,['time-pos']=3.523,
         duration=90,speed=1,['container-fps']=24,aid='1',path=source_url,
         playlist={{id=7,filename=source_url},{id=8,filename='/media/next.mkv'}},['playlist-pos']=0}}
     local env=setmetatable({X={media_loaded=true},mode='panel'},{__index=_G})
@@ -48,7 +48,7 @@ local function fixture()
         command_native_async=function(spec,callback)
             f.calls[#f.calls+1]={spec=spec,callback=callback};return #f.calls
         end,
-        abort_async_command=function() end,
+        abort_async_command=function(job) f.aborted[#f.aborted+1]=job end,
         add_timeout=function() return {kill=function() end} end}
     local X=env.X
     f.source={video={url=source_url,headers='',cookies=''},can_seek=true,live=false}
@@ -271,6 +271,42 @@ do
     assert(options(args,'-maxrate')[1]=='966k' and options(args,'-bufsize')[1]=='241k'
         and options(args,'-b:a')[1]=='192k',
         'The real Watch encoder must apply its measured video budget and bounded VBV while retaining profile audio')
+end
+
+for _,case in ipairs({'held','short','playing','frozen','replaced','retired','music'}) do
+    local f=fixture();local e=f.encoder
+    f.room.url='https://fixture.invalid/host'
+    if case=='music' then f.room.watch=false end
+    if case=='playing' then f.room.watch_sync.held=false;f.props.pause=false end
+    if case=='frozen' then e.frozen=true end
+    local manifest='#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n'
+    for i=0,(case=='short' and 3 or 4) do
+        local name=string.format('s%08d.ts',i)
+        e.sent[name]=true;manifest=manifest..'#EXTINF:0.500000,\n'..name..'\n'
+    end
+    upvalue(f.upload,'spool_read',function() return manifest end)
+    f.env.io={open=function()
+        return {write=function() return true end,close=function() end}
+    end}
+    local finish
+    upvalue(f.upload,'request',function(_,_,_,callback) finish=callback;return 2 end)
+    f.upload(f.room)
+    assert(#f.aborted==0,'Production alone cannot freeze an encoder before manifest publication')
+    finish(503)
+    assert(#f.aborted==0,'A failed manifest upload must retain the running encoder')
+    f.upload(f.room)
+    if case=='replaced' then f.room.encoder={job=3}
+    elseif case=='retired' then upvalue(f.X.jam_room,'room',{}) end
+    finish(200)
+    if case=='held' then
+        assert(#f.aborted==1 and f.aborted[1]==e.job and e.frozen and e.published_end==e.start_position+2.5,
+            'Successful publication must freeze a full held buffer immediately instead of waiting for the next host tick')
+        f:complete()
+        assert(not f.room.refresh_source and f.room.encoder==e and e.frozen,
+            'An immediate publication freeze must retain the same encoder session when its job completes')
+    else
+        assert(#f.aborted==0,'Publication may stop only the current active held Watch encoder: '..case)
+    end
 end
 
 print('Watch encoder: held EOF recovery, requested pause, frozen buffers, ownership and manifest publication passed')
