@@ -1276,12 +1276,18 @@ function X.jam_show_video()
 end
 
 local function guest_feedback(r)
-    if not r.native_watch or r.feedback_job or mp.get_time()<(r.feedback_at or 0) then return end
+    if not r.native_watch or r.feedback_job then return end
+    local now=mp.get_time()
+    local due=now>=(r.feedback_at or 0)
+    -- Report the first ready frame promptly while the host holds the clock.
+    -- Sample locally between reports without sending duplicate network traffic.
+    if not due and not (r.awaiting_ready and r.state.clock and r.state.clock.paused==true) then return end
     local value=X.watch_playback_feedback and X.watch_playback_feedback(r)
-    if not value then return end
+    if not value or not due and not value.ready then return end
+    r.awaiting_ready=not value.ready
     r.feedback_sequence=(r.feedback_sequence or 0)+1
     value.sequence=r.feedback_sequence
-    r.feedback_at=mp.get_time()+.65
+    r.feedback_at=now+.65
     r.feedback_job=request(r.url..'/feedback','POST',value,function()
         r.feedback_job=nil
     end,r.listener_id)

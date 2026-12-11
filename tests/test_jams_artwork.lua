@@ -74,7 +74,9 @@ local function fixture(image)
     local join=upvalue(X.jam_start,'join')
     local tick=upvalue(join,'host_tick')
     f.share=upvalue(tick,'share_cover')
-    f.receive=upvalue(upvalue(join,'guest_tick'),'receive_cover')
+    local guest=upvalue(join,'guest_tick')
+    f.receive=upvalue(guest,'receive_cover')
+    f.feedback=upvalue(guest,'guest_feedback')
     f.X=X;f.env=env
     function f:complete(index,ok,stdout)
         local call=assert(self.calls[index]);local args=call.spec.args
@@ -88,6 +90,22 @@ local function fixture(image)
         self.room.role='guest';self.X.jam_offer_track(self.source)
     end
     return f
+end
+
+do
+    local f=fixture()
+    local guest={native_watch=true,state={clock={paused=true}},url='http://localhost'}
+    local ready=false
+    f.X.watch_playback_feedback=function() return {ready=ready} end
+    local sent={}
+    upvalue(f.feedback,'request',function(_,_,data) sent[#sent+1]=data end)
+    f.feedback(guest)
+    f.now=f.now+.1;f.feedback(guest)
+    assert(#sent==1 and not sent[1].ready,'Do not repeatedly post the same buffering state')
+    ready=true;f.feedback(guest)
+    assert(#sent==2 and sent[2].ready and sent[2].sequence==2,'Report the first ready frame without waiting for the next heartbeat')
+    f.now=f.now+.1;f.feedback(guest)
+    assert(#sent==2,'Return to regular feedback after resume')
 end
 
 -- Embedded album art must win over both an arbitrary image and a named sidecar,

@@ -51,6 +51,21 @@ function X.watch_sync_paused(r)
     return gb('pause',false)
 end
 
+local function request_pause(r,s,value)
+    if value then
+        s.held=false;s.wait_started=nil;s.resume_ready=nil
+    elseif s.paused and not s.resume_ready and not r.direct_url and not is_live(r)
+        and not r.offline and ((r.guest_count or 0)>0 or s.last_guest and mp.get_time()-s.last_guest<1.5) then
+        -- A guest can leave and rejoin between two host polls. Keep the
+        -- paused frame until the next poll confirms readiness or no guests.
+        s.held=true;s.wait_started=mp.get_time();s.aligned=false;s.retry_after=nil
+    end
+    s.paused=value
+    r.waiting_for_guest=s.held
+    pause(r,value or s.held)
+    r.next_poll=0;dirty=true
+end
+
 function X.watch_sync_transport(command)
     local r=X.jam_room and X.jam_room()
     local s=state(r)
@@ -61,17 +76,14 @@ function X.watch_sync_transport(command)
     elseif command=='set pause no' then paused=false
     else return false end
     if X.cancel_menu_pause then X.cancel_menu_pause() end
-    s.paused=paused
-    if paused then s.held=false;s.wait_started=nil end
-    pause(r,paused or s.held)
-    r.next_poll=0;dirty=true
+    request_pause(r,s,paused)
     return true
 end
 
 function X.watch_sync_reset(r)
     local s=state(r)
     if not s then return end
-    s.feedback=nil;s.ready_at=nil;s.aligned=false;s.retry_after=nil
+    s.feedback=nil;s.resume_ready=nil;s.aligned=false;s.retry_after=nil
     s.held=not r.direct_url and not s.paused and not is_live(r) and (r.guest_count or 0)>0
     s.wait_started=s.held and mp.get_time() or nil
     pause(r,s.paused or s.held)
@@ -103,25 +115,26 @@ function X.watch_sync_feedback(r,feedback)
         and feedback.track_id==r.track
     if matching then
         s.feedback=feedback
-        if (feedback.count or 0)>0 then s.feedback_seen=true end
+        if (feedback.count or 0)>0 then s.last_guest=now end
     end
     local remaining=math.max(0,gn('duration',0)-gn('time-pos',0))
     local buffer_required=remaining>0 and math.min(600,math.max(0,remaining*1000-100)) or 600
     local ready=matching and (feedback.count or 0)>=guests and (feedback.ready or 0)>=guests
         and feedback.starved~=true and (feedback.min_buffer_ms or 0)>=buffer_required
-    if ready and s.held then
+    if ready and (s.held or s.paused) then
         -- A ready frame alone can exhaust its small refill while the encoder
         -- restarts. Build the same bounded runway that a paused encoder keeps.
         local e=r.encoder
         ready=e and e.sent_list and e.published_end and e.published_end>=buffered_until() or false
     end
-    if ready and s.held then
+    if ready and (s.held or s.paused) then
         -- Ready feedback may have been sent before the guest saw this hold.
         -- Check its displayed frame against the target that is still held.
         local target=gn('time-pos',0)*1000
         local first,last=tonumber(feedback.min_position),tonumber(feedback.max_position)
         ready=first and last and math.abs(first-target)<450 and math.abs(last-target)<450 or false
     end
+    s.resume_ready=s.paused and guests>0 and ready
     if guests==0 then
         s.held=false;s.wait_started=nil;s.aligned=false
     elseif not s.paused and not ready and now>=(s.retry_after or 0)
@@ -159,8 +172,5 @@ mp.observe_property('pause','bool',function(_,value)
     local r=X.jam_room and X.jam_room()
     local s=state(r)
     if not s or type(value)~='boolean' or value==s.expected then return end
-    s.paused=value
-    if value then s.held=false;s.wait_started=nil end
-    pause(r,s.paused or s.held)
-    r.next_poll=0;dirty=true
+    request_pause(r,s,value)
 end)

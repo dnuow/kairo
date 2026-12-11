@@ -95,6 +95,36 @@ do
     assert(f.props.pause,'Ending a room preserves an explicit pause')
 end
 
+do
+    local f=fixture();local r=f.room
+    f.X.watch_sync_feedback(r,feedback(true,false))
+    f.X.watch_sync_transport('set pause yes')
+    f.X.watch_sync_feedback(r,feedback(false,true))
+    f.X.watch_sync_transport('set pause no')
+    assert(f.props.pause and r.watch_sync.held and not f.X.watch_sync_paused(r),
+        'Do not start then stall while a rejoining guest is still buffering')
+    assert(f.X.watch_sync_status(r,'playing')=='buffering')
+    local stale=feedback(true,false)
+    stale.min_position=18000
+    f.X.watch_sync_feedback(r,stale)
+    assert(f.props.pause,'A previous guest frame must not release resume')
+    f.X.watch_sync_feedback(r,feedback(true,false))
+    assert(not f.props.pause and not r.waiting_for_guest)
+    f.X.watch_sync_transport('set pause yes')
+    r.guest_count=0;f.X.watch_sync_feedback(r,nil)
+    f.X.watch_sync_transport('cycle pause')
+    f.X.watch_sync_feedback(r,nil)
+    assert(not f.props.pause,'A departed guest must not block resume')
+    f.now=5
+    f.X.watch_sync_transport('set pause yes')
+    f.X.watch_sync_transport('set pause no')
+    assert(not f.props.pause,'Old guest reports must not delay an empty room')
+    r.guest_count=1;r.direct_url='https://example.org/watch'
+    f.X.watch_sync_transport('set pause yes')
+    f.X.watch_sync_transport('set pause no')
+    assert(not f.props.pause,'Direct playback has no shared encoder to wait for')
+end
+
 for _,observed in ipairs({{63792,62416},{68875,66583}}) do
     local f=fixture();local r=f.room
     f.props['time-pos']=observed[1]/1000
