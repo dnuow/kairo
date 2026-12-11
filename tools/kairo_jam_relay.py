@@ -10,6 +10,7 @@ import re
 import secrets
 import threading
 import time
+from urllib.parse import unquote, urlsplit
 
 BASE = "/api/jams"
 LEASE = 45
@@ -25,14 +26,46 @@ MAX_VIDEO_BUFFER = 32 * 1024 * 1024
 MAX_MEDIA_BUFFER = 64 * 1024 * 1024
 MAX_VIDEO_ROOMS = 2
 COVER_BYTES = 144 * 144 * 4
-MAX_OFFER_BYTES = 12 * 1024 * 1024
+MAX_MUSIC_COPY_BYTES = 64 * 1024 * 1024
 MAX_OFFERS = 16
+
+
+def shared_audio_type(data):
+    if len(data) >= 32:
+        if data.startswith(b"\x1aE\xdf\xa3"):
+            return "audio/x-matroska"
+        if data[4:8] == b"ftyp":
+            return "audio/mp4"
+    return None
+
+
 MAX_TRACK_TIME_MS = 7 * 24 * 60 * 60 * 1_000
 PLAYLIST = "live.m3u8"
 SEGMENT = re.compile(r"s[0-9]{8}\.ts")
 EPOCH = re.compile(r"[1-9][0-9]{0,8}")
 TOKEN = re.compile(r"[a-zA-Z0-9_-]{16,64}")
 STATES = {"waiting", "buffering", "playing", "paused", "unsupported"}
+PRIVATE_QUERY = {"token", "access_token", "auth", "authorization", "password",
+                 "signature", "sig", "policy", "key", "api_key", "jwt", "session",
+                 "expires", "hdnts", "hdnea"}
+
+
+def checked_direct_url(value):
+    if not isinstance(value, str) or len(value.encode("utf-8")) > 2048 or not re.fullmatch(
+            r"https://[A-Za-z0-9.-]+(?:[/?][^\s\\#\x00-\x1f\x7f]*)?", value):
+        raise RequestError(400)
+    url = urlsplit(value)
+    domain = url.hostname
+    if not domain or len(domain) > 253 or not re.fullmatch(
+            r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]", domain):
+        raise RequestError(400)
+    if domain.rsplit(".", 1)[1] in {"localhost", "local", "internal", "lan", "home"} or domain.endswith(".home.arpa"):
+        raise RequestError(400)
+    for pair in re.split(r"[&;]", url.query):
+        key = unquote(pair.split("=", 1)[0]).lower()
+        if key in PRIVATE_QUERY or key.startswith(("x-amz-", "x-goog-")):
+            raise RequestError(400)
+    return value
 
 
 @dataclass
@@ -231,6 +264,8 @@ def checked_state(data):
              "interactive": data["interactive"], "queue": rows}
     if data.get("playback_controls") is True:
         state["playback_controls"] = True
+    if "direct_url" in data:
+        state["direct_url"] = checked_direct_url(data["direct_url"])
     if data.get("media_kind") == "video":
         state["media_kind"] = "video"
         if "watch" in data:
@@ -356,6 +391,27 @@ class Handler(BaseHTTPRequestHandler):
         # Request paths contain room credentials.
         pass
 
+    def track_response(self, data):
+        content_type = shared_audio_type(data)
+        size = len(data)
+        self.response_headers = {"Accept-Ranges": "bytes"}
+        value = self.headers.get("Range")
+        if value is None:
+            return 200, data, content_type
+        match = re.fullmatch(r"bytes=([0-9]{0,10})-([0-9]{0,10})", value)
+        if match and (match[1] or match[2]):
+            if match[1]:
+                start = int(match[1])
+                end = min(int(match[2]), size - 1) if match[2] else size - 1
+            else:
+                start = max(0, size - int(match[2]))
+                end = size - 1
+            if 0 <= start <= end < size:
+                self.response_headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+                return 206, memoryview(data)[start:end + 1], content_type
+        self.response_headers["Content-Range"] = f"bytes */{size}"
+        raise RequestError(416)
+
     def send_payload(self, status, data=b"", content_type="application/json"):
         if isinstance(data, dict):
             data = json.dumps(data, ensure_ascii=True).encode("ascii")
@@ -370,13 +426,15 @@ class Handler(BaseHTTPRequestHandler):
             keep_alive = self.keep_alive_slot
         self.send_response(status)
         self.send_header("Content-Type", content_type)
+        for key, value in getattr(self, "response_headers", {}).items():
+            self.send_header(key, value)
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Connection", "keep-alive" if keep_alive else "close")
         self.end_headers()
         self.close_connection = not keep_alive
-        if content_type == "audio/mp4":
+        if content_type in ("audio/mp4", "audio/x-matroska"):
             for start in range(0, len(data), 64 * 1024):
                 self.wfile.write(data[start:start + 64 * 1024])
         else:
@@ -452,7 +510,7 @@ class Handler(BaseHTTPRequestHandler):
         if track_upload:
             if route[0] != PEER_ROOM or self.server.guest_only:
                 raise RequestError(404)
-            limit = MAX_OFFER_BYTES
+            limit = MAX_MUSIC_COPY_BYTES
         body = self.body(limit) if self.command in ("POST", "PUT") else b""
         with self.server.lock:
             now = time.monotonic()
@@ -487,13 +545,14 @@ class Handler(BaseHTTPRequestHandler):
                 if self.command == "GET" and not host:
                     state = dict(room.state)
                     state["guest_count"] = room.guest_count(now, self.headers.get("X-Kairo-Jam-Listener"))
-                    if state.get('media_kind') == 'video':
-                        state['state_age_ms'] = min(60000, max(0, round((now - room.touched) * 1000)))
+                    state['state_age_ms'] = min(60000, max(0, round((now - room.touched) * 1000)))
                     state["has_cover"] = bool(room.cover)
                     state["can_offer"] = key == PEER_ROOM and room.uploads < MAX_OFFERS and state.get("media_kind") != "video"
+                    state["offer_busy"] = bool(room.offer or room.uploading)
                     if room.tracks:
                         state["track_copies"] = {str(track): len(data) for track, data in room.tracks.items()}
-                    if state["status"] == "playing" and (not room.playlist or now - room.latest_segment > 5):
+                        state["seekable_copies"] = {str(track): shared_audio_type(data) for track, data in room.tracks.items()}
+                    if state["status"] == "playing" and not state.get("direct_url") and room.track_id() not in room.tracks and (not room.playlist or now - room.latest_segment > 5):
                         state["status"] = "buffering"
                     return 200, state
                 if self.command == "POST" and host:
@@ -547,7 +606,7 @@ class Handler(BaseHTTPRequestHandler):
                     return 200, room.cover, "application/octet-stream"
             if host and action == "offer" and len(suffix) == 1 and room.offer and room.offer[0] == suffix[0]:
                 if self.command == "GET":
-                    return 200, room.offer[1], "audio/mp4"
+                    return 200, room.offer[1], shared_audio_type(room.offer[1])
                 if self.command == "POST":
                     room.offer = None
                     return 200, {}
@@ -557,12 +616,12 @@ class Handler(BaseHTTPRequestHandler):
                     raise RequestError(404)
                 track = int(identifier)
                 if self.command == "PUT" and host and room.state.get("media_kind") != "video" and track in room.copy_ids():
-                    if len(body) < 32 or body[4:8] != b"ftyp":
+                    if not shared_audio_type(body):
                         raise RequestError(400)
                     room.tracks[track] = body
                     return 200, {}
                 if self.command == "GET" and not host and track in room.tracks:
-                    return 200, room.tracks[track], "audio/mp4"
+                    return self.track_response(room.tracks[track])
             if action == "audio" and len(suffix) == 2:
                 return self.audio(room, host, *suffix, body, now)
             raise RequestError(404)
@@ -581,8 +640,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise RequestError(409)
             room.uploading = True
         try:
-            data = self.body(MAX_OFFER_BYTES)
-            if len(data) < 32 or data[4:8] != b"ftyp":
+            data = self.body(MAX_MUSIC_COPY_BYTES)
+            if not shared_audio_type(data):
                 raise RequestError(400)
             with self.server.lock:
                 if self.server.rooms.get(key) is not room or not room.state["interactive"]:
@@ -636,8 +695,23 @@ class Handler(BaseHTTPRequestHandler):
                     raise RequestError(400)
                 command["position"] = integer(data.get("position"), 0, duration)
             return self.enqueue_command(room, command)
-        if action not in ("add", "up", "down") or index is None or queue[index]["place"] == "unavailable":
+        if action not in ("add", "up", "down", "move", "select", "remove") or index is None or queue[index]["place"] == "unavailable":
             raise RequestError(400)
+        if action in ("select", "remove"):
+            if ((action == "remove" and queue[index]["place"] != "next")
+                    or (action == "select" and queue[index]["place"] == "current")):
+                raise RequestError(400)
+            return self.enqueue_command(room, {"id": key, "action": action})
+        if action == "move":
+            if queue[index]["place"] != "next":
+                raise RequestError(400)
+            command = {"id": key, "action": action}
+            if "before" in data:
+                before = integer(data["before"], 1, 2**53 - 1)
+                if before == key or not any(row["id"] == before and row["place"] == "next" for row in queue):
+                    raise RequestError(400)
+                command["before"] = before
+            return self.enqueue_command(room, command)
         if action != "add":
             adjacent = index + (1 if action == "down" else -1)
             if (queue[index]["place"] != "next" or not 0 <= adjacent < len(queue)
@@ -701,6 +775,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def handle_api(self):
         self.hls_response = False
+        self.response_headers = {}
         try:
             self.send_payload(*self.dispatch())
         except RequestError as error:

@@ -1,6 +1,26 @@
-local options={path='',stream='',copy=false,audio_stream=false}
+local options={path='',stream='',copy=false,audio_stream=false,ready_path=''}
 require('mp.options').read_options(options,'jam_volume')
 if options.path=='' then return end
+
+if options.ready_path~='' then
+    local ready
+    mp.add_periodic_timer(.25,function()
+        local playing=mp.get_property_native('audio-params')~=nil
+            and mp.get_property_number('time-pos')~=nil
+            and not mp.get_property_bool('paused-for-cache',false)
+            and not mp.get_property_bool('idle-active',false)
+        if playing==ready then return end
+        if playing then
+            local marker=io.open(options.ready_path,'wb')
+            if not marker then return end
+            marker:close()
+        else
+            os.remove(options.ready_path)
+        end
+        ready=playing
+    end)
+    mp.register_event('shutdown',function() os.remove(options.ready_path) end)
+end
 
 local previous
 mp.add_periodic_timer(.12,function()
@@ -20,6 +40,7 @@ if options.copy then
     local utils=require 'mp.utils'
     local next_sync,received=0,0
     local last_raw,last_epoch
+    local aligning=false
     mp.add_periodic_timer(.15,function()
         local file=io.open(options.path..'.music','rb')
         if not file then return end
@@ -32,21 +53,30 @@ if options.copy then
         if now-received>2 then return end
         local changed_epoch=state.epoch~='' and state.epoch~=last_epoch
         if changed_epoch then last_epoch=state.epoch;next_sync=0 end
+        local speed=tonumber(state.speed) or 1
+        speed=math.max(.25,math.min(4,speed))
+        local position=mp.get_property_number('time-pos')
+        local target=tonumber(state.position)
+        local duration=mp.get_property_number('duration',0)
+        if not position or not target then return end
+        if not state.pause then target=target+(now-received)*speed end
+        local skew=target-position
+        local eof=mp.get_property_bool('eof-reached',false)
+        if aligning and mp.get_property_bool('seeking',false) then return end
+        aligning=false
+        if target<duration and math.abs(skew)>(changed_epoch and .24 or state.pause and .22 or .90)
+            and (changed_epoch or not eof) and now>=next_sync then
+            next_sync=now+.8
+            aligning=true
+            mp.commandv('seek',tostring(math.max(0,target)),'absolute','exact')
+            return
+        end
+        local adjustment=not state.pause and not eof and math.abs(skew)>.12
+            and math.max(-.04,math.min(.04,skew*.12)) or 0
+        local desired=math.max(.25,math.min(4,speed*(1+adjustment)))
+        if math.abs(mp.get_property_number('speed',1)-desired)>.004 then mp.set_property_number('speed',desired) end
         if type(state.pause)=='boolean' and mp.get_property_bool('pause')~=state.pause then
             mp.set_property_bool('pause',state.pause)
-        end
-        if type(state.speed)=='number' and state.speed>=.25 and state.speed<=4
-            and mp.get_property_number('speed')~=state.speed then
-            mp.set_property_number('speed',state.speed)
-        end
-        local position=mp.get_property_number('time-pos')
-        local target=type(state.position)=='number' and state.position
-        if target and not state.pause then target=target+(now-received)*mp.get_property_number('speed',1) end
-        local duration=mp.get_property_number('duration',0)
-        if position and target and target<duration and math.abs(position-target)>(changed_epoch and .35 or 1.6)
-            and (changed_epoch or not mp.get_property_bool('eof-reached',false)) and now>=next_sync then
-            next_sync=now+1.25
-            mp.commandv('seek',tostring(math.max(0,target)),'absolute','exact')
         end
     end)
     return

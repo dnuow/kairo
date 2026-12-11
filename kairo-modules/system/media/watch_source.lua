@@ -14,6 +14,50 @@ function X.watch_source_identity(value)
     return X.watch_source_url(value)
 end
 
+local private_query={token=true,access_token=true,auth=true,authorization=true,password=true,
+    signature=true,sig=true,policy=true,key=true,api_key=true,jwt=true,session=true,
+    expires=true,hdnts=true,hdnea=true}
+
+function X.watch_direct_url(value)
+    local url=X.watch_source_url(value)
+    if not url or #url>2048 or url:find('\\',1,true) then return end
+    local domain,rest=url:match('^https://([A-Za-z0-9.-]+)([/?][^#]*)')
+    if not domain then
+        domain=url:match('^https://([A-Za-z0-9.-]+)$')
+        if domain then rest='' else return end
+    end
+    domain=domain:lower()
+    local tld=domain:match('%.([a-z][a-z0-9-]+)$')
+    if not tld or not domain:match('^[a-z0-9]') or domain:find('..',1,true) or domain:find('.-',1,true)
+        or domain:find('-.',1,true) or #domain>253 or domain:sub(-1)=='-'
+        or tld=='localhost' or tld=='local' or tld=='internal' or tld=='lan' or tld=='home'
+        or domain:sub(-10)=='.home.arpa' then return end
+    local query=rest:match('%?(.*)$') or ''
+    for pair in query:gmatch('[^&;]+') do
+        local key=pair:match('^([^=]+)') or ''
+        local name=key:lower():gsub('%%(%x%x)',function(hex) return string.char(tonumber(hex,16)) end)
+        if private_query[name] or name:match('^x%-amz%-') or name:match('^x%-goog%-') then return end
+    end
+    return 'https://'..domain..rest,domain
+end
+
+local session_approvals={}
+local approvals_file=path('~~/kairo-jam-sites.json')
+
+function X.watch_site_approved(site)
+    return session_approvals[site] or read(approvals_file)[site]==true
+end
+
+function X.watch_approve_site(site)
+    local _,domain=X.watch_direct_url('https://'..site)
+    if domain~=site then return false end
+    session_approvals[site]=true
+    local saved=read(approvals_file)
+    if saved[site] then return true end
+    saved[site]=true
+    return write(approvals_file,saved)
+end
+
 function X.watch_source_title(url,value)
     local remote=X.media_server_metadata and X.media_server_metadata(url)
     if remote then return remote.title end
@@ -417,7 +461,22 @@ function X.watch_source_get(p)
     return nil,record
 end
 
-local function resolver_path()
+-- Use the extractor's webpage URL. The resolved stream URL and any request
+-- credentials stay on the host, even for sites with separate audio and video.
+function X.watch_direct_source(p,audio)
+    if not X.watch_direct_url(p) then return end
+    local record=source_record(p)
+    local info=record and record.info
+    local track=record and (audio and record.audio or not audio and record.video)
+    if not info or record.server or not track or track.external or info.has_drm or info.entries
+        or (info.availability and info.availability~='public') then return end
+    local extractor=info.extractor_key or info.extractor
+    if type(extractor)~='string' or extractor=='' or extractor:lower()=='generic' then return end
+    if not X.watch_source_capabilities() then return end
+    return X.watch_direct_url(info.webpage_url)
+end
+
+function X.watch_resolver_path()
     local executable=mp.get_property_native('user-data/mpv/ytdl/path')
     if type(executable)=='string' and executable~='' and not executable:find('%c') then return executable end
     local opts=mp.get_property_native('script-opts') or {}
@@ -519,7 +578,7 @@ function X.watch_source_refresh(p,callback)
     if not record.info and X.watch_source_url(record.stream) then
         finish_source(record,descriptor(record,nil),callback);return
     end
-    local args={resolver_path(),'--ignore-config','--no-cache-dir','--no-playlist','--simulate',
+    local args={X.watch_resolver_path(),'--ignore-config','--no-cache-dir','--no-playlist','--simulate',
         '--dump-single-json','--no-warnings','--socket-timeout','10','--retries','1','--extractor-retries','1'}
     local ids={}
     local source=record.source

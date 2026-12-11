@@ -126,7 +126,7 @@ set_mode=function(m,restoring,forward)
     mp.set_property('cursor-autohide',(m=='clean') and '1500' or 'no')
     if X.exit_scene and X.wake then X.wake() end
 end
-local collection_modes={playlist=true,['saved-playlists']=true,bookmarks=true,['online-media']=true,jams=true,['watch-together']=true,['watch-controls']=true,['watch-queue']=true,['watch-speed']=true,['watch-audio']=true,['watch-subtitles']=true,['watch-secondary']=true,['jam-track']=true,['jam-switch']=true,['activity-log']=true,
+local collection_modes={playlist=true,['saved-playlists']=true,bookmarks=true,['online-media']=true,jams=true,['watch-together']=true,['watch-controls']=true,['watch-queue']=true,['watch-speed']=true,['watch-audio']=true,['watch-subtitles']=true,['watch-secondary']=true,['jam-switch']=true,['activity-log']=true,
     soulseek=true,['soulseek-folder']=true,['soulseek-downloads']=true,['soulseek-transfer']=true,
     ['soulseek-cancel-download']=true,['soulseek-share']=true,['soulseek-connection']=true,['soulseek-sign-out']=true}
 function X.collection_tab(step)
@@ -176,9 +176,9 @@ activate=function()
         X.collection_focus=nil
         return
     end
-    if mode=='music' and X.jam_music_media() then
+    if mode=='music' and X.music_queue_focus then X.music_queue_activate()
+    elseif mode=='music' and X.jam_music_media() then
         if X.jam_can_control(X.jam_room()) then X.jam_control('toggle') else X.jam_open() end
-    elseif mode=='music' and X.music_queue_focus then X.music_queue_activate()
     elseif mode=='equalizer' then prefs.eq_enabled=prefs.eq_enabled=='yes' and 'no' or 'yes';X.apply_eq();save_prefs()
     elseif mode=='profiles' then local def=X.profile_defs[sel];if def then X.profile(def.name) end
     elseif mode=='home' then
@@ -287,10 +287,10 @@ function move(dir)
         sel=clamp(sel+delta,1,math.max(1,#data))
         X.scroll_selection(#data,X.list_geometry.count,X.list_step())
     elseif list_names[mode] then local a=get_list();local count=X.list_capacity();local d=({left=-count,right=count,up=-1,down=1})[dir];sel=clamp(sel+d,1,math.max(1,#a));X.scroll_selection(math.max(1,#get_list()),X.list_capacity(),X.list_step())
-    elseif mode=='music' and X.jam_music_media() then
-        if dir=='up' or dir=='down' then mp.commandv('add','volume',tostring((dir=='down' and -1 or 1)*(tonumber(prefs.volume_step) or 2))) end
     elseif mode=='music' and X.music_geometry().tabs_y and X.music_pane=='lyrics' and (dir=='up' or dir=='down') then
         X.music_lyric_scroll(dir=='up' and -1 or 1)
     elseif mode=='music' and X.music_queue_focus and (dir=='up' or dir=='down') then X.music_queue_key(dir=='up' and -1 or 1)
+    elseif mode=='music' and X.jam_music_media() then
+        if dir=='up' or dir=='down' then mp.commandv('add','volume',tostring((dir=='down' and -1 or 1)*(tonumber(prefs.volume_step) or 2))) end
     elseif mode=='clean' or mode=='panel' or mode=='music' then if dir=='left' or dir=='right' then local seconds=(dir=='left' and -1 or 1)*(tonumber(prefs.seek) or 5);if not (X.watch_command and X.watch_command('seek-relative',seconds)) then mp.commandv('seek',tostring(seconds)) end else mp.commandv('add','volume',tostring((dir=='down' and -1 or 1)*(tonumber(prefs.volume_step) or 2))) end end
 end

@@ -9,7 +9,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-MPV = shutil.which("mpv.com") or shutil.which("mpv")
+MPV = shutil.which("mpv.exe") or shutil.which("mpv")
 FFMPEG = shutil.which("ffmpeg")
 
 def native_media_tool(name):

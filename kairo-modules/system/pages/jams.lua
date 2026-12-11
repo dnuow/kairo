@@ -1,6 +1,5 @@
 list_names.jams={'ジャム','Jams'}
 list_names['watch-together']={'一緒に観る','Watch Together'}
-list_names['jam-track']={'キュー操作','Queue actions'}
 list_names['jam-switch']={'ルームを切り替えますか？','Change room?'}
 list_names['watch-controls']={'ルームの再生設定','Room playback controls'}
 list_names['watch-speed']={'再生速度','Playback speed'}
@@ -8,8 +7,8 @@ list_names['watch-audio']={'共有音声トラック','Shared audio track'}
 list_names['watch-subtitles']={'共有字幕','Shared primary subtitles'}
 list_names['watch-secondary']={'共有第二字幕','Shared secondary subtitles'}
 list_names['watch-queue']={'共有キュー','Shared queue'}
+list_names['watch-source-confirm']={'共有リンクを開く','OPEN SHARED LINK'}
 
-local selected_id
 local switch_action
 local quality_picker={}
 local places={
@@ -81,24 +80,12 @@ local function lobby_action(fn)
     else fn() end
 end
 
-function X.jam_open_track(id)
-    selected_id=id
-    set_mode('jam-track')
-end
-
 local function make_row(j,e,fn)
     return {j=j,e=e,fn=fn}
 end
 
-local function selected_track(r)
-    for i,item in ipairs(r and r.state and r.state.queue or {}) do
-        if item.id==selected_id then return item,i end
-    end
-end
-
 function X.jam_rows()
     local r,opening,watch=view_room()
-    local rows={}
     if mode=='jam-switch' then
         return {
             make_row('取消','Cancel',function() switch_action=nil;back() end),
@@ -109,20 +96,6 @@ function X.jam_rows()
                 if fn then fn() end
             end),
         }
-    end
-    if mode=='jam-track' then
-        if not r or r.watch or r.role~='guest' or r.offline or not r.state.interactive then return rows end
-        local item,i=selected_track(r)
-        if item and item.place~='unavailable' then
-            local function change(action) X.jam_queue(action,item.id);back() end
-            rows[1]=make_row('もう一度追加','Add again',function() change('add') end)
-            if item.place=='next' then
-                local prev,next=r.state.queue[i-1],r.state.queue[i+1]
-                if prev and prev.place=='next' then rows[#rows+1]=make_row('上に移動','Move up',function() change('up') end) end
-                if next and next.place=='next' then rows[#rows+1]=make_row('下に移動','Move down',function() change('down') end) end
-            end
-        end
-        return rows
     end
     if opening then return {make_row('取消','Cancel',X.jam_cancel)} end
     if not r then
@@ -142,13 +115,7 @@ function X.jam_rows()
             make_row('ジャムに参加','Join Jam',join),
         }
     end
-    if watch then return rows end
-    local state=r.state or {}
-    for _,item in ipairs(state.queue or {}) do
-        local action=r.role=='guest' and state.interactive and not r.offline and item.place~='unavailable'
-        rows[#rows+1]={title=item.title,place=item.place,fn=action and function() X.jam_open_track(item.id) end or nil}
-    end
-    return rows
+    return {}
 end
 
 function X.watch_queue_rows()
@@ -210,9 +177,9 @@ local function playback_status(r)
     if r.offline then return 'reconnecting' end
     if r.watch and r.role=='host' and r.waiting_for_guest then return 'waiting-for-guest' end
     local status=(r.state or {}).status or 'waiting'
-    if r.music_copy_id and (status=='playing' or status=='buffering') then return 'playing' end
-    if status=='playing' and ((r.role=='guest' and not r.listener)
-        or (r.role=='host' and (not r.encoder or not r.encoder.sent_list))) then
+    if r.music_copy_id and r.listener_ready and (status=='playing' or status=='buffering') then return 'playing' end
+    if status=='playing' and ((r.role=='guest' and (not r.listener or not r.watch and not r.listener_ready))
+        or (r.role=='host' and not r.direct_url and (not r.encoder or not r.encoder.sent_list))) then
         return 'buffering'
     end
     return status
@@ -317,7 +284,10 @@ local function watch_room_details(r,x,y,w)
     local preferred=r.role=='host' and prefs.watch_quality or quality.mode
     local label=tr('共有画質','Sharing quality')..'  ·  '..X.ui_text(preferred or 'Auto')
     bevel(x,top,w,86,mix(C.panel,C.deep,.43),C.deep,0)
-    if r.role=='host' then
+    local direct=r.direct_url or r.state and r.state.direct_url
+    if direct then
+        X.label(x+13,top+24,tr('元の画質','Source quality'),12,C.pearl,4,EN,{x+10,top+7,action_x-8,top+42},false,true)
+    elseif r.role=='host' then
         button('jam-watch-quality',x+10,top+9,quality_w,31,'画質','Quality',
             function() quality_menu(r,x+10,top+40,quality_w) end)
         X.label(x+quality_w+21,top+24,X.ui_text(preferred or 'Auto'),12,C.lcd,4,EN,
@@ -327,7 +297,8 @@ local function watch_room_details(r,x,y,w)
     end
     button('jam-watch-video',action_x,top+9,action_width,31,'動画に戻る','Return to video',X.jam_show_video,
         false,nil,nil,nil,.24)
-    X.label(x+13,top+55,watch_quality_text(r),11,C.mute,4,EN,{x+10,top+43,x+w-10,top+67},false,true)
+    X.label(x+13,top+55,direct and tr('各プレーヤーで元の動画を再生','Play the source on each player') or watch_quality_text(r),
+        11,C.mute,4,EN,{x+10,top+43,x+w-10,top+67},false,true)
     X.label(x+13,top+74,live and tr('再開すると全員がライブ位置に戻ります','Resume returns everyone to the live edge')
         or r.role=='host' and tr('通常の再生バーで操作できます','Use the normal playback controls') or '',10,C.mute,4,EN,
         {x+10,top+65,x+w-10,top+85},false,true)
@@ -367,54 +338,6 @@ local function empty_message(x,y,w,h,j,e)
     local clip={x+12,y,x+w-12,y+h}
     X.label(x+w/2,y+h/2-(second and 9 or 0),title,13,C.pearl,5,font,clip)
     if second then X.label(x+w/2,y+h/2+10,second,10,C.mute,5,alt_font,clip) end
-end
-
-local function queue(rows,x,y,w,h)
-    X.deck_heading(x,y,w,'共有キュー','Shared queue',#rows)
-    local top=y+25
-    bevel(x,top,w,h-25,mix(C.panel,C.deep,.57),C.deep,0)
-    local inset=6
-    local width=w-27
-    local start=top+inset
-    local height=h-25-inset*2
-    local pitch=34
-    local cap=math.max(1,math.floor(height/pitch))
-    X.list_geometry={x=x,y=top,w=w,h=h-25,count=cap,mode=mode}
-    offset=clamp(offset,0,math.max(0,#rows-cap))
-    if input_mode=='keyboard' then X.scroll_selection(#rows,cap) end
-    if #rows==0 then empty_message(x,start,w,height,'ホストが曲を追加すると表示されます','Tracks appear when the host queues them') end
-    local number_width=math.max(30,#tostring(#rows)*9+8)
-    for i=offset+1,math.min(offset+cap,#rows) do
-        local row=rows[i]
-        local left=x+inset;local ry=start+(i-offset-1)*pitch
-        local id='row'..i;local hot=focused(id,sel==i)
-        local current=row.place=='current'
-        local bg=current and mix(C.deep,C.jade,.20) or (i%2==0 and mix(C.deep,C.panel,.32) or C.deep)
-        local fg,muted=C.pearl,C.mute
-        if row.fn and hot then fg,muted=X.key_face(left,ry,width,pitch-2,.65)
-        else
-            rect(left,ry,width,pitch-2,bg)
-            rect(left,ry+pitch-2,width,1,hot and C.edge or C.line)
-            if hot then rect(left,ry,2,pitch-2,C.edge) end
-        end
-        if current then rect(left,ry,3,pitch-2,C.jade) end
-        local mid=ry+(pitch-2)/2
-        local right=left+width-(row.fn and 23 or 9)
-        local place=places[row.place]
-        local tag=place and tr(place[1],place[2]) or ''
-        local badge=math.min(width*.42,math.ceil(X.text_width(tag,10,EN))+12)
-        local tx=left+number_width+8
-        X.label(left+number_width,mid,string.format('%02d',i),11,muted,6,NUM,{left+5,ry,tx,ry+pitch},false,true)
-        X.label(tx,mid,row.title,14,fg,4,'KAIRO_MEDIA_EN',{tx,ry,right-badge-6,ry+pitch},false,true)
-        X.label(right,mid,tag,10,muted,6,EN,{right-badge,ry,right,ry+pitch},false,true)
-        if row.fn then
-            txt(left+width-10,mid,'›',16,fg,5,EN,nil,false,true)
-            hit(id,left,ry,width,pitch-2,row.fn,i)
-        end
-    end
-    X.scrollbar('scroll-jams',x+w-12,start,cap*pitch-2,#rows,cap,offset,function(v)
-        offset=v;sel=clamp(sel,offset+1,math.min(#rows,offset+cap))
-    end)
 end
 
 local function queue_switch(x,y,w,on)
@@ -479,18 +402,38 @@ local function room_footer(r,x,y,w)
     end
 end
 
+function X.draw_shared_site_prompt()
+    local rows=get_list()
+    if #rows~=2 then return end
+    local w=math.min(W-32,520)
+    rect(0,0,W,H,C.black,'55')
+    local x,y=frame(w,204,'共有サイトを許可','Allow shared site?',true)
+    local inner=w-32
+    bevel(x+16,y+58,inner,48,C.deep,C.panel,1)
+    X.action_glyph('link',x+37,y+82,15,C.jade)
+    X.label(x+57,y+83,rows[1].sub,18,C.pearl,4,EN,{x+56,y+62,x+w-22,y+103},true,true)
+    local text=tr('このサイトをこの PC で開き、許可を今後のルームにも保存します。',
+        'Open this site on this PC and remember your approval for future rooms.')
+    local clip={x+17,y+111,x+w-17,y+153}
+    for i,line in ipairs(X.wrap_readable(text,inner,12,EN)) do
+        if i>2 then break end
+        X.label(x+17,y+123+(i-1)*17,line,12,C.mute,4,EN,clip,false,true)
+    end
+    local gap,leave=8,math.floor(inner*.39)
+    row_button(make_row('ルームから退出','Leave room',rows[2].fn),2,x+16,y+154,leave,36)
+    row_button(make_row('サイトを許可','Allow site',rows[1].fn),1,x+16+leave+gap,y+154,inner-leave-gap,36,.30)
+end
+
 function X.draw_jams()
     local r,opening,watch=view_room()
     local rows=X.jam_rows()
-    local actions=mode=='jam-track'
     local switching=mode=='jam-switch'
-    local lobby=not r and not opening and not actions and not switching
+    local lobby=not r and not opening and not switching
     local stacked=lobby and X.portrait_layout
-    local w,h=X.menu_size(820,actions and 258 or switching and 258 or (lobby and 318 or opening and 246 or watch and 350 or 470),
-        actions and 258 or switching and 302 or (lobby and 408 or opening and 246 or watch and 414 or 620))
+    local w,h=X.menu_size(820,switching and 258 or (lobby and 318 or opening and 246 or watch and 350 or 232),
+        switching and 302 or (lobby and 408 or opening and 246 or watch and 414 or 248))
     local j,e='ジャム','Jams'
-    if actions then j,e='キュー操作','Queue actions'
-    elseif switching then j,e='ルームを切り替えますか？','Change room?'
+    if switching then j,e='ルームを切り替えますか？','Change room?'
     elseif watch then j,e='一緒に観る','Watch Together' end
     local x,y=frame(w,h,j,e)
     local left,width=x+12,w-24
@@ -511,21 +454,6 @@ function X.draw_jams()
         local cancel_w=math.min(140,math.floor(width*.27))
         row_button(rows[1],1,left,foot,cancel_w,36)
         row_button(rows[2],2,left+cancel_w+8,foot,width-cancel_w-8,36,.2)
-    elseif actions then
-        local item=selected_track(r)
-        local cx,cy,cw,ch=centered_bounds(left,top,width,foot-top-8,620,#rows>0 and 134 or 124)
-        bevel(cx,cy,cw,64,C.deep,mix(C.deep,C.panel,.30),0)
-        X.label(cx+12,cy+15,tr('キュー操作','Queue actions'),11,C.mute,4,EN,{cx+12,cy+4,cx+cw-12,cy+28},false,true)
-        X.label(cx+12,cy+42,item and item.title or '—',20,C.lcd,4,'KAIRO_MEDIA_EN',
-            {cx+12,cy+27,cx+cw-12,cy+62},false,true)
-        local gap=6
-        if #rows==0 then empty_message(cx,cy+68,cw,ch-68,'この曲は編集できません','This track can no longer be edited') end
-        for i,row in ipairs(rows) do
-            local a=math.floor((i-1)*(cw+gap)/#rows)
-            local b=math.floor(i*(cw+gap)/#rows)-gap
-            row_button(row,i,cx+a,cy+75,b-a,42)
-        end
-        back_button(left,foot,120)
     elseif opening then
         local cx,cy,cw=centered_bounds(left,top,width,foot-top-8,660,103)
         display(cx,cy,cw,86,nil,'connecting')
@@ -533,7 +461,6 @@ function X.draw_jams()
         back_button(left,foot,120)
     else
         local current=r.state and r.state.track and r.state.track.title
-        for _,row in ipairs(rows) do if row.place=='current' then current=row.title;break end end
         local status=playback_status(r)
         local count=r.role=='host' and r.guest_count or r.state and r.state.guest_count
         if watch then
@@ -541,9 +468,8 @@ function X.draw_jams()
             display(wx,wy,ww,88,current,status,r,count)
             watch_room_details(r,wx,wy+96,ww)
         else
-            display(left,top,width,88,current,status,r,count)
-            local queue_top=top+100
-            queue(rows,left,queue_top,width,foot-10-queue_top)
+            local cx,cy,cw=centered_bounds(left,top,width,foot-top-8,790,88)
+            display(cx,cy,cw,88,current,status,r,count)
         end
         room_footer(r,left,foot,width)
     end

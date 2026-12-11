@@ -194,7 +194,7 @@ do
 end
 
 for _,case in ipairs({{watch=true,target=0,want=1},{watch=true,target=1,want=1},
-    {watch=true,target=2,want=2},{watch=false,target=0,want=0}}) do
+    {watch=true,target=2,want=2},{watch=false,target=0,want=1}}) do
     local f=fixture();local e=f.encoder
     f.room.watch=case.watch;f.room.url='https://fixture.invalid/host'
     e.sent={['s00000000.ts']=true,['s00000001.ts']=true,['s00000002.ts']=true}
@@ -217,7 +217,7 @@ for _,case in ipairs({{watch=true,target=0,want=1},{watch=true,target=1,want=1},
     end)
     f.upload(f.room)
     assert(requests==1 and published:match('#EXT%-X%-TARGETDURATION:(%d+)')==tostring(case.want),
-        'Published Watch target duration must be positive without changing Music or larger values')
+        'Published Watch and Music target durations must be positive without changing larger values')
     assert(published:gsub('#EXT%-X%-TARGETDURATION:%d+','TARGET')
         ==manifest:gsub('#EXT%-X%-TARGETDURATION:%d+','TARGET'),
         'Target normalization must preserve segment durations, sequence and the bounded window')

@@ -198,10 +198,15 @@ function get_list()
     if mode=='watch-queue' then return X.watch_queue_rows() end
     local watch_tracks=watch_track_rows(mode)
     if watch_tracks then return watch_tracks end
-    if mode=='jams' or mode=='watch-together' or mode=='jam-track' or mode=='jam-switch' then return X.jam_rows() end
+    if mode=='jams' or mode=='watch-together' or mode=='jam-switch' then return X.jam_rows() end
     if mode:match('^soulseek') then return X.soulseek_rows() end
     if mode:match('^media%-server') then return X.media_server_rows() end
     if mode=='watch-controls' or mode=='watch-speed' or mode=='watch-audio' or mode=='watch-subtitles' or mode=='watch-secondary' then return X.jam_watch_rows(mode) end
+    if mode=='watch-source-confirm' then
+        local r=X.jam_room()
+        if r and not r.watch then return X.jam_music_source_rows() end
+        return X.watch_source_confirm_rows()
+    end
     if mode=='saved-playlists' or mode=='playlist-picker' or mode=='saved-tracks' or mode=='saved-delete' or mode=='saved-options' or mode=='saved-track-actions' then return X.saved_playlist_rows() end
     if mode=='music-visualizer' then return X.music_visualizer_rows() end
     if mode=='music-queue-clear' then return X.music_queue_clear_rows() end
@@ -550,7 +555,7 @@ function X.draw_browser()
     }
     if b.album then
         items[4]={'キュー追加','Add to queue',function()
-            local row=data[sel];if row and row.path then mp.commandv('loadfile',row.path,'append');toast('Added to queue') end
+            local row=data[sel];if row and row.path then X.queue_library_track(row.path) end
         end,false,'mode',icon='queue'}
     end
     if b.view=='manage' then
@@ -685,7 +690,8 @@ end
 function draw_list()
     if mode=='activity-log' then draw_activity();return end
     if mode=='music-queue-clear' then X.draw_music_queue_clear();return end
-    if mode=='jams' or mode=='watch-together' or mode=='jam-track' or mode=='jam-switch' then X.draw_jams();return end
+    if mode=='watch-source-confirm' then X.draw_shared_site_prompt();return end
+    if mode=='jams' or mode=='watch-together' or mode=='jam-switch' then X.draw_jams();return end
     if mode=='watch-controls' then X.draw_room_playback_controls();return end
     if mode:match('^soulseek') then X.draw_soulseek();return end
     if mode:match('^media%-server') then X.draw_media_servers();return end

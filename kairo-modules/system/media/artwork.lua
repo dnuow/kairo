@@ -2,7 +2,7 @@ local cover_cache_n,cover_res_n=0,0
 function X.reset_cover_lookup()
     X.cover_cache={};X.cover_results={};cover_cache_n,cover_res_n=0,0
 end
-local function cover_source_uncached(item,specific_video)
+local function cover_source_uncached(item,specific_video,named_only)
     if prefs.library_covers~='yes' or item.preview_time~=nil then return nil end
     local file=item.path;if not file or file:match('^%a[%w+.-]*://') then return nil end
     local dir=X.dirname(file)
@@ -19,7 +19,7 @@ local function cover_source_uncached(item,specific_video)
             if selected and X.cached_info(selected) then return selected end
         end
     end
-    local cache_key=specific_video and ('video-preview:'..file) or file
+    local cache_key=(specific_video and 'video-preview:' or named_only and 'named:' or '')..file
     if type(X.cover_cache[cache_key])=='string' and X.cached_info(X.cover_cache[cache_key]) then return X.cover_cache[cache_key] end
     local dirs=specific_video and {} or {dir,X.dirname(dir)}
     local stem=file:gsub('%.[^%.\\/]+$','')
@@ -34,7 +34,7 @@ local function cover_source_uncached(item,specific_video)
             X.cover_cache[cache_key]=p;return p
         end
     end
-    if dir~='' and not specific_video then
+    if dir~='' and not specific_video and not named_only then
         local entries=utils.readdir(dir,'files')
         if type(entries)=='table' then
             local preferred,any_img=nil,nil
@@ -64,10 +64,11 @@ function X.cover_source(item)
     X.cover_results=X.cover_results or {}
     local path=item.path
     local specific_video=path and item.library_preview and not item.art_key and X.media_kind(path)~='Music'
-    local key=(path or '')..':'..(item.art_key or '')..(specific_video and ':video-preview' or '')
+    local named_only=item.named_only
+    local key=(path or '')..':'..(item.art_key or '')..(specific_video and ':video-preview' or named_only and ':named' or '')
     local now=mp.get_time();local cached=X.cover_results[key]
     if cached and now-cached.time<15 then return cached.path end
     if cover_res_n>=256 then X.cover_results={};cover_res_n=0 end
     if not cached then cover_res_n=cover_res_n+1 end
-    local selected=cover_source_uncached(item,specific_video);X.cover_results[key]={time=now,path=selected};return selected
+    local selected=cover_source_uncached(item,specific_video,named_only);X.cover_results[key]={time=now,path=selected};return selected
 end

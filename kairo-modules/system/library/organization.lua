@@ -72,6 +72,12 @@ function X.library_root_actions(root)
     return rows
 end
 
+function X.queue_library_track(file)
+    if X.jam_queue_tracks and X.jam_queue_tracks({file}) then return end
+    mp.commandv('loadfile',file,'append')
+    toast('Added to queue')
+end
+
 function X.context_rows(popup_mode)
     local r=X.context;if not r then return {} end
     local source=r.path or r.source
@@ -90,7 +96,7 @@ function X.context_rows(popup_mode)
     end
     if r.path then
         action('Play','',function() X.play(r.path) end)
-        action('Add to queue','Append without replacing the current playlist',function() mp.commandv('loadfile',r.path,'append');toast('Added to queue') end)
+        action('Add to queue','Append without replacing the current playlist',function() X.queue_library_track(r.path) end)
         if X.media_kind(r.path)=='Music' and r.artist and r.album then
             local function queue_album(play)
                 X.index_records(function()
@@ -202,6 +208,11 @@ function X.collection_queue(row,play)
         if a.key~=b.key then return a.key<b.key end
         return a.path<b.path
     end)
+    if not play and X.jam_queue_tracks then
+        local files={}
+        for i,item in ipairs(members) do files[i]=item.path end
+        if X.jam_queue_tracks(files) then return end
+    end
     for i,item in ipairs(members) do
         if play and i==1 then X.play(item.path,true) else mp.commandv('loadfile',item.path,'append') end
     end

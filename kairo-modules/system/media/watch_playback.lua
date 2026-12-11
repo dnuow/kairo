@@ -19,7 +19,7 @@ end
 function X.watch_is_transient(file)
     if type(file)~='string' then return false end
     local prefix=active and active.prefix
-    return prefix and file:sub(1,#prefix)==prefix
+    return active and active.direct and file==active.url or prefix and file:sub(1,#prefix)==prefix
         or retired and mp.get_time()<retired.until_at and file:sub(1,#retired.prefix)==retired.prefix or false
 end
 
@@ -76,6 +76,7 @@ end
 local function source_position(s)
     if not s.loaded or gp('path')~=s.url then return end
     local position=mp.get_property_number('time-pos')
+    if s.direct then return position end
     local start=mp.get_property_number('demuxer-start-time')
     if not position or not start then return end
     local clock=s.room.state.clock or {}
@@ -83,6 +84,7 @@ local function source_position(s)
 end
 
 local function premature_eof(s)
+    if s.direct then return false end
     local position=source_position(s)
     if not position then return false end
     local cache=mp.get_property_native('demuxer-cache-state')
@@ -169,7 +171,7 @@ end
 
 local function subtitles_apply(s)
     if not s.loaded then return end
-    local start=mp.get_property_number('demuxer-start-time')
+    local start=s.direct and 0 or mp.get_property_number('demuxer-start-time')
     if not start then return end
     local state=s.room.state
     local clock=state.clock or {}
@@ -205,10 +207,11 @@ local function subtitles_apply(s)
 end
 
 local function seek_source(s,target)
-    local start=mp.get_property_number('demuxer-start-time')
+    local start=s.direct and 0 or mp.get_property_number('demuxer-start-time')
     if not start or not s.loaded then return false end
+    if s.direct and not gb('seekable',false) then return false end
     local clock=s.room.state.clock or {}
-    local position=target-finite(clock.source_start,0)/1000+finite(clock.offset,10000)/1000-start
+    local position=s.direct and target or target-finite(clock.source_start,0)/1000+finite(clock.offset,10000)/1000-start
     if position<-.15 then return false end
     local now=mp.get_time()
     s.ignore_seek=now+.65
@@ -223,6 +226,7 @@ end
 
 local function correction_ready(s,target,position)
     if gb('seeking',false) or gb('paused-for-cache',false) or not position then return false end
+    if s.direct then return gb('seekable',false) end
     if target<=position then return true end
     local duration=finite(s.room.state.track and s.room.state.track.duration,0)/1000
     local state=s.room.state
@@ -319,12 +323,46 @@ function X.watch_playback_enter(r)
     return true
 end
 
+function X.watch_source_confirm_rows()
+    local s=native_room()
+    local site=s and s.pending_site
+    if not site then return {} end
+    return {
+        {title=X.language_text('リンクを開く','Open link'),sub=site,fn=function()
+            if native_room()~=s or s.pending_site~=site then return end
+            if not X.watch_approve_site(site) then toast('Site approval could only be saved for this session') end
+            s.pending_site=nil
+            set_mode('panel',true)
+            X.watch_playback_update(s.room)
+        end},
+        {title=X.language_text('ルームから退出','Leave room'),fn=function() X.jam_leave() end},
+    }
+end
+
 function X.watch_playback_update(r,received)
     local s=active
     if not s or s.room~=r then return end
     if received or not s.received_at then s.received_at=mp.get_time() end
     local state=r.state or {}
     local epoch=type(state.epoch)=='string' and state.epoch:match('^[1-9]%d*$') and state.epoch
+    local link,site
+    if state.direct_url then link,site=X.watch_direct_url(state.direct_url) end
+    local direct=link~=nil and link==state.direct_url
+    if state.direct_url and not direct then return end
+    if epoch and direct and not X.watch_site_approved(site) then
+        if s.pending_site~=site then
+            s.pending_site=site
+            put(s,'pause',true)
+            set_mode('watch-source-confirm')
+        end
+        return
+    elseif s.pending_site then
+        s.pending_site=nil
+        if mode=='watch-source-confirm' then set_mode('panel',true) end
+    end
+    local url=direct and state.direct_url or epoch and s.prefix..epoch..'/live.m3u8'
+    local item=state.track and state.track.id
+    local reload=s.url~=url or s.direct~=direct or (direct and s.item~=item)
     -- keep-open retains a failed HLS stream without an end-file error. Retry
     -- that stream explicitly instead of waiting for a quality/clock restart.
     local ended=premature_eof(s)
@@ -332,9 +370,10 @@ function X.watch_playback_update(r,received)
     if state.status~='paused' and not s.retry_at and ended then
         s.retry_at=mp.get_time()+1
     end
-    if epoch and (s.epoch~=epoch or s.retry_at and mp.get_time()>=s.retry_at
+    if epoch and (reload or (not direct and s.epoch~=epoch) or s.retry_at and mp.get_time()>=s.retry_at
         and (not s.loaded or state.status~='paused')) then
-        s.epoch=epoch;s.url=s.prefix..epoch..'/live.m3u8';s.loading=true;s.loaded=false;s.retry_at=nil
+        if reload then s.direct_errors=0 end
+        s.epoch=epoch;s.url=url;s.direct=direct;s.item=item;s.loading=true;s.loaded=false;s.retry_at=nil
         s.roles={};s.expected={pause=true};s.ignore_seek=mp.get_time()+1;s.pending_seeks=nil
         r.listen_epoch=epoch;r.listener=true
         local title=state.track and state.track.title or 'Watch Together'
@@ -343,15 +382,22 @@ function X.watch_playback_update(r,received)
         local start_index=state.track and state.track.live==true and -4 or 0
         -- Retain the window at an old epoch's EOF without changing pause:
         -- that property represents a shared user command, not decoder state.
-        local options={pause='yes',idle='yes',['keep-open']='yes',['keep-open-pause']='no',ytdl='no',['tls-verify']='yes',
+        local options={pause='yes',idle='yes',['keep-open']='yes',['keep-open-pause']='no',
+            ytdl=direct and 'yes' or 'no',['tls-verify']='yes',
             ['save-position-on-quit']='no',['resume-playback']='no',['loop-file']='no',
-            ['ab-loop-a']='no',['ab-loop-b']='no',
+            ['ab-loop-a']='no',['ab-loop-b']='no',['force-media-title']=title}
+        local stream_options={
             ['network-timeout']='8',cache='yes',['cache-secs']='3',['demuxer-readahead-secs']='3',
             ['cache-pause-initial']='yes',['cache-pause-wait']='0.6',['demuxer-lavf-format']='hls',
-            ['demuxer-lavf-o']='live_start_index='..start_index..',seg_max_retry=3',['force-media-title']=title}
+            ['demuxer-lavf-o']='live_start_index='..start_index..',seg_max_retry=3'}
+        if direct then options.vid='auto'
+        else for key,value in pairs(stream_options) do options[key]=value end end
         local ok=mp.command_native({name='loadfile',url=s.url,flags='replace',options=options})
         if ok==nil or ok==false then s.retry_at=mp.get_time()+1 end
-    else apply_state(s) end
+    else
+        if direct and epoch then s.epoch=epoch;r.listen_epoch=epoch end
+        apply_state(s)
+    end
 end
 
 function X.watch_playback_start()
@@ -458,5 +504,12 @@ mp.register_event('end-file',function(event)
     local s=active
     if not s then return end
     s.loaded=false
-    if event.reason=='error' then s.loading=false;s.retry_at=mp.get_time()+1 end
+    if event.reason=='error' then
+        s.loading=false
+        if s.direct then
+            s.direct_errors=(s.direct_errors or 0)+1
+            if s.direct_errors==1 then s.retry_at=mp.get_time()+2
+            else toast(X.language_text('リンクを再生できません','Could not play the link. Ask the host to stream it.')) end
+        else s.retry_at=mp.get_time()+1 end
+    end
 end)

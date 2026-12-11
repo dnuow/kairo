@@ -676,6 +676,10 @@ end
 
 function X.online_load(p,append)
     if not is_url(p) or #p>4096 or p:find('[%c]') then toast(label('HTTP または HTTPS の URL を入力','Enter a valid HTTP or HTTPS URL'));return false end
+    if append and X.jam_music_media and X.jam_music_media() then
+        toast(label('ジャムにはローカルの音声ファイルを追加できます','Guests can add local audio files to the Jam'))
+        return false
+    end
     ensure_flat_playlist()
     local choice=format_choice()
     local format=twitch_url(p) and twitch_format(choice) or choice[2]

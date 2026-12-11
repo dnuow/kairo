@@ -5,6 +5,8 @@ import base64
 import binascii
 from contextlib import ExitStack, contextmanager
 import ctypes
+from functools import lru_cache
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,9 +14,11 @@ from queue import Empty, SimpleQueue
 import re
 import secrets
 import signal
+import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -34,14 +38,20 @@ def make_invite(short_ticket, guest):
     encoded = short_ticket.removeprefix("endpoint").upper()
     try:
         ticket = base64.b32decode(encoded + "=" * (-len(encoded) % 8))
-    except binascii.Error:
+    except (ValueError, binascii.Error):
         return None
-    # Pinned Dumbpipe's relay-only Variant1 ticket has one relay and no IPs.
     relay = RELAY.fullmatch(ticket[36:])
-    if not (relay and ticket[0] == 0 and ticket[33:35] == b"\x01\x00"
+    if not (len(ticket) >= 37 and relay and ticket[0] == 0 and ticket[33:35] == b"\x01\x00"
             and ticket[35] == len(ticket) - 36):
         return None
-    key = base64.urlsafe_b64decode(guest + "==")
+    if not isinstance(guest, str) or not re.fullmatch(r"[A-Za-z0-9_-]{22}", guest):
+        return None
+    try:
+        key = base64.urlsafe_b64decode(guest + "=" * (-len(guest) % 4))
+    except (ValueError, binascii.Error):
+        return None
+    if len(key) != 16:
+        return None
     data = ticket[1:33] + key + relay[1]
     return "KJ2-" + base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
 
@@ -53,15 +63,17 @@ def expand_invite(invite):
     value = match[1]
     try:
         data = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
-    except binascii.Error:
+    except (ValueError, binascii.Error):
         return None
-    region = data[48:]
+    if base64.urlsafe_b64encode(data).decode("ascii").rstrip("=") != value:
+        return None
+    region, identity, key = data[48:], data[:32], data[32:48]
     if not re.fullmatch(rb"[a-z0-9-]{1,24}", region):
         return None
     relay = b"https://" + region + b".relay.n0.iroh.link./"
-    raw = b"\x00" + data[:32] + bytes((1, 0, len(relay))) + relay
+    raw = b"\x00" + identity + bytes((1, 0, len(relay))) + relay
     ticket = "endpoint" + base64.b32encode(raw).decode("ascii").lower().rstrip("=")
-    guest = base64.urlsafe_b64encode(data[32:48]).decode("ascii").rstrip("=")
+    guest = base64.urlsafe_b64encode(key).decode("ascii").rstrip("=")
     return ticket, guest
 
 
@@ -106,12 +118,46 @@ def run_server(server):
         thread.join()
 
 
+def digest(file):
+    checksum = hashlib.sha256()
+    with file.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            checksum.update(chunk)
+    return checksum.hexdigest()
+
+
+@lru_cache(maxsize=1)
 def binary_path():
     override = os.environ.get("KAIRO_JAMS_DUMBPIPE")
     if override:
         return Path(override)
-    root = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
-    return root / ("dumbpipe.exe" if WIN else "dumbpipe")
+    bundle_dir = getattr(sys, "_MEIPASS", None)
+    root = Path(bundle_dir) if bundle_dir else Path(__file__).parent
+    bundled = root / ("dumbpipe.exe" if WIN else "dumbpipe")
+    local = os.environ.get("LOCALAPPDATA")
+    if not WIN or not bundle_dir or not local or not bundled.is_file():
+        return bundled
+    expected = digest(bundled)
+    directory = Path(local) / "KAIRO" / "transports" / expected
+    directory.mkdir(parents=True, exist_ok=True)
+    installed = directory / bundled.name
+    if installed.is_file() and digest(installed) == expected:
+        return installed
+    with tempfile.NamedTemporaryFile(dir=directory, suffix=".tmp", delete=False) as stream:
+        pending = Path(stream.name)
+        try:
+            with bundled.open("rb") as source:
+                shutil.copyfileobj(source, stream)
+            stream.close()
+            try:
+                os.replace(pending, installed)
+            except PermissionError:
+                # A parallel launch may have installed and already opened it.
+                if not installed.is_file() or digest(installed) != expected:
+                    raise
+        finally:
+            pending.unlink(missing_ok=True)
+    return installed
 
 
 class WindowsJob:
@@ -186,6 +232,10 @@ def pipe(args, key=None):
         env["IROH_SECRET"] = key
     else:
         env.pop("IROH_SECRET", None)
+    # Relay-only mode avoids public-interface listeners. Keep Iroh's direct
+    # routing available by default for sustained media transfers.
+    if WIN and os.environ.get("KAIRO_JAMS_DIRECT") == "0":
+        args = [args[0], "--ipv4-addr", "127.0.0.1:0", "--ipv6-addr", "[::1]:0", *args[1:]]
     job = WindowsJob() if WIN else None
     proc = None
     try:

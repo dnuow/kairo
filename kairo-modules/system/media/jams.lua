@@ -8,7 +8,7 @@ local invite_prefix='kairo-jam:v1:'
 local MAX_QUEUE=120
 local COVER_EDGE=144
 local COVER_BYTES=COVER_EDGE*COVER_EDGE*4
-local MAX_OFFER_BYTES=12*1024*1024
+local MAX_MUSIC_COPY_BYTES=64*1024*1024
 local MAX_TRACK_TIME=7*24*60*60*1000
 local playback_actions={play=true,pause=true,previous=true,next=true,seek=true}
 local PLAYER_OPTS={'--no-config','--no-terminal','--no-video','--force-window=no',
@@ -18,7 +18,7 @@ local PLAYER_OPTS={'--no-config','--no-terminal','--no-video','--force-window=no
 local shared_files={}
 
 local function repaint()
-    if mode=='jams' or mode=='jam-track' or mode:match('^watch%-') or mode=='music' and room and room.role=='guest' then dirty=true;X.wake('background') end
+    if mode=='jams' or mode:match('^watch%-') or mode=='music' and room and room.role=='guest' then dirty=true;X.wake('background') end
 end
 
 local function room_text(r,j,e,wj,we)
@@ -81,9 +81,9 @@ end
 
 local function download(url,file,limit,callback,track_copy)
     local curl=win and 'curl.exe' or 'curl'
-    local args={curl,'--disable','--fail','--silent','--max-time',track_copy and '150' or '5',
+    local args={curl,'--disable','--fail','--silent','--max-time',track_copy==true and tostring(math.max(240,math.ceil(limit/98304)+90)) or track_copy and '240' or '5',
         '--max-filesize',tostring(limit),'--output',file}
-    if track_copy then
+    if track_copy==true then
         args[#args+1]='--limit-rate';args[#args+1]='96k'
     end
     args[#args+1]=url
@@ -273,7 +273,8 @@ end
 
 local function stop_listener(r)
     if r.native_watch then return end
-    r.music_copy_id=nil
+    r.music_copy_id=nil;r.music_copy_remote=nil;r.music_direct_url=nil;r.music_direct_track=nil;r.listener_ready=false
+    if r.listener_ready_path then os.remove(r.listener_ready_path);r.listener_ready_path=nil end
     if r.listener then
         local listener=r.listener
         r.listener=nil
@@ -299,6 +300,7 @@ local function finish(r,keep_transport,restore)
     if r.volume_path then os.remove(r.volume_path..'.music');os.remove(r.volume_path..'.starved') end
     if r.offer_job then mp.abort_async_command(r.offer_job) end
     if r.offer_file then os.remove(r.offer_file) end
+    if r.offer_cover then os.remove(r.offer_cover) end
     clear_shared(r)
     if r.cover then
         if r.cover.job then mp.abort_async_command(r.cover.job) end
@@ -394,7 +396,7 @@ local function apply_guest(r,command)
     if type(command)~='table' or type(command.sequence)~='number' or command.sequence<=r.ack then return end
     r.ack=command.sequence
     if r.watch or not r.interactive then return end
-    local _,paths,indices,pl,pos=snapshot(r)
+    local queue,paths,indices,pl,pos=snapshot(r)
     local i=indices[command.id]
     if not i or command.revision~=r.revision or not shared_source(r,paths[command.id],true) then return end
     local action=command.action
@@ -419,6 +421,19 @@ local function apply_guest(r,command)
         r.next_poll=0
     elseif action=='add' and #pl<MAX_QUEUE then
         mp.commandv('loadfile',paths[command.id],'append')
+    elseif action=='select' and i~=pos then
+        mp.commandv('playlist-play-index',i-1)
+    elseif action=='remove' and i>pos then
+        mp.commandv('playlist-remove',i-1)
+    elseif action=='move' and i>pos then
+        local target
+        if command.before then
+            local anchor=indices[command.before]
+            if anchor and anchor>pos and paths[command.before] then target=anchor-1 end
+        elseif queue[#queue] then
+            target=indices[queue[#queue].id]
+        end
+        if target and target~=i and target~=i-1 then mp.commandv('playlist-move',i-1,target) end
     elseif command.action=='up' and i>pos+1 then
         mp.commandv('playlist-move',i-1,i-2)
     elseif command.action=='down' and i>pos and i<#pl then
@@ -483,7 +498,10 @@ local function begin_encoder(r,p,resume)
             if value.headers~='' then args[#args+1]='-headers';args[#args+1]=value.headers end
             if value.cookies~='' then args[#args+1]='-cookies';args[#args+1]=value.cookies end
         end
-        if not r.watch then args[#args+1]='-readrate';args[#args+1]=speed end
+        if not r.watch then
+            args[#args+1]='-readrate';args[#args+1]=speed
+            if not network then args[#args+1]='-readrate_initial_burst';args[#args+1]='2' end
+        end
         if not source or source.can_seek then
             args[#args+1]='-ss';args[#args+1]=string.format('%.3f',input_start)
         end
@@ -561,13 +579,10 @@ local function upload_next(r)
     local list=spool_read(e,'live.m3u8',4096)
     if not list then return end
     list=list:gsub(e.stem:gsub('(%W)','%%%1'),'')
-    if r.watch then
-        -- Half-second segments can round to zero in FFmpeg's integer target
-        -- duration. Keep manifest reloads paced while the producer is held.
-        list=list:gsub('(#EXT%-X%-TARGETDURATION:)(%d+)',function(tag,value)
-            return tag..tostring(math.max(1,tonumber(value)))
-        end)
-    end
+    -- FFmpeg can round a half-second segment to a zero target duration.
+    list=list:gsub('(#EXT%-X%-TARGETDURATION:)(%d+)',function(tag,value)
+        return tag..tostring(math.max(1,tonumber(value)))
+    end)
     if list==e.sent_list then return end
     if not e.sent_list and e.job then
         local _,segments=list:gsub('s%d%d%d%d%d%d%d%d%.ts[\r\n]','')
@@ -696,24 +711,33 @@ local function share_cover(r,track,p)
         end)
     end
     if cover.prepared and X.thumb_ok(cover.path,COVER_EDGE,COVER_EDGE) then upload();return end
-    local source
+    local source,embedded
     local web=X.watch_source_url(p)
     if web then
         local _,art=X.online_display(web,nil,true)
         if not art then return end
         source=art.path
-    else source=X.cover_source({path=p}) or p end
+    elseif not cover.checked_embedded then
+        source,embedded=p,true
+    elseif not shared_files[X.key(p)] then
+        source=X.cover_source({path=p,named_only=true})
+    end
+    if not source then cover.failed=true;return end
     cover.renders=(cover.renders or 0)+1
     if cover.renders>3 then cover.failed=true;remove_temporary_file(cover.path);return end
     local edge=tostring(COVER_EDGE)
     local filter='scale='..edge..':'..edge..':force_original_aspect_ratio=decrease,pad='..edge..':'..edge..':(ow-iw)/2:(oh-ih)/2'
     cover.job=start_job({ffmpeg(),'-nostdin','-hide_banner','-loglevel','error',
-        '-y','-threads','2','-filter_threads','1','-i',source,'-map','0:v:0','-frames:v','1','-an','-sn','-vf',filter,
+        '-y','-threads','2','-filter_threads','1','-protocol_whitelist','file','-i',source,
+        '-map',embedded and '0:v:disp:attached_pic' or '0:v:0','-frames:v','1','-an','-sn','-vf',filter,
         '-pix_fmt','bgra','-threads','1','-f','rawvideo',cover.path},function(ok)
         cover.job=nil
         if room~=r or r.cover~=cover then remove_temporary_file(cover.path);return end
         if not ok or not X.thumb_ok(cover.path,COVER_EDGE,COVER_EDGE) then
-            remove_temporary_file(cover.path);failed(cover.renders);return
+            remove_temporary_file(cover.path)
+            if embedded then cover.checked_embedded=true;cover.renders=0
+            else failed(cover.renders) end
+            return
         end
         cover.prepared=true
         upload()
@@ -761,6 +785,15 @@ function X.jam_draw_cover(r,x,y,size)
     return true
 end
 
+local function shared_audio_format(file)
+    local f=io.open(file,'rb')
+    if not f then return end
+    local header=f:read(8) or ''
+    f:close()
+    if header:sub(1,4)=='\26\69\223\163' then return 'matroska' end
+    if header:sub(5,8)=='ftyp' then return 'mov' end
+end
+
 local function take_offer(r,id)
     if not token(id) or r.offer_job then return end
     local url=r.url..'/offer/'..id
@@ -768,7 +801,7 @@ local function take_offer(r,id)
         r.offer_job=request(url,'POST',{},function() r.offer_job=nil end)
     end
     if r.offer_seen==id then acknowledge();return end
-    local file=r.stem..'-track-'..id..'.m4a'
+    local file=r.stem..'-track-'..id..'.mka'
     r.offer_file=file
     local function complete(keep)
         r.offer_file=nil
@@ -777,13 +810,16 @@ local function take_offer(r,id)
         r.offer_seen=id
         acknowledge()
     end
-    r.offer_job=download(url,file,MAX_OFFER_BYTES,function(ok)
-        if not ok or room~=r then complete(false);return end
+    r.offer_job=download(url,file,MAX_MUSIC_COPY_BYTES,function(ok)
+        local format=ok and shared_audio_format(file)
+        if not format or room~=r then complete(false);return end
         -- The accepting player reads only a container with an audio stream.
         r.offer_job=start_job({ffmpeg(),'-nostdin','-hide_banner','-loglevel','error','-protocol_whitelist','file',
-            '-f','mov','-i',file,'-map','0:a:0','-t','0.1','-f','null','-','-f','ffmetadata','-'},function(valid,metadata)
+            '-f',format,'-i',file,'-map','0:a:0','-t','0.1','-f','null','-','-f','ffmetadata','-'},function(valid,metadata)
             if not valid or room~=r or not r.interactive or gn('playlist-count',0)>=MAX_QUEUE then complete(false);return end
-            local title=metadata:match('[\r\n]title=([^\r\n]+)') or metadata:match('[\r\n]description=([^\r\n]+)')
+            local tags={}
+            for key,value in metadata:gmatch('[\r\n]([%a]+)=([^\r\n]+)') do tags[key:lower()]=value end
+            local title=tags.title or tags.description
             if not title or title=='' then title=X.language_text('共有された楽曲','Shared track') end
             local key=X.key(file)
             shared_files[key]={path=file,title=title,owner=r}
@@ -792,7 +828,7 @@ local function take_offer(r,id)
             complete(added)
             if added then toast(X.language_text('ゲストの楽曲を追加しました','Guest track added')) end
         end)
-    end)
+    end,'offer')
 end
 
 function X.jam_offer_track(file)
@@ -801,41 +837,97 @@ function X.jam_offer_track(file)
     if not r or r.role~='guest' or r.offline or r.offer_job or not r.state.interactive or not r.state.can_offer then return end
     local source=local_audio(file,true)
     if not source then toast(X.language_text('ローカルの音声ファイルを選択','Choose a local audio file'));return end
-    local staged=r.stem..'-offer.m4a'
-    local function done(ok,too_large)
-        os.remove(staged)
+    local staged=r.stem..'-offer.mka'
+    local cover=r.stem..'-offer.jpg'
+    local function done(ok,too_large,retry)
+        os.remove(staged);os.remove(cover)
         if room~=r then return end
-        r.offer_job=nil;r.offer_file=nil
+        r.offer_job=nil;r.offer_file=nil;r.offer_cover=nil
+        if retry then repaint();return end
         toast(ok and X.language_text('楽曲をホストに送りました','Track sent to host')
             or too_large and X.language_text('楽曲が大きすぎます','Track is too large to share')
             or X.language_text('楽曲を送信できませんでした','Could not share track'))
         repaint()
     end
-    r.offer_file=staged
-    local args={ffmpeg(),'-nostdin','-hide_banner','-loglevel','error','-y','-protocol_whitelist','file','-i',source}
-    local cover=X.cover_source({path=source})
-    if cover then
-        for _,v in ipairs({'-protocol_whitelist','file','-i',cover}) do args[#args+1]=v end
+    r.offer_file=staged;r.offer_cover=cover
+    local function package_audio(has_cover)
+        local args={ffmpeg(),'-nostdin','-hide_banner','-loglevel','error','-y','-protocol_whitelist','file',
+            '-i',source,'-map','0:a:0','-vn','-sn','-dn','-map_metadata','0',
+            '-metadata','description='..X.basename(source):gsub('%.[^.]+$',''),'-c:a','copy'}
+        if has_cover then
+            for _,arg in ipairs({'-attach',cover,'-metadata:s:t:0','filename=cover.jpg',
+                '-metadata:s:t:0','mimetype=image/jpeg'}) do args[#args+1]=arg end
+        end
+        for _,arg in ipairs({'-f','matroska','-fs',tostring(MAX_MUSIC_COPY_BYTES),staged}) do args[#args+1]=arg end
+        r.offer_job=start_job(args,function(ok)
+            local info=ok and utils.file_info(staged)
+            if room~=r or not info or info.size>=MAX_MUSIC_COPY_BYTES-65536 then done(false,info~=nil);return end
+            r.offer_job=request(r.url..'/offer','PUT',staged,function(code)
+                if room~=r then done(false);return end
+                if code==202 or code==409 then r.state.offer_busy=true end
+                if code==403 then r.pending_offers=nil end
+                if code==409 then
+                    r.pending_offers=r.pending_offers or {}
+                    table.insert(r.pending_offers,1,source)
+                end
+                done(code==202,false,code==409)
+            end,r.listener_id,240)
+        end)
     end
-    for _,v in ipairs({'-map','0:a:0','-map',cover and '1:v:0' or '0:v:disp:attached_pic?','-sn','-dn','-map_metadata','0',
-        '-metadata','description='..X.basename(source):gsub('%.[^.]+$',''),'-c:a','aac','-b:a','128k',
-        '-c:v','mjpeg','-vf','scale=144:144:force_original_aspect_ratio=decrease',
-        '-disposition:v:0','attached_pic','-ac','2','-ar','48000','-fs',tostring(MAX_OFFER_BYTES),
-        '-movflags','+faststart',staged}) do args[#args+1]=v end
-    r.offer_job=start_job(args,function(ok)
-        local info=ok and utils.file_info(staged)
-        if room~=r or not info or info.size>=MAX_OFFER_BYTES-65536 then done(false,info~=nil);return end
-        r.offer_job=request(r.url..'/offer','PUT',staged,function(code) done(code==202) end,r.listener_id,180)
+    local function extract_cover(file,map,callback)
+        r.offer_job=start_job({ffmpeg(),'-nostdin','-hide_banner','-loglevel','error','-y',
+            '-protocol_whitelist','file','-i',file,'-map',map,'-frames:v','1',
+            '-vf','scale=144:144:force_original_aspect_ratio=decrease','-update','1',cover},function(ok)
+            if room~=r then return end
+            callback(ok and utils.file_info(cover)~=nil)
+        end)
+    end
+    extract_cover(source,'0:v:disp:attached_pic',function(embedded)
+        local sidecar=not embedded and X.cover_source({path=source,named_only=true})
+        if sidecar then extract_cover(sidecar,'0:v:0',package_audio)
+        else package_audio(embedded) end
     end)
     repaint()
 end
 
+function X.jam_queue_tracks(files)
+    local r=room
+    if not r or r.watch then return false end
+    if r.role=='host' then
+        local added=0
+        for _,file in ipairs(files) do
+            if gn('playlist-count',0)>=MAX_QUEUE then break end
+            if shared_source(r,file,true) and mp.commandv('loadfile',file,idle() and 'append-play' or 'append') then added=added+1 end
+        end
+        if added>0 then
+            r.next_poll=0
+            toast(X.language_text('ジャムのキューに追加しました','Added to the Jam queue'))
+        else toast(X.language_text('ジャムに追加できません','Could not add to the Jam queue')) end
+        return true
+    end
+    if r.offline or not r.state.interactive or not r.state.can_offer then
+        toast(X.language_text('ジャムの楽曲追加は利用できません','Adding tracks to this Jam is unavailable'))
+        return true
+    end
+    local queue=r.pending_offers or {}
+    local previous=#queue
+    for _,file in ipairs(files) do
+        if #queue>=16 then break end
+        local source=local_audio(file,true)
+        if source then queue[#queue+1]=source end
+    end
+    r.pending_offers=queue
+    if #queue==previous then
+        toast(X.language_text('ローカルの音声ファイルを選択','Choose a local audio file'))
+    elseif not r.offer_job and not r.state.offer_busy then X.jam_offer_track(table.remove(queue,1))
+    else toast(X.language_text('楽曲の送信を待っています','Waiting to send the track')) end
+    return true
+end
+
 function X.jam_choose_track()
     local r=room
-    if not r or r.watch or r.offer_job then return end
-    X.file_dialog(X.language_text('ジャムに追加する楽曲を選択','Choose a track to share'),
-        'Audio files|*.flac;*.wav;*.mp3;*.m4a;*.aac;*.ogg;*.opus;*.aiff;*.alac|All files|*.*',false,
-        function(file) if room==r and file then X.jam_offer_track(file) end end)
+    if not r or r.watch or r.role~='guest' or r.offline or not r.state.interactive or not r.state.can_offer then return end
+    X.open_library()
 end
 
 local function upcoming_track(queue)
@@ -855,7 +947,7 @@ local function share_track_copy(r,id,next_id,paths)
     local source=local_audio(paths[chosen],true)
     if not source or chosen==id and gn('duration',0)>720 then return end
     copy_serial=copy_serial+1
-    local staged={id=chosen,file=r.stem..'-send-'..chosen..'-'..copy_serial..'.m4a'}
+    local staged={id=chosen,file=r.stem..'-send-'..chosen..'-'..copy_serial..'.mka'}
     r.copy_upload=staged
     local function done()
         if r.copy_upload==staged then r.copy_upload=nil end
@@ -863,11 +955,14 @@ local function share_track_copy(r,id,next_id,paths)
     end
     staged.job=start_job({ffmpeg(),'-nostdin','-hide_banner','-loglevel','error','-y','-protocol_whitelist','file',
         '-i',source,'-map',chosen==id and local_stream_index('audio') and '0:'..local_stream_index('audio') or '0:a:0',
-        '-vn','-sn','-dn','-map_metadata','-1','-c:a','aac','-b:a','128k','-ac','2','-ar','48000',
-        '-threads','1','-fs',tostring(MAX_OFFER_BYTES),'-movflags','+faststart',staged.file},function(ok)
+        '-vn','-sn','-dn','-map_metadata','-1','-c:a','copy',
+        '-f','matroska','-cues_to_front','1','-fs',tostring(MAX_MUSIC_COPY_BYTES),staged.file},function(ok)
         local info=ok and utils.file_info(staged.file)
-        if room~=r or r.copy_upload~=staged or not info or info.size>=MAX_OFFER_BYTES-65536 then done();return end
-        staged.job=request(r.url..'/track/'..chosen,'PUT',staged.file,done)
+        if room~=r or r.copy_upload~=staged or not info or info.size>=MAX_MUSIC_COPY_BYTES-65536 then done();return end
+        staged.job=request(r.url..'/track/'..chosen,'PUT',staged.file,function(code)
+            if code~=200 and room==r and r.copy_upload==staged then r.copy_sent[chosen]=nil end
+            done()
+        end,nil,240)
     end)
 end
 
@@ -888,19 +983,20 @@ local function download_track_copy(r,state)
     end
     for id in pairs(r.copy_retry) do if id~=track and id~=next_id then r.copy_retry[id]=nil end end
     if r.copy_download or type(announced)~='table' then return end
+    if not r.listener_ready then return end
     local function size_for(id)
         local size=id and tonumber(announced[tostring(id)])
-        if not size or size<32 or size>MAX_OFFER_BYTES or r.music_copies[id]
+        if not size or size<32 or size>MAX_MUSIC_COPY_BYTES or r.music_copies[id]
             or (r.copy_retry[id] or 0)>mp.get_time() then return end
         return size
     end
     -- Fill the next queue slot first if the current song is already streaming.
-    local id=next_id and r.listener and size_for(next_id) and next_id or track
-    if not size_for(id) then id=next_id end
+    local id=next_id and size_for(next_id) and next_id
+    if not id and not r.music_copy_remote and size_for(track) then id=track end
     local size=size_for(id)
     if not size then return end
     copy_serial=copy_serial+1
-    local staged={id=id,file=r.stem..'-receive-'..id..'-'..copy_serial..'.m4a'}
+    local staged={id=id,file=r.stem..'-receive-'..id..'-'..copy_serial..'.mka'}
     r.copy_download=staged
     staged.job=download(r.url..'/track/'..id,staged.file,size,function(ok)
         local same=r.copy_download==staged
@@ -918,12 +1014,18 @@ end
 
 local function host_tick(r)
     local status,p,id=playback_snapshot(r)
+    if not r.watch and status=='waiting' and p==r.path and id==r.track and gb('seeking',false) then return end
+    local direct=r.allow_direct and (status=='playing' or status=='paused') and X.watch_direct_source(p,not r.watch) or nil
+    local delivery_changed=r.direct_url~=direct
+    r.direct_url=direct
     local changed=id~=r.track or p~=r.path
     if changed then
         r.encoder_retries=0;r.encoder_retry_at=nil;r.refresh_source=nil;r.resolving=nil;r.source=nil;r.live_paused=nil;r.live_aligned=nil
     end
     local source,source_identity
-    if X.watch_source_identity(p) then
+    if direct then
+        source_identity=direct
+    elseif X.watch_source_identity(p) then
         source,source_identity=X.watch_source_get(p)
     elseif p then
         source_identity='local:'..gp('vid','')..'/'..gp('aid','')
@@ -945,10 +1047,10 @@ local function host_tick(r)
     local speed=clamp(gn('speed',1),.25,4)
     if r.watch and r.seek and mp.get_time()<(r.seek_ready_at or 0) then return end
     local transition=status~=r.playback
-    if r.watch and (status=='playing' or status=='paused') and (r.playback=='playing' or r.playback=='paused') then
+    if (r.watch or direct) and (status=='playing' or status=='paused') and (r.playback=='playing' or r.playback=='paused') then
         transition=false
     end
-    local reset=transition or changed or r.seek or source~=r.source or source_identity~=r.source_identity or speed~=r.playback_speed
+    local reset=transition or changed or delivery_changed or r.seek or source~=r.source or source_identity~=r.source_identity or speed~=r.playback_speed
     if reset then
         r.track,r.path,r.seek,r.source=id,p,false,source
         r.seek_ready_at=nil;r.source_identity=source_identity;r.playback_speed=speed
@@ -973,7 +1075,7 @@ local function host_tick(r)
     local queue,paths=snapshot(r)
     local shared_status=r.encoder_error and 'unsupported' or status=='playing' and (r.resolving or r.refresh_source) and 'buffering' or status
     if r.watch then shared_status=X.watch_sync_status(r,shared_status) end
-    local retained=r.watch and p and id and (shared_status=='playing' or shared_status=='paused' or shared_status=='buffering')
+    local retained=(r.watch or direct) and p and id and (shared_status=='playing' or shared_status=='paused' or shared_status=='buffering')
     r.state={status=shared_status,epoch=(shared_status=='playing' or retained) and tostring(r.epoch) or '',
         revision=r.revision,interactive=not r.watch and r.interactive,playback_controls=not r.watch,
         queue=queue,ack=r.ack,track=media_track(r,id,p),
@@ -981,7 +1083,8 @@ local function host_tick(r)
         audio_speed=not r.watch and math.floor(speed*1000+.5) or nil,
         watch=r.watch and X.jam_watch_state() or nil,
         clock=r.watch and X.watch_sync_clock(r,r.source_start) or nil,
-        quality=r.watch and X.watch_quality_state(r) or nil,
+        quality=r.watch and not direct and X.watch_quality_state(r) or nil,
+        direct_url=direct or nil,
         subtitles=r.watch and X.jam_subtitle_snapshot and X.jam_subtitle_snapshot(r) or nil}
     r.polling=true
     local epoch=r.epoch
@@ -999,16 +1102,16 @@ local function host_tick(r)
             if epoch==r.epoch and r.watch then
                 local feedback=result and result.watch_feedback
                 X.watch_sync_feedback(r,feedback)
-                if type(feedback)=='table' and X.watch_quality_sample(r,{kind='guest',epoch=tostring(r.epoch),
+                if not direct and type(feedback)=='table' and X.watch_quality_sample(r,{kind='guest',epoch=tostring(r.epoch),
                     at=mp.get_time(),count=feedback.count,ready=feedback.ready,min_buffer_ms=feedback.min_buffer_ms,
                     starved=feedback.starved,held=r.watch_sync and r.watch_sync.held==true,
                     paused=X.watch_sync_paused(r)}) then r.seek=true end
             end
-            if epoch==r.epoch and (status=='playing' or r.watch and status=='paused' and not (source and source.live))
+            if not direct and epoch==r.epoch and (status=='playing' or r.watch and status=='paused' and not (source and source.live))
                 and not r.encoder and not r.encoder_error and not r.seek then begin_encoder(r,p) end
             if epoch==r.epoch and not r.watch then
                 share_cover(r,r.state.track,p)
-                share_track_copy(r,id,upcoming_track(queue),paths)
+                if not direct then share_track_copy(r,id,upcoming_track(queue),paths) end
             end
             if result and result.offer and not r.watch then take_offer(r,result.offer) end
             local commands=result and type(result.commands)=='table' and result.commands or {}
@@ -1039,11 +1142,23 @@ local function sync_guest_volume()
     end
 end
 
+local function music_position(r)
+    local state=r.state
+    local position=(state.track.position or 0)/1000
+    if state.status=='playing' then
+        local age=(state.state_age_ms or 0)/1000+(r.state_roundtrip or 0)*.5
+        position=position+math.min(age,2)*(state.audio_speed or 1000)/1000
+    end
+    local duration=(state.track.duration or 0)/1000
+    return duration>0 and math.min(position,math.max(0,duration-.1)) or position
+end
+
 local function sync_music_copy(r)
     local state=r.state
     local track=state.track
-    if not track or r.music_copy_id~=track.id then return end
-    local data=utils.format_json({position=(track.position or 0)/1000,speed=(state.audio_speed or 1000)/1000,
+    if not track or (r.music_copy_id or r.music_direct_track)~=track.id then return end
+    local speed=(state.audio_speed or 1000)/1000
+    local data=utils.format_json({position=music_position(r),speed=speed,
         pause=state.status=='paused',epoch=state.epoch})
     if not data then return end
     local file=io.open(r.volume_path..'.music','wb')
@@ -1052,18 +1167,19 @@ local function sync_music_copy(r)
     file:close()
 end
 
-local function listen(r,epoch,copy)
+local function listen(r,epoch,copy,direct,remote_format)
     if r.watch then
         X.watch_playback_enter(r);X.watch_playback_update(r,true);return
     end
     stop_listener(r)
     r.child_sequence=nil;r.child_seek_epoch=nil;r.child_seek_target=nil
-    os.remove(r.volume_path..'.control');os.remove(r.volume_path..'.starved')
+    os.remove(r.volume_path..'.control');os.remove(r.volume_path..'.starved');os.remove(r.volume_path..'.music')
     local runtime=read(path('~~/kairo-runtime.json'))
     local args={runtime.mpv or (win and 'mpv.exe' or 'mpv')}
     for _,value in ipairs(PLAYER_OPTS) do
-        if not (copy and value:match('^%-%-demuxer%-lavf')) and
-            (not r.watch or value~='--no-video' and value~='--force-window=no') then args[#args+1]=value end
+        if not ((copy or direct) and value:match('^%-%-demuxer%-lavf')) and not (direct and value=='--ytdl=no') then
+            args[#args+1]=value
+        end
     end
     args[#args+1]='--audio-device='..gp('audio-device','auto')
     args[#args+1]='--volume-max='..gn('volume-max',100)
@@ -1071,17 +1187,40 @@ local function listen(r,epoch,copy)
     args[#args+1]='--mute='..(gb('mute',false) and 'yes' or 'no')
     args[#args+1]='--script='..path('~~/kairo-modules/system/assets/jams-volume.lua')
     args[#args+1]='--script-opts-append=jam_volume-path='..r.volume_path
+    r.listener_generation=(r.listener_generation or 0)+1
+    local ready_path=r.volume_path..'-'..r.listener_generation..'.ready'
+    r.listener_ready_path=ready_path
+    args[#args+1]='--script-opts-append=jam_volume-ready_path='..ready_path
     sync_guest_volume()
     local stream=r.url..'/audio/'
-    if copy then
-        args[#args+1]='--demuxer-lavf-format=mov'
-        args[#args+1]='--demuxer-lavf-o=protocol_whitelist=file'
+    if copy or direct then
+        if copy then
+            local format=remote_format or shared_audio_format(copy)
+            if not format then return end
+            args[#args+1]='--demuxer-lavf-format='..format
+            if remote_format then
+                args[#args+1]='--demuxer-lavf-o=protocol_whitelist=%8%http,tcp'
+                args[#args+1]='--cache-secs=1.5'
+                args[#args+1]='--cache-pause-wait=0.35'
+                r.music_copy_remote=true
+                r.remote_stall_until=mp.get_time()+6
+            else
+                args[#args+1]='--demuxer-lavf-o=protocol_whitelist=file'
+                args[#args+1]='--cache=no'
+            end
+            r.music_copy_id=r.state.track.id
+        else
+            args[#args+1]='--script-opts-append=ytdl_hook-ytdl_path='..X.watch_resolver_path()
+            args[#args+1]='--ytdl=yes'
+            args[#args+1]='--ytdl-format=bestaudio/best'
+            r.music_direct_url=direct;r.music_direct_track=r.state.track.id
+        end
         args[#args+1]='--keep-open=yes'
+        args[#args+1]='--pause'
         args[#args+1]='--script-opts-append=jam_volume-copy=yes'
-        args[#args+1]='--start='..string.format('%.3f',(r.state.track.position or 0)/1000)
+        args[#args+1]='--start='..string.format('%.3f',music_position(r))
         args[#args+1]='--'
-        args[#args+1]=copy
-        r.music_copy_id=r.state.track.id
+        args[#args+1]=copy or direct
         sync_music_copy(r)
     else
         args[#args+1]='--script-opts-append=jam_volume-audio_stream=yes'
@@ -1093,15 +1232,27 @@ local function listen(r,epoch,copy)
     local job
     job=start_job(args,function(ok)
         if room~=r or r.listener~=job then return end
-        r.listener=nil
+        r.listener=nil;r.listener_ready=false
+        os.remove(ready_path);r.listener_ready_path=nil
         if r.music_copy_id then
             local id=r.music_copy_id
             r.music_copy_id=nil
             local file=r.music_copies and r.music_copies[id]
             if file then remove_temporary_file(file);r.music_copies[id]=nil end
-            r.copy_retry[id]=mp.get_time()+30
+            if remote_format then
+                r.remote_retry_id=id
+                r.remote_retry_at=mp.get_time()+20
+            elseif r.copy_retry then
+                r.copy_retry[id]=mp.get_time()+30
+            end
+            r.music_copy_remote=nil
         end
-        if r.watch and ok then X.jam_leave();return end
+        if direct then
+            r.music_direct_failures=(r.music_direct_failures or 0)+1
+            if r.music_direct_failures>=2 then
+                toast(X.language_text('共有リンクを再生できません','Could not play the shared link'))
+            end
+        end
         r.retry_listen=mp.get_time()+1
         repaint()
     end)
@@ -1127,10 +1278,53 @@ local function guest_feedback(r)
     end,r.listener_id)
 end
 
+function X.jam_music_source_rows()
+    local r=room
+    local site=r and r.pending_music_site
+    if not site then return {} end
+    return {
+        {title=X.language_text('リンクを開く','Open link'),sub=site,fn=function()
+            if room~=r or r.pending_music_site~=site then return end
+            if not X.watch_approve_site(site) then toast('Site approval could only be saved for this session') end
+            r.pending_music_site=nil
+            if X.jam_view_joined then X.jam_view_joined(r) end
+            r.next_poll=0
+        end},
+        {title=X.language_text('ルームから退出','Leave room'),fn=function() X.jam_leave() end},
+    }
+end
+
+local function clear_music_prompt(r)
+    if not r.pending_music_site then return end
+    r.pending_music_site=nil
+    if mode=='watch-source-confirm' and X.jam_view_joined then X.jam_view_joined(r) end
+end
+
+local function sync_music_link(r,state,epoch)
+    local link,site=X.watch_direct_url(state.direct_url)
+    local track=state.track
+    if link~=state.direct_url or not track then stop_listener(r);clear_music_prompt(r);return end
+    if not X.watch_site_approved(site) then
+        stop_listener(r)
+        if r.pending_music_site~=site then r.pending_music_site=site;set_mode('watch-source-confirm') end
+        return
+    end
+    clear_music_prompt(r)
+    local changed=link~=r.music_direct_url or track.id~=r.music_direct_track
+    if changed then r.music_direct_failures=0 end
+    if changed or not r.listener and (r.music_direct_failures or 0)<2 and mp.get_time()>r.retry_listen then
+        listen(r,epoch,nil,link)
+    elseif r.listener then
+        r.listen_epoch=epoch
+        sync_music_copy(r)
+    end
+end
+
 local function guest_tick(r)
     if r.native_watch then X.watch_playback_update(r,false);guest_feedback(r) end
     if r.polling or mp.get_time()<r.next_poll then return end
     r.polling=true
+    local sent_at=mp.get_time()
     request(r.url..'/state','GET',nil,function(code,state)
         if room~=r then return end
         r.polling=false
@@ -1148,11 +1342,20 @@ local function guest_tick(r)
         else
             r.offline_since=nil
             r.state=state
+            r.state_roundtrip=mp.get_time()-sent_at
+            if not r.watch then r.listener_ready=r.listener_ready_path and utils.file_info(r.listener_ready_path)~=nil end
+            if r.pending_offers and #r.pending_offers>0 and not r.offer_job then
+                if not state.interactive or not state.can_offer then
+                    r.pending_offers=nil
+                    toast(X.language_text('ジャムの楽曲追加は利用できません','Adding tracks to this Jam is unavailable'))
+                elseif not state.offer_busy then X.jam_offer_track(table.remove(r.pending_offers,1)) end
+            end
             r.track_at=mp.get_time()
             if not r.editing and r.pending_control then
                 local command=r.pending_control;r.pending_control=nil
                 if state.track and command.id==state.track.id then X.jam_control(command.action,command.seconds) end
             end
+            if state.media_kind~='video' and r.listener_ready and state.status=='playing' then r.next_poll=r.track_at+.40 end
             if state.media_kind~='video' and not state.interactive and (state.status=='paused' or state.status=='waiting') then
                 r.next_poll=r.track_at+1.1
             end
@@ -1168,18 +1371,42 @@ local function guest_tick(r)
                 if not r.native_watch then X.watch_playback_enter(r) end
                 X.watch_playback_update(r,true)
                 guest_feedback(r)
+            elseif state.direct_url and valid_epoch then
+                sync_music_link(r,state,epoch)
+                receive_cover(r,state)
             else
-                download_track_copy(r,state)
+                clear_music_prompt(r)
+                if r.music_direct_url then stop_listener(r) end
                 local id=state.track and state.track.id
+                local now=mp.get_time()
+                local copy=id and r.music_copies and r.music_copies[id]
+                local offered=id and state.seekable_copies and state.seekable_copies[tostring(id)]
+                local format=offered=='audio/x-matroska' and 'matroska' or offered=='audio/mp4' and 'mov' or nil
+                if r.remote_retry_id==id and now<(r.remote_retry_at or 0) then format=nil end
+                if r.music_copy_remote then
+                    if r.listener_ready or not playing then r.remote_stall_until=now+6 end
+                    if now>=r.remote_stall_until then
+                        r.remote_retry_id,r.remote_retry_at=id,now+20
+                        stop_listener(r)
+                        format=nil
+                    end
+                end
                 if r.music_copy_id and r.music_copy_id==id and (playing or state.status=='buffering' or state.status=='paused') then
-                    sync_music_copy(r)
+                    if r.music_copy_remote and copy and r.listen_epoch~=epoch and playing then listen(r,epoch,copy)
+                    else
+                        r.listen_epoch=epoch
+                        sync_music_copy(r)
+                    end
                 elseif playing or retaining then
-                    local copy=id and r.music_copies[id]
                     local stalled=copy and r.listener and utils.file_info(r.volume_path..'.starved')
-                    if stalled or playing and (r.listen_epoch~=epoch or not r.listener and mp.get_time()>r.retry_listen) then
-                        listen(r,epoch,copy)
+                    local can_start=not r.listener and now>r.retry_listen
+                    local pending_stream=r.listener and not r.listener_ready and (copy or format)
+                    if stalled or playing and (r.listen_epoch~=epoch or can_start or pending_stream) then
+                        if copy or not format then listen(r,epoch,copy)
+                        else listen(r,epoch,r.url..'/track/'..id,nil,format) end
                     end
                 else stop_listener(r) end
+                download_track_copy(r,state)
                 receive_cover(r,state)
             end
         end
@@ -1227,7 +1454,7 @@ function X.jam_start(relay,watch)
             local invite=type(data.invite)=='string' and data.invite:match('^KJ2%-[%w_-]+$') and data.invite or long
             opening=nil
             join({id=data.room,role='host',url=url..data.host,invite=invite,transport=attempt.transport,
-                interactive=false,revision=0,epoch=0,ack=0,watch=watch})
+                interactive=false,revision=0,epoch=0,ack=0,watch=watch,allow_direct=peer~=nil})
         end)
     end
     if base then create(base) else open_transport(attempt,'host',nil,create) end
@@ -1321,11 +1548,11 @@ function X.jam_control(action,seconds)
     X.jam_queue(action,state.track.id,position)
 end
 
-function X.jam_queue(action,id,position)
+function X.jam_queue(action,id,position,before)
     local r=room
     if not r or r.watch or r.role~='guest' or r.offline or not r.state.interactive or r.editing then return end
     r.editing=true
-    request(r.url..'/queue','POST',{action=action,id=id,revision=r.state.revision,position=position},function(code)
+    request(r.url..'/queue','POST',{action=action,id=id,revision=r.state.revision,position=position,before=before},function(code)
         if room~=r then return end
         r.editing=false
         r.next_poll=0

@@ -72,7 +72,7 @@ function X.watch_sync_reset(r)
     local s=state(r)
     if not s then return end
     s.feedback=nil;s.ready_at=nil;s.aligned=false;s.retry_after=nil
-    s.held=not s.paused and not is_live(r) and (r.guest_count or 0)>0
+    s.held=not r.direct_url and not s.paused and not is_live(r) and (r.guest_count or 0)>0
     s.wait_started=s.held and mp.get_time() or nil
     pause(r,s.paused or s.held)
 end
@@ -97,7 +97,7 @@ function X.watch_sync_feedback(r,feedback)
     if not s then return end
     local now=mp.get_time()
     local was_held=s.held
-    if is_live(r) then s.held=false;pause(r,s.paused);return end
+    if r.direct_url or is_live(r) then s.held=false;r.waiting_for_guest=nil;pause(r,s.paused);return end
     local guests=r.guest_count or 0
     local matching=type(feedback)=='table' and tostring(feedback.epoch)==tostring(r.epoch)
         and feedback.track_id==r.track

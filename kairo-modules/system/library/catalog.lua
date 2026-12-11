@@ -27,7 +27,7 @@ function X.card_view()
     local v=X.browser.view
     return not X.browser.album and prefs.library_layout=='Cards' and v~='manage' and v~='remove' and v~='root' and v~='servers'
 end
-local audio_extensions={mp3=true,flac=true,wav=true,m4a=true,ogg=true,opus=true,aac=true,wma=true,aiff=true,alac=true}
+local audio_extensions={mp3=true,flac=true,wav=true,m4a=true,ogg=true,opus=true,aac=true,wma=true,aiff=true,alac=true,mka=true}
 function X.queue_track_title(entry)
     local filename=entry.filename or ''
     local remote=X.media_server_metadata and X.media_server_metadata(filename)

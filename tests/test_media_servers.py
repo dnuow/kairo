@@ -5,16 +5,18 @@ import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import socket
 from pathlib import Path
 import tempfile
 import threading
 import unittest
+from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 import xml.etree.ElementTree as ET
 
 from tools.kairo_media_servers import (
     Client, MAX_BODY, MediaError, Store, append_url, handle_request, http_url,
-    item_id, origin, parse_id, parse_xml,
+    discover, item_id, origin, parse_id, parse_xml,
 )
 
 
@@ -102,7 +104,7 @@ class Fixture:
             root_url = self.base + "/tunnel/" if self.upnp_same_origin else "http://192.168.50.20:8888/"
             control_url = "ContentDirectory/control" if self.upnp_same_origin else "/ContentDirectory/control"
             return h.reply('''<?xml version="1.0"?><root xmlns="urn:schemas-upnp-org:device-1-0">
-                <URLBase>''' + root_url + '''</URLBase><device><friendlyName>Foobar Library</friendlyName>
+                <URLBase>''' + root_url + '''</URLBase><device><friendlyName>Foobar Library</friendlyName><UDN>uuid:foobar-fixture</UDN>
                 <serviceList><service><serviceType>urn:schemas-upnp-org:service:ContentDirectory:1</serviceType>
                 <controlURL>''' + control_url + '''</controlURL></service></serviceList></device></root>''', mime="text/xml")
         if path == "/tunnel/ContentDirectory/control":
@@ -314,6 +316,31 @@ class Fixture:
 
 
 class MediaServers(unittest.TestCase):
+    def test_discovery_handles_root_replies_and_deduplicates_device_descriptions(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as device:
+            device.bind(("127.0.0.1", 0))
+            device.settimeout(2)
+            port = device.getsockname()[1]
+            base = self.fixture.base
+            target = base + "/tunnel/device.xml"
+
+            def respond():
+                for _ in range(6):
+                    data, recipient = device.recvfrom(2048)
+                    if b"ST: ssdp:all" not in data:
+                        continue
+                    for url in (target, target+"?adapter=2", base+"/router.xml", "http://127.0.0.2/other.xml"):
+                        reply = f"HTTP/1.1 200 OK\r\nST: upnp:rootdevice\r\nLOCATION: {url}\r\n\r\n"
+                        device.sendto(reply.encode("ascii"), recipient)
+
+            with ThreadPoolExecutor(max_workers=1) as pool, \
+                    mock.patch("tools.kairo_media_servers.SSDP_GROUP", ("127.0.0.1", port)), \
+                    mock.patch("tools.kairo_media_servers.ssdp_interfaces", return_value=[]):
+                pending = pool.submit(respond)
+                result = discover(.4)
+                pending.result(timeout=3)
+            self.assertEqual(result["sources"], [{"name": "Foobar Library", "type": "upnp", "url": target}])
+
     @classmethod
     def setUpClass(cls):
         cls.fixture = Fixture()

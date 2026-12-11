@@ -7,6 +7,10 @@ function X.seek_at(x,final)
     end
     local value=clamp((x-s.x)/s.w,0,1)*s.duration
     X.seek_preview=value;dirty=true
+    if s.jam then
+        if final then X.jam_control('seek',value) end
+        return
+    end
     X.seek_target(value,final)
 end
 function X.timeline_thumb(time,x,y)

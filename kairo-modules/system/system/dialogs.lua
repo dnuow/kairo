@@ -1,7 +1,13 @@
+local function focus_text_entry(e)
+    if not X.inline_setting then
+        X.inline_begin(e.row,e.value,function(v) X.text_entry=nil;back();e.callback(v) end,4096,
+            function(v) e.value=v end)
+    end
+end
 function X.text_input(prompt,value,callback)
     if X.editing or X.dialog or X.settings_search_edit then return end
     local e={row={},prompt=prompt,value=tostring(value or ''),callback=callback};X.text_entry=e
-    set_mode('text-entry');X.inline_begin(e.row,e.value,function(v) X.text_entry=nil;back();callback(v) end,4096)
+    set_mode('text-entry');focus_text_entry(e)
 end
 function X.text_entry_cancel()
     X.settings_search_finish();X.text_entry=nil;back()
@@ -12,9 +18,18 @@ function X.draw_text_entry()
     txt(x+20,y+60,X.ui_text(e.prompt),17,C.pearl,7,EN,{x+18,y+55,x+w-18,y+90})
     local bx,by,bw,bh=x+20,y+91,w-40,45
     if not X.inline_field(e.row,bx,by,bw,bh) then rect(bx,by,bw,bh,C.deep);txt(bx+5,by+bh/2,e.value,X.text_field_size(bh),C.pearl,4,EN,{bx,by,bx+bw,by+bh},false,true) end
-    hit('text-entry-field',bx,by,bw,bh,function(px) if X.inline_setting then X.text_field_click(X.inline_setting.geometry,px) end end)
+    hit('text-entry-field',bx,by,bw,bh,function(px)
+        focus_text_entry(e)
+        if X.inline_setting then X.text_field_click(X.inline_setting.geometry,px) end
+    end)
     X.label(x+20,by+bh+9,X.language_text('Enter：確定 / Esc：取消','Enter: confirm / Esc: cancel'),12,C.mute,7,EN,{x+20,by+bh,x+w-20,y+h-46},false,true)
-    soft(x+8,y+h-43,w-16,{{'取消','Cancel',X.text_entry_cancel},{'消去','Clear',function() if X.settings_clear_text then X.settings_clear_text() end end},{'確定','Confirm',function() local i=X.inline_setting;if i then X.settings_search_finish();i.commit(i.text) end end}})
+    soft(x+8,y+h-43,w-16,{{'取消','Cancel',X.text_entry_cancel},{'消去','Clear',function()
+        focus_text_entry(e)
+        if X.settings_clear_text then X.settings_clear_text() end
+    end},{'確定','Confirm',function()
+        focus_text_entry(e)
+        local i=X.inline_setting;if i then X.settings_search_finish();i.commit(i.text) end
+    end}})
 end
 function X.dialog_script(title,filter,save)
     return table.concat({

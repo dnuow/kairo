@@ -25,7 +25,8 @@ function X.draw_theme_preview(x,y,w,h)
     txt(x+12,py(298),prefs.icon_style,10*f,C.mute,7,EN,{x+10,py(292),x+w-10,y+h-4})
 end
 function X.music_details_rows()
-    local raw=mp.get_property_native('metadata') or {}
+    local guest,track=X.jam_music_media()
+    local raw=guest and (track or {}) or mp.get_property_native('metadata') or {}
     local tags={};for k,v in pairs(raw) do tags[tostring(k):lower()]=tostring(v) end
     local rows={}
     for _,spec in ipairs({{'title','Title'},{'artist','Artist'},{'album','Album'},{'date','Year / date'},{'track','Track number'},{'disc','Disc number'},{'genre','Genre'},{'composer','Composer'}}) do

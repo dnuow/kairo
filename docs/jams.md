@@ -1,27 +1,38 @@
 # Jams and Watch Together
 
-Music **Jams** and **Watch Together** have separate lobbies. To share music, open **Music player → Jams → Start Jam**, then **Copy invite**. Your friend chooses **Join Jam** in the music lobby and pastes the invite. Watch Together uses **Start watching** and **Join room** instead. Keep invites private. People with an invite can join its room and, in a Music Jam, use the permissions you enable. Current builds use short `KJ2-` invite codes and also accept the original invite format.
+Music **Jams** and **Watch Together** have separate lobbies. To share music, open **Music player → Jams → Start Jam**, then **Copy invite**. Your friend chooses **Join Jam** in the music lobby and pastes the invite. Watch Together uses **Start watching** and **Join room** instead. Keep invites private. People with an invite can join its room and, in a Music Jam, use the permissions you enable. KAIRO uses `KJ2-` Iroh invites and accepts the original invite format.
 
-Jams uses Iroh to connect directly where possible and automatically uses a public relay when the network prevents a direct connection. The Windows and Linux x86-64 packages include the transport. Neither player needs an account, a relay URL, or port forwarding. [Iroh public hosting](https://www.iroh.computer/services/hosting)
+Jams uses Iroh. Iroh tries a direct connection first and uses its relay when needed. Windows users can set `KAIRO_JAMS_DIRECT=0` before starting KAIRO to use the outbound relay without opening UDP listeners on the local network. The Windows and Linux x86-64 packages include the transport. Neither player needs an account, a relay URL, or port forwarding. [Iroh public hosting](https://www.iroh.computer/services/hosting)
 
 ## Music Jams
 
-The host controls playback by default. With **Interactive** on, guests can also pause, resume, seek, and change tracks from Music. They can repeat a shared track, move upcoming tracks or use **Add a track** to share a local audio file. KAIRO sends a temporary AAC copy directly to the host's Jam. It joins the shared queue once the transfer completes and can then play even if the guest leaves. Copies stay outside the Library and are removed when the Jam ends or the active track finishes.
+The host controls playback by default. With **Interactive** on, guests can also pause, resume, seek, and change tracks from Music. They can select a track to play, drag or remove upcoming tracks, and open the Library with **Add a track**. When a guest queues a local track, KAIRO sends the source audio to the host without re-encoding it. It joins the shared queue once the transfer completes and can then play even if the guest leaves. Copies stay outside the Library and are removed when the Jam ends or the active track finishes.
 
-The room display shows how many guests are connected, including when audio is paused. Joining a Music Jam opens the compact Music player with the host's track, artwork, shared queue and playback position. Guests can adjust their own listening volume. Audio can trail the host's clock briefly while it buffers. Local playback is paused while listening to another Jam.
+The room display shows how many guests are connected, including when audio is paused. Joining a Music Jam opens the regular Music player with the host's track, artwork, shared queue and playback position. Guests can adjust their own listening volume. Audio can trail the host's clock briefly while it buffers. Local playback is paused while listening to another Jam.
 
-To share a music link, play it in **Online media**, then open **Jams**. Music Jams stream the audio from supported HTTP and HTTPS sources that already play in KAIRO, including music sites and direct streams. Live streams do not support seeking.
+To share a music link, play it in **Online media**, then open **Jams**. KAIRO automatically syncs seekable public tracks from supported yt-dlp sites such as SoundCloud and Bandcamp. Other supported sources use a stream from the host. Live streams do not support seeking.
 
-KAIRO prepares temporary copies of eligible local songs and can fetch the next song while you listen. A ready copy plays from disk with synchronized controls. KAIRO keeps at most two copies of up to 12 MiB each and removes them when they leave the current and next queue slots or when you leave the room. Guests can listen to the buffered stream while a copy downloads.
+KAIRO prepares temporary copies of eligible local songs and can fetch the next song while you listen. A cached copy plays from disk with synchronized controls. If the current copy is ready on the host, guests can also start it over HTTP while bytes are still arriving and seek in the same player. KAIRO keeps at most two copies of up to 64 MiB each and removes them when they leave the current and next queue slots or when you leave the room. Guests can listen to the buffered stream while a copy downloads.
 
 In Music, use **Room** to return to the Jam. When Interactive is on, the shared
-queue includes per-track actions and **Add a track**.
+queue includes per-track actions and **Add a track**, which opens the full Library.
+**Add to queue** in the Library also targets the shared queue during a Music Jam.
+Guests can add local audio tracks. With LRCLIB enabled, each guest can see lyrics
+matched to the shared track when lyrics are available.
 
 ## Watch Together
 
 Start playback of a local video or a supported web video in the host's player. Choose **Watch Together** in the top playback bar, then **Start watching** and **Copy invite**. Guests choose **Online media → Watch Together → Join room** and paste the invite. Update both players to the current release.
 
 The video plays in the main KAIRO window. Use the regular playback bar, timeline, keyboard shortcuts, fullscreen, and audio/subtitle menus. **Room** opens invitations, connection status and quality. **Return to video** closes that panel. Music Jams retains its own lobby and shared Music queue.
+
+KAIRO automatically syncs eligible public videos recognized by yt-dlp. Each guest's
+player opens the original page at its own quality and follows the host's position,
+pause, and speed. On first use KAIRO asks the guest to approve the site. The
+approval is saved in the guest's KAIRO profile for both Watch Together and Music
+Jams, including future rooms. Guests need access to the same media and a current
+KAIRO build. Local files and sources that are ineligible for URL sync use a stream
+from the host.
 
 ### Shared playback
 
@@ -61,6 +72,8 @@ Normal KAIRO playback shortcuts work in the room. Space/P controls play/pause; L
 ## Connections
 
 The public relays are shared, rate-limited, and intended for development and testing. They have no uptime guarantee. A short delivery gap can play through the current buffer. If the connection stays down, the guest reconnects and returns to the stream. The room times out after 90 seconds.
+
+On Windows the bundled Iroh transport runs from a stable path under `%LOCALAPPDATA%\KAIRO\transports`.
 
 ## Bundling the transport
 

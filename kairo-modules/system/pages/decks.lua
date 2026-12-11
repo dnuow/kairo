@@ -559,11 +559,6 @@ function X.draw_bookmarks_deck()
             X.thumb(art,tx,by+math.floor((ch-th)/2),tw,th)
             tx=tx+tw+10
         end
-        local badge_w=64;local badge_y=by+math.floor((ch-22)/2)
-        rect(tx,badge_y,badge_w,22,C.deep)
-        rect(tx,badge_y,badge_w,1,C.line);rect(tx,badge_y+21,badge_w,1,C.jade)
-        txt(tx+badge_w/2,badge_y+11,clock(it.time),10,C.jade,5,NUM,nil,true,true)
-        tx=tx+badge_w+12
         local right_lim=x+w-116
         txt(tx,by+7,it.name,13,fg,7,'KAIRO_MEDIA_EN',{tx,by+2,right_lim,by+25},sel_here,true)
         X.label(tx,by+25,title,10,subfg,7,'KAIRO_MEDIA_EN',{tx,by+22,right_lim,by+ch-9},false,true)

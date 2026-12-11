@@ -2,15 +2,18 @@
 from __future__ import annotations
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import ctypes
 import hashlib
+import http.client
 import ipaddress
 import json
 import os
 from pathlib import Path
 import re
 import secrets
+import selectors
 import socket
 import tempfile
 import time
@@ -18,6 +21,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qsl, quote, unquote, unquote_plus, urlencode, urljoin, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 import xml.etree.ElementTree as ET
+
+SSDP_GROUP = ("239.255.255.250", 1900)
 
 
 TYPES = {"subsonic", "jellyfin", "emby", "webdav", "upnp", "http"}
@@ -1086,40 +1091,118 @@ class Client:
         return {key: value for key, value in result.items() if not key.startswith("_")}
 
 
-def discover(timeout=2.5):
-    message = ("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:device:MediaServer:1\r\n\r\n").encode("ascii")
-    locations = set()
+def ssdp_interfaces():
     try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP) as connection:
-            connection.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
-            connection.bind(("", 0))
-            connection.sendto(message, ("239.255.255.250", 1900))
+        addresses = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET, socket.SOCK_DGRAM)
+    except OSError:
+        return []
+    names = {entry[4][0] for entry in addresses}
+    return sorted(name for name in names if not ipaddress.IPv4Address(name).is_loopback)[:16]
+
+
+def ssdp_description(location):
+    parts = urlsplit(location)
+    connection_type = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
+    connection = connection_type(parts.hostname, parts.port, timeout=1)
+    try:
+        connection.request("GET", parts.path + ("?" + parts.query if parts.query else ""))
+        response = connection.getresponse()
+        if response.status != 200:
+            return None
+        payload = response.read(256 * 1024 + 1)
+        if len(payload) > 256 * 1024:
+            return None
+        tree = parse_xml(payload)
+        for device in tree.iter():
+            if local_name(device.tag) != "device":
+                continue
+            services = next((node for node in device if local_name(node.tag) == "serviceList"), None)
+            if services is not None and any(
+                    re.fullmatch(r"urn:schemas-upnp-org:service:ContentDirectory:[0-9]+",
+                                 child_text(service, "serviceType")) for service in services):
+                return safe_label(child_text(device, "friendlyName"), "UPnP · " + parts.hostname), child_text(device, "UDN")
+    except (MediaError, OSError, ValueError, http.client.HTTPException):
+        return None
+    finally:
+        connection.close()
+
+
+def ssdp_locations(timeout, interfaces):
+    searches = ("urn:schemas-upnp-org:device:MediaServer:1",
+                "urn:schemas-upnp-org:service:ContentDirectory:1", "ssdp:all")
+    locations = {}
+    with selectors.DefaultSelector() as ready:
+        for interface in ["0.0.0.0", "127.0.0.1", *interfaces]:
+            connection = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+            try:
+                connection.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
+                connection.bind((interface, 0))
+                if interface not in {"0.0.0.0", "127.0.0.1"}:
+                    connection.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(interface))
+                destination = ("127.0.0.1", SSDP_GROUP[1]) if interface == "127.0.0.1" else SSDP_GROUP
+                address = f"{destination[0]}:{destination[1]}"
+                for target in searches:
+                    message = (f"M-SEARCH * HTTP/1.1\r\nHOST: {address}\r\n"
+                               'MAN: "ssdp:discover"\r\nMX: 2\r\n'
+                               f"ST: {target}\r\n\r\n").encode("ascii")
+                    connection.sendto(message, destination)
+                ready.register(connection, selectors.EVENT_READ)
+            except OSError:
+                connection.close()
+        try:
+            if not ready.get_map():
+                raise MediaError("UPnP discovery is unavailable on this network. Add the device-description URL manually.")
             deadline = time.monotonic() + min(max(float(timeout), 0.25), 4)
             while len(locations) < 32 and time.monotonic() < deadline:
-                connection.settimeout(max(0.05, deadline - time.monotonic()))
-                try:
-                    packet, address = connection.recvfrom(65536)
-                except socket.timeout:
-                    break
-                content = packet.decode("iso-8859-1", errors="replace")
-                if not content.startswith("HTTP/1.1 200"):
-                    continue
-                headers = dict((line.split(":", 1)[0].strip().lower(), line.split(":", 1)[1].strip()) for line in content.splitlines()[1:] if ":" in line)
-                try:
-                    location = http_url(headers.get("location", ""))
-                    advertised = urlsplit(location).hostname
-                    if advertised != address[0]:
-                        try:
-                            if advertised not in {"localhost"} and str(ipaddress.ip_address(advertised)) != address[0]:
-                                continue
-                        except ValueError:
-                            continue
-                    locations.add(location)
-                except MediaError:
-                    continue
-    except OSError:
-        raise MediaError("UPnP discovery is unavailable on this network. Add the device-description URL manually.") from None
-    sources = [{"name": "UPnP · " + (urlsplit(url).hostname or "Media server"), "type": "upnp", "url": url} for url in sorted(locations)]
+                for key, _ in ready.select(max(0, deadline - time.monotonic())):
+                    try:
+                        packet, address = key.fileobj.recvfrom(8192)
+                    except OSError:
+                        continue
+                    lines = packet.decode("iso-8859-1").splitlines()
+                    if not lines or not re.fullmatch(r"HTTP/1\.[01] +200(?: +.*)?", lines[0].strip(), re.I):
+                        continue
+                    headers = {}
+                    for line in lines[1:]:
+                        field, _, value = line.partition(":")
+                        headers[field.strip().lower()] = value.strip()
+                    target = headers.get("st", "").casefold()
+                    media = bool(re.fullmatch(r"urn:schemas-upnp-org:(?:device:mediaserver|service:contentdirectory):[0-9]+", target))
+                    if not media and target not in {"upnp:rootdevice", "ssdp:all"} and not target.startswith("uuid:"):
+                        continue
+                    try:
+                        location = http_url(headers.get("location", ""))
+                    except MediaError:
+                        continue
+                    # Probe device descriptions on the responding address only.
+                    host = urlsplit(location).hostname
+                    if host != address[0] and not (host == "localhost" and ipaddress.ip_address(address[0]).is_loopback):
+                        continue
+                    locations[location] = locations.get(location, False) or media
+        finally:
+            for key in list(ready.get_map().values()):
+                key.fileobj.close()
+    return locations
+
+
+def discover(timeout=2.5):
+    locations = ssdp_locations(timeout, ssdp_interfaces())
+    ranked = sorted(locations, key=lambda url: (urlsplit(url).hostname not in {"127.0.0.1", "localhost"},
+                                                 not locations[url], url))
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        descriptions = dict(zip(ranked[:16], pool.map(ssdp_description, ranked[:16])))
+    sources = []
+    seen = set()
+    for url in ranked:
+        description = descriptions.get(url)
+        if not description and not locations[url]:
+            continue
+        name, udn = description or ("UPnP · " + urlsplit(url).hostname, "")
+        if udn and udn.casefold() in seen:
+            continue
+        if udn:
+            seen.add(udn.casefold())
+        sources.append({"name": name, "type": "upnp", "url": url})
     return {"sources": sources, "message": "Choose a server, or add its device-description URL manually."}
 
 

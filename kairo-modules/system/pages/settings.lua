@@ -304,7 +304,8 @@ function X.search()
     if mode=='settings' or mode=='setting-search' then X.begin_settings_search();return end
     if mode=='music' and X.music_queue_search_begin then X.music_queue_search_begin();return end
     if mode=='global-search' and X.global_search_prompt then X.global_search_prompt();return end
-    if (mode=='library' or mode=='history' or mode=='playlist' or mode=='favorites' or mode=='series' or mode=='file-browser') and X.inline_search_begin then X.inline_search_begin(false);return end
+    if (mode=='library' or mode=='history' or mode=='playlist' or mode=='favorites' or mode=='series'
+        or mode=='file-browser') and X.inline_search_begin then X.inline_search_begin(false);return end
     if X.editing or X.dialog then return end
     local origin=mode
     local filter=origin=='library' or origin=='history' or origin=='series' or origin=='file-browser' or origin=='favorites' or origin=='playlist' or origin=='music'

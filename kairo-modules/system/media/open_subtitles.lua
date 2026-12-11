@@ -1,6 +1,7 @@
 dialog=false
 open_media=function(kind)
     if kind=='url' and X.online_prompt then X.online_prompt(false);return end
+    if kind=='queue' and X.jam_music_media and X.jam_music_media() then X.jam_choose_track();return end
     if dialog or X.dialog then toast('Another dialog is already open');return end
     local sub,aud=kind=='sub',kind=='audio'
     if (sub or aud) and idle() then toast(aud and 'Open media before adding an audio track' or 'Open media before adding a subtitle');return end
@@ -12,7 +13,8 @@ open_media=function(kind)
         if p and p~='' then
             if sub then local loaded=mp.commandv('sub-add',p,'select');if loaded then mp.set_property('sub-visibility','yes') end
             elseif aud then mp.commandv('audio-add',p,'select')
-            elseif kind=='queue' then mp.commandv('loadfile',p,'append-play')
+            elseif kind=='queue' then
+                if not X.jam_queue_tracks or not X.jam_queue_tracks({p}) then mp.commandv('loadfile',p,'append-play') end
             else X.return_library=false;update_current();save_history();pending=nil;mp.commandv('loadfile',p,'replace') end
         end
         dirty=true
