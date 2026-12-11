@@ -866,11 +866,16 @@ local function take_offer(r,id)
             shared_files[key]={path=file,title=title,owner=r}
             local play=tags.kairo_jam_play=='1'
             local slot=gn('playlist-count',0)
+            local current=gn('playlist-pos',-1)
+            local insert=play and not idle() and current>=0 and current+1<slot
             local added=mp.commandv('loadfile',file,idle() and 'append-play' or 'append')
             if not added then shared_files[key]=nil
             elseif play then
+                -- Keep the previous track in history and the upcoming queue intact.
+                if insert and mp.commandv('playlist-move',slot,current+1) then slot=current+1 end
                 mp.commandv('playlist-play-index',tostring(slot))
                 mp.set_property_bool('pause',false)
+                r.next_poll=0
             end
             complete(added)
             if added then toast(X.language_text('ゲストの楽曲を追加しました','Guest track added')) end

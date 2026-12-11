@@ -1331,15 +1331,21 @@ class Jams(unittest.TestCase):
             host, guest = root/"host", root/"guest"
             with player(host, "host", JAM_NATIVE="1"):
                 wait_until((host/"invite").exists, "native Jam", 30)
-                with player(guest, "guest", JAM_NATIVE="1", JAM_OFFER_PLAY="1",
+                with player(guest, "guest", JAM_NATIVE="1", JAM_OFFER_PLAY="1", JAM_QUEUE_EDIT="1",
                             JAM_INVITE=(host/"invite").read_text()):
                     wait_until((guest/"decoded-1").exists, "guest audio")
+                    url = (guest/"guest-url").read_text()
+                    original = api(url+"/state")["queue"]
                     (host/"interactive").touch()
                     (guest/"offer-track").touch()
-                    url = (guest/"guest-url").read_text()
                     wait_until(lambda: api(url+"/state").get("track", {}).get("title")=="Delta from guest",
                                "host plays the guest's Library selection", 30)
                     wait_until((guest/"decoded-2").exists, "guest plays the new track")
+                    rows = api(url+"/state")["queue"]
+                    self.assertEqual((rows[1]["title"], rows[1]["place"]), ("Delta from guest", "current"))
+                    self.assertEqual(rows[0]["place"], "past")
+                    self.assertEqual(rows[0]["id"], original[0]["id"])
+                    self.assertEqual(rows[2:], original[1:], "All upcoming queue entries must stay upcoming")
                     self.assertFalse((guest/"guest-ended").exists())
 
     @unittest.skipUnless(os.getenv("KAIRO_JAMS_TEST_PEER"), "packaged Iroh helper is required")
