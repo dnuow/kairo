@@ -12,15 +12,23 @@ ROOT = Path(__file__).resolve().parents[1]
 MPV = shutil.which("mpv.com") or shutil.which("mpv")
 FFMPEG = shutil.which("ffmpeg")
 
-def native_probe():
-    binary = Path(shutil.which("ffprobe"))
+def native_media_tool(name):
+    binary = Path(shutil.which(name))
     chocolatey = os.environ.get("ChocolateyInstall")
     if chocolatey and binary.parent.resolve() == (Path(chocolatey) / "bin").resolve():
-        candidates = list((Path(chocolatey) / "lib/ffmpeg/tools").glob("*/bin/ffprobe.exe"))
+        candidates = list((Path(chocolatey) / "lib/ffmpeg/tools").glob("*/bin/" + name + ".exe"))
         if len(candidates) != 1:
-            raise AssertionError("Expected one installed FFprobe binary behind the Chocolatey shim")
+            raise AssertionError("Expected one installed " + name + " binary behind the Chocolatey shim")
         return candidates[0]
     return binary
+
+
+def configure_runtime(tmp, name):
+    binary_dir = Path(tmp) / "runtime 日本語 d'água [01]" / "bin"
+    binary_dir.mkdir(parents=True)
+    shutil.copy2(native_media_tool(name), binary_dir / (name + ".exe"))
+    (Path(tmp) / "kairo-runtime.json").write_text(
+        json.dumps({"ffmpeg": str(binary_dir / "ffmpeg.exe")}), encoding="utf-8")
 
 
 HARNESS = """
@@ -75,6 +83,12 @@ if os.getenv('TEST_SHELL_FAULT') then
         if os.getenv('TEST_HIDE_PATH_PROBE') then
             code=code:gsub('Get%-Command ffprobe%.exe %-ErrorAction SilentlyContinue','$null')
         end
+        if os.getenv('TEST_HIDE_PATH_FFMPEG') then
+            code=code:gsub('Get%-Command ffmpeg%.exe %-ErrorAction SilentlyContinue','$null')
+        end
+        if os.getenv('TEST_PORTUGUESE_CULTURE') then
+            code="[Threading.Thread]::CurrentThread.CurrentCulture=[Globalization.CultureInfo]::GetCultureInfo('pt-BR')\\n"..code
+        end
         return original(code,callback)
     end
 end
@@ -86,12 +100,35 @@ if os.getenv('TEST_POSIX_READER')=='yes' then
         return scan_tags(...)
     end
 end
-X.scan(root)
+if os.getenv('TEST_CAPTURE_POWERSHELL') then
+    package.config=string.char(92)..package.config:sub(2)
+    X.ps=function(code,callback)
+        local f=assert(io.open(env('TEST_CAPTURE_POWERSHELL'),'wb'))
+        assert(f:write(code));assert(f:close())
+        mp.commandv('quit',0)
+    end
+    X.scan_tags({root..'/placeholder.flac'},1,'Captured scan command',false,true)
+else
+    X.scan(root)
+end
 """
 
 
 @unittest.skipUnless(MPV and FFMPEG and shutil.which("ffprobe"), "requires mpv, ffmpeg and ffprobe")
 class LibraryRescan(unittest.TestCase):
+    def test_windows_scan_command_separates_manifest_assignment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "scan.lua"
+            script.write_text(HARNESS, encoding="utf-8")
+            captured = Path(tmp) / "scan.ps1"
+            env = dict(os.environ, TEST_STATE=str(Path(tmp) / "index.json"), TEST_MUSIC=tmp,
+                       TEST_TEMP=tmp, TEST_MODULES=str(ROOT / "kairo-modules/system"),
+                       TEST_CAPTURE_POWERSHELL=str(captured))
+            subprocess.run([MPV, "--no-config", "--idle=yes", "--vo=null", "--ao=null",
+                            "--script=" + str(script)], env=env, check=True, timeout=10)
+            command = captured.read_text(encoding="utf-8")
+            self.assertRegex(command, r"(?m)^\$manifest='(?:[^']|'')+';\r?\n\$job=Get-Content")
+
     def test_external_edits_and_unchanged_files(self):
         self.check_rescan(False)
 
@@ -111,7 +148,15 @@ class LibraryRescan(unittest.TestCase):
     def test_runtime_probe_without_shell_or_path_probe(self):
         self.check_rescan(False, shell_fault="create", bundled_probe=True)
 
-    def check_rescan(self, posix_reader, shell_fault=None, bundled_probe=False):
+    @unittest.skipUnless(os.name == "nt", "Windows runtime FFmpeg fallback")
+    def test_runtime_ffmpeg_without_shell_or_probe(self):
+        self.check_rescan(False, shell_fault="create", ffmpeg_fallback="runtime")
+
+    @unittest.skipUnless(os.name == "nt", "Windows PATH FFmpeg fallback")
+    def test_path_ffmpeg_without_shell_or_probe(self):
+        self.check_rescan(False, shell_fault="property", ffmpeg_fallback="path")
+
+    def check_rescan(self, posix_reader, shell_fault=None, bundled_probe=False, ffmpeg_fallback=None):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / "music 日本語 d'água [01]"
             folder.mkdir()
@@ -124,12 +169,14 @@ class LibraryRescan(unittest.TestCase):
             if shell_fault:
                 env["TEST_SHELL_FAULT"] = shell_fault
             if bundled_probe:
-                binary_dir = Path(tmp) / "runtime 日本語" / "bin"
-                binary_dir.mkdir(parents=True)
-                shutil.copy2(native_probe(), binary_dir / "ffprobe.exe")
-                (Path(tmp) / "kairo-runtime.json").write_text(
-                    json.dumps({"ffmpeg": str(binary_dir / "ffmpeg.exe")}), encoding="utf-8")
+                configure_runtime(tmp, "ffprobe")
                 env["TEST_HIDE_PATH_PROBE"] = "1"
+            if ffmpeg_fallback:
+                env["TEST_HIDE_PATH_PROBE"] = "1"
+                env["TEST_PORTUGUESE_CULTURE"] = "1"
+                if ffmpeg_fallback == "runtime":
+                    configure_runtime(tmp, "ffmpeg")
+                    env["TEST_HIDE_PATH_FFMPEG"] = "1"
 
             def write_track(name, title, artist=None):
                 args = [FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i",
@@ -138,6 +185,9 @@ class LibraryRescan(unittest.TestCase):
                     args.extend(["-metadata", "title=" + title])
                 if artist:
                     args.extend(["-metadata", "artist=" + artist])
+                if title is not None:
+                    args.extend(["-metadata", "ALBUM=Album ; # = \\ 日本語",
+                                 "-metadata", "TRACKNUMBER=2/11", "-metadata", "DISCNUMBER=1/2"])
                 subprocess.run([*args, str(folder / name)], check=True)
 
             def scan():
@@ -145,9 +195,32 @@ class LibraryRescan(unittest.TestCase):
                                 "--script=" + str(script)], env=env, check=True, timeout=30)
                 return json.loads(state.read_text(encoding="utf-8"))
 
-            write_track("01.flac", "Original 日本語 á", "Original artist")
+            original_title = " Original 日本語 á = # ; \\\nsecond line "
+            write_track("01.flac", original_title, "Original artist")
             write_track("02.flac", "Second")
             write_track("03.flac", None)
+            if ffmpeg_fallback:
+                unknown_duration = bytearray((folder / "01.flac").read_bytes())
+                unknown_duration[21] &= 0xF0
+                unknown_duration[22:26] = b"\x00" * 4
+                (folder / "unknown-duration.flac").write_bytes(unknown_duration)
+                subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i",
+                                "anullsrc=r=8000:cl=mono", "-t", "0.1", "-metadata:s:a:0",
+                                "TITLE=Stream title", "-metadata:s:a:0", "ARTIST=Stream artist",
+                                str(folder / "stream.ogg")], check=True)
+                cover = Path(tmp) / "cover.png"
+                subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=16x16",
+                                "-frames:v", "1", str(cover)], check=True)
+                subprocess.run([FFMPEG, "-v", "error", "-i", str(folder / "01.flac"), "-i", str(cover),
+                                "-map", "0:a", "-map", "1:v", "-c", "copy", "-disposition:v", "attached_pic",
+                                str(folder / "covered.flac")], check=True)
+                chapters = Path(tmp) / "chapters.txt"
+                chapters.write_text(";FFMETADATA1\ntitle=Global title\n[CHAPTER]\n"
+                                    "TIMEBASE=1/1000\nSTART=0\nEND=100\ntitle=Chapter title\n", encoding="utf-8")
+                subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=8000:cl=mono",
+                                "-i", str(chapters), "-map", "0:a:0", "-map_metadata", "1",
+                                "-map_chapters", "1", "-t", "0.1", "-c:a", "aac",
+                                str(folder / "chapters.m4a")], check=True)
             def key(p):
                 return p.replace("\\", "/").lower() if os.name == "nt" else p
 
@@ -157,12 +230,26 @@ class LibraryRescan(unittest.TestCase):
             index = scan()
             if os.name != "nt":
                 self.assertEqual(index["media"][str(folder / "02.FLAC")]["title"], "Case-distinct file")
-            self.assertEqual(index["media"][first]["title"], "Original 日本語 á")
+            self.assertEqual(index["media"][first]["title"], original_title)
             self.assertEqual(index["media"][first]["artist"], "Original artist")
+            self.assertEqual(index["media"][first]["album"], "Album ; # = \\ 日本語")
+            self.assertEqual(index["media"][first]["track"], "2/11")
+            self.assertEqual(index["media"][first]["disc"], "1/2")
             untagged = key(str(folder / "03.flac"))
             self.assertIn(untagged, [key(file) for file in index["files"]])
             self.assertNotIn("title", index["media"][untagged])
             self.assertGreater(index["media"][untagged]["duration"], 0)
+            self.assertFalse(index["media"][untagged]["has_art"])
+            if ffmpeg_fallback:
+                self.assertAlmostEqual(index["media"][untagged]["duration"], 0.1, places=2)
+                unknown = index["media"][key(str(folder / "unknown-duration.flac"))]
+                self.assertEqual(unknown["title"], original_title)
+                self.assertNotIn("duration", unknown)
+                stream = index["media"][key(str(folder / "stream.ogg"))]
+                self.assertEqual(stream["title"], "Stream title")
+                self.assertEqual(stream["artist"], "Stream artist")
+                self.assertTrue(index["media"][key(str(folder / "covered.flac"))]["has_art"])
+                self.assertEqual(index["media"][key(str(folder / "chapters.m4a"))]["title"], "Global title")
             signature = index["media"][first]["fingerprint"]
             index["media"][second]["title"] = "Cached title"
             offline = str(Path(tmp) / "other-root" / "offline.flac")
@@ -183,8 +270,10 @@ class LibraryRescan(unittest.TestCase):
             self.assertEqual(index["media"][key(offline)], {"title": "Offline track"})
             if os.name == "nt" and not posix_reader:
                 previous = index["media"][first]["fingerprint"]
-                self.assertTrue(previous.endswith(":ffprobe-v6"))
-                index["media"][first]["fingerprint"] = previous.removesuffix(":ffprobe-v6") + ":ffprobe-v5"
+                suffix = ":ffmpeg-v1" if ffmpeg_fallback else ":ffprobe-v7"
+                self.assertTrue(previous.endswith(suffix))
+                old_suffix = ":windows-v5" if ffmpeg_fallback else ":ffprobe-v6"
+                index["media"][first]["fingerprint"] = previous.removesuffix(suffix) + old_suffix
                 index["media"][first]["title"] = "Legacy cached title"
                 state.write_text(json.dumps(index), encoding="utf-8")
                 index = scan()
@@ -198,7 +287,11 @@ class LibraryRescan(unittest.TestCase):
     def test_empty_shell_properties_do_not_replace_cached_metadata(self):
         self.check_failed_tags(True)
 
-    def check_failed_tags(self, empty_shell):
+    @unittest.skipUnless(os.name == "nt", "Windows FFmpeg failure handling")
+    def test_failed_ffmpeg_keeps_files_and_previous_metadata(self):
+        self.check_failed_tags(False, ffmpeg_fallback=True)
+
+    def check_failed_tags(self, empty_shell, ffmpeg_fallback=False):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / "music"
             folder.mkdir()
@@ -219,9 +312,16 @@ class LibraryRescan(unittest.TestCase):
                 env["TEST_SHELL_FAULT"] = "empty" if empty_shell else "property"
                 if empty_shell:
                     env["TEST_HIDE_PATH_PROBE"] = "1"
+                    env["TEST_HIDE_PATH_FFMPEG"] = "1"
+                elif ffmpeg_fallback:
+                    configure_runtime(tmp, "ffmpeg")
+                    env["TEST_HIDE_PATH_PROBE"] = "1"
+                    env["TEST_HIDE_PATH_FFMPEG"] = "1"
             result = subprocess.run([MPV, "--no-config", "--idle=yes", "--vo=null", "--ao=null",
-                                     "--script=" + str(script)], env=env, timeout=30)
+                                     "--script=" + str(script)], env=env, timeout=30, capture_output=True,
+                                    text=True, encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 1, "Unreadable metadata must still report an incomplete scan")
+            self.assertNotIn("KAIRO music tag batch failed", result.stdout + result.stderr)
             index = json.loads(state.read_text(encoding="utf-8"))
             self.assertEqual({key(file) for file in index["files"]}, {key(good), key(bad)})
             self.assertEqual(index["media"][key(bad)], previous)

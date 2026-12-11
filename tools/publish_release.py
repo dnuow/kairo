@@ -149,7 +149,7 @@ def release_notes(version: str, source: str) -> str:
 ## Library and design
 
 - Returning from a server item restores its folder, query, selection, and scroll position. Failed requests retain the browsed items and provide Retry.
-- Windows music scans can fall back to FFprobe when the system tag reader fails, including an available probe beside the installed FFmpeg. Failed reads preserve indexed files and previously saved tags; untagged tracks remain accessible by filename.
+- Windows music scans prefer FFprobe when available and can also read tags through the installed FFmpeg. Full installations can recover from system tag-reader failures without downloading another tool. Failed reads preserve indexed files and previously saved tags; untagged tracks remain accessible by filename.
 - Portuguese labels cover the room's playback controls, both subtitle menus, quality choices, and Library scan warnings.
 - Music Jams and Watch Together retain separate lobbies. The existing metallic controls, themes, Matrix presentation choices, Music layout, and manual queue order are preserved.
 

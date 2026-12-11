@@ -199,20 +199,91 @@ function X.scan_tags(files,cap,summary,upgrade_album_order,check_changes,force)
         X.scan_manifest=manifest
         local code=[[ [Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false)
 $ErrorActionPreference='Stop'
-$manifest=]]..X.psquote(manifest)..[[
+$manifest=]]..X.psquote(manifest)..[[;
 $job=Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
 $items=@($job.files)
 $tags=@{}
 $errors=0
+function Read-KairoFFmetadata([string]$text){
+    $text=$text.Replace("`r`n","`n")
+    if(!$text.StartsWith(";FFMETADATA1`n")){return $null}
+    $lines=New-Object 'System.Collections.Generic.List[string]'
+    $line=New-Object System.Text.StringBuilder
+    $escaped=$false
+    foreach($character in $text.ToCharArray()){
+        if($character -eq "`n" -and !$escaped){
+            $lines.Add($line.ToString());[void]$line.Clear()
+        } else {
+            [void]$line.Append($character)
+        }
+        if($escaped){$escaped=$false}else{$escaped=($character -eq '\')}
+    }
+    if($line.Length -gt 0){$lines.Add($line.ToString())}
+    $global=@{};$audio=@{};$section=$global
+    foreach($line in $lines){
+        if(!$line -or $line.StartsWith(';') -or $line.StartsWith('#')){continue}
+        if($line -match '^\[.*\]$'){
+            $section=if($line -eq '[STREAM]'){$audio}else{$null}
+            continue
+        }
+        if($null -eq $section){continue}
+        $key=New-Object System.Text.StringBuilder
+        $value=New-Object System.Text.StringBuilder
+        $part=$key;$escaped=$false;$equals=$false
+        foreach($character in $line.ToCharArray()){
+            if($escaped){[void]$part.Append($character);$escaped=$false}
+            elseif($character -eq '\'){$escaped=$true}
+            elseif(!$equals -and $character -eq '='){$part=$value;$equals=$true}
+            else{[void]$part.Append($character)}
+        }
+        if($equals -and !$escaped){$section[$key.ToString()]=$value.ToString()}
+    }
+    foreach($key in $global.Keys){$audio[$key]=$global[$key]}
+    return $audio
+}
+function Read-KairoFFmpeg([string]$binary,[string]$file){
+    $process=New-Object System.Diagnostics.Process
+    try {
+        $start=New-Object System.Diagnostics.ProcessStartInfo
+        $start.FileName=$binary
+        $arguments=@('-nostdin','-hide_banner','-nostats','-i',$file,'-map','0:a:0','-map_metadata','0','-c','copy','-t','0','-f','ffmetadata','pipe:1')
+        $start.Arguments=($arguments | ForEach-Object {
+            '"'+([regex]::Replace([regex]::Replace($_,'(\\*)"','$1$1\"'),'(\\+)$','$1$1'))+'"'
+        }) -join ' '
+        $start.UseShellExecute=$false;$start.CreateNoWindow=$true
+        $start.RedirectStandardOutput=$true;$start.RedirectStandardError=$true
+        $start.StandardOutputEncoding=New-Object System.Text.UTF8Encoding($false)
+        $start.StandardErrorEncoding=New-Object System.Text.UTF8Encoding($false)
+        $process.StartInfo=$start
+        if(!$process.Start()){return $null}
+        $stdout=$process.StandardOutput.ReadToEndAsync()
+        $stderr=$process.StandardError.ReadToEndAsync()
+        if(!$process.WaitForExit(15000)){$process.Kill();[void]$process.WaitForExit(1000);return $null}
+        if(!$stdout.Wait(1000) -or !$stderr.Wait(1000) -or $process.ExitCode -ne 0){return $null}
+        $output=$stdout.Result;$diagnostics=$stderr.Result
+        if($output.Length -gt 1048576 -or $diagnostics.Length -gt 1048576){return $null}
+        $metadata=Read-KairoFFmetadata $output
+        if($null -eq $metadata){return $null}
+        $inputLog=($diagnostics -split '(?m)^Stream mapping:\r?$')[0]
+        if($inputLog -notmatch '(?m)^  Stream #0:[^\r\n]*: Audio:[^\r\n]*, [1-9]\d* Hz(?:,|$)'){return $null}
+        $durationMatch=[regex]::Match($inputLog,'(?m)^  Duration: (\d+):([0-5]\d):([0-5]\d(?:\.\d+)?),')
+        $duration=$null
+        if($durationMatch.Success){
+            $duration=3600*[double]$durationMatch.Groups[1].Value+60*[double]$durationMatch.Groups[2].Value+[double]::Parse($durationMatch.Groups[3].Value,[Globalization.CultureInfo]::InvariantCulture)
+        }
+        return @{tags=$metadata;duration=$duration;has_art=($inputLog -match '(?m)^  Stream #0:[^\r\n]*: Video:[^\r\n]*\(attached pic\)')}
+    } finally {$process.Dispose()}
+}
 try {
     $shell=$null
     try {$shell=New-Object -ComObject Shell.Application} catch {}
     $folders=@{}
-    $probe=$null
+    $probe=$null;$ffmpeg=$null
     try {
         $runtimeFile=Join-Path ([IO.Path]::GetDirectoryName($manifest)) 'kairo-runtime.json'
         $runtime=Get-Content -LiteralPath $runtimeFile -Raw -Encoding UTF8 | ConvertFrom-Json
         if($runtime.ffmpeg){
+            if(Test-Path -LiteralPath $runtime.ffmpeg -PathType Leaf){$ffmpeg=[string]$runtime.ffmpeg}
             $candidate=Join-Path ([IO.Path]::GetDirectoryName([string]$runtime.ffmpeg)) 'ffprobe.exe'
             if(Test-Path -LiteralPath $candidate -PathType Leaf){$probe=$candidate}
         }
@@ -221,7 +292,11 @@ try {
         $command=Get-Command ffprobe.exe -ErrorAction SilentlyContinue
         if($command){$probe=$command.Source}
     }
-    $reader=if($probe){'ffprobe-v6'}else{'windows-v5'}
+    if(!$ffmpeg){
+        $command=Get-Command ffmpeg.exe -ErrorAction SilentlyContinue
+        if($command){$ffmpeg=$command.Source}
+    }
+    $reader=if($probe){'ffprobe-v7'}elseif($ffmpeg){'ffmpeg-v1'}else{'windows-v6'}
     foreach($entry in $items){
         try {
             $file=$entry.path
@@ -255,20 +330,31 @@ try {
                     }
                 }
             } catch {}
+            $native=$null;$native_read=$false
             if($probe){
                 try {
                     $json=& $probe -v quiet -show_entries 'format=duration:format_tags:stream=codec_type:stream_disposition=attached_pic' -of json -- $file
                     if($LASTEXITCODE -eq 0){
                         $details=$json | ConvertFrom-Json
-                        $read=$true
+                        $read=$true;$native_read=$true
                         if($details.format.duration -as [double]){$tag.duration=[double]$details.format.duration}
                         $native=$details.format.tags
                         $tag.has_art=(@($details.streams | Where-Object {$_.codec_type -eq 'video' -and $_.disposition.attached_pic -eq 1}).Count -gt 0)
-                        foreach($entry in @(@('title','title'),@('artist','artist'),@('album','album'),@('date','year'),@('track','track'),@('tracknumber','track'),@('disc','disc'),@('discnumber','disc'),@('partofset','disc'))){
-                            $value=$native.($entry[0]);if($value){$key=$entry[1];$tag[$key]=[string]$value}
-                        }
                     }
                 } catch {}
+            }
+            if(!$native_read -and $ffmpeg){
+                try {
+                    $details=Read-KairoFFmpeg $ffmpeg $file
+                    if($details){
+                        $native=$details.tags;$read=$true
+                        if($details.duration -gt 0){$tag.duration=$details.duration}
+                        $tag.has_art=$details.has_art
+                    }
+                } catch {}
+            }
+            foreach($entry in @(@('title','title'),@('artist','artist'),@('album','album'),@('year','year'),@('date','year'),@('track','track'),@('tracknumber','track'),@('disc','disc'),@('discnumber','disc'),@('partofset','disc'))){
+                $value=$native.($entry[0]);if($value){$key=$entry[1];$tag[$key]=[string]$value}
             }
             if(!$read){$errors++;continue}
             $tags[$file]=$tag
