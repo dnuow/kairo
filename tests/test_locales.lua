@@ -40,6 +40,16 @@ equal(X.ui_text("Filter: Video"), "絞り込み: 映像", "Japanese filter value
 prefs.language = "Português"
 equal(X.ui_text("3 tracks"), "3 faixas", "Portuguese track count")
 equal(X.ui_text("Indexed 5 media files"), "5 arquivos indexados", "Portuguese index status")
+for _, message in ipairs({
+    "Discovering media files", "Reading music tags", "Some music tags could not be read",
+    "Music tag scan incomplete", "Files indexed; music tags could not be read",
+    "Music tag scan could not be started", "Library index could not be saved",
+    "Index could not be saved", "File scan failed", "Music tag scan failed",
+    "Files indexed; index could not be saved", "Check the library roots and rescan.",
+}) do
+    assert(X.ui_text(message) ~= message, "Missing Portuguese scan status: " .. message)
+    checks = checks + 1
+end
 equal(X.ui_text("Filter: Video"), "Filtro: Vídeo", "Portuguese filter value")
 equal(X.ui_text("Playlist shuffled"), "Lista de reprodução embaralhada", "playlist status")
 equal(X.ui_text("Audio delay (s)"), "Atraso do áudio (s)", "audio setting")
@@ -136,6 +146,35 @@ prefs.language = "English only"
 equal(#X.setting_search_rows(), 0, "search index changes with language")
 prefs.language = "Português"
 equal(finds_category("legendas", "Subtitles"), true, "Portuguese search after switching back")
+
+-- Check the actual shared-playback headings and quality choices for fallback text.
+do
+    local room = setmetatable({X = {}, list_names = {}}, {__index = _G})
+    local chunk
+    if setfenv then
+        chunk = assert(loadfile("kairo-modules/system/pages/jams.lua"))
+        setfenv(chunk, room)
+    else
+        chunk = assert(loadfile("kairo-modules/system/pages/jams.lua", "t", room))
+    end
+    chunk()
+    for view, caption in pairs(room.list_names) do
+        if view:match("^watch%-") then
+            assert(X.language_text(caption[1], caption[2]) ~= caption[2],
+                "Missing Portuguese room heading: " .. view)
+            checks = checks + 1
+        end
+    end
+    assert(X.language_text("ルーム", "Room") ~= "Room", "Missing Portuguese playback room button")
+    checks = checks + 1
+    X.setting_detail = X.setting_specs.watch_quality
+    local choices = X.setting_value_rows()
+    for index, value in ipairs(X.setting_detail.values) do
+        assert(choices[index].title ~= value, "Missing Portuguese Watch quality: " .. value)
+        checks = checks + 1
+    end
+    X.setting_detail = nil
+end
 
 -- Japanese help is keyed by action ID, never by a shortcut's position in a list.
 equal(X.japanese_key_help["@cycle pause"], "再生と一時停止を切り替えます。", "pause action help")

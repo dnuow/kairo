@@ -199,45 +199,65 @@ function X.scan_tags(files,cap,summary,upgrade_album_order,check_changes,force)
         X.scan_manifest=manifest
         local code=[[ [Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false)
 $ErrorActionPreference='Stop'
-$job=Get-Content -LiteralPath ]]..X.psquote(manifest)..[[ -Raw -Encoding UTF8 | ConvertFrom-Json
+$manifest=]]..X.psquote(manifest)..[[
+$job=Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
 $items=@($job.files)
 $tags=@{}
 $errors=0
 try {
-    $shell=New-Object -ComObject Shell.Application
+    $shell=$null
+    try {$shell=New-Object -ComObject Shell.Application} catch {}
     $folders=@{}
-    $probe=Get-Command ffprobe.exe -ErrorAction SilentlyContinue
-    $reader=if($probe){'ffprobe-v5'}else{'windows-v4'}
+    $probe=$null
+    try {
+        $runtimeFile=Join-Path ([IO.Path]::GetDirectoryName($manifest)) 'kairo-runtime.json'
+        $runtime=Get-Content -LiteralPath $runtimeFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        if($runtime.ffmpeg){
+            $candidate=Join-Path ([IO.Path]::GetDirectoryName([string]$runtime.ffmpeg)) 'ffprobe.exe'
+            if(Test-Path -LiteralPath $candidate -PathType Leaf){$probe=$candidate}
+        }
+    } catch {}
+    if(!$probe){
+        $command=Get-Command ffprobe.exe -ErrorAction SilentlyContinue
+        if($command){$probe=$command.Source}
+    }
+    $reader=if($probe){'ffprobe-v6'}else{'windows-v5'}
     foreach($entry in $items){
         try {
             $file=$entry.path
             $info=Get-Item -LiteralPath $file -ErrorAction Stop
             $signature=([string]$info.Length)+':'+([string]$info.LastWriteTimeUtc.Ticks)+':'+$reader
             if($entry.fingerprint -eq $signature){continue}
-            $dir=[IO.Path]::GetDirectoryName($file)
-            if(-not $folders.ContainsKey($dir)){$folders[$dir]=$shell.NameSpace($dir)}
-            $folder=$folders[$dir]
-            $item=if($folder){$folder.ParseName([IO.Path]::GetFileName($file))}else{$null}
             $tag=@{album_order_read=$true;track='0';disc='0'}
             $read=$false
-            if($item){
-                $length=$item.ExtendedProperty('System.Media.Duration')
-                if($length){$tag.duration=[double]$length/10000000}
-                $artist=$item.ExtendedProperty('System.Music.Artist')
-                if($artist -is [Array]){$artist=$artist -join ', '}
-                $tag.title=[string]$item.ExtendedProperty('System.Title')
-                $tag.artist=[string]$artist
-                $tag.album=[string]$item.ExtendedProperty('System.Music.AlbumTitle')
-                $tag.year=[string]$item.ExtendedProperty('System.Media.Year')
-                $track=$item.ExtendedProperty('System.Music.TrackNumber')
-                $disc=$item.ExtendedProperty('System.Music.PartOfSet')
-                if($track){$tag.track=[string]$track}
-                if($disc){$tag.disc=[string]$disc}
-                $read=$true
-            }
+            try {
+                $dir=[IO.Path]::GetDirectoryName($file)
+                if($shell -and -not $folders.ContainsKey($dir)){$folders[$dir]=$shell.NameSpace($dir)}
+                $folder=$folders[$dir]
+                $item=if($folder){$folder.ParseName([IO.Path]::GetFileName($file))}else{$null}
+                if($item){
+                    $length=$item.ExtendedProperty('System.Media.Duration')
+                    if($length){$tag.duration=[double]$length/10000000}
+                    $artist=$item.ExtendedProperty('System.Music.Artist')
+                    if($artist -is [Array]){$artist=$artist -join ', '}
+                    $tag.title=[string]$item.ExtendedProperty('System.Title')
+                    $tag.artist=[string]$artist
+                    $tag.album=[string]$item.ExtendedProperty('System.Music.AlbumTitle')
+                    $tag.year=[string]$item.ExtendedProperty('System.Media.Year')
+                    $track=$item.ExtendedProperty('System.Music.TrackNumber')
+                    $disc=$item.ExtendedProperty('System.Music.PartOfSet')
+                    if($track){$tag.track=[string]$track}
+                    if($disc){$tag.disc=[string]$disc}
+                    $read=($tag.duration -gt 0)
+                    foreach($field in @('title','artist','album','year','track','disc')){
+                        $value=[string]$tag[$field]
+                        if(![string]::IsNullOrWhiteSpace($value) -and $value -ne '0'){$read=$true}
+                    }
+                }
+            } catch {}
             if($probe){
                 try {
-                    $json=& $probe.Source -v quiet -show_entries 'format=duration:format_tags:stream=codec_type:stream_disposition=attached_pic' -of json -- $file
+                    $json=& $probe -v quiet -show_entries 'format=duration:format_tags:stream=codec_type:stream_disposition=attached_pic' -of json -- $file
                     if($LASTEXITCODE -eq 0){
                         $details=$json | ConvertFrom-Json
                         $read=$true

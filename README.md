@@ -189,6 +189,8 @@ Choose **Dense** or **Extra Dense** in the Library size picker for more covers o
 
 Open an album to browse its tracks by disc and track number. Use a track’s action menu to mark it for reload. The selection bar lets you reload tags and artwork or clear the selection. To find new files, use **Manage library → Folders and indexing → Rescan all roots**.
 
+A music-tag warning does not remove indexed files or previously saved tags. Tracks without readable tags use their filenames and folder names, so they may appear under a different album or **Unknown artist**. Rescan or reload the affected tracks to retry reading their metadata.
+
 **Manage library → Artwork → Cache album covers** prepares thumbnails up to the cache limit. In portrait mode, use the Queue and Lyrics tabs to switch panes during playback. The visualizer defaults to Off.
 
 ### Activity log
