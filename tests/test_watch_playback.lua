@@ -542,4 +542,21 @@ do
     assert(hits['speed-control'],'Interactive rooms expose the normal shared speed slider')
 end
 
+do
+    local f=fixture();f.room.state.watch.speed=1000;f:load()
+    if f.X.watch_internal_seek() then f.events.seek() end
+    f.now=12
+    f.room.state.clock.presentation_position=35200
+    f.props['demuxer-cache-duration']=3
+    local before=#f.commands
+    f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before+1,'A buffered guest should issue its alignment correction')
+    assert(f.X.watch_internal_seek(),'The correction remains pending until its native event arrives')
+    f.now=13.2
+    f.events.seek()
+    assert(#f.commands==before+1 and f.toast==nil,
+        'A delayed correction notification must not be mistaken for guest input or cause a seek loop')
+    assert(not f.X.watch_internal_seek(),'Matching the delayed event clears the pending correction')
+end
+
 print('Native Watch: main-player loading, source clock, controls, subtitles, queue restoration and history guards passed')

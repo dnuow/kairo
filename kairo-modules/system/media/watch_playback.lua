@@ -24,9 +24,17 @@ function X.watch_is_transient(file)
 end
 
 function X.watch_native_guest() return native_room()~=nil end
+local function pending_correction(s)
+    local pending=s and s.pending_seeks
+    if not pending then return false end
+    local now=mp.get_time()
+    while pending[1] and now-pending[1].at>4 do table.remove(pending,1) end
+    return #pending>0
+end
+
 function X.watch_internal_seek()
     local s=native_room()
-    return s and mp.get_time()<(s.ignore_seek or 0) or false
+    return s and (pending_correction(s) or mp.get_time()<(s.ignore_seek or 0)) or false
 end
 function X.watch_restoring() return restoring~=nil end
 
@@ -202,10 +210,15 @@ local function seek_source(s,target)
     local clock=s.room.state.clock or {}
     local position=target-finite(clock.source_start,0)/1000+finite(clock.offset,10000)/1000-start
     if position<-.15 then return false end
-    s.ignore_seek=mp.get_time()+.65
-    s.last_correction=mp.get_time()
-    mp.commandv('seek',tostring(math.max(0,position)),'absolute','exact')
-    return true
+    local now=mp.get_time()
+    s.ignore_seek=now+.65
+    s.last_correction=now
+    s.pending_seeks=s.pending_seeks or {}
+    s.pending_seeks[#s.pending_seeks+1]={at=now,position=math.max(0,position)}
+    if #s.pending_seeks>8 then table.remove(s.pending_seeks,1) end
+    local ok=mp.commandv('seek',tostring(math.max(0,position)),'absolute','exact')
+    if ok==false then table.remove(s.pending_seeks) end
+    return ok~=false
 end
 
 local function correction_ready(s,target,position)
@@ -322,7 +335,7 @@ function X.watch_playback_update(r,received)
     if epoch and (s.epoch~=epoch or s.retry_at and mp.get_time()>=s.retry_at
         and (not s.loaded or state.status~='paused')) then
         s.epoch=epoch;s.url=s.prefix..epoch..'/live.m3u8';s.loading=true;s.loaded=false;s.retry_at=nil
-        s.roles={};s.expected={pause=true};s.ignore_seek=mp.get_time()+1
+        s.roles={};s.expected={pause=true};s.ignore_seek=mp.get_time()+1;s.pending_seeks=nil
         r.listen_epoch=epoch;r.listener=true
         local title=state.track and state.track.title or 'Watch Together'
         -- A held file frame can be in the first entry of a refilled manifest.
@@ -425,7 +438,19 @@ for _,property in ipairs({'pause','speed','aid','sid','secondary-sid','sub-delay
 end
 mp.register_event('seek',function()
     local s=native_room()
-    if not s or not s.loaded or s.applying or mp.get_time()<(s.ignore_seek or 0) then return end
+    if not s or not s.loaded or s.applying then return end
+    if pending_correction(s) then
+        local pending=s.pending_seeks
+        local current=mp.get_property_number('time-pos')
+        local expected=pending[1]
+        -- mpv may deliver the event after a slow decoder seek finishes.
+        -- Match the resulting position instead of relying only on a short timer.
+        if current==nil or math.abs(current-expected.position)<.5 or gb('seeking',false) then
+            table.remove(pending,1)
+            return
+        end
+    end
+    if mp.get_time()<(s.ignore_seek or 0) then return end
     denied()
     seek_source(s,target_position(s))
 end)
