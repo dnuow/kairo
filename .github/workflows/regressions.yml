@@ -24,6 +24,10 @@ jobs:
           choco install mpvio ffmpeg -y --no-progress
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Join-Path $env:ChocolateyInstall 'lib/mpvio.install/tools' >> $env:GITHUB_PATH
+          $mediaExecutables = @(Get-ChildItem (Join-Path $env:ChocolateyInstall 'lib/ffmpeg/tools') -Filter ffmpeg.exe -File -Recurse)
+          if ($mediaExecutables.Count -ne 1) { throw 'Expected one installed FFmpeg executable' }
+          # Use the executable directly so terminating a fixture also closes its log.
+          $mediaExecutables[0].DirectoryName >> $env:GITHUB_PATH
           python -m pip install lupa==2.8
       - name: Verify prerequisites and run player regressions
         shell: pwsh

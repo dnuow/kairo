@@ -71,8 +71,12 @@ class WatchRecovery(unittest.TestCase):
                             samples.append(probe)
                         time.sleep(.1)
                     after = samples[-1]
+                    seek_events = [line for line in (guest / "player.log").read_text(
+                        encoding="utf-8", errors="replace").splitlines()
+                        if "Run command: seek," in line or "playback restart complete" in line]
                     self.assertLessEqual(after["decoder-seek-count"] - before["decoder-seek-count"], 2,
-                                         "Late notifications for KAIRO's own seeks must not launch another seek")
+                                         "Late notifications for KAIRO's own seeks must not launch another seek\n"
+                                         + "\n".join(seek_events))
                     observed = after.get("watch-observation", {}).get("state", {})
                     self.assertGreater(watch_source_position(observed, after), first + 5,
                                        "The guest must advance beyond the short repeated section")
