@@ -50,7 +50,13 @@ local function fixture()
             elseif args[1]=='stop' then f.props.path=nil
             elseif args[1]=='playlist-play-index' then
                 local index=tonumber(args[2]);f.props['playlist-pos']=index;f.props.path=f.props.playlist[index+1].filename
-            elseif args[1]=='seek' then f.props['time-pos']=tonumber(args[2]) end
+            elseif args[1]=='seek' then
+                f.props['time-pos']=tonumber(args[2])
+                if not f.delay_seek_events then
+                    if f.events.seek then f.events.seek() end
+                    if f.events['playback-restart'] then f.events['playback-restart']() end
+                end
+            end
             return true
         end}
     env.gp=function(key,default) if f.props[key]==nil then return default end;return tostring(f.props[key]) end
@@ -175,6 +181,73 @@ do
     f.X.watch_playback_update(f.room,true)
     assert(#f.commands==before+1 and f.props['time-pos']==3.5,
         'A buffered forward correction remains available with a readiness reserve')
+end
+
+
+do
+    local f=fixture();f:load();f.now=12;f.delay_seek_events=true
+    f.room.state.clock.presentation_position=35500;f.props['demuxer-cache-duration']=3
+    local before=#f.commands
+    f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before+1 and f.X.watch_internal_seek(),
+        'The room must retain ownership of an outstanding decoder correction')
+    f.now=13;f.events['playback-restart']()
+    assert(f.X.watch_internal_seek(), 'An older load restart must not acknowledge an unobserved seek')
+    f.events.seek()
+    assert(#f.commands==before+1 and not f.toast and f.X.watch_internal_seek(),
+        'A late notification for our correction must not deny or launch another seek')
+    f.props['time-pos']=2;f.now=14;f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before+1 and not f.X.watch_playback_feedback(f.room).ready,
+        'An unfinished correction must not overlap with another correction or report readiness')
+    f.events['playback-restart']()
+    assert(not f.X.watch_internal_seek(), 'The decoded restart must complete ownership of the correction')
+    f.now=14.25;f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before+2, 'Normal drift correction must resume after decoder acknowledgement')
+end
+
+
+do
+    local f=fixture();f.props.seekable=false
+    f.X.watch_playback_enter(f.room);f.X.watch_playback_update(f.room,true)
+    f.props['demuxer-start-time']=12;f.props['time-pos']=0
+    f.props['demuxer-cache-duration']=1
+    f.props['demuxer-cache-state']={['seekable-ranges']={{start=0,['end']=1}},['cache-end']=1}
+    local before=#f.commands
+    f.X.watch_playback_loaded();f.now=12
+    assert(#f.commands==before and not f.X.watch_internal_seek(),
+        'An initial HLS target outside the seekable cache must not wait for nonexistent decoder events')
+    f.props['demuxer-cache-duration']=3
+    f.props['demuxer-cache-state']={['seekable-ranges']={{start=0,['end']=3}},['cache-end']=3}
+    f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before+1 and f.props['time-pos']==2 and not f.X.watch_internal_seek(),
+        'Initial alignment must become available after the target reaches the seekable cache')
+end
+
+do
+    local f=fixture();f:load();f.now=12
+    f.room.state.status='paused';f.room.state.clock.paused=true
+    f.room.state.clock.source_start=375;f.room.state.clock.presentation_position=8167
+    f.props['time-pos']=4.396333;f.props['demuxer-start-time']=9.978667
+    f.props.seekable=false;f.props['demuxer-cache-duration']=3.02
+    f.props['demuxer-cache-state']={['cache-end']=8.2,
+        ['seekable-ranges']={{start=4.3,['end']=7.416333}}}
+    local before=#f.commands
+    f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before+1 and math.abs(f.props['time-pos']-7.266333)<.000001 and f.props.pause,
+        'A paused HLS guest must advance within its seekable cache even when cache-end includes later decoder packets')
+    assert(not f.X.watch_playback_feedback(f.room).ready and #f.sent==0,
+        'An intermediate frame must not release the host or submit a playback control')
+    f.now=12.25;f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before+1,
+        'Consuming the buffered step must wait for refill instead of seeking repeatedly at the cache edge')
+    f.props['demuxer-cache-state']['cache-end']=10.266333
+    f.now=12.5;f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before+1 and not f.X.watch_internal_seek(),
+        'A newer cache end must not seek outside the actual seekable ranges')
+    f.props['demuxer-cache-state']['seekable-ranges'][1]['end']=10.266333
+    f.now=12.75;f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before+2 and math.abs(f.props['time-pos']-7.813333)<.000001 and f.props.pause,
+        'Refill must reach the authoritative paused frame without resuming or reloading the stream')
 end
 
 for _,observed in ipairs({{jump=.469,buffer=.958333},{jump=1.115,buffer=1.333333}}) do
@@ -545,7 +618,7 @@ end
 do
     local f=fixture();f.room.state.watch.speed=1000;f:load()
     if f.X.watch_internal_seek() then f.events.seek() end
-    f.now=12
+    f.now=12;f.delay_seek_events=true
     f.room.state.clock.presentation_position=35200
     f.props['demuxer-cache-duration']=3
     local before=#f.commands
@@ -556,7 +629,8 @@ do
     f.events.seek()
     assert(#f.commands==before+1 and f.toast==nil,
         'A delayed correction notification must not be mistaken for guest input or cause a seek loop')
-    assert(not f.X.watch_internal_seek(),'Matching the delayed event clears the pending correction')
+    f.events['playback-restart']()
+    assert(not f.X.watch_internal_seek(),'The restart after the delayed event clears the pending correction')
 end
 
 print('Native Watch: main-player loading, source clock, controls, subtitles, queue restoration and history guards passed')

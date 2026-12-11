@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import ctypes
@@ -9,10 +10,12 @@ import hashlib
 import http.client
 import ipaddress
 import json
+import mimetypes
 import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import selectors
 import socket
 import tempfile
@@ -435,6 +438,7 @@ class Client:
         self.base = source["url"]
         self.type = source["type"]
         self.session_changed = False
+        self.upnp_description = None
 
     def headers(self, url=None):
         target = url or self.base
@@ -786,6 +790,8 @@ class Client:
         return with_base_query(url, self.base) if origin(url) == origin(self.base) else url
 
     def upnp_service(self):
+        if self.upnp_description is not None:
+            return self.upnp_description
         raw, _, final = request_url(self.base, headers=self.basic_headers())
         tree = parse_xml(raw)
         root_base = descendant_text(tree, "URLBase") or final
@@ -800,7 +806,9 @@ class Client:
             if not control:
                 continue
             endpoint = self.rewrite_upnp(urljoin(root_base, control))
-            return endpoint, kind, safe_label(descendant_text(tree, "friendlyName"), self.source["name"])
+            result = endpoint, kind, safe_label(descendant_text(tree, "friendlyName"), self.source["name"])
+            self.upnp_description = result
+            return result
         raise MediaError("This device does not advertise a UPnP ContentDirectory service.")
 
     def upnp_objects(self, identity, metadata=False, offset=0, limit=PAGE_SIZE):
@@ -1091,6 +1099,92 @@ class Client:
         return {key: value for key, value in result.items() if not key.startswith("_")}
 
 
+def library_items(client, container):
+    pending = deque([(container, 0)])
+    folders = {container}
+    items = {}
+    metadata = ("id", "title", "kind", "artist", "album", "cover", "duration", "track", "disc")
+    budget = 7 * 1024 * 1024
+    deadline = time.monotonic() + 90
+    pages = 0
+    while pending:
+        if pages >= 4096 or time.monotonic() >= deadline:
+            return {"items": list(items.values()), "limited": True}
+        node, offset = pending.popleft()
+        result = client.browse(node, "", offset, 200)
+        pages += 1
+        for item in result["items"]:
+            key = item["id"]
+            kind = item["kind"]
+            if kind in {"audio", "video"} and key not in items:
+                record = {field: item[field] for field in metadata if field in item}
+                budget -= len(json.dumps(record, ensure_ascii=True)) + 2
+                if budget < 0 or len(items) >= 20000:
+                    return {"items": list(items.values()), "limited": True}
+                items[key] = record
+            elif kind == "folder" and key not in folders:
+                folders.add(key)
+                pending.append((key, 0))
+        following = result.get("next_offset")
+        if type(following) is int and following > offset and following <= 100000000:
+            pending.appendleft((node, following))
+    return {"items": list(items.values()), "limited": False}
+
+
+def download_item(client, identifier, destination):
+    folder = Path(text(destination, 4096, False))
+    if not folder.is_absolute() or not folder.is_dir():
+        raise MediaError("Choose an existing download folder.")
+    media = client.resolve(identifier)
+    if media.get("kind") not in {"audio", "video"}:
+        raise MediaError("Choose an audio or video file to download.")
+    url = media["url"]
+    request = Request(url, headers={"User-Agent": "Kairo/0.6", **media.get("headers", {})})
+    with build_opener(RestrictedRedirect()).open(request, timeout=TIMEOUT) as response:
+        mime = response.headers.get_content_type()
+        if mime.startswith("text/") or mime in {"application/json", "application/dash+xml",
+                                                "application/vnd.apple.mpegurl", "application/x-mpegurl"}:
+            raise MediaError("This server did not send a downloadable media file.")
+        advertised = response.headers.get_filename()
+        path_extension = Path(unquote(urlsplit(response.geturl()).path)).suffix
+        ext = path_extension if media_kind("file"+path_extension) in {"audio", "video"} else mimetypes.guess_extension(mime)
+        title = advertised or media.get("title") or "Media"
+        title = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f]', "_", title).strip(" .") or "Media"
+        stem, suffix = os.path.splitext(title)
+        if media_kind("file"+suffix) in {"audio", "video"}:
+            title, ext = stem, suffix
+        if re.fullmatch(r"(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\..*)?", title, re.I):
+            title = "Media " + title
+        title = title[:120].rstrip(" .") or "Media"
+        ext = ext if ext and re.fullmatch(r"\.[A-Za-z0-9]{1,8}", ext) else ""
+        expected = response.headers.get("Content-Length")
+        with tempfile.NamedTemporaryFile(dir=folder, prefix=".kairo-download-", suffix=".part", delete=False) as stream:
+            temporary = Path(stream.name)
+            try:
+                shutil.copyfileobj(response, stream, length=256*1024)
+                size = stream.tell()
+                stream.close()
+                if not size or expected is not None and size != int(expected):
+                    raise MediaError("The server stopped before the download completed.")
+                for number in range(1, 10001):
+                    target = folder / (title + (f" ({number})" if number>1 else "") + ext)
+                    try:
+                        with target.open("xb"):
+                            pass
+                    except FileExistsError:
+                        continue
+                    try:
+                        os.replace(temporary, target)
+                    except OSError:
+                        target.unlink(missing_ok=True)
+                        raise
+                    return {"name": target.name, "size": size}
+                raise MediaError("Too many files with that name in the download folder.")
+            finally:
+                stream.close()
+                temporary.unlink(missing_ok=True)
+
+
 def ssdp_interfaces():
     try:
         addresses = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET, socket.SOCK_DGRAM)
@@ -1253,6 +1347,10 @@ def handle_request(request):
             offset = max(0, min(int(request.get("offset", 0)), 100000000))
             limit = max(1, min(int(request.get("limit", PAGE_SIZE)), 200))
             result = client.browse(request.get("container"), query, offset, limit)
+        elif action == "library-items":
+            result = library_items(client, request.get("container"))
+        elif action == "download":
+            result = download_item(client, request.get("item_id"), request.get("destination"))
         elif action == "resolve":
             result = client.resolve(request.get("item_id"))
         elif action == "artwork":
@@ -1270,6 +1368,6 @@ def handle_request(request):
         return {"ok": True, **result}
     except MediaError as exc:
         return {"ok": False, "error": str(exc)}
-    except (OSError, ValueError, TypeError, KeyError, OverflowError, AttributeError):
+    except (OSError, ValueError, TypeError, KeyError, OverflowError, AttributeError, http.client.HTTPException):
         return {"ok": False, "error": "The media-server request could not be completed. Check the connection and try again."}
 

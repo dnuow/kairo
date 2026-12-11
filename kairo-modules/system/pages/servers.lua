@@ -349,6 +349,8 @@ local function item_actions(source,item,container,x,y)
             add('Add to Library',function() X.media_server_library_add(source,{item}) end)
         end
         add('Add to queue',function() X.media_server_play(source,item,true) end)
+        add('Download',function() X.media_server_download(source,item) end)
+        add('Server download location',X.media_server_download_location)
     end
     X.dropdown={row=media_item_picker,x=x,y=y,w=156,h=0,items=choices,sel=1,offset=0,vis=#choices}
     dirty=true
@@ -557,11 +559,20 @@ function X.draw_media_servers(embedded)
     if browsing and S.source then
         local refresh_w=math.min(82,width*.2)
         local edit_w=math.min(68,width*.18)
-        local heading_right=left+width-refresh_w-edit_w-16
+        local import_w=math.min(140,width*.33)
+        local import_x=left+width-refresh_w-edit_w-import_w-12
+        local heading_right=import_x-8
         X.label(left+2,y+64,S.source.name or '',15,C.pearl,4,EN,{left,y+50,heading_right,y+79},true,true)
         button('media-action-refresh',left+width-refresh_w-edit_w-6,y+51,refresh_w,28,
             S.error and '再試行' or '再読込',S.error and 'Retry' or 'Refresh',X.media_server_refresh)
         button('media-action-edit',left+width-edit_w,y+51,edit_w,28,'編集','Edit',function() X.media_server_edit(S.source) end)
+        if S.server_import then
+            button('media-action-import',import_x,y+51,import_w,28,'読み込みを中止','Cancel import',X.media_server_cancel_import)
+        elseif not S.loading and not S.error and S.container_kind~='playlist' then
+            button('media-action-import',import_x,y+51,import_w,28,'ライブラリに追加',
+                S.container and 'Add folder to Library' or 'Add server to Library',
+                function() X.media_server_import_library(S.source,S.container) end)
+        end
         local crumbs={}
         local last
         for _,state in ipairs(S.trail) do

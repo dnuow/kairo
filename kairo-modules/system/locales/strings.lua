@@ -1,4 +1,8 @@
 X.translations={
+    ["Add URL"]="URL を追加",
+    ["Add files"]="ファイル追加",
+    ["Actions"]="操作",
+    ["Add files or a URL to start your queue"]="ファイルまたは URL を追加してください",
     ["App presentation"]="アプリの表示形式",
     ["Pause video in menus"]="メニュー中は動画を一時停止",
     ["Hanging panel"]="フローティングパネル",

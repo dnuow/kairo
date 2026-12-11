@@ -14,7 +14,7 @@ Obsidian playback controls over *Tsukihi Phoenix, Part 4*.
 
 | Matrix over video | Media library |
 | :---: | :---: |
-| ![Bilingual Matrix panel over a paused video](docs/screenshots/home.png) | ![Six columns of albums with cover art in Dense view](docs/screenshots/library.png) |
+| ![Bilingual Matrix panel over a paused video](docs/screenshots/home.png) | ![Media library with soundtrack covers, a video preview and the Back action](docs/screenshots/library.png) |
 | **Video profiles** | **10-band equalizer** |
 | ![KAIRO video profiles](docs/screenshots/profiles.png) | ![KAIRO 10-band equalizer](docs/screenshots/equalizer.png) |
 | **Settings** | **Online Media** |
@@ -25,6 +25,8 @@ Obsidian playback controls over *Tsukihi Phoenix, Part 4*.
 | ![Fishmans’ ナイトクルージング in the bilingual Teal Music System, with lyrics, cover art, and queue](docs/screenshots/music.png) | ![KAIRO file browser](docs/screenshots/file-browser.png) |
 | **Music Jams** | **Watch Together** |
 | ![Start or join a music Jam](docs/screenshots/jams-lobby.png) | ![Start watching the current video or join a Watch Together room](docs/screenshots/watch-together.png) |
+| **Appearance preview** | **Queue URLs** |
+| ![Colored Play icon in the Appearance live preview](docs/screenshots/appearance-preview.png) | ![Add files and Add URL actions in Queue](docs/screenshots/queue-add-url.png) |
 | **Global Search** | **Album tracks** |
 | ![Live search results for preview settings](docs/screenshots/search.png) | ![Luv(sic) Hexalogy with album art, disc heading and numbered tracks](docs/screenshots/album.png) |
 
@@ -88,7 +90,7 @@ To update with KAIRO closed, run the Windows installer with **Keep existing mpv.
 | Watch Together | Share a local video or supported web video already playing in the host's player. Start and join video rooms from a dedicated lobby. |
 | Last.fm | Scrobble music and queue eligible listens while offline. |
 | Discord on Windows | Show music and video activity with customizable details and artwork. |
-| Queue and playlists | `Ctrl+P` opens the queue. Use `Tab` and `Shift+Tab` to reach actions in Queue, Saved Playlists, and Bookmarks. Saved playlists support portable M3U8 export. |
+| Queue and playlists | `Ctrl+P` opens the queue. **Add files** and **Add URL** append media without replacing the current track. Use `Tab` and `Shift+Tab` to reach actions in Queue, Saved Playlists, and Bookmarks. Saved playlists support portable M3U8 export. |
 | Auto DJ | Turn it on in the Music queue or **Settings → Music** to keep playing from the current media server or your local Library when the queue runs out. |
 | Equalizer | `Ctrl+E`; ten bands, draggable faders, presets, and automatic headroom |
 | Video profiles | `Ctrl+Shift+P`; processing profiles and comparison with the original image using `Ctrl+B` |
@@ -106,7 +108,7 @@ The Windows tray menu follows the player’s language setting.
 
 ### Jams and Watch Together
 
-Open **Music player → Jams → Start Jam**, then share the invite privately. Friends choose **Join Jam** in the music lobby. Turn on **Interactive** to let guests control playback, share tracks, and move upcoming songs.
+Open **Music player → Jams → Start Jam**, then share the invite privately. Friends choose **Join Jam** in the music lobby. Turn on **Interactive** to let guests control playback, share tracks, and move upcoming songs. Guests use the full Music layout with shared artwork, track details, queue, lyrics pane, and transport bar. With Interactive off, playback and queue changes are disabled while personal volume remains available. Lyrics use the guest’s enabled lyrics lookup.
 
 For video, choose **Watch Together** in the top playback bar, then **Start watching** in its own lobby. Friends choose **Online media → Watch Together → Join room**. Guests watch in the main KAIRO window with the normal playback bar, source timeline, fullscreen, keyboard controls, and audio/subtitle menus. **Room** opens invitations, connection status, and quality.
 
@@ -118,11 +120,9 @@ Play/pause, seeking, speed, previous/next, audio, and both subtitle tracks follo
 
 | Listening as a guest | Watching as a guest |
 | :---: | :---: |
-| ![Music Jam guest with cover art, shared queue and guest controls](docs/screenshots/music-jam-guest.png) | ![Watch Together video in the main KAIRO player with its ordinary playback controls](docs/screenshots/watch-guest.png) |
+| ![Full Music Jam guest layout with cover art, lyrics pane, shared queue and permission-aware controls](docs/screenshots/music-jam-guest.png) | ![Watch Together video in the main KAIRO player with its ordinary playback controls](docs/screenshots/watch-guest.png) |
 
-The refreshed Watch Together images show the native Linux player streaming
-*Sintel Trailer*, © copyright Blender Foundation | [durian.blender.org](https://durian.blender.org/sharing/),
-under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The other gallery images show Windows.
+The Watch Together, Music Jam guest, Library, Appearance preview, and Queue URL images are native Linux client-area captures. The shared video, soundtrack excerpts, and cover frames come from *Sintel Trailer*, © copyright Blender Foundation | [durian.blender.org](https://durian.blender.org/sharing/), under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The other gallery images show Windows.
 
 Jams uses Iroh for direct connections and can use its shared public relays when needed. The relays are rate-limited and availability can vary. Hosting requires FFmpeg. [Read the Jams guide](docs/jams.md).
 

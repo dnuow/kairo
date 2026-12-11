@@ -137,13 +137,13 @@ def release_notes(version: str, source: str) -> str:
 - Guests watch in the main KAIRO window with the source timeline, fullscreen, and read-only audio and subtitle selections. **Room** opens invitations, connection status, and sharing quality.
 - The host controls play/pause, source position, speed, previous/next, audio selection, and both subtitle tracks. Volume, mute, fullscreen, output device, and video processing stay personal.
 - Primary and secondary text subtitles can appear together. SRT, WebVTT, and ASS content is shared as plain text; ASS styling and bitmap subtitles are not reproduced.
-- Guests report buffer readiness. Seekable rooms briefly wait after a large change, then use bounded clock correction; reconnecting keeps the player window. Leaving restores the guest's previous queue and position paused.
+- Eligible public online videos play from the source on each PC while the room synchronizes playback. Site approval carries forward to future rooms. Local files use the shared stream.
 - **Auto** starts with up to 1080p, the source frame rate, CRF 18, a 48 Mbps video ceiling, and 192 kbps AAC. It responds to repeated buffering with lower tiers and bitrate limits, then recovers gradually during stable playback. High, Balanced, Low, and Economy remain available as fixed choices.
 
 ## Music Jams
 
-- Play a supported music link in **Online media**, then open **Jams** to share its audio. KAIRO can share playable links from music sites and direct web streams.
-- Joining a Music Jam opens the compact Music player with the host's artwork, shared queue, and playback position. The host's **Interactive** setting controls guest playback actions.
+- Public online tracks from eligible music sites play from the source. Prepared copies can start streaming before the full transfer and seek in the same player. Guests can prefetch the next track.
+- Music Jams use the regular Music screen with shared artwork, lyrics, and queue. Interactive guests can play or reorder tracks and add local audio from the Library without re-encoding it.
 - Fixed a Windows issue where long metadata on a guest-added M4A could stall playback updates and cause the Jam to expire.
 
 ## Web playback and processing
@@ -154,7 +154,7 @@ def release_notes(version: str, source: str) -> str:
 
 ## Library and design
 
-- Returning from a server item restores its folder, query, selection, and scroll position. Failed requests retain the browsed items and provide Retry.
+- UPnP discovery checks local network adapters. Add a whole server or folder to the Library, or download individual files to a configurable folder.
 - Windows music scans limit FFprobe and FFmpeg reads. Partial results preserve cached tags, and rescanning retries files when the preferred reader was unavailable.
 - Discord Rich Presence can reuse public album artwork from Bandcamp streams.
 - Portuguese labels cover the room's playback controls, both subtitle menus, quality choices, and Library scan warnings.

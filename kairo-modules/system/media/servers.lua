@@ -311,6 +311,56 @@ function X.media_server_save_folder(source,item)
     next_page(0)
 end
 
+function X.media_server_cancel_import()
+    local job=S.server_import
+    if not job then return end
+    S.server_import=nil
+    if job.request then requests[job.request]=nil;mp.abort_async_command(job.request) end
+    repaint()
+end
+
+function X.media_server_import_library(source,container)
+    if not source or not source.id or S.server_import then return end
+    local job={source=source.id}
+    S.server_import=job
+    repaint()
+    job.request=X.media_server_request({action='library-items',source_id=source.id,container=container},function(data,err)
+        if S.server_import~=job then return end
+        S.server_import=nil
+        if not data then toast(X.ui_text(err or 'Could not open media'))
+        elseif #data.items==0 then toast(X.ui_text('This folder has no playable media.'))
+        elseif X.media_server_library_add(source,data.items) and data.limited then
+            toast(X.ui_text('Imported part of the server. Add folders individually to import more.'))
+        end
+        repaint()
+    end)
+end
+
+function X.media_server_download_location(done)
+    local current=prefs.media_server_download_dir
+    X.folder_dialog(X.ui_text('Server download location'),function(folder)
+        if not folder or folder=='' then return end
+        prefs.media_server_download_dir=folder;save_prefs()
+        if done then done(folder)
+        else toast(X.ui_text('Download location saved')) end
+    end,current~='' and current or nil)
+end
+
+function X.media_server_download(source,item)
+    if not source or not item or (item.kind~='audio' and item.kind~='video') then return end
+    local function begin(folder)
+        toast(X.ui_text('Downloading…'))
+        X.media_server_request({action='download',source_id=source.id,item_id=item.id,destination=folder},function(data,err)
+            if data then toast(X.ui_text('Download complete')..'  ·  '..data.name)
+            else toast(X.ui_text(err or 'Could not download this file')) end
+            repaint()
+        end)
+    end
+    local folder=prefs.media_server_download_dir
+    if type(folder)=='string' and folder~='' and utils.file_info(folder) then begin(folder)
+    else X.media_server_download_location(begin) end
+end
+
 local function discover_request()
     run_read({action='discover'},function(data)
         S.discovered=type(data.sources)=='table' and data.sources or type(data.devices)=='table' and data.devices or {}

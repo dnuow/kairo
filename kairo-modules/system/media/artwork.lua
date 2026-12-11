@@ -64,7 +64,7 @@ function X.cover_source(item)
     X.cover_results=X.cover_results or {}
     local path=item.path
     local specific_video=path and item.library_preview and not item.art_key and X.media_kind(path)~='Music'
-    local named_only=item.named_only
+    local named_only=item.named_only or item.strict_cover
     local key=(path or '')..':'..(item.art_key or '')..(specific_video and ':video-preview' or named_only and ':named' or '')
     local now=mp.get_time();local cached=X.cover_results[key]
     if cached and now-cached.time<15 then return cached.path end

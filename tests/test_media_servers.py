@@ -11,7 +11,7 @@ import tempfile
 import threading
 import unittest
 from unittest import mock
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 import xml.etree.ElementTree as ET
 
 from tools.kairo_media_servers import (
@@ -227,6 +227,8 @@ class Fixture:
         auth = "Basic " + base64.b64encode("listener:pässword".encode("utf-8")).decode("ascii")
         if not self.require(h, r["headers"].get("Authorization") == auth):
             return
+        if r["method"] == "GET" and unquote(r["path"]) == "/dav/Café & Song.flac":
+            return h.reply(b"fLaCfixture", mime="audio/flac")
         if getattr(self, "dav_artwork", False) and r["method"] == "GET" and r["path"] in {"/dav/cover.jpg", "/dav/movie.jpg"}:
             return h.reply(b"\xff\xd8\xff" + r["path"].encode(), mime="image/jpeg")
         if r["method"] == "GET" and self.dav_playlists:
@@ -575,6 +577,22 @@ class MediaServers(unittest.TestCase):
         page = self.success("search", source_id=source["id"], query="CAFÉ", limit=1)
         self.assertEqual(page["total"], 1)
         self.assertEqual(page["items"][0]["title"], "Café & Song")
+
+    def test_server_library_import_includes_nested_media_and_download_keeps_existing_file(self):
+        source = self.save("webdav", "/dav/", username="listener", password="pässword")["id"]
+        result = self.success("library-items", source_id=source)
+        self.assertFalse(result["limited"])
+        by_name = {item["title"]: item for item in result["items"]}
+        self.assertEqual(set(by_name), {"Inside", "Café & Song", "Movie"})
+        folder = Path(self.config)
+        name = "Café & Song.flac"
+        (folder/name).write_bytes(b"Existing media")
+        downloaded = self.success("download", source_id=source, item_id=by_name["Café & Song"]["id"],
+                                  destination=str(folder))
+        self.assertEqual(downloaded["name"], "Café & Song (2).flac")
+        self.assertEqual((folder/downloaded["name"]).read_bytes(), b"fLaCfixture")
+        self.assertEqual((folder/name).read_bytes(), b"Existing media")
+        self.assertFalse(list(folder.glob(".kairo-download-*.part")))
 
     def test_webdav_keeps_album_art_and_uses_per_video_sidecars(self):
         self.fixture.dav_artwork = True

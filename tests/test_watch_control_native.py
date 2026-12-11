@@ -12,6 +12,29 @@ from test_jams_web import read_json, relay_server, verify_audio_tone
 
 @unittest.skipUnless(MPV and shutil.which("curl") and shutil.which("ffmpeg"), "mpv, curl and FFmpeg required")
 class WatchControls(unittest.TestCase):
+    def test_joining_from_music_releases_the_local_visualizer(self):
+        with tempfile.TemporaryDirectory(prefix="kairo-watch-visualizer-") as tmp:
+            root = Path(tmp)
+            tracks = [root / "previous.wav", root / "playing.wav"]
+            for track in tracks:
+                make_tone(track, 440, 30)
+            host, guest = root / "host", root / "guest"
+            with relay_server() as (_, relay_url), player(host, "host", JAM_RELAY=relay_url,
+                    JAM_WATCH="1", JAM_VIDEO_DURATION="60"):
+                wait_until((host / "invite").exists, "host is sharing video", 30)
+                with player(guest, "guest", JAM_INVITE=(host / "invite").read_text(),
+                        JAM_WATCH_PROBE="1", JAM_PRELOAD_FILES=json.dumps([str(p) for p in tracks]),
+                        JAM_PRELOAD_VISUALIZER="Spectrum"):
+                    wait_until((guest / "prior-visualizer").exists, "local visualizer started")
+                    self.assertIn("showfreqs", (guest / "prior-visualizer").read_text())
+                    wait_until((guest / "video-1-1").exists, "guest decoded the shared video", 25)
+                    wait_until(lambda: (read_json(guest / "subtitle-state-1") or {}).get("time-pos", 0) > .2,
+                               "guest frame advanced", 10)
+                    probe = read_json(guest / "subtitle-state-1")
+                    self.assertEqual(probe.get("lavfi-complex"), "",
+                                     "The music visualizer must release the main video output before joining Watch")
+                    self.assertEqual((guest / "video-1-1").read_text(), "960x540")
+
     def test_guest_follows_host_speed_audio_and_pause(self):
         with tempfile.TemporaryDirectory(prefix="kairo-shared-controls-") as tmp:
             root = Path(tmp)
