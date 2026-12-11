@@ -59,27 +59,57 @@ class WatchRecovery(unittest.TestCase):
                         JAM_WATCH_PROBE="1", JAM_WATCH_STATE_PROBE="1", JAM_DELAY_WATCH_EVENTS="0.9"):
                     wait_until((guest / "guest-url").exists, "guest joined")
                     url = (guest / "guest-url").read_text()
-                    state, before = wait_for_watch_playback(guest, url, "initial shared frame is advancing", 25)
-                    first = watch_source_position(state, before)
+                    wait_for_watch_playback(guest, url, "initial shared frame is advancing", 25)
                     (guest / "child-command").write_text(json.dumps(["seek", "1", "relative", "exact"]))
                     wait_until(lambda: not (guest / "child-command").exists(), "guest seek consumed")
-                    started = time.monotonic()
-                    samples = []
-                    while time.monotonic() - started < 7:
+                    steady = None
+                    last_position = None
+
+                    def recovered():
+                        nonlocal steady, last_position
                         probe = read_json(guest / "subtitle-state-1")
-                        if probe:
-                            samples.append(probe)
-                        time.sleep(.1)
-                    after = samples[-1]
+                        if not probe:
+                            return None
+                        observation = probe.get("watch-observation", {})
+                        state = observation.get("state", {})
+                        position = watch_source_position(state, probe)
+                        if (position is None or state.get("status") != "playing"
+                                or state.get("clock", {}).get("paused") is not False
+                                or probe.get("pause") is not False or probe.get("seeking") is True
+                                or probe.get("paused-for-cache") is True
+                                or observation.get("receipt_age_seconds", 99) > 2):
+                            steady = last_position = None
+                            return None
+                        key = (probe.get("path"), state.get("epoch"), probe["decoder-seek-count"])
+                        now = time.monotonic()
+                        backwards = last_position is not None and position < last_position - .08
+                        last_position = position
+                        if steady is None or steady[0] != key or backwards:
+                            steady = (key, position, now)
+                        if now - steady[2] >= 3 and position > steady[1] + 2.5:
+                            return state, probe
+                        return None
+
+                    # Initial refill and the host's readiness hold can need more
+                    # than one correction. A replay loop never reaches steady,
+                    # advancing playback with an unchanged seek count.
+                    state, stable = wait_until(recovered, "guest recovered without recurring seeks", 15)
+                    first = watch_source_position(state, stable)
+                    time.sleep(3)
+                    after = wait_until(lambda: read_json(guest / "subtitle-state-1"),
+                                       "guest snapshot after recovery", 3)
                     seek_events = [line for line in (guest / "player.log").read_text(
                         encoding="utf-8", errors="replace").splitlines()
                         if "Run command: seek," in line or "playback restart complete" in line]
-                    self.assertLessEqual(after["decoder-seek-count"] - before["decoder-seek-count"], 2,
-                                         "Late notifications for KAIRO's own seeks must not launch another seek\n"
-                                         + "\n".join(seek_events))
+                    self.assertEqual(after["decoder-seek-count"], stable["decoder-seek-count"],
+                                     "Delayed notifications must not restart corrections after recovery\n"
+                                     + "\n".join(seek_events))
                     observed = after.get("watch-observation", {}).get("state", {})
-                    self.assertGreater(watch_source_position(observed, after), first + 5,
-                                       "The guest must advance beyond the short repeated section")
+                    position = watch_source_position(observed, after)
+                    self.assertIsNotNone(position, "The recovered guest must retain its shared presentation")
+                    self.assertGreater(position, first + 2,
+                                       "The guest must keep advancing beyond the short repeated section")
+                    self.assertIs(after.get("pause"), False, "Recovered playback must stay running")
                     timing = read_json(host / "host-timing") or {}
                     self.assertFalse(timing.get("held"), "The host must leave its guest-readiness hold")
 
