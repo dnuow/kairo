@@ -766,6 +766,7 @@ local count=0
 local video_loads=0
 local video_pauses=0
 local decoder_seeks=0
+local sample_count,command_count,command_ok=0,0,nil
 mp.register_event('seek',function() decoder_seeks=math.min(1000000,decoder_seeks+1) end)
 if os.getenv('JAM_SUBTITLE_PROBE')=='1' or os.getenv('JAM_WATCH_PROBE')=='1' or os.getenv('JAM_COPY_PROBE')=='1' then
     mp.add_periodic_timer(.1,function()
@@ -773,7 +774,9 @@ if os.getenv('JAM_SUBTITLE_PROBE')=='1' or os.getenv('JAM_WATCH_PROBE')=='1' or 
         if command then
             local value=require('mp.utils').parse_json(command:read('*a'));command:close()
             if type(value)=='table' and os.remove(root..'/child-command') then
-                mp.commandv(unpack(value))
+                local ok=mp.commandv(unpack(value))
+                command_ok=ok==true
+                command_count=command_count+1
             end
         end
         local names={'path','time-pos','demuxer-start-time','sid','secondary-sid','sub-text',
@@ -782,7 +785,9 @@ if os.getenv('JAM_SUBTITLE_PROBE')=='1' or os.getenv('JAM_WATCH_PROBE')=='1' or 
             'sub-pos','secondary-sub-pos','pause','speed','save-position-on-quit','user-data/kairo-watch-interactive',
             'lavfi-complex',
             'seeking','paused-for-cache','demuxer-cache-duration'}
-        local snapshot={['decoder-seek-count']=decoder_seeks}
+        sample_count=sample_count+1
+        local snapshot={['decoder-seek-count']=decoder_seeks,['sample-count']=sample_count,
+            ['child-command-count']=command_count,['child-command-ok']=command_ok}
         for _,name in ipairs(names) do
             local value=mp.get_property_native(name)
             local kind=type(value)

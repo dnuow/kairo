@@ -383,10 +383,14 @@ end
 do
     local f=fixture();f:load();f.now=12
     f.props['demuxer-cache-duration']=.9
+    f.room.state.interactive=false
     f.room.state.clock.presentation_position=34500
     f.X.watch_playback_update(f.room,true)
     assert(math.abs(f.props.speed-1.5*1.025)<.000001,
         'Small forward drift keeps the existing correction relative to shared speed')
+    f.env.mp.set_property_native('speed',2)
+    assert(math.abs(f.props.speed-1.5*1.025)<.000001 and #f.sent==0 and f.room.state.watch.speed==1500,
+        'Reject unauthorized guest speed while retaining forward drift correction and host authority')
     f.props['demuxer-cache-duration']=.2
     f.now=12.1;f.X.watch_playback_update(f.room,true)
     assert(math.abs(f.props.speed-1.5*1.025)<.000001,
@@ -395,9 +399,15 @@ do
     f.now=12.25;f.X.watch_playback_update(f.room,true)
     assert(math.abs(f.props.speed-1.5*.975)<.000001,
         'Slowing a slightly ahead guest keeps the existing backward correction')
+    f.env.mp.set_property_native('speed',2)
+    assert(math.abs(f.props.speed-1.5*.975)<.000001 and #f.sent==0 and f.room.state.watch.speed==1500,
+        'Reject unauthorized guest speed while retaining backward drift correction and host authority')
     f.room.state.clock.presentation_position=34000
     f.now=12.5;f.X.watch_playback_update(f.room,true)
     assert(f.props.speed==1.5,'An aligned guest returns to the exact shared speed')
+    f.env.mp.set_property_native('speed',2)
+    assert(f.props.speed==1.5 and #f.sent==0 and f.room.state.watch.speed==1500,
+        'An aligned host-only guest cannot override the exact shared speed')
     f.room.state.track.live=true;f.room.state.clock.presentation_position=35500
     f.now=12.75;f.X.watch_playback_update(f.room,true)
     assert(f.props.speed==1.5,'Live playback does not acquire source-position catch-up')
