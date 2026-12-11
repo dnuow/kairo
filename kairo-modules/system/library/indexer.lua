@@ -201,9 +201,9 @@ function X.scan_tags(files,cap,summary,upgrade_album_order,check_changes,force)
         local ok=f:write(encoded);local closed=f:close()
         if not ok or not closed then os.remove(manifest);X.scan_finish('Files indexed; music tags could not be read','Music tag scan could not be started');return end
         X.scan_manifest=manifest
-        local code=[[ [Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false)
+        local code=[=[ [Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false)
 $ErrorActionPreference='Stop'
-$manifest=]]..X.psquote(manifest)..[[;
+$manifest=]=]..X.psquote(manifest)..[=[;
 $job=Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
 $items=@($job.files)
 $tags=@{}
@@ -388,7 +388,7 @@ try {
     }
 } catch {throw}
 ConvertTo-Json -InputObject @{media=$tags;errors=$errors} -Depth 6 -Compress
-]]
+]=]
         X.ps(code,function(ok2,out,err)
             os.remove(manifest);X.scan_manifest=nil
             local data=ok2 and utils.parse_json(out)
