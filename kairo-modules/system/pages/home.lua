@@ -137,7 +137,8 @@ local function draw_home_matrix()
     local card_step=66
     local max_cards=math.min(X.full_app_presentation() and #r_filtered or 3,#r_filtered,math.max(0,math.floor((avail+6)/card_step)))
     if #r_filtered==0 then
-        pair(rx+14,body_top+math.max(12,math.floor((avail-36)/2)),'履歴がありません',#history==0 and 'No recent media' or 'No matching recent media',13,C.mute,C.mute)
+        X.empty_pane(rx+6,body_top,rw-12,avail,'history',#history==0 and X.language_text('履歴がありません','No recent media')
+            or X.language_text('一致する履歴がありません','No matching recent media'))
     end
     X.recent_panel={x=rx,y=ry,w=rw,h=rh,count=max_cards,total=#r_filtered}
     X.recent_offset=clamp(X.recent_offset or 0,0,math.max(0,#r_filtered-max_cards))

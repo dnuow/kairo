@@ -92,7 +92,7 @@ function X.draw_global_search()
     X.list_geometry={mode=mode,count=count,x=left,y=top,w=width,h=available}
     if #rows==0 then
         local status=pending and X.language_text('検索中…','Searching…') or X.language_text('一致する項目がありません','No matching results')
-        X.label(left+14,top+22,status,13,C.mute,4,EN,{left+10,top+4,left+width-10,top+42},false,true)
+        X.empty_pane(left,top,width,available,'search',status)
     end
     local source_icons={'library','favorites','history','playlist','bookmark','settings'}
     for j=1,math.min(count,#rows-offset) do
@@ -239,7 +239,24 @@ function get_list()
             local item=entry.item
             a[#a+1]={title=entry.title,history_item=item,fn=function() recent(item) end}
         end
-    elseif mode=='playlist' then for i,v in ipairs(mp.get_property_native('playlist') or {}) do local title=X.queue_track_title(v);if X.match(title..' '..(v.filename or '')) then local n=i-1; a[#a+1]={title=title,sub=v.current and X.language_text('再生中','Now playing') or '',value=string.format('%02d',i),playlist_index=n,fn=function() mp.set_property_number('playlist-pos',n); close_ui() end} end end
+    elseif mode=='playlist' then
+        local cache=X.playlist_view
+        local index=gn('playlist-pos',-1)
+        local count=gn('playlist-count',0)
+        if cache and cache.index==index and cache.count==count and cache.rev==X.index_rev
+            and cache.q==X.query and cache.language==prefs.language then return cache.rows end
+        local title_now=''
+        for i,v in ipairs(mp.get_property_native('playlist') or {}) do
+            local title=X.queue_track_title(v)
+            if v.current then title_now=title end
+            if X.query=='' or X.match(title..' '..(v.filename or '')) then
+                local n=i-1
+                a[#a+1]={title=title,sub=v.current and X.language_text('再生中','Now playing') or '',
+                    value=string.format('%02d',i),playlist_index=n,
+                    fn=function() mp.set_property_number('playlist-pos',n);close_ui() end}
+            end
+        end
+        X.playlist_view={rows=a,index=index,count=count,rev=X.index_rev,q=X.query,language=prefs.language,title=title_now}
     elseif mode=='chapters' then for i,v in ipairs(mp.get_property_native('chapter-list') or {}) do local n=i-1; a[#a+1]={title=v.title or X.language_text('チャプター '..i,'Chapter '..i),sub='',value=clock(v.time),chapter_index=n,raw_title=true,fn=function() mp.set_property_number('chapter',n);if not X.return_to_playback_panel() then close_ui() end end} end
     elseif mode=='devices' then for _,v in ipairs(mp.get_property_native('audio-device-list') or {}) do local n=v.name; a[#a+1]={title=X.ui_text(v.description or n),sub=n,value=gp('audio-device')==n and 'SELECTED' or '',fn=function() if setopt('audio-device',n) then stored['audio-device']=n;save_prefs() end;dirty=true end} end end
     return a
@@ -267,7 +284,7 @@ local function hovered_item_index()
 end
 
 local function list_position(total,count)
-    if total==0 then return '00 / 00' end
+    if total==0 then return '' end
     local first=clamp(offset+1,1,total)
     local last=clamp(offset+count,first,total)
     local h_idx=hovered_item_index()
@@ -523,7 +540,19 @@ function X.draw_browser()
             offset=value*step;sel=clamp(sel,offset+1,math.max(offset+1,math.min(#data,offset+count)))
         end)
     end
-    if X.library_soulseek_query(data) then
+    local first_visit=not loading and not X.scan_busy and not X.scan_problem and #data==0 and #X.library.roots==0
+        and #X.catalog_files()==0 and X.query=='' and show_lib_search and not b.album
+    if first_visit then
+        local cx=rx+rw/2
+        local bw=math.min(168,math.floor((rw-24)/2))
+        local by=content_top+math.floor(content_h/2)+math.min(54,math.floor(content_h*.23))
+        local intro_h=math.min(148,by-content_top-8)
+        X.empty_pane(rx,by-intro_h-8,rw,intro_h,'library',
+            X.language_text('ライブラリを作成','Build your library'),
+            X.language_text('フォルダを追加するか、メディアサーバーに接続します。','Add a folder or connect a media server.'))
+        button('library-add-folder',cx-bw-4,by,bw,34,'フォルダ追加','Add folder',X.add_folder,false,nil,1,nil,.28)
+        button('library-servers',cx+4,by,bw,34,'メディアサーバー','Media servers',X.media_servers_open)
+    elseif X.library_soulseek_query(data) then
         local width=math.min(224,rw-24)
         local center=rx+rw/2
         local top=content_top+math.min(44,content_h*.23)
@@ -544,7 +573,7 @@ function X.draw_browser()
     end
     txt(rx+2,y+h-68,list_position(#data,count),10,C.mute,7,EN,{rx,y+h-72,rx+rw,y+h-48})
     X.sync_mark_key()
-    local close={'戻る','Back',home,false,'nav'}
+    local back_action={'戻る','Back',home,false,'nav'}
     local items={
         back_action,
         {'検索','Search',X.search,false,'mode',icon='search'},
@@ -558,23 +587,32 @@ function X.draw_browser()
             local row=data[sel];if row and row.path then X.queue_library_track(row.path) end
         end,false,'mode',icon='queue'}
     end
-    if b.view=='manage' then
-        items={close}
+    if first_visit then
+        items={back_action,{'管理','Manage',function() X.nav_to(X.nav_index('manage')) end,false,'utility'}}
+    elseif b.view=='manage' then
+        items={back_action}
     elseif b.view=='remove' or b.view=='root' then
         items={
-            close,
+            back_action,
             {'フォルダ追加','Add folder',X.add_folder,false,'mode'},
             {'索引更新','Rescan',X.rescan_all,false,'primary',icon='refresh'}
         }
     end
     local previous_screen=X.ui_stack[#X.ui_stack]
     local from_music=previous_screen and previous_screen.mode=='music'
-    if from_music or (X.media_loaded and X.audio_only and X.music_session) then
+    local guest=X.jam_music_media()
+    if guest or from_music or (X.media_loaded and X.audio_only and X.music_session) then
         local music={'再生中','Now Playing',from_music and X.ui_back or X.music_open,false,'nav'}
-        if show_lib_search then items[2]=music else items[#items+1]=music end
+        if guest then
+            music[1],music[2]='ジャムに戻る','Back to Jam'
+            local message=X.jam_activity(guest)
+            X.label(rx+rw-3,y+h-62,message,11,C.jade,6,EN,{rx+rw*.29,y+h-74,rx+rw,y+h-48},false,true)
+        end
+        if show_lib_search and not first_visit then items[2]=music else items[#items+1]=music end
     end
     local footer_w=X.portrait_layout and w-20 or rw
-    X.role_soft(X.portrait_layout and x+10 or rx,footer_y,#items==1 and math.min(160,footer_w) or footer_w,items,36)
+    local footer_x=X.portrait_layout and x+10 or rx
+    X.role_soft(footer_x,footer_y,#items==1 and math.min(160,footer_w) or footer_w,items,36)
     if X.library_popup then X.draw_library_popup() end
     X.draw_choice_dropdown(x,y,w,h)
 end
@@ -784,7 +822,7 @@ function draw_list()
         local title,total=X.playlist_heading()
         local bx,bw=x+12,w-24
         top=toolbar and 119 or 81
-        local deck_height=toolbar and #data==actions and math.min(h-top-42,74) or h-top-42
+        local deck_height=h-top-42
         bevel(bx,y+top-24,bw,deck_height,mix(C.panel,C.deep,.28),C.deep,1)
         X.deck_heading(bx,y+top-24,bw,title,title,tostring(total))
     end
@@ -817,10 +855,18 @@ function draw_list()
             hit('saved-action'..i,xx,by+5,button_w,26,function() sel=i;v.fn() end,i)
         end
         if #data==actions then
-            txt(x+w/2,y+top+24,X.ui_text(mode=='saved-tracks' and 'Playlist is empty' or 'No saved playlists'),13,C.mute,5,EN)
+            local tracks_view=mode=='saved-tracks'
+            X.empty_pane(x+12,y+top,w-24,h-top-68,'playlist',
+                X.ui_text(tracks_view and 'Playlist is empty' or 'No saved playlists'),
+                not tracks_view and mode=='saved-playlists' and X.language_text('プレイリストを作成するか、M3U ファイルを読み込みます。','Create a playlist or import an M3U file.') or nil)
         end
     end
-    if #data==0 then
+    if #data==0 and chapters then
+        X.empty_pane(x+12,y+top,w-24,h-top-68,'chapter',X.language_text('チャプターがありません','This video has no chapters'))
+    elseif #data==0 and mode=='folders' then
+        X.empty_pane(x+12,y+top,w-24,h-top-68,'browser',X.language_text('フォルダがありません','No folders yet'),
+            X.language_text('ライブラリにフォルダを追加してください。','Add a folder in the Library.'))
+    elseif #data==0 then
         local empty_en=mode=='setting-search' and ((X.settings_query or '')=='' and 'Type to search settings' or 'No matching settings') or 'No items available'
         pair(x+w/2,search_view and y+101 or y+h*.42,'項目がありません',empty_en,16,C.mute,C.mute,8,{x+20,y+80,x+w-20,y+h-54})
     end
@@ -956,7 +1002,9 @@ function draw_list()
     local function add(jp,en,fn,role)
         buttons[#buttons+1]={jp,en,fn,false,role}
     end
-    if mode=='setting-search' and data[sel] then
+    if mode=='folders' then
+        add('フォルダ追加','Add folder',X.add_folder,'primary')
+    elseif mode=='setting-search' and data[sel] then
         add('設定を開く','Open setting',function() local row=get_list()[sel];if row then row.fn() end end,'primary')
     elseif mode=='audio' and not idle() and not watch_guest then
         add('音声を追加','Add audio track',function() open_media('audio') end,'primary')
@@ -1113,7 +1161,7 @@ function X.draw_file_browser()
     if input_mode=='keyboard' then X.scroll_selection(#data,count) end
     X.list_geometry={x=rx,y=top,w=rw,h=body_h}
     if #data==0 then
-        pair(rx+rw/2,top+body_h*.40,'メディアが見つかりません',b.error or 'No matching folders or media files',15,C.mute,C.mute,8,{rx+12,top,rx+rw-12,top+body_h})
+        X.empty_pane(rx,top,rw,body_h,'browser',b.error or X.language_text('メディアが見つかりません','No matching folders or media files'))
     end
     for j=1,count do local i=offset+j;local v=data[i];if v then
         local yy=top+(j-1)*pitch;local ch=pitch-1

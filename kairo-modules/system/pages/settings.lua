@@ -462,7 +462,9 @@ draw_settings=function()
     if font_preview then rw=rw-210;X.font_preview(rx+rw+14,ry,196,h-154) end
     local preview=not filtering and cats[category].e=='Appearance' and prefs.appearance_preview=='yes' and w>=850;if preview then rw=rw-180;X.draw_theme_preview(rx+rw+14,ry,166,h-154) end
     X.settings_geometry={catx=x+12,catw=cw,y=ry,rowx=rx,roww=rw+8,h=h-150}
-    if filtering and #rows==0 then txt(rx+12,ry+sh/2,X.language_text('一致する設定がありません','No matching settings'),14,C.mute,4,EN) end
+    if filtering and #rows==0 then
+        X.empty_pane(rx,ry,rw,h-154,'search',X.language_text('一致する設定がありません','No matching settings'))
+    end
 
     local hovered_setting=nil
     X.choice_rects={}
@@ -552,7 +554,16 @@ draw_settings=function()
     X.scrollbar('scroll-categories',x+cw+15,ry,h-154,#cats,count,X.category_offset,function(value) X.category_offset=value end)
     local active_idx=#rows==0 and 0 or (hovered_setting or (filtering and sel or settings_row))
     local vis_str=#rows>count and string.format('  ·  %d–%d',offset+1,math.min(#rows,offset+count)) or ''
-    txt(rx,y+h-60,string.format('%02d / %02d%s   •   %s',active_idx,#rows,vis_str,filtering and X.language_text('検索結果','SEARCH RESULTS') or X.language_text('左右: 変更','LEFT / RIGHT: ADJUST')),10,C.mute,7,EN,nil,false,true)
+    local active_row=rows[active_idx]
+    local hint
+    if filtering then hint=X.language_text('検索結果','SEARCH RESULTS')
+    elseif settings_focus=='categories' and not hovered_setting then hint=X.language_text('右で項目を選択','Right to select a setting')
+    elseif active_row and active_row.read_only then hint=X.language_text('読み取り専用','Read only')
+    elseif active_row and active_row.action then hint=X.language_text('決定で開く','Enter to open')
+    else hint=X.language_text('左右: 変更','LEFT / RIGHT: ADJUST') end
+    if #rows>0 then
+        txt(rx,y+h-60,string.format('%02d / %02d%s   •   %s',active_idx,#rows,vis_str,hint),10,C.mute,7,EN,{rx,y+h-62,x+w-12,y+h-44},false,true)
+    end
     local function settings_footer(fx,fy,fw,items)
         for _,v in ipairs(items) do v[5]=v[2]:match('Reset') and 'danger' or (v[2]=='Back' or v[2]=='Close') and 'nav' or 'mode' end
         X.role_soft(fx,fy,fw,items,36)

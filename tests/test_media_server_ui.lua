@@ -284,4 +284,22 @@ do
         'Back after playback must still restore the parent search context')
 end
 
+do
+    local f=fixture(false)
+    f.env.toast=function() end
+    f.X.ui_text=function(value) return value end
+    f.env.prefs={media_server_download_dir='/music'}
+    local source={id='living-room'}
+    local item={kind='audio',id='track'}
+    f.X.media_server_download(source,item)
+    f.X.media_server_download(source,item)
+    assert(f.serial==1 and f.X.media_servers.download_count==1,'Duplicate click started a second download')
+    f:reply(1,{ok=false,error='Network unavailable'})
+    assert(f.X.media_servers.download_count==0)
+    f.X.media_server_download(source,item)
+    assert(f.serial==2 and f:request(2).destination=='/music')
+    f:reply(2,{ok=true,name='Track.flac'})
+    assert(f.X.media_servers.download_count==0 and not next(f.X.media_servers.downloads))
+end
+
 print('Media-server request and navigation checks passed')

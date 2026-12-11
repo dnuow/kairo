@@ -143,7 +143,7 @@ def release_notes(version: str, source: str) -> str:
 ## Music Jams
 
 - Public online tracks from eligible music sites play from the source. Prepared copies can start streaming before the full transfer and seek in the same player. Guests can prefetch the next track.
-- Music Jams use the regular Music screen with shared artwork, lyrics, and queue. Interactive guests can play or reorder tracks and add local audio from the Library without re-encoding it.
+- Music Jams use the regular Music screen with shared artwork, lyrics, and queue. Interactive guests can drag or remove played, current and upcoming tracks. Select local audio in the Library to play it for everyone, or choose **Add to queue** to keep listening during transfer. KAIRO preserves the source audio.
 - Fixed a Windows issue where long metadata on a guest-added M4A could stall playback updates and cause the Jam to expire.
 
 ## Web playback and processing
@@ -158,6 +158,7 @@ def release_notes(version: str, source: str) -> str:
 - Windows music scans limit FFprobe and FFmpeg reads. Partial results preserve cached tags, and rescanning retries files when the preferred reader was unavailable.
 - Discord Rich Presence can reuse public album artwork from Bandcamp streams.
 - Portuguese labels cover the room's playback controls, both subtitle menus, quality choices, and Library scan warnings.
+- Music and Queue reuse unchanged rows while playback advances. The Library offers direct folder and server setup, and the Music screen shows Jam permissions, mute state and queue activity.
 - Music Jams and Watch Together retain separate lobbies. The existing metallic controls, themes, Matrix presentation choices, Music layout, and manual queue order are preserved.
 
 ## Updating

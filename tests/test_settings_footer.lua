@@ -70,7 +70,7 @@ for _,language in ipairs({'English only','Japanese only','EN / JP','JP / EN','Po
             local text=captured.ass:match('}(.*)$')
             assert(text==captured.input,language..' '..screen..': already-localized footer was changed: '..tostring(text))
             assert(text:sub(1,#prefix)==prefix,language..' '..screen..': lost current-row prefix')
-            local hint=screen=='settings' and X.language_text('左右: 変更','LEFT / RIGHT: ADJUST') or X.language_text('検索結果','SEARCH RESULTS')
+            local hint=screen=='settings' and X.language_text('読み取り専用','Read only') or X.language_text('検索結果','SEARCH RESULTS')
             assert(text:sub(-#hint)==hint,language..' '..screen..': localized hint changed')
             checks=checks+1
         end

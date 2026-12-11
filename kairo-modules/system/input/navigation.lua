@@ -82,6 +82,8 @@ set_mode=function(m,restoring,forward)
         if X.media_servers_leave then X.media_servers_leave(m) end
         if mode=='soulseek-sign-in' then X.soulseek.sign_in=nil end
         if mode=='global-search' then X.search_request=nil end
+        if mode=='playlist' then X.playlist_view=nil end
+        if mode=='music' then X.music_queue_cache=nil;X.music_queue_last=nil end
         if X.release_playlist_rows then X.release_playlist_rows() end
         X.exit_scene=nil
         local scene=X.last_scene;local ms=X.motion_ms()

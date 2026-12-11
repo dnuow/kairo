@@ -77,7 +77,7 @@ function X.button_face(id,x,y,w,h,focus,opacity,minimum_highlight)
 end
 function X.icon_button_label(icon_name,x,y,w,h,label,fg,compact)
     local size=math.min(16,h-5)
-    local label_width=X.text_width(label,10,EN)
+    local label_width=not compact and X.text_width(label,10,EN) or 0
     local group_width=size+5+label_width
     local labeled=not compact and group_width<=w-8
     local cx=x+w/2
@@ -89,6 +89,11 @@ function X.icon_button_label(icon_name,x,y,w,h,label,fg,compact)
             return
         end
     end
+    if compact and icon_name=='trash' then
+        -- A long queue can exhaust mpv's bitmap overlay slots.
+        X.vector_glyph('trash',cx,y+h/2,size,fg)
+        return
+    end
     X.label(cx,y+h/2,label,10,fg,5,EN,clip,false,true)
 end
 function X.action_glyph(kind,x,y,size,color)
@@ -96,6 +101,41 @@ function X.action_glyph(kind,x,y,size,color)
         X.vector_glyph(kind,x,y,size,color)
     end
 end
+-- Empty panes share the same vertical rhythm, including short floating panels.
+-- The caller owns the surrounding frame and any keyboard-accessible actions.
+function X.empty_pane(x,y,w,h,glyph,title,detail)
+    if w<24 or h<14 then return end
+    local cx=x+w/2
+    local lines={}
+    if detail and detail~='' and h>=64 then
+        lines=X.wrap_readable(detail,w-28,12,EN,false)
+    end
+    local count=math.min(3,#lines)
+    local text_h=24+(count>0 and 5+count*18 or 0)
+    local size=math.min(50,math.floor((h-text_h-20)*.55))
+    local with_icon=glyph and size>=24 and w>=112
+    local top=y+math.floor((h-text_h-(with_icon and size+15 or 0))/2)
+    if with_icon then
+        local cy=top+size/2
+        local gap=size/2+13
+        local line=math.min(66,math.floor(w*.33-gap))
+        if line>0 then
+            rect(cx-gap-line,cy,line,1,C.line)
+            rect(cx+gap,cy,line,1,C.line)
+        end
+        local pixels=math.min(size,86*W/math.max(1,X.osd_w or W))
+        if not X.ui_icon(glyph,cx,cy,pixels,false,C.pearl) then
+            icon(cx,cy,glyph,C.mute,C.deep,pixels)
+        end
+        top=top+size+15
+    end
+    local clip={x+8,y,x+w-8,y+h}
+    X.label(cx,top+12,title,h<76 and 13 or 17,C.pearl,5,EN,clip,false,true)
+    for i=1,count do
+        X.label(cx,top+20+18*i,lines[i],12,C.mute,5,EN,clip,false,true)
+    end
+end
+
 function X.draw_remove_button(x,y,w,hot)
     local fg=X.key_face(x,y,w,20,hot and .8 or .12)
     X.icon_button_label('trash',x,y,w,20,X.language_text('削除','Del'),fg,w<50)

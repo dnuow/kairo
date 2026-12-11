@@ -127,7 +127,7 @@ draw_panel=function()
         header_button('panel-watch-together',wx,4,ww,header_h-8,j,e,function() X.jam_open(true) end)
         title_right=wx-8
     end
-    txt(14,header_h/2,guest and (track and track.title or X.language_text('動画を待っています','Waiting for video')) or gp('media-title','KAIRO'),15,C.pearl,4,'KAIRO_MEDIA',{12,0,title_right,header_h},false,true,opacity<60 and C.black or nil)
+    X.label(14,header_h/2,guest and (track and track.title or X.language_text('動画を待っています','Waiting for video')) or gp('media-title','KAIRO'),15,C.pearl,4,'KAIRO_MEDIA',{12,0,title_right,header_h},false,true,opacity<60 and C.black or nil)
     header_button('panel-playlist',bx,4,bw,header_h-8,'キュー','Queue',function() set_mode(guest and 'watch-queue' or 'playlist') end)
     header_button('panel-bookmarks',bx+bw+6,4,bw,header_h-8,'しおり','Bookmarks',X.bookmark_open)
     header_button('panel-settings',bx+2*(bw+6),4,bw,header_h-8,'設定','Settings',function() set_mode('settings') end)
@@ -220,19 +220,27 @@ draw_panel=function()
     for i,b in ipairs(buttons) do X.transport_button('transport-'..b[1],cluster_x+(i-1)*(btn_w+space),bottom_y,btn_w,bh,b[2],b[3]) end
     local actions={{'audio','audio',function() set_mode('audio') end},{'subtitles','subtitle',function() set_mode('subtitles') end},{'chapters','chapters',not guest and function() set_mode('chapters') end},{'fullscreen',gb('fullscreen',false) and 'windowed' or 'fullscreen',function() X.toggle_fullscreen() end},{'info','info',function() set_mode('media-info') end},{'bookmark-add','bookmark-add',not guest and X.bookmark_quick},{'favorite','favorite',not guest and X.favorite_current},{'close','close',guest and X.jam_leave or X.close_media}}
     for i,b in ipairs(actions) do X.transport_button('panel-'..b[1],action_x+(i-1)*(btn_w+space),bottom_y,btn_w,bh,b[2],b[3]) end
-    local hints={['panel-bookmark-add']={'しおり追加','Add quick bookmark'},['panel-info']={'メディア情報','Media information'},['panel-audio']={'音声','Audio tracks'},['panel-subtitles']={'字幕','Subtitles'},['panel-chapters']={'チャプター','Chapters'},['panel-fullscreen']={'全画面','Fullscreen / Windowed'},['panel-favorite']={'お気に入り',X.favorite_current_active() and 'Remove favorite' or 'Add favorite'},['panel-close']={'再生終了','Close media'},['transport-prev']={'前のチャプター','Previous chapter'},['transport-next']={'次のチャプター','Next chapter'},['transport-rew']={'早戻し','-'..step..' s'},['transport-ff']={'早送り','+'..step..' s'},['transport-play']={paused and '再生' or '一時停止',paused and 'Play' or 'Pause'}}
-    if watching then
-        hints['transport-prev']={'前の動画','Previous video'}
-        hints['transport-next']={'次の動画','Next video'}
+    local hint
+    if hover_id then
+        local hints={['panel-bookmark-add']={'しおり追加','Add quick bookmark'},['panel-info']={'メディア情報','Media information'},['panel-audio']={'音声','Audio tracks'},['panel-subtitles']={'字幕','Subtitles'},['panel-chapters']={'チャプター','Chapters'},['panel-fullscreen']={'全画面','Fullscreen / Windowed'},['panel-favorite']={'お気に入り',X.favorite_current_active() and 'Remove favorite' or 'Add favorite'},['panel-close']={'再生終了','Close media'},['transport-prev']={'前のチャプター','Previous chapter'},['transport-next']={'次のチャプター','Next chapter'},['transport-rew']={'早戻し','-'..step..' s'},['transport-ff']={'早送り','+'..step..' s'},['transport-play']={paused and '再生' or '一時停止',paused and 'Play' or 'Pause'}}
+        if watching then
+            hints['transport-prev']={'前の動画','Previous video'}
+            hints['transport-next']={'次の動画','Next video'}
+        end
+        if guest then hints['panel-close']={'ルームから退出','Leave room'} end
+        hint=hints[hover_id]
     end
-    if guest then hints['panel-close']={'ルームから退出','Leave room'} end
-    local hint=hints[hover_id]
-    if hint then txt(W-15,y+5,X.language_text(hint[1],hint[2]),10,C.pearl,9,EN,nil,false,false,outline)
+    local info_clip={tx+math.min(110,tw*.42),y,W-12,sy}
+    if hint then X.label(W-15,y+4,X.language_text(hint[1],hint[2]),10,C.pearl,9,EN,info_clip,false,true,outline)
     elseif guest then
         local status=guest.offline and X.language_text('再接続中…','Reconnecting…')
             or X.language_text('ホストが再生を操作','Host controls playback')
         txt(W-15,y+5,status,10,C.pearl,9,EN,nil,false,false,outline)
     elseif watching and room.waiting_for_guest then
         txt(W-15,y+5,X.language_text('ゲストの準備待ち…','Waiting for guest…'),10,C.pearl,9,EN,nil,false,false,outline)
+    elseif gb('mute',false) then
+        X.label(W-15,y+4,X.language_text('消音','Muted'),10,C.amber,9,EN,info_clip,false,true,outline)
+    elseif duration>0 and not narrow then
+        X.label(W-15,y+4,'−'..clock(math.max(0,duration-value)),10,C.mute,9,NUM,info_clip,false,true,outline)
     end
 end

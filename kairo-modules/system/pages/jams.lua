@@ -165,8 +165,8 @@ local function lobby_card(row,i,x,y,w,h,stacked,watch)
     X.label(tx,ty,title,22,fg,align,font,clip,false,false)
     if alternate then X.label(tx,ty+21,alternate,12,sub,align,alt_font,clip,false,false) end
 
-    local j=i==1 and (watch and '再生中の動画を共有' or '手元の音楽を友達に配信') or '招待を貼り付けて参加'
-    local e=i==1 and (watch and 'Share the video playing now' or 'Share your local music') or 'Paste an invite to join'
+    local j=i==1 and (watch and '再生中の動画を共有' or '友達と音楽を聴く') or '招待を貼り付けて参加'
+    local e=i==1 and (watch and 'Share the video playing now' or 'Listen to music together') or 'Paste an invite to join'
     if i==1 and watch and not X.jam_video_available() then j,e='動画を開いて視聴を開始','Open a video to host' end
     local explanation,_,font_name=names(j,e)
     X.label(tx,ty+(alternate and 43 or 25),explanation,13,sub,align,font_name,clip,false,false)
@@ -187,6 +187,18 @@ end
 
 function X.jam_status_text(r)
     return status_text(playback_status(r),r.watch,r.role=='guest')
+end
+
+function X.jam_activity(r)
+    if r.offline then return tr('再接続中…','Reconnecting…') end
+    local pending=r.pending_offers and #r.pending_offers or 0
+    if r.offer_job then pending=pending+1 end
+    if pending>0 then return tr('楽曲を送信中','Sending to Jam')..'  ·  '..pending end
+    if r.editing then return tr('ジャムを更新中…','Updating Jam…') end
+    if not r.state.interactive then return tr('ホストが再生を操作','Host controls playback') end
+    if not r.state.can_offer then return tr('共有キュー','Shared queue') end
+    if mode=='library' then return tr('再生とキュー追加は全員に反映されます','Play and queue actions apply to the Jam') end
+    return tr('共有キュー','Shared queue')
 end
 
 local function display(x,y,w,h,track,status,room,guest_count)
@@ -440,7 +452,8 @@ function X.draw_jams()
     local top,foot=y+56,y+h-46
     sel=clamp(sel,1,math.max(1,#rows))
     if lobby then
-        local cx,cy,cw,ch=centered_bounds(left,top,width,foot-top-8,730,stacked and 288 or 166)
+        local card_limit=stacked and 288 or math.min(224,math.max(166,h*.42))
+        local cx,cy,cw,ch=centered_bounds(left,top,width,foot-top-8,800,card_limit)
         local gap=10
         local card_w=stacked and cw or math.floor((cw-gap*(#rows-1))/#rows)
         local card_h=stacked and math.floor((ch-gap*(#rows-1))/#rows) or ch

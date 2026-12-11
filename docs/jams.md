@@ -6,7 +6,7 @@ Jams uses Iroh. Iroh tries a direct connection first and uses its relay when nee
 
 ## Music Jams
 
-The host controls playback by default. With **Interactive** on, guests can also pause, resume, seek, and change tracks from Music. They can select a track to play, drag or remove tracks in the shared queue, and open the Library with **Add a track**. Moving the current track preserves playback. Removing it advances to the next track when one is available. When a guest queues a local track, KAIRO sends the source audio to the host without re-encoding it. It joins the shared queue once the transfer completes and can then play even if the guest leaves. Copies stay outside the Library and are removed when the Jam ends or the active track finishes.
+The host controls playback by default. With **Interactive** on, guests can also pause, resume, seek, and change tracks from Music. They can select a track to play, drag or remove tracks in the shared queue, and open the Library with **Add track**. Select a local track to play it for everyone after upload. **Add to queue** keeps the current song playing. **Back to Jam** returns to Music. Moving the current track preserves playback. Removing it advances to the next track when one is available. When a guest queues a local track, KAIRO sends the source audio to the host without re-encoding it. It joins the shared queue once the transfer completes and can then play even if the guest leaves. Copies stay outside the Library and are removed when the Jam ends or the active track finishes.
 
 The room display shows how many guests are connected, including when audio is paused. Joining a Music Jam opens the regular Music player with the host's track, artwork, shared queue and playback position. Guests can adjust their own listening volume. Audio can trail the host's clock briefly while it buffers. Local playback is paused while listening to another Jam.
 
@@ -14,11 +14,7 @@ To share a music link, play it in **Online media**, then open **Jams**. KAIRO au
 
 KAIRO prepares temporary copies of eligible local songs and can fetch the next song while you listen. A cached copy plays from disk with synchronized controls. If the current copy is ready on the host, guests can also start it over HTTP while bytes are still arriving and seek in the same player. KAIRO keeps at most two copies of up to 64 MiB each and removes them when they leave the current and next queue slots or when you leave the room. Guests can listen to the buffered stream while a copy downloads.
 
-In Music, use **Room** to return to the Jam. When Interactive is on, the shared
-queue includes per-track actions and **Add a track**, which opens the full Library.
-**Add to queue** in the Library also targets the shared queue during a Music Jam.
-Guests can add local audio tracks. With LRCLIB enabled, each guest can see lyrics
-matched to the shared track when lyrics are available.
+In Music, use **Room** for the invitation and connection status. With LRCLIB enabled, each guest can see lyrics matched to the shared track when lyrics are available.
 
 ## Watch Together
 

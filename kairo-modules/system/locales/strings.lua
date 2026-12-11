@@ -1583,3 +1583,5 @@ for e,j in pairs({
 
 X.translations['ArtCNN requires the gpu-next video output.']='ArtCNN には gpu-next 映像出力が必要です。'
 X.translation_caps[('ArtCNN requires the gpu-next video output.'):upper()]={'ArtCNN requires the gpu-next video output.','ArtCNN には gpu-next 映像出力が必要です。'}
+
+X.translations['Already downloading']='ダウンロード中です'

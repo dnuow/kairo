@@ -349,8 +349,16 @@ end
 function X.media_server_download(source,item)
     if not source or not item or (item.kind~='audio' and item.kind~='video') then return end
     local function begin(folder)
+        S.downloads=S.downloads or {}
+        local key=source.id..'/'..item.id
+        if S.downloads[key] then toast(X.ui_text('Already downloading'));return end
+        S.downloads[key]=true
+        S.download_count=(S.download_count or 0)+1
         toast(X.ui_text('Downloading…'))
+        repaint()
         X.media_server_request({action='download',source_id=source.id,item_id=item.id,destination=folder},function(data,err)
+            S.downloads[key]=nil
+            S.download_count=S.download_count-1
             if data then toast(X.ui_text('Download complete')..'  ·  '..data.name)
             else toast(X.ui_text(err or 'Could not download this file')) end
             repaint()

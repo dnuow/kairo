@@ -267,6 +267,12 @@ local function draw_connection(left,top,width,bottom)
     local can_set_up=S.managed_setup and (not S.config or S.config.managed)
     local state=S.connection_status or (S.configured and (can_set_up and 'Connected to Soulseek' or 'External Soulseek connection')
         or (can_set_up and 'Sign in to Soulseek' or 'Configure local slskd first'))
+    if not S.configured then
+        local form_width=math.min(width,580)
+        left=left+math.floor((width-form_width)/2)
+        width=form_width
+        top=top+math.max(0,math.floor((bottom-top-137)/2))
+    end
     X.deck_heading(left,top,width,X.ui_text('Connection'),X.ui_text('Connection'))
     local height=math.min(bottom-top-25,S.configured and 202 or 112)
     local y=top+25
@@ -357,10 +363,9 @@ local function draw_rows(rows,left,top,width,body)
         if mode==downloads_page then msg='Downloads started in KAIRO will appear here.'
         elseif mode==search_page and S.query=='' then msg='Search for an artist or album, then open a result to browse the peer folder.' end
         if msg then
-            for i,line in ipairs(X.wrap_readable(X.ui_text(msg),width-26,12,EN,false)) do
-                local y=top+12+(i-1)*16
-                txt(left+13,y,line,12,C.mute,7,EN,{left+12,top,left+width-12,top+body},false,true)
-            end
+            local downloads=mode==downloads_page
+            X.empty_pane(left,top,width,body,downloads and 'browser' or 'search',
+                downloads and X.language_text('ダウンロードはありません','No downloads yet') or X.language_text('検索','Search'),X.ui_text(msg))
         end
     end
     for j=1,math.min(count,#rows-offset) do

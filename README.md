@@ -108,7 +108,7 @@ The Windows tray menu follows the player’s language setting.
 
 ### Jams and Watch Together
 
-Open **Music player → Jams → Start Jam**, then share the invite privately. Friends choose **Join Jam** in the music lobby. Turn on **Interactive** to let guests control playback, share tracks, and move upcoming songs. Guests use the full Music layout with shared artwork, track details, queue, lyrics pane, and transport bar. With Interactive off, playback and queue changes are disabled while personal volume remains available. Lyrics use the guest’s enabled lyrics lookup.
+Open **Music player → Jams → Start Jam**, then share the invite privately. Friends choose **Join Jam** in the music lobby. Turn on **Interactive** to let guests control playback, share tracks and move or remove any available song, including the current one. **Add track** opens the regular Library. Select a local song to play it for everyone after transfer, or choose **Add to queue** to keep listening to the current track. **Back to Jam** returns to Music. Guests use the full Music layout with shared artwork, track details, queue, lyrics pane, and transport bar. With Interactive off, playback and queue changes are disabled while personal volume remains available. Lyrics use the guest’s enabled lyrics lookup.
 
 For video, choose **Watch Together** in the top playback bar, then **Start watching** in its own lobby. Friends choose **Online media → Watch Together → Join room**. Guests watch in the main KAIRO window with the normal playback bar, source timeline, fullscreen, keyboard controls, and audio/subtitle menus. **Room** opens invitations, connection status, and quality.
 
@@ -151,6 +151,8 @@ Open **Online Media** and paste a direct stream URL or a link from a supported s
 ### Media servers
 
 Open **Library → Media servers → Add server**. Each saved server appears in the Library's Media servers section. Open a server to browse cover cards, or choose **List** for rows. Use the item menu to queue a title or add it to your regular Library. Added items play from the server. The shortcut in Online Media opens the same Library section.
+
+Choose **Add server to Library** at the server root or **Add folder to Library** inside a folder to index playable links and metadata. The server still hosts the files. For a local copy, open a track or video's **⋯** menu and choose **Download**. Set the destination in **Settings → Library → Server download location**.
 
 Choose a protocol, add the server address, and use **Sign in** for credentials or an API key. **Advanced** supports custom request headers and a media URL override for tunneled UPnP servers. **Discover** finds UPnP/DLNA media servers on the local network.
 

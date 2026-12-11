@@ -230,16 +230,17 @@ local function draw_editor()
     if not edit then return end
     local w,h=X.menu_size(690,442,480)
     local x,y=frame(w,h,'サーバーの設定',edit.id and 'Edit server' or 'Add server')
-    local left,width=x+16,w-32
+    local width=math.min(w-32,670)
+    local left=x+math.floor((w-width)/2)
     local tab=tabs[edit.tab]
-    local tab_y=y+53
+    local tab_y=y+53+math.floor(math.max(0,h-476)*.36)
     for i,entry in ipairs(tabs) do
         local tx=left+(i-1)*(width+6)/#tabs
         local tw=(width-12)/#tabs
         button('media-action-tab-'..i,tx,tab_y,tw,31,entry.jp,entry.label,function() switch_tab(i) end,
             false,nil,1,nil,edit.tab==i and .5 or .12)
     end
-    local top=y+96
+    local top=tab_y+43
     local pitch=math.min(63,math.max(36,math.floor((h-178)/3)))
     local field_h=math.min(29,pitch-20)
     if edit.tab==1 then
@@ -265,7 +266,7 @@ local function draw_editor()
         actions[#actions+1]={'接続を確認','Test connection',function() apply_edit(true) end,false,'nav'}
         actions[#actions+1]={'保存','Save',function() apply_edit(false) end,false,'primary'}
     end
-    X.role_soft(x+12,y+h-43,w-24,actions,35,nil,true)
+    X.role_soft(left,y+h-43,width,actions,35,nil,true)
     if X.dropdown and X.dropdown.row==protocol_picker then X.draw_choice_dropdown(x,y,w,h) end
 end
 
@@ -387,13 +388,14 @@ function X.media_server_rows()
                 key='Add server',fn=function() X.media_server_edit(source) end}
         end
     elseif mode=='media-server-browser' then
+        local scope=X.hash(S.source and S.source.url or '')
         for _,item in ipairs(S.items) do
             local container=item.kind=='folder' or item.kind=='playlist'
             local detail=metadata(item)
             rows[#rows+1]={title=item.title or '',sub=detail,value=detail,item=item,
                 card_shape=item.kind=='video' and 'frame' or 'square',
                 card_icon=({audio='music',video='chapter',playlist='playlist'})[item.kind] or 'file',
-                thumb=X.media_server_art(S.source.id,item,X.hash(S.source.url or '')),
+                thumb=X.media_server_art(S.source.id,item,scope),
                 actions=not S.loading and function(x,y) item_actions(S.source,item,container,x,y) end or nil,
                 key=container and 'Open' or 'Play',
                 queue=not container and not S.loading and function() X.media_server_play(S.source,item,true) end or nil,
@@ -410,7 +412,12 @@ local function draw_rows(rows,left,top,width,height,empty)
     sel=clamp(sel,1,math.max(1,#rows));offset=clamp(offset,0,math.max(0,#rows-count))
     if input_mode=='keyboard' then X.scroll_selection(#rows,count) end
     X.list_geometry={x=left,y=top,w=width,h=height,mode=mode,count=count}
-    if #rows==0 then note(empty,left+15,top+18,width-30,top+height-12,C.mute,12) end
+    if #rows==0 then
+        local title=mode=='media-server-browser' and X.language_text('サーバーのライブラリ','Server library')
+            or mode=='media-server-discover' and 'UPnP / DLNA' or X.language_text('サーバーを追加','Add server')
+        if S.error or S.loading then title=tr(empty) end
+        X.empty_pane(left,top,width,height,'online',title,not S.error and not S.loading and tr(empty) or nil)
+    end
     for j=1,math.min(count,#rows-offset) do
         local index=offset+j
         local entry=rows[index]
@@ -585,7 +592,13 @@ function X.draw_media_servers(embedded)
         if S.container and S.query~='' then crumbs[#crumbs+1]=S.heading end
         if leaf~=S.source.name then crumbs[#crumbs+1]=leaf end
         local breadcrumb=#crumbs>0 and table.concat(crumbs,'  /  ') or tr('Server library')
-        X.label(left+2,y+88,breadcrumb,11,C.mute,4,EN,{left,y+78,left+width,y+99},false,true)
+        local downloading=(S.download_count or 0)>0
+        local reserve=downloading and math.min(162,width*.44) or 0
+        X.label(left+2,y+88,breadcrumb,11,C.mute,4,EN,{left,y+78,left+width-reserve,y+99},false,true)
+        if downloading then
+            X.label(left+width-3,y+88,tr('Downloading…')..'  '..S.download_count,11,C.jade,6,EN,
+                {left+width-reserve,y+78,left+width,y+99},false,true)
+        end
         draw_search(left,y+105,width,31)
         top=y+168
         local showing=#rows>0 and ((S.page_offset or 0)+1)..'–'..((S.page_offset or 0)+#rows) or '0'

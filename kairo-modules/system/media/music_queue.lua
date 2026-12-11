@@ -31,10 +31,13 @@ function X.music_shuffle()
     dirty=true
 end
 mp.observe_property('playlist','none',function()
-    if shuffled_ids and not shuffle_matches(mp.get_property_native('playlist') or {}) then
-        shuffled_ids=nil
-        X.music_queue_cache=nil
+    -- mpv also emits this when entries move without a change in length.
+    X.music_queue_cache=nil
+    X.playlist_view=nil
+    if shuffled_ids and not shuffle_matches(mp.get_property_native('playlist') or {}) then shuffled_ids=nil end
+    if mode=='music' or mode=='playlist' then
         dirty=true
+        if X.wake then X.wake('background') end
     end
 end)
 

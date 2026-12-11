@@ -36,7 +36,9 @@ function surface_store(key,first)
 end
 local positioned_templates={}
 local positioned_bytes=0
-local positioned_budget=128*1024
+-- A full queue can exceed 230 KiB of positioned bevels in a single frame.
+-- Keep the active frame warm and still release everything on deep trim.
+local positioned_budget=512*1024
 function X.surface_emit(template,px,py)
     if not template or template=='' then return end
     local position=px..','..py
@@ -208,7 +210,14 @@ end
 function X.vector_glyph(kind,cx,cy,size,color)
     local s=math.max(8,math.floor(size+.5));local h=math.floor(s/2)
     local x,y=math.floor(cx-h+.5),math.floor(cy-h+.5)
-    if kind=='folder' then
+    if kind=='trash' then
+        rect(x+2,y+2,s-4,2,color)
+        rect(cx-2,y,4,2,color)
+        rect(x+3,y+5,1,s-7,color)
+        rect(x+s-4,y+5,1,s-7,color)
+        rect(x+3,y+s-2,s-6,1,color)
+        if s>=12 then rect(cx,y+6,1,s-10,color) end
+    elseif kind=='folder' then
         rect(x,y+2,math.floor(s*.44),2,color)
         rect(x,y+4,s,s-5,color,'28')
         rect(x,y+4,s,1,color)
