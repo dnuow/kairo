@@ -6,10 +6,11 @@ function X.draw_theme_preview(x,y,w,h)
     local bx,by=x+12,py(61)
     bevel(bx,by,w-24,108*f,C.chrome,C.deep,1)
     local icon_y=by+35*f
-    if f<.85 then
-        if not X.ui_icon('file',x+w/2,icon_y,math.min(tonumber(prefs.icon_size) or 40,36*f),false,C.pearl) then icon(x+w/2,icon_y,'file',C.pearl,C.chrome) end
-    else icon(x+w/2,icon_y,'file',C.pearl,C.chrome) end
-    pair(x+w/2,by+64*f,'ファイル','Open media',14*f,C.pearl,C.mute,8,{bx,by,bx+w-24,by+108*f})
+    local size=math.min(tonumber(prefs.icon_size) or 40,36*f)
+    if not X.ui_icon('music',x+w/2,icon_y,size,false,C.jade) then
+        icon(x+w/2,icon_y,'music',C.jade,C.chrome,size)
+    end
+    pair(x+w/2,by+64*f,'音楽','Music',14*f,C.pearl,C.mute,8,{bx,by,bx+w-24,by+108*f})
     if X.timer_enabled() then
         local a,b,fg=X.timer_colors();local opacity=X.timer_alpha()
         X.playback_surface(x+12,py(187),w-24,47*f,a,b,opacity)
