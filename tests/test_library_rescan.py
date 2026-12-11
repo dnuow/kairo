@@ -115,7 +115,12 @@ if os.getenv('TEST_CAPTURE_POWERSHELL') then
         assert(f:write(code));assert(f:close())
         mp.commandv('quit',0)
     end
-    X.scan_tags({root..'/placeholder.flac'},1,'Captured scan command',false,true)
+    local function capture_when_idle(_,active)
+        if not active then return end
+        mp.unobserve_property(capture_when_idle)
+        X.scan_tags({root..'/placeholder.flac'},1,'Captured scan command',false,true)
+    end
+    mp.observe_property('idle-active','bool',capture_when_idle)
 else
     X.scan(root)
 end
@@ -125,17 +130,24 @@ end
 @unittest.skipUnless(MPV and FFMPEG and shutil.which("ffprobe"), "requires mpv, ffmpeg and ffprobe")
 class LibraryRescan(unittest.TestCase):
     def test_windows_scan_command_separates_manifest_assignment(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            script = Path(tmp) / "scan.lua"
-            script.write_text(HARNESS, encoding="utf-8")
-            captured = Path(tmp) / "scan.ps1"
-            env = dict(os.environ, TEST_STATE=str(Path(tmp) / "index.json"), TEST_MUSIC=tmp,
-                       TEST_TEMP=tmp, TEST_MODULES=str(ROOT / "kairo-modules/system"),
-                       TEST_CAPTURE_POWERSHELL=str(captured))
-            subprocess.run([MPV, "--no-config", "--idle=yes", "--vo=null", "--ao=null",
-                            "--script=" + str(script)], env=env, check=True, timeout=10)
-            command = captured.read_text(encoding="utf-8")
-            self.assertRegex(command, r"(?m)^\$manifest='(?:[^']|'')+';\r?\n\$job=Get-Content")
+        for attempt in range(5):
+            with self.subTest(attempt=attempt), tempfile.TemporaryDirectory() as tmp:
+                script = Path(tmp) / "scan.lua"
+                script.write_text(HARNESS, encoding="utf-8")
+                captured = Path(tmp) / "scan.ps1"
+                log = Path(tmp) / "mpv.log"
+                env = dict(os.environ, TEST_STATE=str(Path(tmp) / "index.json"), TEST_MUSIC=tmp,
+                           TEST_TEMP=tmp, TEST_MODULES=str(ROOT / "kairo-modules/system"),
+                           TEST_CAPTURE_POWERSHELL=str(captured))
+                try:
+                    subprocess.run([MPV, "--no-config", "--idle=yes", "--vo=null", "--ao=null",
+                                    "--log-file=" + str(log), "--script=" + str(script)],
+                                   env=env, check=True, timeout=10)
+                except subprocess.TimeoutExpired:
+                    detail = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else "<no mpv log>"
+                    self.fail(f"Scanner capture timed out (output exists: {captured.exists()}):\n{detail[-6000:]}")
+                command = captured.read_text(encoding="utf-8")
+                self.assertRegex(command, r"(?m)^\$manifest='(?:[^']|'')+';\r?\n\$job=Get-Content")
 
     def test_external_edits_and_unchanged_files(self):
         self.check_rescan(False)
