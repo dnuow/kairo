@@ -1,9 +1,12 @@
 name: Build and publish KAIRO 0.6.16
 
 on:
-  push:
-    branches: [release/0.6.16]
   workflow_dispatch:
+    inputs:
+      replace_source:
+        description: Published v0.6.16 source revision to archive before publishing the refresh
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -209,6 +212,7 @@ jobs:
       actions: write
     env:
       GH_TOKEN: ${{ github.token }}
+      KAIRO_REPLACE_RELEASE_SOURCE: ${{ inputs.replace_source }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -235,7 +239,7 @@ jobs:
         run: python tools/publish_release.py publish --state "$RUNNER_TEMP/release-state.json"
       - name: Verify every actual public download
         run: python tools/publish_release.py verify-public --state "$RUNNER_TEMP/release-state.json" --output "$RUNNER_TEMP/public-release"
-      - name: Verify the public in-app Sync path and queue recovery
+      - name: Verify public Sync and queue recovery from both published builds
         run: |
           sudo apt-get update
           sudo apt-get install --yes mpv ffmpeg curl
@@ -244,6 +248,10 @@ jobs:
           export KAIRO_CANDIDATE_PATCH="$RUNNER_TEMP/public-release/KAIRO-Patch.tar.gz"
           export KAIRO_SYNC_PUBLIC=1
           python -m unittest discover -s tests -p test_linux_sync.py -k test_published_previous_version -v
+          archive=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["previous"]["archive_tag"])' "$RUNNER_TEMP/release-state.json")
+          gh release download "$archive" --dir "$RUNNER_TEMP/installed-release" --pattern KAIRO-Patch.tar.gz
+          export KAIRO_INSTALLED_RELEASE_PATCH="$RUNNER_TEMP/installed-release/KAIRO-Patch.tar.gz"
+          python -m unittest discover -s tests -p test_linux_sync.py -k test_same_version_release_refresh -v
       - uses: actions/upload-artifact@v4
         if: always()
         with:

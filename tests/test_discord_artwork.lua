@@ -278,6 +278,16 @@ do
     check(f.presence()=='https://coverartarchive.org/release/12345678-1234-1234-1234-123456789abc/front-250','valid secondary MusicBrainz ID survives an invalid first ID')
 end
 do
+    local f=fixture();f.path='https://personal-records.bandcamp.com/track/vii';f.env.prefs.discord_artwork='yes'
+    f.env.X.online_presence_artwork=function(p)
+        check(p==f.path,'Rich Presence uses the original stream URL')
+        return 'https://f4.bcbits.com/img/a3918593338_5.jpg'
+    end
+    check(f.presence()=='https://f4.bcbits.com/img/a3918593338_5.jpg' and #f.jobs==0,
+        'An official Bandcamp cover takes precedence over a catalog lookup')
+end
+
+do
     local f=fixture();f.kind='video';f.path='https://www.youtube.com/watch?v=abcdefghijk';f.env.prefs.discord_artwork='yes'
     check(f.presence()=='https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg' and #f.jobs==0,'YouTube thumbnail needs no search or upload')
     f.path='https://example.org/watch?v=abcdefghijk'

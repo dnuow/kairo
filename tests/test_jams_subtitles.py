@@ -142,18 +142,10 @@ Dialogue: 0,0:01:00.00,0:02:00.00,Default,,0,0,0,,Secondary ending 日本語
                 state = api(url + "/state")
                 self.assertEqual(state["watch"]["sub_delay"], 1250)
                 self.assertEqual(state["watch"]["secondary_sub_delay"], -500)
-                (host / "interactive").touch()
-                wait_until(lambda: (read_json(guest / "watch-state") or {}).get("can_control"), "guest control permission")
-                wait_until(lambda: (read_json(guest / "subtitle-state-1") or {}).get("user-data/kairo-watch-interactive") is True,
-                           "native guest received control permission")
-                marker(guest / "child-command", ["add", "sub-delay", "0.25"])
-                wait_until(lambda: api(url + "/state")["watch"]["sub_delay"] == 1500, "native primary delay sent to host")
                 marker(guest / "child-command", ["add", "secondary-sub-delay", "-0.25"])
-                wait_until(lambda: api(url + "/state")["watch"]["secondary_sub_delay"] == -750,
-                           "native secondary delay sent to host")
-                marker(guest / "child-command", ["set", "secondary-sid", "no"])
-                wait_until(lambda: api(url + "/state")["watch"]["secondary_sid"] == 0,
-                           "native secondary selection sent to host")
+                wait_until(lambda: not (guest / "child-command").exists(), "guest subtitle edit handled")
+                self.assertEqual(api(url + "/state")["watch"]["secondary_sub_delay"], -500)
+                marker(host / "select-tracks", {"secondary-sid": "no"})
                 self.subtitles(guest, "External opening", None)
                 (host / "pause").touch()
                 wait_until(lambda: api(url + "/state")["status"] == "paused", "host paused subtitles")
@@ -167,10 +159,6 @@ Dialogue: 0,0:01:00.00,0:02:00.00,Default,,0,0,0,,Secondary ending 日本語
         with tempfile.TemporaryDirectory(prefix="kairo-watch-subtitle-seek-") as tmp:
             with self.sharing(Path(tmp)) as (host, guest, url, _):
                 self.subtitles(guest, "Primary opening", "Secondary opening 日本語")
-                (host / "interactive").touch()
-                wait_until(lambda: (read_json(guest / "watch-state") or {}).get("can_control"), "guest seek control permission")
-                wait_until(lambda: (read_json(guest / "subtitle-state-1") or {}).get("user-data/kairo-watch-interactive") is True,
-                           "native guest received seek control permission")
                 for target, word in ((35, "middle"), (8, "opening")):
                     old_epoch = api(url + "/state")["epoch"]
                     marker(host / "seek-to", target)

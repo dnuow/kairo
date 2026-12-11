@@ -305,9 +305,8 @@ end
 local function watch_room_details(r,x,y,w)
     local track=r.state and r.state.track
     local live=track and track.live
-    local shared=r.role=='host' and r.interactive or r.role=='guest' and r.state and r.state.interactive
-    X.label(x+2,y+11,tr(shared and 'ゲストも再生を操作できます' or 'ホストが再生を操作',
-        shared and 'Guests can control playback' or 'Host controls playback'),12,C.pearl,4,EN,{x,y,x+w,y+24},true,true)
+    X.label(x+2,y+11,tr('ホストが再生を操作','Host controls playback'),12,C.pearl,4,EN,
+        {x,y,x+w,y+24},true,true)
     local top=y+31
     local action_width=math.min(190,math.floor(w*.34))
     local action_x=x+w-action_width-10
@@ -328,7 +327,7 @@ local function watch_room_details(r,x,y,w)
         false,nil,nil,nil,.24)
     X.label(x+13,top+55,watch_quality_text(r),11,C.mute,4,EN,{x+10,top+43,x+w-10,top+67},false,true)
     X.label(x+13,top+74,live and tr('再開すると全員がライブ位置に戻ります','Resume returns everyone to the live edge')
-        or tr('通常の再生バーで操作できます','Use the normal playback controls'),10,C.mute,4,EN,
+        or r.role=='host' and tr('通常の再生バーで操作できます','Use the normal playback controls') or '',10,C.mute,4,EN,
         {x+10,top+65,x+w-10,top+85},false,true)
 end
 
@@ -416,7 +415,7 @@ local function queue(rows,x,y,w,h)
     end)
 end
 
-local function queue_switch(x,y,w,on,watch)
+local function queue_switch(x,y,w,on)
     local id='jam-queue-switch'
     local fg,sub,sink=X.button_face(id,x,y,w,36,false,nil,on and .30 or .13)
     local face_y=y+sink
@@ -425,7 +424,7 @@ local function queue_switch(x,y,w,on,watch)
     local right=x+w-10
     local state_width=math.max(X.text_width(on_text,11,EN,true),X.text_width(off_text,11,EN))
     local state_left=right-math.ceil(state_width)-3
-    local title,alternate,font,alt_font=names(watch and 'ゲストの操作' or '共同操作',watch and 'Guest controls' or 'Interactive')
+    local title,alternate,font,alt_font=names('共同操作','Interactive')
     local clip={x+10,face_y+1,state_left-8,face_y+35}
     X.label(x+10,face_y+(alternate and 12 or 18),title,12,fg,4,font,clip)
     if alternate then X.label(x+10,face_y+26,alternate,9,sub,4,alt_font,clip) end
@@ -440,12 +439,12 @@ local function room_footer(r,x,y,w)
     back_button(x,y,back_w)
     local end_x=x+w-end_w
     if r.role=='host' then
-        local toggle_w=math.min(228,math.floor(w*.38))
+        local toggle_w=r.watch and 0 or math.min(228,math.floor(w*.38))
         local invite_w=math.min(156,w-back_w-end_w-toggle_w-24)
-        local toggle_x=end_x-toggle_w-10
-        button('jam-copy-invite',toggle_x-invite_w-6,y,invite_w,36,'招待をコピー','Copy invite',
+        local invite_right=r.watch and end_x or end_x-toggle_w-10
+        button('jam-copy-invite',invite_right-invite_w-6,y,invite_w,36,'招待をコピー','Copy invite',
             function() copy_invite(r.invite) end,false,nil,nil,nil,.28,'copy')
-        queue_switch(toggle_x,y,toggle_w,r.interactive,r.watch)
+        if not r.watch then queue_switch(invite_right,y,toggle_w,r.interactive) end
         button('jam-end',end_x,y,end_w,36,r.watch and 'ルームを終了' or 'ジャムを終了',r.watch and 'End room' or 'End Jam',X.jam_leave)
     elseif r.watch then
         button('jam-leave',end_x,y,end_w,36,'ルームから退出','Leave room',X.jam_leave)

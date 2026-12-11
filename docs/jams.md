@@ -1,6 +1,6 @@
 # Jams and Watch Together
 
-Music **Jams** and **Watch Together** have separate lobbies. To share music, open **Music player → Jams → Start Jam**, then **Copy invite**. Your friend chooses **Join Jam** in the music lobby and pastes the invite. Watch Together uses **Start watching** and **Join room** instead. Keep invites private. People with an invite can join its room and use the permissions you enable. Current builds use short `KJ2-` invite codes and also accept the original invite format.
+Music **Jams** and **Watch Together** have separate lobbies. To share music, open **Music player → Jams → Start Jam**, then **Copy invite**. Your friend chooses **Join Jam** in the music lobby and pastes the invite. Watch Together uses **Start watching** and **Join room** instead. Keep invites private. People with an invite can join its room and, in a Music Jam, use the permissions you enable. Current builds use short `KJ2-` invite codes and also accept the original invite format.
 
 Jams uses Iroh to connect directly where possible and automatically uses a public relay when the network prevents a direct connection. The Windows and Linux x86-64 packages include the transport. Neither player needs an account, a relay URL, or port forwarding. [Iroh public hosting](https://www.iroh.computer/services/hosting)
 
@@ -19,11 +19,11 @@ queue includes per-track actions and **Add a track**.
 
 Start playback of a local video or a supported web video in the host's player. Choose **Watch Together** in the top playback bar, then **Start watching** and **Copy invite**. Guests choose **Online media → Watch Together → Join room** and paste the invite. Update both players to the current release.
 
-The video plays in the main KAIRO window. Use the regular playback bar, timeline, keyboard shortcuts, fullscreen, and audio/subtitle menus. **Room** opens invitations, connection status, quality, and guest permissions. **Return to video** closes that panel. Music Jams retains its own lobby and shared Music queue.
+The video plays in the main KAIRO window. Use the regular playback bar, timeline, keyboard shortcuts, fullscreen, and audio/subtitle menus. **Room** opens invitations, connection status and quality. **Return to video** closes that panel. Music Jams retains its own lobby and shared Music queue.
 
 ### Shared playback
 
-The room follows play/pause, source position, playback speed, previous/next video, audio selection, and both subtitle selections. With **Guest controls** enabled, guest actions update the host and the other guests. With it disabled, the normal controls indicate that the host controls playback. Volume, mute, output device, fullscreen, and video processing remain personal.
+The room follows play/pause, source position, playback speed, previous/next video, audio selection, and both subtitle selections. The host controls these settings. Guests see the room’s current playback and track selections. Volume, mute, output device, fullscreen, and video processing remain personal.
 
 A guest reports its buffer position and readiness. A seekable host can briefly hold its frame after initial loading, a large seek, or starvation so the guest can catch up. The wait is bounded; a guest that remains unavailable does not hold the host indefinitely. Small clock differences use temporary speed correction, while large differences seek to the shared source position. The timeline shows source time, including an immediate preview of the position being dragged.
 

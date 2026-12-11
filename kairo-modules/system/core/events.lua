@@ -71,7 +71,7 @@ function X.update_window_title()
     else title=idle() and 'Media Player' or '${media-title}' end
     mp.set_property('title','KAIRO / '..title)
 end
-mp.observe_property('idle-active','bool',function(_,v) if X.quitting or (X.watch_native_guest and X.watch_native_guest()) or (X.watch_restoring and X.watch_restoring()) then return end;X.osd_policy();if v and not dialog and not X.idle_menu_dismissed then if X.close_target=='library' then X.open_library() elseif X.close_target=='music' then set_mode('music') else set_mode('home') end;X.close_target=nil end; X.update_window_title() end)
+mp.observe_property('idle-active','bool',function(_,v) if X.quitting or (X.watch_native_guest and X.watch_native_guest()) or (X.watch_restoring and X.watch_restoring()) then return end;X.osd_policy();if v and not dialog and not X.idle_menu_dismissed then X.finish_close_media(X.close_target);X.close_target=nil end; X.update_window_title() end)
 mp.observe_property('focused','bool',function(_,focused) if focused==false then X.cancel_drag();if X.settings_search_finish then X.settings_search_finish() end end end)
 mp.observe_property('track-list','native',function()
     if X.watch_native_guest and X.watch_native_guest() then X.audio_only=false

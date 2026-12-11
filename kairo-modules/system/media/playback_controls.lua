@@ -25,17 +25,28 @@ function X.apply_video_margins(m)
     X.visualizer_uses_deep_background=not not (viewport or full_visualizer)
     X.apply_theme_background()
 end
+function X.finish_close_media(target)
+    if target=='server' then X.open_library(true)
+    elseif target=='library' then X.open_library()
+    elseif target=='music' then set_mode('music')
+    else set_mode('home') end
+end
+
 function X.close_media(destination)
     if X.watch_native_guest and X.watch_native_guest() then X.jam_leave();return end
     X.cancel_menu_pause()
     update_current();save_history()
     if X.progress_dirty then X.save_progress() end
     X.abort_thumbnail();pending=nil;X.drag=nil;X.control_drag=nil
-    local target=prefs.close_return=='Library' or prefs.close_return=='Context' and X.return_library
-    X.close_target=destination=='music' and 'music' or (target and 'library' or 'home')
+    local target='home'
+    if destination=='music' then target='music'
+    elseif prefs.close_return=='Library' or prefs.close_return=='Context' and X.return_library then
+        target=X.media_server_has_saved_browse and X.media_server_has_saved_browse(gp('path','')) and 'server' or 'library'
+    end
+    X.close_target=target
     mp.set_property('idle','yes')
     if prefs.close_playlist=='Keep' then mp.commandv('stop','keep-playlist') else mp.commandv('stop') end
-    if destination=='music' then set_mode('music') elseif target then X.open_library() else set_mode('home') end
+    X.finish_close_media(target)
 end
 function X.control_set(id,x)
     local g=X.control_geometry and X.control_geometry[id];if not g then return end

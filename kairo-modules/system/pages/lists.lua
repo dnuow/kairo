@@ -190,19 +190,7 @@ local function watch_track_rows(view)
     local room=X.watch_media and X.watch_media()
     if not room then return end
     local target=({audio='watch-audio',subtitles='watch-subtitles',secondary='watch-secondary'})[view]
-    if not target then return end
-    local rows=X.jam_watch_rows(target)
-    for _,row in ipairs(rows) do
-        if row.raw_title or row.title=='Disabled' then
-            local choose=row.fn
-            row.fn=function()
-                local permitted=X.jam_can_control(room)
-                choose()
-                if permitted and not X.return_to_playback_panel() then X.jam_show_video() end
-            end
-        end
-    end
-    return rows
+    if target then return X.jam_watch_rows(target) end
 end
 
 function get_list()
@@ -835,8 +823,7 @@ function draw_list()
         local first=data[offset+1]
         track_section=first and first.raw_title or false
         local heading=track_section and X.language_text('トラック','TRACKS') or X.language_text('選択モード','TRACK SELECTION')
-        if watch_guest then heading=X.ui_text(X.jam_can_control(watch_guest) and 'Changes apply to the whole room'
-            or 'Host controls playback') end
+        if watch_guest then heading=X.ui_text('Host controls playback') end
         txt(x+24,y+112,heading,10,watch_guest and C.mute or C.jade,4,EN,{x+22,y+100,x+w-24,y+122},false,true)
         if not track_section then rh=(h-68-top-16)/math.max(1,math.min(#data,count)) end
     end

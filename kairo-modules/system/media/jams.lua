@@ -367,22 +367,14 @@ local function snapshot(r)
     return queue,paths,indices,pl,pos
 end
 
-local function apply_guest(r,command,epoch)
+local function apply_guest(r,command)
     if type(command)~='table' or type(command.sequence)~='number' or command.sequence<=r.ack then return end
     r.ack=command.sequence
-    if not r.interactive then return end
-    if r.watch and command.action~='play' and command.action~='pause' and command.action~='seek' and command.action~='settings'
-        and command.action~='previous' and command.action~='next' then return end
+    if r.watch or not r.interactive then return end
     local _,paths,indices,pl,pos=snapshot(r)
     local i=indices[command.id]
     if not i or command.revision~=r.revision or not shared_source(r,paths[command.id],true) then return end
     local action=command.action
-    if r.watch and action=='settings' then
-        local status,_,id=playback_snapshot(r)
-        if id~=command.id or (status~='playing' and status~='paused' and status~='unsupported') then return end
-        if X.jam_watch_apply(command.settings) then r.next_poll=0 end
-        return
-    end
     if playback_actions[action] then
         local status,_,id=playback_snapshot(r)
         if id~=command.id or (status~='playing' and status~='paused') then return end
@@ -391,9 +383,7 @@ local function apply_guest(r,command,epoch)
         elseif action=='seek' then
             local duration=gn('duration',0)
             local position=tonumber(command.position)
-            local can_seek=not r.watch or gb('seekable',false) and not gb('partially-seekable',false)
-                and (not X.watch_source_identity(r.path) or X.watch_source_capabilities())
-            if can_seek and duration>0 and position and position>=0 and position<=math.floor(duration*1000+.5) then
+            if duration>0 and position and position>=0 and position<=math.floor(duration*1000+.5) then
                 mp.commandv('seek',tostring(math.min(duration,position/1000)),'absolute','exact')
             end
         else
@@ -948,7 +938,8 @@ local function host_tick(r)
     if r.watch then shared_status=X.watch_sync_status(r,shared_status) end
     local retained=r.watch and p and id and (shared_status=='playing' or shared_status=='paused' or shared_status=='buffering')
     r.state={status=shared_status,epoch=(shared_status=='playing' or retained) and tostring(r.epoch) or '',
-        revision=r.revision,interactive=r.interactive,playback_controls=true,queue=queue,ack=r.ack,track=media_track(r,id,p),
+        revision=r.revision,interactive=not r.watch and r.interactive,playback_controls=not r.watch,
+        queue=queue,ack=r.ack,track=media_track(r,id,p),
         media_kind=r.watch and 'video' or nil,
         audio_speed=not r.watch and math.floor(speed*1000+.5) or nil,
         watch=r.watch and X.jam_watch_state() or nil,
@@ -993,7 +984,7 @@ local function host_tick(r)
                     command=newer
                 end
             end
-            if command then apply_guest(r,command,epoch) end
+            if command then apply_guest(r,command) end
         end
         repaint()
     end)
@@ -1121,16 +1112,11 @@ local function guest_tick(r)
             r.offline_since=nil
             r.state=state
             r.track_at=mp.get_time()
-            if not r.settings_job and not r.editing then
-                if r.pending_control then
-                    local command=r.pending_control;r.pending_control=nil
-                    if state.track and command.id==state.track.id then X.jam_control(command.action,command.seconds) end
-                elseif r.pending_settings then
-                    local settings=r.pending_settings;r.pending_settings=nil
-                    if state.track and r.pending_settings_track==state.track.id then X.jam_settings(settings) end
-                end
+            if not r.editing and r.pending_control then
+                local command=r.pending_control;r.pending_control=nil
+                if state.track and command.id==state.track.id then X.jam_control(command.action,command.seconds) end
             end
-            if not state.interactive and (state.status=='paused' or state.status=='waiting') then
+            if state.media_kind~='video' and not state.interactive and (state.status=='paused' or state.status=='waiting') then
                 r.next_poll=r.track_at+1.1
             end
             local epoch=state.epoch
@@ -1268,14 +1254,14 @@ function X.jam_quality_changed()
 end
 
 function X.jam_toggle_queue()
-    if not room or room.role~='host' then return end
+    if not room or room.watch or room.role~='host' then return end
     room.interactive=not room.interactive
     room.next_poll=0
     repaint()
 end
 
 function X.jam_can_control(r)
-    return r and r.role=='guest' and not r.offline and r.state.interactive and r.state.playback_controls
+    return r and not r.watch and r.role=='guest' and not r.offline and r.state.interactive and r.state.playback_controls
         and (r.state.status=='playing' or r.state.status=='paused' or r.state.status=='buffering')
         and r.state.track~=nil
 end
@@ -1283,13 +1269,12 @@ end
 function X.jam_control(action,seconds)
     local r=room
     if not X.jam_can_control(r) then return end
-    if r.editing or r.settings_job then
+    if r.editing then
         r.pending_control={action=action,seconds=seconds,id=r.state.track.id};return
     end
     local state=r.state
     if action=='toggle' then action=state.status=='paused' and 'play' or 'pause' end
     if not playback_actions[action] then return end
-    if r.watch and action~='play' and action~='pause' and action~='seek' and action~='previous' and action~='next' then return end
     local position
     if action=='seek' then
         if type(seconds)~='number' or not state.track.duration or state.track.duration<=0
@@ -1301,8 +1286,7 @@ end
 
 function X.jam_queue(action,id,position)
     local r=room
-    if not r or r.role~='guest' or r.offline or not r.state.interactive or r.editing then return end
-    if r.watch and action~='play' and action~='pause' and action~='seek' and action~='previous' and action~='next' then return end
+    if not r or r.watch or r.role~='guest' or r.offline or not r.state.interactive or r.editing then return end
     r.editing=true
     request(r.url..'/queue','POST',{action=action,id=id,revision=r.state.revision,position=position},function(code)
         if room~=r then return end
@@ -1319,34 +1303,6 @@ function X.jam_queue(action,id,position)
         end
         repaint()
     end)
-end
-
-function X.jam_settings(settings)
-    local r=room
-    if not r or not r.watch or not X.jam_can_control(r) then return false end
-    local patch=X.jam_watch_validate(settings,r.state.watch or {})
-    if not patch then return false end
-    if r.settings_job or r.editing then
-        r.pending_settings=r.pending_settings or {}
-        for key,value in pairs(patch) do r.pending_settings[key]=value end
-        r.pending_settings_track=r.state.track.id
-        return true
-    end
-    r.settings_job=true
-    local track_id=r.state.track.id
-    request(r.url..'/queue','POST',{action='settings',id=track_id,revision=r.state.revision,settings=patch},function(code)
-        if room~=r then return end
-        r.settings_job=nil;r.next_poll=0
-        if not r.state.track or r.state.track.id~=track_id then return end
-        if code==409 then
-            local pending=r.pending_settings_track==track_id and r.pending_settings or {}
-            for key,value in pairs(patch) do if pending[key]==nil then pending[key]=value end end
-            r.pending_settings=pending
-            r.pending_settings_track=track_id
-        elseif code~=202 then toast(X.language_text('再生操作を送信できませんでした','Could not send playback control')) end
-        repaint()
-    end)
-    return true
 end
 
 function X.jam_leave(restore)

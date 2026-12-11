@@ -198,8 +198,13 @@ function X.media_server_remember_browse(source)
     local trail={}
     for i,state in ipairs(S.trail) do trail[i]=state end
     S.playback_browse={source=S.source,state=snapshot(),trail=trail,items=S.items,
-        next_offset=S.next_offset,total=S.total,search_scope=S.search_scope,error=S.error}
+        next_offset=S.next_offset,total=S.total,search_scope=S.search_scope,error=S.error,stack=X.ui_stack}
     return true
+end
+
+function X.media_server_has_saved_browse(uri)
+    local saved=S.playback_browse
+    return saved and X.media_server_parse(uri)==saved.source.id or false
 end
 
 function X.media_server_restore_browse()
@@ -207,7 +212,8 @@ function X.media_server_restore_browse()
     if not saved then return false end
     S.playback_browse=nil
     cancel_read()
-    set_mode('media-server-browser')
+    set_mode('media-server-browser',true)
+    X.ui_stack=saved.stack or {}
     local state=saved.state
     S.source=saved.source;S.trail=saved.trail;S.items=saved.items
     S.container=state.container;S.container_kind=state.container_kind

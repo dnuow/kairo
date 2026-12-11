@@ -595,7 +595,6 @@ def run_host(args):
             media, setup = make_fixture(work)
             root = work / "player"
             root.mkdir()
-            (root / "interactive").touch()
             result["phase"] = "hosting"
             with player(root, "host", JAM_NATIVE="1", JAM_WATCH="1", JAM_WATCH_PROBE="1", JAM_HOST_TIMING="1",
                         JAM_SOURCE_URL=str(media), JAM_SOURCE_SETUP=str(setup)):
@@ -609,8 +608,26 @@ def run_host(args):
                     validate(handoff, expected, "handoff")
                     atomic_json(args.handoff, handoff)
                     result["phase"] = "waiting-for-guest"
+                    ready_at = None
+                    resume_at = None
+                    seek_at = None
                     while time.monotonic() < deadline and not (work / "stop").exists():
-                        timing.record(read_json(root / "host-timing"))
+                        snapshot = read_json(root / "host-timing") or {}
+                        timing.record(snapshot)
+                        now = time.monotonic()
+                        if resume_at is None:
+                            if snapshot.get("ready_count") and not snapshot.get("held"):
+                                if ready_at is None:
+                                    ready_at = now
+                                if now - ready_at >= 8:
+                                    (root / "pause").touch()
+                                    resume_at = now + 12
+                        elif seek_at is None and now >= resume_at:
+                            (root / "resume").touch()
+                            seek_at = now + 12
+                        elif seek_at is not None and now >= seek_at:
+                            atomic_json(root / "seek-to", 300)
+                            seek_at = float("inf")
                         time.sleep(.2)
                     require((work / "stop").exists(), "Host lifetime expired")
                     require((root / "host-sees-guest").exists(), "The host never observed a guest")
@@ -718,15 +735,16 @@ def run_guest(args):
                     url = (root / "guest-url").read_text().strip()
                     state = lambda: api(url + "/state")
                     probe = lambda: read_json(root / "subtitle-state-1") or {}
-                    wait_for(lambda: state().get("interactive") and probe().get("pause") is False,
-                             "guest permissions and shared playback", deadline)
+                    initial = state()
+                    require(initial.get("interactive") is False and not initial.get("playback_controls"),
+                            "The Watch host advertised guest controls")
+                    wait_for(lambda: probe().get("pause") is False, "host-controlled playback", deadline)
                     wait_for(lambda: "Network primary" in probe().get("sub-text", "")
                              and "Network secondary" in probe().get("secondary-sub-text", ""),
                              "both decoded subtitle roles", deadline)
                     result.update(decoded_video=info, decoded_audio=True, dual_subtitles=True)
                     result["phase"] = "pause-resume"
-                    epoch = state()["epoch"]
-                    (root / "control-pause").touch()
+                    epoch = initial["epoch"]
                     wait_for(lambda: state().get("status") == "paused" and probe().get("pause") is True,
                              "shared pause", deadline)
                     def aligned_pause():
@@ -741,15 +759,15 @@ def run_guest(args):
                     time.sleep(.8)
                     require(abs(probe().get("time-pos", 0) - position) < .15, "Guest frame advanced while paused")
                     require(state()["epoch"] == epoch, "Pause restarted the stream")
-                    (root / "control-play").touch()
                     wait_for(lambda: state().get("status") == "playing" and probe().get("pause") is False
                              and probe().get("time-pos", 0) > position + .5, "shared resume", deadline)
                     require(state()["epoch"] == epoch, "Resume restarted the stream")
                     result["pause_resume_retained_stream"] = True
                     result["phase"] = "source-seek"
-                    started = time.monotonic()
+                    # The runners do not share a monotonic clock. Measure the
+                    # seek phases from the first new host epoch the guest sees.
+                    started = None
                     loads = len(list(root.glob("video-info-1-*")))
-                    (root / "control-seek").touch()
                     seek_baseline = None
                     seek_phases = {}
                     rejected_observations = 0
@@ -757,7 +775,7 @@ def run_guest(args):
                     result["source_seek"] = {"phase_seconds": seek_phases, "diagnostics": seek_diagnostics.output,
                                              "rejected_app_observations": rejected_observations}
                     def sought():
-                        nonlocal seek_baseline, rejected_observations
+                        nonlocal seek_baseline, rejected_observations, started
                         decoded, observation = read_timed_probe(root / "subtitle-state-1")
                         captured = app_watch_observation(decoded, observation)
                         if captured is None:
@@ -767,8 +785,12 @@ def run_guest(args):
                             return False
                         current, observation = captured
                         observed = observation["observed"]
-                        sampled_seconds = round(observed - started, 3)
                         new_epoch = current.get("epoch")
+                        if started is None:
+                            if not new_epoch or new_epoch == epoch:
+                                return False
+                            started = observed
+                        sampled_seconds = round(observed - started, 3)
                         load_count = len(list(root.glob("video-info-1-*")))
                         loaded = load_count > loads
                         observation["loads"] = load_count

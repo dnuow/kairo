@@ -101,6 +101,49 @@ class ReleasePublication(unittest.TestCase):
                     tag.assert_not_called()
                     self.assertFalse(args.state.exists())
 
+    def test_refresh_archives_before_advancing_and_rolls_back_on_failed_publication(self):
+        original = "b" * 40
+        tag, candidate_tag = "v0.6.16", "v0.6.16-candidate-" + SOURCE[:12]
+        previous = {"release_id": 1, "tag": tag, "source": original,
+                    "archive_tag": "v0.6.16-original-" + original[:12], "name": "KAIRO 0.6.16"}
+        state = {"source": SOURCE, "tag": candidate_tag, "release_id": 2, "previous": previous}
+        for fails in (False, True):
+            with self.subTest(fails=fails):
+                releases = {"releases/1": {"tag_name": tag, "draft": False},
+                            "releases/2": {"tag_name": candidate_tag, "draft": True}}
+                ref = original
+                writes = []
+
+                def request(path, *, method="GET", data=None):
+                    nonlocal ref
+                    if method == "GET":
+                        return {"object": {"sha": ref}} if path.startswith("git/") else dict(releases[path])
+                    writes.append(path)
+                    if path.startswith("git/"):
+                        ref = data["sha"]
+                    elif path == "releases/2" and fails:
+                        raise RuntimeError("publish failed")
+                    else:
+                        releases[path].update(data)
+                        return dict(releases[path])
+
+                def check_tag(_, expected):
+                    self.assertEqual(ref, expected)
+
+                with patch.object(publisher, "api", side_effect=request), \
+                        patch.object(publisher, "release_being_replaced", return_value=previous), \
+                        patch.object(publisher, "validate_tag", side_effect=check_tag):
+                    if fails:
+                        with self.assertRaisesRegex(RuntimeError, "publish failed"):
+                            publisher.publish_refresh(state)
+                        self.assertEqual((ref, releases["releases/1"]["tag_name"]), (original, tag))
+                        self.assertTrue(releases["releases/2"]["draft"])
+                    else:
+                        self.assertFalse(publisher.publish_refresh(state)["draft"])
+                        self.assertEqual(ref, SOURCE)
+                        self.assertEqual(releases["releases/1"]["tag_name"], previous["archive_tag"])
+                self.assertEqual(writes[:3], ["releases/1", "git/refs/tags/" + tag, "releases/2"])
+
 
 if __name__ == "__main__":
     unittest.main()

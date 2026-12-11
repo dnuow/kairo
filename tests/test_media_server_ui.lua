@@ -36,10 +36,13 @@ local function fixture(windows)
     env.X.nav_index=function(view) return view end
     env.X.nav_to=function(view) env.X.browser.view=view;env.X.media_servers_reload() end
     env.X.media_server_play=function(source,item,append) f.played={source=source,item=item,append=append} end
-    local chunk
-    if setfenv then chunk=assert(loadfile(module));setfenv(chunk,env)
-    else chunk=assert(loadfile(module,'t',env)) end
-    chunk()
+    function f:load(file)
+        local chunk
+        if setfenv then chunk=assert(loadfile(file));setfenv(chunk,env)
+        else chunk=assert(loadfile(file,'t',env)) end
+        chunk()
+    end
+    f:load(module)
     f.X=env.X;f.env=env
     function f:reply(id,data)
         self.jsons.reply=data
@@ -241,15 +244,31 @@ do
     for i=1,12 do items[i]={id='video-'..i,kind='video',title='Episode '..i} end
     f:reply(3,{ok=true,items=items,total=24,next_offset=12})
     f.env.sel=8;f.env.offset=4
+    f.X.ui_stack={{mode='online-media'}}
     assert(f.X.media_server_remember_browse(source))
     f.env.set_mode('clean')
+    f.X.ui_stack={}
     f.X.media_server_parse=function() return 'source' end
     f.X.media_server_browse_error('kairo-media://source/video-8','Server unavailable')
-    f.env.set_mode('library')
-    assert(f.X.media_server_restore_browse())
+    f.X.library={path_key_revision=1}
+    f:load('kairo-modules/system/library/navigation.lua')
+    f:load('kairo-modules/system/media/playback_controls.lua')
+    f.env.prefs={close_return='Context',close_playlist='Keep'}
+    f.env.gp=function() return 'kairo-media://source/video-8' end
+    f.env.mp.set_property=function() end
+    f.env.mp.commandv=function(action) assert(action=='stop') end
+    f.env.update_current=f.env.mp.set_property
+    f.env.save_history=f.env.mp.set_property
+    f.X.cancel_menu_pause=f.env.mp.set_property
+    f.X.abort_thumbnail=f.env.mp.set_property
+    f.X.return_library=true
+    f.X.close_media()
+    f.X.finish_close_media(f.X.close_target)
     local state=f.X.media_servers
     assert(f.env.mode=='media-server-browser' and f.serial==3,
         'Returning from playback must restore the page without starting a scan or network request')
+    assert(f.X.browser.view=='series' and f.X.ui_stack[1].mode=='online-media',
+        'Closing a server video should return to its original browser and preserve the other Library tab')
     assert(state.source.id=='source' and state.container=='folder' and state.query=='episode')
     assert(f.env.sel==8 and f.env.offset==4 and state.items==items and state.next_offset==12,
         'Playback return lost the selected item, scroll, cached items or next-page cursor')

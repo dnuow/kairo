@@ -1,4 +1,4 @@
-"""Check shared controls through real host and guest players."""
+"""Check host-only controls through real host and guest players."""
 import json
 from pathlib import Path
 import shutil
@@ -12,7 +12,7 @@ from test_jams_web import read_json, relay_server, verify_audio_tone
 
 @unittest.skipUnless(MPV and shutil.which("curl") and shutil.which("ffmpeg"), "mpv, curl and FFmpeg required")
 class WatchControls(unittest.TestCase):
-    def test_host_and_guest_window_share_speed_audio_and_pause(self):
+    def test_guest_follows_host_speed_audio_and_pause(self):
         with tempfile.TemporaryDirectory(prefix="kairo-shared-controls-") as tmp:
             root = Path(tmp)
             video = root / "two-audio-tracks.mkv"
@@ -45,38 +45,27 @@ class WatchControls(unittest.TestCase):
                     wait_until(lambda: child().get("speed") == 1, "host-only guest speed restored")
                     self.assertEqual(snapshot()["watch"]["speed"], 1000)
 
-                    (host / "interactive").touch()
-                    wait_until(lambda: snapshot()["interactive"], "guest controls enabled")
-                    wait_until(lambda: (read_json(guest / "watch-state") or {}).get("can_control") is True,
-                               "guest received control state")
-                    (guest / "control-settings").write_text(json.dumps({"speed": 1500, "aid": 2}))
+                    self.assertFalse(snapshot()["interactive"])
+                    (host / "select-tracks").write_text(json.dumps({"speed": 1.5, "aid": 2}))
                     wait_until(lambda: snapshot()["watch"]["speed"] == 1500 and snapshot()["watch"]["aid"] == 2,
-                               "guest selected host speed and audio")
-                    wait_until(lambda: child().get("speed") == 1.5, "guest decoder follows shared speed")
-                    wait_until((guest / "video-1-2").exists, "speed and audio change kept guest window", 25)
+                               "host selected room speed and audio")
+                    wait_until(lambda: child().get("speed") == 1.5, "guest decoder follows host speed")
+                    wait_until(playing_current, "guest decoded host-selected audio in its original window", 25)
                     verify_audio_tone(self, url, snapshot(), selected=880, unselected=440)
 
-                    (guest / "child-command").write_text(json.dumps(["set", "speed", "0.75"]))
-                    wait_until(lambda: snapshot()["watch"]["speed"] == 750, "native guest speed reached host")
-                    wait_until(lambda: child().get("speed") == .75, "shared native speed returned to guest")
-                    wait_until(playing_current, "new guest stream is playing", 25)
                     (guest / "child-command").write_text(json.dumps(["cycle", "pause"]))
-                    wait_until(lambda: snapshot()["status"] == "paused", "native guest pause reached host")
-                    wait_until(lambda: child().get("pause") is True, "shared pause returned to guest")
-                    (guest / "child-command").write_text(json.dumps(["keypress", "SPACE"]))
-                    wait_until(lambda: snapshot()["status"] == "playing", "guest keyboard resumed host", 20)
-                    wait_until(lambda: child().get("pause") is False, "guest resumed in its original window")
+                    wait_until(lambda: not (guest / "child-command").exists(), "guest pause attempt consumed")
+                    wait_until(lambda: child().get("pause") is False, "guest pause restored to host state")
+                    self.assertEqual(snapshot()["status"], "playing")
 
-                    (host / "select-tracks").write_text(json.dumps({"speed": 1.25, "aid": 1}))
-                    wait_until(lambda: snapshot()["watch"]["speed"] == 1250 and snapshot()["watch"]["aid"] == 1,
-                               "host controls published")
-                    wait_until(lambda: child().get("speed") == 1.25, "host speed reached guest")
-                    wait_until(playing_current, "host audio switch reached the guest", 25)
-                    (guest / "child-command").write_text(json.dumps(["set", "aid", "no"]))
-                    wait_until(lambda: snapshot()["watch"]["aid"] == 0, "guest native audio-off reached host")
-                    wait_until(playing_current, "guest video continues with audio disabled", 25)
-                    (guest / "child-command").write_text(json.dumps(["keypress", "SHARP"]))
-                    wait_until(lambda: snapshot()["watch"]["aid"] == 1, "guest audio key selected host audio")
+                    (host / "pause").touch()
+                    wait_until(lambda: snapshot()["status"] == "paused", "host paused room")
+                    wait_until(lambda: child().get("pause") is True, "guest follows host pause")
+                    (guest / "child-command").write_text(json.dumps(["keypress", "SPACE"]))
+                    wait_until(lambda: not (guest / "child-command").exists(), "guest keyboard attempt consumed")
+                    self.assertEqual(snapshot()["status"], "paused")
+                    (host / "resume").touch()
+                    wait_until(playing_current, "guest resumed in its original window")
                     self.assertFalse((guest / "listener-2.log").exists(), "Control changes restarted the guest process")
 
     def test_leaving_restores_the_prior_queue_position_and_preferences_paused(self):

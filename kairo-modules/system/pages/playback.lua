@@ -1,13 +1,12 @@
 panel_pinned=false
 function X.seek_at(x,final)
     local s=X.seek_geometry;if not s or s.duration<=0 then return end
-    local value=clamp((x-s.x)/s.w,0,1)*s.duration
-    X.seek_preview=value;dirty=true
     if X.watch_media and X.watch_media() then
-        if final then X.watch_command('seek',value)
-        elseif X.watch_preview_position then X.watch_preview_position(value) end
+        if final then X.watch_command() end
         return
     end
+    local value=clamp((x-s.x)/s.w,0,1)*s.duration
+    X.seek_preview=value;dirty=true
     X.seek_target(value,final)
 end
 function X.timeline_thumb(time,x,y)
@@ -100,7 +99,7 @@ draw_panel=function()
     elseif watching and room.role=='host' and X.watch_sync_paused then
         paused=X.watch_sync_paused(room)
     end
-    local seekable=duration>0 and (not guest or track and track.can_seek~=false and not track.live and X.jam_can_control(guest))
+    local seekable=duration>0 and not guest
     local gap=8
     local narrow=X.narrow_playback;local lw=clamp(math.floor(W*.148+.5),narrow and 90 or 118,155);local lh=h-(narrow and 54 or 16)
     local show=X.timer_enabled();local opacity=clamp(tonumber(prefs.panel_opacity) or 100,0,100)
@@ -201,14 +200,12 @@ draw_panel=function()
         X.panel_controls(tx,y+43,math.min(190,W-tx-20),true)
     else X.panel_controls(tx,bottom_y,left_w,true) end
     local step=tonumber(prefs.seek) or 5
-    local controllable=not guest or X.jam_can_control(guest)
+    local controllable=not guest
     local function relative_seek(seconds)
-        if X.watch_command and X.watch_command('seek-relative',seconds) then return end
         mp.commandv('seek',tostring(seconds),'relative','exact')
     end
     local function advance(direction)
-        if guest then X.watch_command(direction<0 and 'previous' or 'next')
-        elseif watching then mp.commandv(direction<0 and 'playlist-prev' or 'playlist-next','force')
+        if watching then mp.commandv(direction<0 and 'playlist-prev' or 'playlist-next','force')
         else mp.commandv('add','chapter',direction) end
     end
     local buttons={{'prev','prev',controllable and function() advance(-1) end},
@@ -229,8 +226,7 @@ draw_panel=function()
     if hint then txt(W-15,y+5,X.language_text(hint[1],hint[2]),10,C.pearl,9,EN,nil,false,false,outline)
     elseif guest then
         local status=guest.offline and X.language_text('再接続中…','Reconnecting…')
-            or not controllable and X.language_text('ホストが再生を操作','Host controls playback')
-            or X.jam_status_text(guest)
+            or X.language_text('ホストが再生を操作','Host controls playback')
         txt(W-15,y+5,status,10,C.pearl,9,EN,nil,false,false,outline)
     elseif watching and room.waiting_for_guest then
         txt(W-15,y+5,X.language_text('ゲストの準備待ち…','Waiting for guest…'),10,C.pearl,9,EN,nil,false,false,outline)

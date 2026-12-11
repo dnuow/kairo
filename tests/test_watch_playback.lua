@@ -122,12 +122,13 @@ do
         'Menu navigation keeps safe quit handling while releasing playback shortcuts')
     f.env.mode='panel';f.X.watch_keybindings()
     f.observers.sid('sid',false);assert(#f.sent==0,'mpv reports disabled tracks as false, not the string no')
-    f.X.watch_command('seek-relative',5);f.X.watch_command('seek-relative',5)
-    assert(f.sent[1].value==39 and f.sent[2].value==44,'Rapid seeks accumulate against the pending target')
-    local _,_,preview=f.X.watch_media();assert(preview==44,'The normal timeline must show the pending seek immediately')
-    room.state.interactive=false
-    f.observers.speed('speed',2)
-    assert(#f.sent==2 and f.props.speed==1.5 and f.toast=='Host controls playback')
+    for _,action in ipairs({'seek','pause','speed','settings','next'}) do
+        assert(f.X.watch_command(action) and f.toast=='Host controls playback')
+    end
+    local _,_,position_after=f.X.watch_media()
+    assert(position_after==34 and #f.sent==0, 'Guest commands must leave the room timeline unchanged')
+    f.env.mp.set_property_native('speed',2)
+    assert(#f.sent==0 and f.props.speed==1.5 and f.toast=='Host controls playback')
     room.state.epoch='8';room.state.clock.source_start=44000;room.state.clock.presentation_position=44000
     f.X.watch_playback_update(room,true)
     assert(f.commands[#f.commands][1]=='loadfile' and f.commands[#f.commands][2]:find('/audio/8/',1,true))
@@ -148,14 +149,11 @@ end
 
 do
     local f=fixture();f:load()
-    f.X.watch_command('seek',70)
     f.props['eof-reached']=true
     f.env.mp.set_property_native('pause',true)
-    assert(#f.sent==2 and f.sent[2].action=='pause',
-        'A deliberate native pause during a pending seek remains a shared command')
+    assert(#f.sent==0 and f.props.pause==false, 'Guest pause must return to the host state')
     f.keys['watch-native-pause'].fn()
-    assert(#f.sent==3 and f.sent[3].action=='toggle',
-        'Guest keyboard controls stay responsive at the old stream EOF')
+    assert(#f.sent==0 and f.toast=='Host controls playback', 'Guest keyboard transport must stay locked')
 end
 
 do
@@ -250,18 +248,6 @@ end
 
 do
     local f,before=deferred_resume()
-    f.X.watch_command('seek',70)
-    f.props['demuxer-cache-duration']=1.2;f.now=12.5
-    f.X.watch_playback_update(f.room,true)
-    assert(#f.commands==before and f.sent[1].action=='seek' and f.sent[1].value==70,
-        'An explicit source seek must take priority over deferred resume alignment')
-    f.now=18;f.X.watch_playback_update(f.room,true)
-    assert(#f.commands==before,
-        'An expired explicit seek must not revive the prior deferred resume')
-end
-
-do
-    local f,before=deferred_resume()
     f.room.state.status='paused';f.room.state.clock.paused=true
     f.props['demuxer-cache-duration']=.1;f.now=12.5
     f.X.watch_playback_update(f.room,true)
@@ -308,17 +294,16 @@ do
         'A 1.2-second lag must improve over twenty seconds without consuming the cache in a hard seek or forwarding controls')
 end
 
-for _,blocked in ipairs({'low_buffer','seeking','cache_pause','pause','pending_seek'}) do
+for _,blocked in ipairs({'low_buffer','seeking','cache_pause','pause'}) do
     local f=fixture();f.room.state.watch.speed=1000;f:load();f.now=12
     f.room.state.clock.presentation_position=35200
     f.props['demuxer-cache-duration']=blocked=='low_buffer' and .599 or .9
     f.props.seeking=blocked=='seeking';f.props['paused-for-cache']=blocked=='cache_pause'
     if blocked=='pause' then f.room.state.clock.paused=true end
-    if blocked=='pending_seek' then f.X.watch_command('seek',70) end
     local before=#f.commands
     f.X.watch_playback_update(f.room,true)
     assert(f.props.speed==1 and #f.commands==before,
-        'Large-drift catch-up must wait for cache, decoder recovery and shared controls: '..blocked)
+        'Large-drift catch-up must wait for cache, decoder recovery and the host pause: '..blocked)
     assert(f.props.pause==(blocked=='pause'),'Soft correction must preserve the authoritative pause state')
 end
 

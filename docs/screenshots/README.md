@@ -17,7 +17,7 @@ Capture the native KAIRO window with its installed fonts and icon banks. For ref
 | Jams | Emerald | English only | Host view with shared queue, a connected test guest, and Interactive on | 1920 × 1080 |
 | Jams lobby | Sepia | English only | Start Jam and Join Jam cards | 1586 × 893 |
 | Watch Together | Rosewood | English only | Start watching and Join room cards with a video loaded on the host | 1586 × 893 |
-| Watch Together room | Obsidian | English only | Connected guest, applied source quality, permissions, and Return to video; native Linux client area | 1202 × 752 |
+| Watch Together room | Obsidian | English only | Connected guest, host playback status, applied source quality, and Return to video; native Linux client area | 1202 × 752 |
 | Watch Together guest | Obsidian | English only | *Sintel Trailer* at 00:14, normal playback bar and source timeline in the main guest player; native Linux client area | 1202 × 752 |
 | Music Jam guest | Emerald | English only | Shared queue, cover art, per-track actions, Add a track and Playing status | 1202 × 752 |
 | File browser | Amber | Japanese only | Music folders filtered to Fishmans | 1586 × 893 |

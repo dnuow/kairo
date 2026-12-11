@@ -64,7 +64,7 @@ if os.getenv('TEST_SHELL_FAULT') then
     X.ps=function(code,callback)
         local fault=[[function Get-KairoTestShell {throw 'Shell metadata reader unavailable'}
 ]]
-        if os.getenv('TEST_SHELL_FAULT')=='property' or os.getenv('TEST_SHELL_FAULT')=='empty' then
+        if os.getenv('TEST_SHELL_FAULT')=='property' or os.getenv('TEST_SHELL_FAULT')=='empty' or os.getenv('TEST_SHELL_FAULT')=='duration' then
             fault=[[function Get-KairoTestShell {
     $item=[pscustomobject]@{}
     $item | Add-Member -MemberType ScriptMethod -Name ExtendedProperty -Value {param($name) throw 'Property reader failed'}
@@ -77,6 +77,9 @@ if os.getenv('TEST_SHELL_FAULT') then
 ]]
             if os.getenv('TEST_SHELL_FAULT')=='empty' then
                 fault=fault:gsub("throw 'Property reader failed'",'return $null')
+            elseif os.getenv('TEST_SHELL_FAULT')=='duration' then
+                fault=fault:gsub("throw 'Property reader failed'",
+                    "if ($name -eq 'System.Media.Duration') {return 5000000}; return $null")
             end
         end
         code=fault..code:gsub('New%-Object %-ComObject Shell%.Application','Get-KairoTestShell')
@@ -85,6 +88,11 @@ if os.getenv('TEST_SHELL_FAULT') then
         end
         if os.getenv('TEST_HIDE_PATH_FFMPEG') then
             code=code:gsub('Get%-Command ffmpeg%.exe %-ErrorAction SilentlyContinue','$null')
+        end
+        if os.getenv('TEST_STALL_PROBE') then
+            code=code:gsub('WaitForExit%(15000%)','WaitForExit(250)')
+            code=code:gsub("Invoke%-KairoTagReader %$probe @%(.-%)",
+                [[Invoke-KairoTagReader 'powershell.exe' @('-NoProfile','-NonInteractive','-Command','Start-Sleep -Seconds 30')]])
         end
         if os.getenv('TEST_PORTUGUESE_CULTURE') then
             code="[Threading.Thread]::CurrentThread.CurrentCulture=[Globalization.CultureInfo]::GetCultureInfo('pt-BR')\\n"..code
@@ -270,7 +278,7 @@ class LibraryRescan(unittest.TestCase):
             self.assertEqual(index["media"][key(offline)], {"title": "Offline track"})
             if os.name == "nt" and not posix_reader:
                 previous = index["media"][first]["fingerprint"]
-                suffix = ":ffmpeg-v1" if ffmpeg_fallback else ":ffprobe-v7"
+                suffix = ":ffmpeg-v2" if ffmpeg_fallback else ":ffprobe-v8"
                 self.assertTrue(previous.endswith(suffix))
                 old_suffix = ":windows-v5" if ffmpeg_fallback else ":ffprobe-v6"
                 index["media"][first]["fingerprint"] = previous.removesuffix(suffix) + old_suffix
@@ -282,6 +290,36 @@ class LibraryRescan(unittest.TestCase):
 
     def test_failed_tags_keep_files_and_previous_metadata(self):
         self.check_failed_tags(False)
+
+    @unittest.skipUnless(os.name == "nt", "Windows partial tag coverage")
+    def test_stalled_probe_preserves_partial_tags_and_retries(self):
+        with tempfile.TemporaryDirectory(prefix="kairo-partial-tags-") as tmp:
+            root = Path(tmp)
+            folder = root / "music"
+            folder.mkdir()
+            track = folder / "track.flac"
+            subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=8000:cl=mono",
+                            "-t", "0.1", "-metadata", "title=Recovered", str(track)], check=True)
+            key = str(track).replace("\\", "/").lower()
+            state = root / "index.json"
+            state.write_text(json.dumps({"roots": [str(folder)], "files": [str(track)], "added": {},
+                                         "media": {key: {"title": "Cached", "album": "Saved album",
+                                                         "fingerprint": "legacy"}}}), encoding="utf-8")
+            script = root / "scan.lua"
+            script.write_text(HARNESS, encoding="utf-8")
+            env = dict(os.environ, TEST_STATE=str(state), TEST_MUSIC=str(folder), TEST_TEMP=tmp,
+                       TEST_MODULES=str(ROOT / "kairo-modules/system"), TEST_SHELL_FAULT="duration",
+                       TEST_HIDE_PATH_FFMPEG="1")
+            command = [MPV, "--no-config", "--idle=yes", "--vo=null", "--ao=null", "--script=" + str(script)]
+            result = subprocess.run(command, env=dict(env, TEST_STALL_PROBE="1"), timeout=15)
+            self.assertEqual(result.returncode, 1)
+            partial = json.loads(state.read_text(encoding="utf-8"))["media"][key]
+            self.assertEqual((partial["title"], partial["album"], partial["duration"]), ("Cached", "Saved album", .5))
+            self.assertNotIn("fingerprint", partial)
+            subprocess.run(command, env=env, timeout=15, check=True)
+            resolved = json.loads(state.read_text(encoding="utf-8"))["media"][key]
+            self.assertEqual(resolved["title"], "Recovered")
+            self.assertTrue(resolved["fingerprint"].endswith(":ffprobe-v8"))
 
     @unittest.skipUnless(os.name == "nt", "Windows empty Shell property handling")
     def test_empty_shell_properties_do_not_replace_cached_metadata(self):

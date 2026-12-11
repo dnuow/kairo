@@ -96,76 +96,18 @@ function X.watch_media()
     local state=r.state or {}
     local track=state.track or {}
     local now=mp.get_time()
-    if s.preview_until and now>s.preview_until then s.preview_position=nil;s.preview_until=nil end
-    local position=s.preview_position or source_position(s) or target_position(s,now)
+    local position=source_position(s) or target_position(s,now)
     return r,track,position,finite(track.duration,0)/1000
-end
-
-function X.watch_preview_position(position)
-    local s=native_room()
-    if not s then return false end
-    s.preview_position=math.max(0,finite(position,0));s.preview_until=mp.get_time()+5
-    dirty=true
-    return true
-end
-
-function X.watch_cancel_preview()
-    local s=native_room()
-    if s and not s.pending_seek then s.preview_position=nil;s.preview_until=nil end
 end
 
 local function denied()
     toast(X.ui_text and X.ui_text('Host controls playback') or 'Host controls playback')
 end
 
-function X.watch_command(action,value)
-    local s,r=native_room()
-    if not s then return false end
-    if not X.jam_can_control(r) then denied();return true end
-    if action=='seek-relative' then
-        local _,_,position=X.watch_media()
-        action,value='seek',(position or 0)+finite(value,0)
-    end
-    if action=='seek' then
-        local track=r.state.track or {}
-        if track.can_seek==false or track.live==true or finite(track.duration,0)<=0 then return true end
-        value=clamp(finite(value,0),0,track.duration/1000)
-        X.watch_preview_position(value)
-        s.resume_correction=nil
-        s.pending_seek=value;s.pending_seek_at=mp.get_time()
-        X.jam_control('seek',value)
-        if X.osd_emit then X.osd_emit('再生位置','Seek',clock(value),track.duration>0 and value*1000/track.duration or nil) end
-    elseif action=='settings' then
-        if type(value)=='table' then
-            s.wanted=s.wanted or {}
-            for key,v in pairs(value) do s.wanted[key]={value=v,until_at=mp.get_time()+4,track=r.state.track.id} end
-            X.jam_watch_change(value)
-        end
-    elseif action=='speed' then
-        X.watch_command('settings',{speed=math.floor(clamp(finite(value,1000),250,4000)+.5)})
-    elseif action=='play' or action=='pause' or action=='toggle' or action=='previous' or action=='next' then
-        X.jam_control(action)
-    end
+function X.watch_command()
+    if not native_room() then return false end
+    denied()
     return true
-end
-
-local function setting_value(s,key)
-    local desired=s.wanted and s.wanted[key]
-    local state=s.room.state
-    if desired and state.watch and state.watch[key]==desired.value then s.wanted[key]=nil;desired=nil end
-    if desired and desired.until_at>mp.get_time() and state.track and desired.track==state.track.id then return desired.value end
-    return state.watch and state.watch[key]
-end
-
-local function cycle_track(s,key,list)
-    local entries={{id=0}}
-    for _,track in ipairs(s.room.state.watch and s.room.state.watch[list] or {}) do
-        if key~='secondary_sid' or track.id~=setting_value(s,'sid') then entries[#entries+1]=track end
-    end
-    local selected=setting_value(s,key) or 0
-    local index=0
-    for i,item in ipairs(entries) do if item.id==selected then index=i end end
-    X.watch_command('settings',{[key]=entries[index%#entries+1].id})
 end
 
 function X.watch_keybindings()
@@ -183,34 +125,11 @@ function X.watch_keybindings()
     local enabled=s and (mode=='clean' or mode=='panel' or mode:match('^watch%-'))
     if (enabled and true or false)==(X.watch_keys_active and true or false) then return end
     X.watch_keys_active=enabled and true or false
-    local keys={
-        {'SPACE','pause',function() X.watch_command('toggle') end},
-        {'p','pause-alt',function() X.watch_command('toggle') end},
-        {'[','slower',function() X.watch_command('speed',(setting_value(s,'speed') or 1000)*.9) end},
-        {']','faster',function() X.watch_command('speed',(setting_value(s,'speed') or 1000)*1.1) end},
-        {'BS','normal-speed',function() X.watch_command('speed',1000) end},
-        {'SHARP','audio',function() cycle_track(s,'aid','audio_tracks') end},
-        {'a','audio-letter',function() cycle_track(s,'aid','audio_tracks') end},
-        {'j','subtitles',function() cycle_track(s,'sid','subtitle_tracks') end},
-        {'J','secondary',function() cycle_track(s,'secondary_sid','subtitle_tracks') end},
-        {'v','sub-visible',function() X.watch_command('settings',{sub_visibility=not setting_value(s,'sub_visibility')}) end},
-        {'V','second-visible',function() X.watch_command('settings',{secondary_sub_visibility=not setting_value(s,'secondary_sub_visibility')}) end},
-        {'z','primary-earlier',function() X.watch_command('settings',{sub_delay=clamp((setting_value(s,'sub_delay') or 0)-100,-300000,300000)}) end},
-        {'x','primary-later',function() X.watch_command('settings',{sub_delay=clamp((setting_value(s,'sub_delay') or 0)+100,-300000,300000)}) end},
-        {'Ctrl+z','secondary-earlier',function() X.watch_command('settings',{secondary_sub_delay=clamp((setting_value(s,'secondary_sub_delay') or 0)-100,-300000,300000)}) end},
-        {'Ctrl+x','secondary-later',function() X.watch_command('settings',{secondary_sub_delay=clamp((setting_value(s,'secondary_sub_delay') or 0)+100,-300000,300000)}) end},
-        {'Shift+LEFT','seek-back',function() X.watch_command('seek-relative',-30) end},
-        {'Shift+RIGHT','seek-forward',function() X.watch_command('seek-relative',30) end},
-        {'Ctrl+LEFT','previous',function() X.watch_command('previous') end},
-        {'Ctrl+RIGHT','next',function() X.watch_command('next') end},
-        {'b','previous-letter',function() X.watch_command('previous') end},
-        {'n','next-letter',function() X.watch_command('next') end},
-        {',','frame-back',function() X.watch_command('pause');X.watch_command('seek-relative',-1/math.max(1,(gn('container-fps',24)))) end},
-        {'.','frame-forward',function() X.watch_command('pause');X.watch_command('seek-relative',1/math.max(1,(gn('container-fps',24)))) end},
-    }
-    for _,entry in ipairs(keys) do
-        local name='watch-native-'..entry[2]
-        if enabled then mp.add_forced_key_binding(entry[1],name,entry[3]) else mp.remove_key_binding(name) end
+    local keys={'SPACE','p','[',']','BS','SHARP','a','j','J','v','V','z','x',
+        'Ctrl+z','Ctrl+x','Shift+LEFT','Shift+RIGHT','Ctrl+LEFT','Ctrl+RIGHT','b','n',',','.'}
+    for _,key in ipairs(keys) do
+        local name=key=='SPACE' and 'watch-native-pause' or 'watch-native-locked-'..key
+        if enabled then mp.add_forced_key_binding(key,name,denied) else mp.remove_key_binding(name) end
     end
 end
 
@@ -322,20 +241,17 @@ local function apply_state(s,force)
     local position=source_position(s)
     local target=target_position(s,now)
     local changed=s.applied_epoch~=state.epoch
-    if changed then s.applied_epoch=state.epoch;s.last_correction=nil;s.pending_seek=nil;s.preview_position=nil;s.preview_until=nil end
-    if s.pending_seek and (now-(s.pending_seek_at or now)>5 or math.abs(target-s.pending_seek)<.8) then
-        s.pending_seek=nil;s.preview_position=nil;s.preview_until=nil
-    end
+    if changed then s.applied_epoch=state.epoch;s.last_correction=nil end
     local live=state.track and state.track.live==true
     local drift=not live and position and target-position or 0
     local resumed=s.applied_pause==true and not paused
-    if changed or paused or live or s.pending_seek or position and math.abs(drift)<=.1 then
+    if changed or paused or live or position and math.abs(drift)<=.1 then
         s.resume_correction=nil
     elseif resumed then s.resume_correction=true end
     s.applied_pause=paused
     s.applying=true
     if not live and (force or changed or correction_ready(s,target,position))
-        and (force or changed or s.resume_correction and math.abs(drift)>.1 or paused and math.abs(drift)>.08 or math.abs(drift)>1.1) and not s.pending_seek
+        and (force or changed or s.resume_correction and math.abs(drift)>.1 or paused and math.abs(drift)>.08 or math.abs(drift)>1.1)
         and (not s.last_correction or now-s.last_correction>(paused and .2 or 1)) then
         -- A resume correction may need a later refill to retain its reserve.
         -- Keep it pending only until that correction or normal playback aligns.
@@ -343,7 +259,7 @@ local function apply_state(s,force)
     end
     put(s,'pause',paused)
     local speed=watch_speed(s)
-    if not paused and not s.pending_seek and math.abs(drift)>.12 then
+    if not paused and math.abs(drift)>.12 then
         if math.abs(drift)<1.1 then speed=speed*(drift>0 and 1.025 or .975)
         -- A large forward jump may not fit the cache. Keep the same bounded
         -- catch-up available while a readiness reserve can support playback.
@@ -351,7 +267,6 @@ local function apply_state(s,force)
             and (gn('demuxer-cache-duration',0))>=.6 then speed=speed*1.025 end
     end
     put(s,'speed',speed)
-    mp.set_property_native('user-data/kairo-watch-interactive',X.jam_can_control(r) and true or false)
     local watch=state.watch or {}
     if watch.aid~=nil then
         local choice='no'
@@ -383,6 +298,7 @@ function X.watch_playback_enter(r)
     active={room=r,prefix=r.url..'/audio/',snapshot=snapshot,expected={},roles={},received_at=mp.get_time()}
     current=nil
     r.native_watch=true
+    mp.set_property_native('user-data/kairo-watch-interactive',false)
     X.audio_only=false
     X.cancel_menu_pause()
     mp.set_property_bool('pause',true)
@@ -399,8 +315,8 @@ function X.watch_playback_update(r,received)
     -- keep-open retains a failed HLS stream without an end-file error. Retry
     -- that stream explicitly instead of waiting for a quality/clock restart.
     local ended=premature_eof(s)
-    if s.loaded and (not ended or state.status=='paused' or s.pending_seek) then s.retry_at=nil end
-    if state.status~='paused' and not s.retry_at and not s.pending_seek and ended then
+    if s.loaded and (not ended or state.status=='paused') then s.retry_at=nil end
+    if state.status~='paused' and not s.retry_at and ended then
         s.retry_at=mp.get_time()+1
     end
     if epoch and (s.epoch~=epoch or s.retry_at and mp.get_time()>=s.retry_at
@@ -494,24 +410,9 @@ function X.watch_playback_feedback(r)
 end
 
 local function observed(property,value)
-    local s,r=native_room()
+    local s=native_room()
     if not s or not s.loaded or s.applying or s.loading or value==s.expected[property] then return end
-    if property=='pause' then
-        X.watch_command(value and 'pause' or 'play')
-    elseif property=='speed' then
-        X.watch_command('speed',finite(value,1)*1000)
-    elseif property=='aid' then
-        local id=(value=='no' or value==false or value==0) and 0 or nil
-        if id==0 then X.watch_command('settings',{aid=0}) end
-    elseif property=='sid' or property=='secondary-sid' then
-        local id=(value=='no' or value==false or value==0) and 0 or nil
-        for _,entry in pairs(s.roles) do if tostring(entry.id)==tostring(value) then id=entry.host_id end end
-        if id then X.watch_command('settings',{[property:gsub('-','_')]=id}) end
-    else
-        local key=property:gsub('-','_')
-        if key:match('_delay$') then value=(setting_value(s,key) or 0)+finite(value,0)*1000 end
-        X.watch_command('settings',{[key]=value})
-    end
+    denied()
     if s.expected[property]~=nil then
         local value=s.expected[property]
         mp.set_property_native(property,choices[property] and value==false and 'no' or value)
@@ -525,8 +426,7 @@ end
 mp.register_event('seek',function()
     local s=native_room()
     if not s or not s.loaded or s.applying or mp.get_time()<(s.ignore_seek or 0) then return end
-    local position=source_position(s)
-    if position then X.watch_command('seek',position) end
+    denied()
     seek_source(s,target_position(s))
 end)
 mp.register_event('end-file',function(event)

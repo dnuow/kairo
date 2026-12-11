@@ -24,15 +24,9 @@ local function controls_fixture()
     env.gn=function(key,default) return tonumber(f.props[key]) or default end
     env.gb=function(key,default) if f.props[key]==nil then return default end;return f.props[key] end
     env.X.jam_room=function() return f.room end
-    env.X.jam_can_control=function(r) return r and r.state and r.state.interactive end
-    env.X.jam_settings=function(patch) f.sent[#f.sent+1]=patch;return true end
-    env.X.jam_control=function(action,value) f.sent[#f.sent+1]={action=action,value=value} end
-    env.X.jam_guest_media=function() return f.room,{},20 end
     env.X.ui_text=function(value) return value end
     env.toast=function(value) f.toast=value end
     env.set_mode=function(value) f.mode=value end
-    env.utils={parse_json=function() return f.mailbox end}
-    env.io={open=function() return {read=function() return 'mailbox' end,close=function() end} end}
     load_module('kairo-modules/system/media/watch_controls.lua',env)
     f.X=env.X
     f.room={watch=true,role='host'}
@@ -65,39 +59,8 @@ do
     rows[2].fn()
     assert(f.toast=='Host controls playback' and #f.sent==0)
     f.room.state.interactive=true
-    assert(f.X.jam_watch_change({sub_visibility=false,secondary_sub_delay=300}))
-    assert(#f.sent==1 and f.sent[1].sub_visibility==false and f.sent[1].secondary_sub_delay==300)
-end
-
-do
-    local f=controls_fixture()
-    f.room={watch=true,role='guest',volume_path='fixture',state={epoch='7',interactive=true,
-        track={id=4},watch=f.X.jam_watch_state()}}
-    f.mailbox={commands={
-        {sequence=1,epoch='6',track_id=4,action='seek-relative',seconds=5},
-        {sequence=2,epoch='7',track_id=9,action='pause'},
-        {sequence=3,epoch='7',track_id=4,action='seek-relative',seconds=5},
-        {sequence=4,epoch='7',track_id=4,action='seek-relative',seconds=5},
-        {sequence=5,epoch='7',track_id=4,action='settings',settings={speed=1250}}}}
-    f.X.jam_watch_child_commands(f.room)
-    assert(#f.sent==3 and f.sent[1].value==25 and f.sent[2].value==30 and f.sent[3].speed==1250,
-        'Ordered child changes must retain relative seeks and reject stale track/epoch messages')
-    f.X.jam_watch_child_commands(f.room)
-    assert(#f.sent==3,'Repeated mailbox data must not replay commands')
-    f.room.state.interactive=false
-    f.mailbox={commands={{sequence=6,epoch='7',track_id=4,action='play'}}}
-    f.X.jam_watch_child_commands(f.room)
-    assert(#f.sent==3,'Host-only child control escaped')
-end
-
-do
-    local f=controls_fixture()
-    local catalog=f.props['track-list']
-    for id=6,75 do catalog[#catalog+1]={type='audio',id=id,title='Audio '..id} end
-    f.props.aid=75
-    local state=f.X.jam_watch_state()
-    assert(#state.audio_tracks==64 and state.aid==75,'Bounded catalogs must retain the selected track')
-    assert(state.audio_tracks[#state.audio_tracks].id==75)
+    assert(not f.X.jam_watch_change({sub_visibility=false,secondary_sub_delay=300}) and #f.sent==0,
+        'Permission from an older host must not allow guests to change the room')
 end
 
 local function child_fixture()
@@ -179,4 +142,4 @@ do
     f.events.seek();assert(f.command[1]=='seek','Denied local seeks must restore shared playback')
 end
 
-print('Watch controls: host, guest, child bridge and permissions passed')
+print('Watch controls: host track settings, read-only guest playback and legacy bindings passed')

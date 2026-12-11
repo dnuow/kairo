@@ -374,6 +374,17 @@ local function online_meta(url)
     return type(entry)=='table' and entry or {}
 end
 
+local function bandcamp_track(url)
+    local host,page=url:match('^https://([%w.-]+)/([^/?#]+)/')
+    return host and host:lower():match('^[%w-]+%.bandcamp%.com$') and (page=='track' or page=='album')
+end
+
+local function bandcamp_cover(url,image)
+    if bandcamp_track(url) and type(image)=='string' then
+        return image:match('^https://f4%.bcbits%.com/img/a%d+_%d+%.jpg$')
+    end
+end
+
 local function cache_online_meta(url,entry)
     entry.access=os.time()
     X.online.metadata[url]=entry
@@ -430,6 +441,7 @@ local function run_online_request()
     local request=table.remove(online_requests,1)
     local url=request.url
     local function retained()
+        if request.presence and X.online_media_url(gp('path',''))==url then return true end
         if ((X.library or {}).favorites or {})[url] then return true end
         local bookmarks=X.bookmarks or {}
         for _,p in ipairs({url,'ytdl://'..url}) do
@@ -455,11 +467,13 @@ local function run_online_request()
         local entry=online_meta(url)
         local data=ok and res and res.status==0 and utils.parse_json(res.stdout or '')
         entry.checked=os.time()
+        if bandcamp_track(url) then entry.cover_checked=entry.checked end
         if request.art then entry.art_checked=entry.checked;entry.cached_art=nil end
         if type(data)~='table' then finish(entry);return end
         entry.title=stream_title(data.title,url) or stream_title(entry.title,url)
         if type(data.vcodec)=='string' then entry.audio=data.vcodec=='none' end
         local image=data.thumbnail
+        entry.cover_url=bandcamp_cover(url,image)
         if not request.art or not stream_url(image) or X.quitting then finish(entry);return end
         if not retained() then finish(entry);return end
         local dest=stream_art_path(X.hash(url))
@@ -480,17 +494,27 @@ local function run_online_request()
     end)
 end
 
-local function request_online_meta(url,art)
+local function request_online_meta(url,art,presence)
     local pending=online_pending[url]
     if pending then
         if art then pending.art=true end
+        if presence then pending.presence=true end
         return
     end
     if #online_requests>=24 then return end
-    local request={url=url,art=art}
+    local request={url=url,art=art,presence=presence}
     online_pending[url]=request
     online_requests[#online_requests+1]=request
     run_online_request()
+end
+
+function X.online_presence_artwork(p)
+    local url=X.online_media_url(p)
+    if not url or not bandcamp_track(url) then return end
+    local entry=online_meta(url)
+    local cover=bandcamp_cover(url,entry.cover_url)
+    if cover then return cover end
+    if os.time()-(tonumber(entry.cover_checked) or 0)>=600 then request_online_meta(url,false,true) end
 end
 
 function X.online_display(url,fallback,request)

@@ -1,5 +1,4 @@
 function X.cancel_drag()
-    if X.watch_cancel_preview then X.watch_cancel_preview() end
     X.drag=nil;X.seek_preview=nil;X.scroll_drag=nil;X.control_drag=nil;X.palette_drag=nil;X.eq_drag=nil
     X.music_queue_drag=nil
     dirty=true

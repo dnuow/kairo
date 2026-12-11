@@ -393,6 +393,9 @@ function X.presence_artwork(kind,meta,p)
     if prefs.discord_artwork=='yes' then
         local fields=kind=='music' and {'cover_url','artwork_url','albumart_url'} or {'thumbnail_url','thumbnail'}
         for _,field in ipairs(fields) do image=public_url(meta[field]);if image then break end end
+        if not image and kind=='music' and X.online_presence_artwork then
+            image=X.online_presence_artwork(p)
+        end
         if not image and kind=='music' then
             for _,field in ipairs({'musicbrainz_albumid','musicbrainz_releaseid'}) do
                 local mb=meta[field]

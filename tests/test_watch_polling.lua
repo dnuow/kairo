@@ -79,10 +79,10 @@ for _,watch in ipairs({true,false}) do
     local f=fixture(watch)
     f.state.interactive=false;f.state.status='paused'
     f:tick(0);f:reply(1,0)
-    f:tick(.96)
-    assert(#f.calls==1,'A noninteractive paused room must retain its idle polling interval')
-    f:tick(1.2)
-    assert(#f.calls==2,'An idle room stopped checking for playback resumption')
+    f:tick(watch and .24 or .96)
+    assert(#f.calls==1,'A paused room polled before its interval elapsed')
+    f:tick(watch and .48 or 1.2)
+    assert(#f.calls==2,'Paused Watch must follow host resume promptly while Music Jams keep their idle cadence')
 end
 
 do

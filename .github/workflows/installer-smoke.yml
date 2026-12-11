@@ -6,6 +6,14 @@ on:
         description: SHA-256 of the staged SHA256SUMS.txt
         required: true
         type: string
+      candidate:
+        description: Staged release tag
+        required: false
+        type: string
+      installed_source:
+        description: Original same-version source revision to test
+        required: false
+        type: string
 jobs:
   install:
     permissions:
@@ -46,12 +54,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PACKAGE: ${{ matrix.installer }}
           EXPECTED_SUMS: ${{ inputs.checksums }}
+          CANDIDATE_TAG: ${{ inputs.candidate }}
+          INSTALLED_SOURCE: ${{ inputs.installed_source }}
         run: |
           $ErrorActionPreference = 'Stop'
           if ($env:EXPECTED_SUMS -notmatch '^[0-9a-fA-F]{64}$') { throw 'Invalid checksum' }
           $version = (Get-Content VERSION -Raw).Trim()
           $temp = $env:RUNNER_TEMP
-          gh release download "v$version" --repo $env:GITHUB_REPOSITORY --dir $temp --pattern 'SHA256SUMS.txt' --pattern $env:PACKAGE --pattern 'KAIRO-Patch.tar.gz'
+          $tag = "v$version"
+          if ($env:CANDIDATE_TAG) {
+            $tag = "v$version-candidate-$($env:GITHUB_SHA.Substring(0,12))"
+            if ($env:CANDIDATE_TAG -cne $tag -or $env:INSTALLED_SOURCE -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid refresh identity' }
+          }
+          gh release download $tag --repo $env:GITHUB_REPOSITORY --dir $temp --pattern 'SHA256SUMS.txt' --pattern $env:PACKAGE --pattern 'KAIRO-Patch.tar.gz'
           if ($LASTEXITCODE) { throw 'Download failed for the staged packages' }
           $sums = Join-Path $temp 'SHA256SUMS.txt'
           if ((Get-FileHash $sums).Hash -ne $env:EXPECTED_SUMS) { throw 'Checksum manifest mismatch' }
@@ -138,6 +153,16 @@ jobs:
             $env:PATH = "$(Split-Path $mpv);$env:PATH"
             python -m unittest discover -s tests -p test_linux_sync.py -k test_published_previous_version -v
             if ($LASTEXITCODE) { throw 'Cross-version Sync failed' }
+            if ($env:INSTALLED_SOURCE) {
+              $installed = Join-Path $temp 'installed-release'
+              $originalRef = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/tags/v$version" --jq .object.sha
+              if ($LASTEXITCODE -or $originalRef -cne $env:INSTALLED_SOURCE) { throw 'Installed release changed' }
+              gh release download "v$version" --repo $env:GITHUB_REPOSITORY --dir $installed --pattern 'KAIRO-Patch.tar.gz'
+              if ($LASTEXITCODE) { throw 'Could not download the original same-version patch' }
+              $env:KAIRO_INSTALLED_RELEASE_PATCH = Join-Path $installed 'KAIRO-Patch.tar.gz'
+              python -m unittest discover -s tests -p test_linux_sync.py -k test_same_version_release_refresh -v
+              if ($LASTEXITCODE) { throw 'Same-version Sync failed' }
+            }
           }
   linux:
     permissions:
@@ -151,11 +176,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EXPECTED_SUMS: ${{ inputs.checksums }}
+          CANDIDATE_TAG: ${{ inputs.candidate }}
+          INSTALLED_SOURCE: ${{ inputs.installed_source }}
         run: |
           set -euo pipefail
           export KAIRO_SMOKE_VERSION="$(tr -d '\r\n' < VERSION)"
           stage="$(mktemp -d)"
-          gh release download "v$KAIRO_SMOKE_VERSION" --dir "$stage" --pattern 'SHA256SUMS.txt' --pattern 'KAIRO-Linux.tar.gz' --pattern 'KAIRO-Patch.tar.gz'
+          tag="v$KAIRO_SMOKE_VERSION"
+          if [[ -n "$CANDIDATE_TAG" ]]; then
+            tag="$tag-candidate-${GITHUB_SHA:0:12}"
+            [[ "$CANDIDATE_TAG" == "$tag" && "$INSTALLED_SOURCE" =~ ^[0-9a-f]{40}$ ]]
+          fi
+          gh release download "$tag" --dir "$stage" --pattern 'SHA256SUMS.txt' --pattern 'KAIRO-Linux.tar.gz' --pattern 'KAIRO-Patch.tar.gz'
           (
             cd "$stage"
             printf '%s  SHA256SUMS.txt\n' "$EXPECTED_SUMS" | sha256sum -c
@@ -192,3 +224,9 @@ jobs:
           gh release download v0.6.15 --dir "$stage/previous-release" --pattern 'KAIRO-Patch.tar.gz'
           export KAIRO_PREVIOUS_PATCH="$stage/previous-release/KAIRO-Patch.tar.gz" KAIRO_CANDIDATE_PATCH="$stage/KAIRO-Patch.tar.gz"
           python -m unittest discover -s tests -p test_linux_sync.py -k test_published_previous_version -v
+          if [[ -n "$INSTALLED_SOURCE" ]]; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$KAIRO_SMOKE_VERSION" --jq .object.sha)" = "$INSTALLED_SOURCE"
+            gh release download "v$KAIRO_SMOKE_VERSION" --dir "$stage/installed-release" --pattern 'KAIRO-Patch.tar.gz'
+            export KAIRO_INSTALLED_RELEASE_PATCH="$stage/installed-release/KAIRO-Patch.tar.gz"
+            python -m unittest discover -s tests -p test_linux_sync.py -k test_same_version_release_refresh -v
+          fi

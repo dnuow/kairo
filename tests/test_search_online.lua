@@ -110,6 +110,29 @@ do
     X.favorite_paths=original_paths
 end
 
+do
+    local url='https://personal-records.bandcamp.com/track/vii'
+    local cover='https://f4.bcbits.com/img/a3918593338_5.jpg'
+    local checks,new_image={},cover
+    local old_gp,old_async,old_parse=gp,mp.command_native_async,utils.parse_json
+    gp=function(name,default) return name=='path' and 'ytdl://'..url or default end
+    utils.parse_json=function() return {title='VII',thumbnail=new_image,vcodec='none'} end
+    mp.command_native_async=function(spec,fn) checks[#checks+1]={spec=spec,finish=fn} end
+    prefs.thumbnails='no'
+    X.online.metadata[url]={cached_art=true}
+    assert(not X.online_presence_artwork('ytdl://'..url))
+    assert(not X.online_presence_artwork(url) and #checks==1,'Active cover lookups must coalesce')
+    checks[1].finish(true,{status=0,stdout='fixture response'})
+    assert(X.online_presence_artwork(url)==cover and #checks==1,'Rich Presence should use the public source cover without a file upload')
+    X.online.metadata[url]=nil
+    new_image=cover..'?token=private'
+    X.online_presence_artwork(url)
+    checks[2].finish(true,{status=0,stdout='fixture response'})
+    assert(not X.online_presence_artwork(url) and #checks==2,'Untrusted cover URLs must stay out of Rich Presence')
+    assert(not X.online_presence_artwork('https://bandcamp.com.example.org/track/vii') and #checks==2)
+    gp,mp.command_native_async,utils.parse_json=old_gp,old_async,old_parse
+end
+
 local commands={}
 local version='mpv 0.42.0'
 gp=function(key,fallback) return key=='mpv-version' and version or fallback end

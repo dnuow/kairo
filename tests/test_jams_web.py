@@ -196,11 +196,8 @@ def assert_watch_pause_resume(test, host, guest, url):
     main_pid = (guest / "native-watch-player").read_text().strip()
     test.assertTrue(main_pid.isdigit() and int(main_pid) > 0, "The native main player was not identified")
     loads = len(list(guest.glob("video-info-1-*")))
-    (host / "interactive").touch()
-    wait_until(lambda: api(url + "/state")["interactive"]
-               and (read_json(guest / "watch-state") or {}).get("can_control") is True,
-               "guest received shared playback permissions")
-    (guest / "control-pause").touch()
+    test.assertFalse(state["interactive"], "Watch playback must remain host-controlled")
+    (host / "pause").touch()
 
     def paused_on_shared_frame():
         state = api(url + "/state")
@@ -220,7 +217,7 @@ def assert_watch_pause_resume(test, host, guest, url):
     test.assertIsNotNone(held.get("time-pos"), "The paused decoder position is unavailable")
     test.assertLess(abs(held["time-pos"] - paused["time-pos"]), .15, "Decoded video advanced while paused")
     test.assertEqual(api(url + "/state")["epoch"], epoch, "Pause replaced the buffered stream")
-    (guest / "control-play").touch()
+    (host / "resume").touch()
     state, resumed = wait_for_watch_playback(guest, url, "guest decoded video advances after resume")
     test.assertGreater(resumed["time-pos"], paused["time-pos"] + .5)
     test.assertEqual(state["epoch"], epoch, "Resume replaced the buffered stream")
@@ -301,7 +298,8 @@ class WebWatch(unittest.TestCase):
         epoch, main_pid = assert_watch_pause_resume(self, host, guest, url)
         if seek:
             loads = len(list(guest.glob("video-info-1-*")))
-            (guest / "control-seek").touch()
+            duration = api(url + "/state")["track"]["duration"] / 1000
+            (host / "seek-to").write_text(str(duration / 2))
             wait_until(lambda: api(url + "/state")["epoch"] != epoch
                        and len(list(guest.glob("video-info-1-*"))) > loads,
                        "seek loaded a new stream in the same guest player", 25)
@@ -385,20 +383,18 @@ class WebWatch(unittest.TestCase):
                             self.assertTrue(state["track"]["live"])
                             before = host_snapshot(host, 1)
                             self.assertGreater(before["duration"], 0)
-                            (host / "interactive").touch()
-                            wait_until(lambda: api(url + "/state")["interactive"], "live guest controls")
                             (guest / "reject-seek").touch()
                             wait_until((guest / "seek-rejected").exists, "live seek is absent")
                             current = api(url + "/state")
                             with self.assertRaises(HTTPError) as rejected:
                                 api(url + "/queue", {"action": "seek", "revision": current["revision"],
                                                       "id": current["track"]["id"], "position": 1_000})
-                            self.assertEqual(rejected.exception.code, 400)
-                            (guest / "control-pause").touch()
+                            self.assertEqual(rejected.exception.code, 403)
+                            (host / "pause").touch()
                             wait_until(lambda: api(url + "/state")["status"] == "paused", "live source paused")
                             paused_at = sequence()
                             wait_until(lambda: sequence() >= paused_at + 5, "live input moved beyond the cached window", 15)
-                            (guest / "control-play").touch()
+                            (host / "resume").touch()
                             wait_until((host / "host-loaded-2").exists, "host reopened the source at the live edge", 20)
                             wait_until((guest / "video-1-2").exists, "guest resumed live output", 25)
                             after = host_snapshot(host, 2)
@@ -410,11 +406,7 @@ class WebWatch(unittest.TestCase):
                             self.assertGreater(after["loads"], before["loads"])
                             self.assertFalse((guest / "listener-2.log").exists())
                 finally:
-                    if os.name == "nt":
-                        subprocess.run(["taskkill", "/PID", str(producer.pid), "/T", "/F"],
-                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
-                    else:
-                        producer.terminate()
+                    producer.terminate()
                     producer.wait(8)
 
     def test_resolved_page_uses_selected_video_audio_and_per_input_headers(self):

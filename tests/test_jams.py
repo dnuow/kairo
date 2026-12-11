@@ -280,7 +280,7 @@ local function inspect_room_modes(r)
             assert(c.layout(size[1],size[2]))
             local controls=draw_room()
             if r.watch then
-                assert(#c.get_list()==0 and not controls['jam-offer'] and not controls['scroll-jams'],
+                assert(#c.get_list()==0 and not controls['jam-offer'] and not controls['scroll-jams'] and not controls['jam-queue-switch'],
                     'Watch Together must not expose music queue actions')
                 assert(X.jam_music_media()==nil,'A video room must not replace the Music canvas')
             end
@@ -386,8 +386,8 @@ local function serve()
     end
     if room.guest_count==1 then once('host-sees-guest') end
     if read_marker('interactive') and not room.interactive then X.jam_toggle_queue() end
-    if read_marker('pause') and not passed.pause then once('pause');mp.set_property_bool('pause',true) end
-    if read_marker('resume') and not passed.resume then once('resume');mp.set_property_bool('pause',false) end
+    if read_marker('pause') and not passed.pause then once('pause');X.transport_command('set pause yes') end
+    if read_marker('resume') and not passed.resume then once('resume');X.transport_command('set pause no') end
     if read_marker('seek') and not passed.seek then once('seek');mp.commandv('seek',15,'absolute','exact') end
     if read_marker('skip') and not passed.skip then once('skip');mp.commandv('playlist-play-index',1) end
     if read_marker('play-offer') and not passed.offer_played then
@@ -411,29 +411,16 @@ local function consume()
         mp.add_timeout(2,function() os.remove(root..'/offline') end)
     end
     local state=room.state
-    local settings=read_marker('control-settings')
-    if settings and not room.editing then
-        os.remove(root..'/control-settings')
-        X.jam_watch_change(assert(util.parse_json(settings)))
-    end
     for _,action in ipairs({'pause','play','seek','next','previous'}) do
         local marker='control-'..action
         if read_marker(marker) and not passed[marker] and X.jam_can_control(room) and not room.editing then
             once(marker)
-            if room.watch then
-                c.set_mode('panel');assert(c.layout(700,430))
-                if action=='seek' then
-                    c.hits={};c.draw_panel()
-                    local geometry=assert(X.seek_geometry)
-                    X.seek_at(geometry.x+geometry.w/2,true)
-                else X.watch_command(action) end
-            elseif action=='pause' then
+            if action=='pause' then
                 c.set_mode('music')
                 assert(c.layout(700,430))
                 c.hits={}
-                local control_id=action=='seek' and 'jam-watch-seek'
-                    or room.watch and 'jam-play-pause' or 'jam-music-toggle'
-                if room.watch then X.draw_jams() else X.draw_music() end
+                local control_id='jam-music-toggle'
+                X.draw_music()
                 for _,control in ipairs(c.hits) do
                     if control.id==control_id then control.fn(control.x+control.w/2);break end
                 end
@@ -1247,11 +1234,16 @@ class Jams(unittest.TestCase):
                 wait_until(lambda: not (guest/"offline").exists() and decoded().get("pause") is False,
                            "same guest player recovered its state connection")
                 self.assertEqual(api(url+"/state")["epoch"], epoch)
-                (host/"interactive").touch()
-                wait_until(lambda: api(url+"/state")["interactive"],"interactive video")
-                (guest/"control-pause").touch()
+                state = api(url+"/state")
+                self.assertFalse(state["interactive"])
+                self.assertFalse(state.get("playback_controls", False))
+                with self.assertRaises(HTTPError) as denied:
+                    api(url+"/queue", {"action": "pause", "id": state["track"]["id"],
+                                       "revision": state["revision"]})
+                self.assertEqual(denied.exception.code, 403)
+                (host/"pause").touch()
                 wait_until(lambda: api(url+"/state")["status"] == "paused" and decoded().get("pause") is True,
-                           "normal guest transport pauses the shared video")
+                           "guest playback to follow the host's pause")
                 def aligned_pause():
                     state, probe = api(url+"/state"), decoded()
                     source = probe.get("time-pos", 0)+probe.get("demuxer-start-time", 0)\
@@ -1262,14 +1254,14 @@ class Jams(unittest.TestCase):
                 time.sleep(1.6)
                 self.assertLess(abs(decoded().get("time-pos", 0)-paused_position), .1)
                 self.assertEqual(api(url+"/state")["epoch"], epoch, "Pause retains the existing buffered stream")
-                (guest/"control-play").touch()
+                (host/"resume").touch()
                 wait_until(lambda: api(url+"/state")["status"] == "playing" and decoded().get("pause") is False,
                            "same guest player resumes the retained stream")
                 wait_until(lambda: decoded().get("time-pos", 0)>paused_position+1, "resumed HLS timestamps advance")
                 self.assertEqual(api(url+"/state")["epoch"], epoch)
                 seeking_at=time.monotonic()
                 previous_loads=len(list(guest.glob('video-info-1-*')))
-                (guest/"control-seek").touch()
+                (host/"seek-to").write_text("20")
                 def sought():
                     state, probe=api(url+"/state"), decoded()
                     return (state["epoch"] != epoch and len(list(guest.glob('video-info-1-*')))>previous_loads

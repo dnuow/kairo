@@ -72,7 +72,6 @@ mp.add_key_binding(nil,'click',function(e)
         if p and p.x and sw and sw>0 and not e.canceled then X.seek_at(p.x*W/sw,true) end
         if e.canceled then
             if X.seek_cancel_pending then X.seek_cancel_pending() end
-            if X.watch_cancel_preview then X.watch_cancel_preview() end
         end
         X.drag=nil;X.seek_preview=nil;dirty=true;return
     end

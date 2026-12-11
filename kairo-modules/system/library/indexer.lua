@@ -171,9 +171,13 @@ function X.scan_tags(files,cap,summary,upgrade_album_order,check_changes,force)
                 for file,tags in pairs(data.media) do
                     local key=X.key(file)
                     local record=media_table[key] or {}
-                    for _,field in ipairs({'title','artist','album','year','disc','track','has_art','fast_sig','duration'}) do record[field]=nil end
+                    if tags.partial then
+                        record.fingerprint=nil;record.fast_sig=nil
+                    else
+                        for _,field in ipairs({'title','artist','album','year','disc','track','has_art','fast_sig','duration'}) do record[field]=nil end
+                    end
                     for field,value in pairs(tags) do
-                        if value~='' then record[field]=value end
+                        if field~='partial' and value~='' then record[field]=value end
                     end
                     media_table[key]=record
                     unsaved_tags=true
@@ -241,12 +245,11 @@ function Read-KairoFFmetadata([string]$text){
     foreach($key in $global.Keys){$audio[$key]=$global[$key]}
     return $audio
 }
-function Read-KairoFFmpeg([string]$binary,[string]$file){
+function Invoke-KairoTagReader([string]$binary,[string[]]$arguments){
     $process=New-Object System.Diagnostics.Process
     try {
         $start=New-Object System.Diagnostics.ProcessStartInfo
         $start.FileName=$binary
-        $arguments=@('-nostdin','-hide_banner','-nostats','-i',$file,'-map','0:a:0','-map_metadata','0','-c','copy','-t','0','-f','ffmetadata','pipe:1')
         $start.Arguments=($arguments | ForEach-Object {
             '"'+([regex]::Replace([regex]::Replace($_,'(\\*)"','$1$1\"'),'(\\+)$','$1$1'))+'"'
         }) -join ' '
@@ -262,17 +265,22 @@ function Read-KairoFFmpeg([string]$binary,[string]$file){
         if(!$stdout.Wait(1000) -or !$stderr.Wait(1000) -or $process.ExitCode -ne 0){return $null}
         $output=$stdout.Result;$diagnostics=$stderr.Result
         if($output.Length -gt 1048576 -or $diagnostics.Length -gt 1048576){return $null}
-        $metadata=Read-KairoFFmetadata $output
-        if($null -eq $metadata){return $null}
-        $inputLog=($diagnostics -split '(?m)^Stream mapping:\r?$')[0]
-        if($inputLog -notmatch '(?m)^  Stream #0:[^\r\n]*: Audio:[^\r\n]*, [1-9]\d* Hz(?:,|$)'){return $null}
-        $durationMatch=[regex]::Match($inputLog,'(?m)^  Duration: (\d+):([0-5]\d):([0-5]\d(?:\.\d+)?),')
-        $duration=$null
-        if($durationMatch.Success){
-            $duration=3600*[double]$durationMatch.Groups[1].Value+60*[double]$durationMatch.Groups[2].Value+[double]::Parse($durationMatch.Groups[3].Value,[Globalization.CultureInfo]::InvariantCulture)
-        }
-        return @{tags=$metadata;duration=$duration;has_art=($inputLog -match '(?m)^  Stream #0:[^\r\n]*: Video:[^\r\n]*\(attached pic\)')}
+        return @{stdout=$output;stderr=$diagnostics}
     } finally {$process.Dispose()}
+}
+function Read-KairoFFmpeg([string]$binary,[string]$file){
+    $result=Invoke-KairoTagReader $binary @('-nostdin','-hide_banner','-nostats','-i',$file,'-map','0:a:0','-map_metadata','0','-c','copy','-t','0','-f','ffmetadata','pipe:1')
+    if(!$result){return $null}
+    $metadata=Read-KairoFFmetadata $result.stdout
+    if($null -eq $metadata){return $null}
+    $inputLog=($result.stderr -split '(?m)^Stream mapping:\r?$')[0]
+    if($inputLog -notmatch '(?m)^  Stream #0:[^\r\n]*: Audio:[^\r\n]*, [1-9]\d* Hz(?:,|$)'){return $null}
+    $durationMatch=[regex]::Match($inputLog,'(?m)^  Duration: (\d+):([0-5]\d):([0-5]\d(?:\.\d+)?),')
+    $duration=$null
+    if($durationMatch.Success){
+        $duration=3600*[double]$durationMatch.Groups[1].Value+60*[double]$durationMatch.Groups[2].Value+[double]::Parse($durationMatch.Groups[3].Value,[Globalization.CultureInfo]::InvariantCulture)
+    }
+    return @{tags=$metadata;duration=$duration;has_art=($inputLog -match '(?m)^  Stream #0:[^\r\n]*: Video:[^\r\n]*\(attached pic\)')}
 }
 try {
     $shell=$null
@@ -296,14 +304,15 @@ try {
         $command=Get-Command ffmpeg.exe -ErrorAction SilentlyContinue
         if($command){$ffmpeg=$command.Source}
     }
-    $reader=if($probe){'ffprobe-v7'}elseif($ffmpeg){'ffmpeg-v1'}else{'windows-v6'}
+    $reader=if($probe){'ffprobe-v8'}elseif($ffmpeg){'ffmpeg-v2'}else{'windows-v7'}
     foreach($entry in $items){
         try {
             $file=$entry.path
             $info=Get-Item -LiteralPath $file -ErrorAction Stop
-            $signature=([string]$info.Length)+':'+([string]$info.LastWriteTimeUtc.Ticks)+':'+$reader
+            $prefix=([string]$info.Length)+':'+([string]$info.LastWriteTimeUtc.Ticks)+':'
+            $signature=$prefix+$reader
             if($entry.fingerprint -eq $signature){continue}
-            $tag=@{album_order_read=$true;track='0';disc='0'}
+            $tag=@{}
             $read=$false
             try {
                 $dir=[IO.Path]::GetDirectoryName($file)
@@ -333,13 +342,19 @@ try {
             $native=$null;$native_read=$false
             if($probe){
                 try {
-                    $json=& $probe -v quiet -show_entries 'format=duration:format_tags:stream=codec_type:stream_disposition=attached_pic' -of json -- $file
-                    if($LASTEXITCODE -eq 0){
-                        $details=$json | ConvertFrom-Json
-                        $read=$true;$native_read=$true
-                        if($details.format.duration -as [double]){$tag.duration=[double]$details.format.duration}
-                        $native=$details.format.tags
-                        $tag.has_art=(@($details.streams | Where-Object {$_.codec_type -eq 'video' -and $_.disposition.attached_pic -eq 1}).Count -gt 0)
+                    $result=Invoke-KairoTagReader $probe @('-v','error','-show_entries','format=duration:format_tags:stream=codec_type:stream_tags:stream_disposition=attached_pic','-of','json','--',$file)
+                    if($result){
+                        $details=$result.stdout | ConvertFrom-Json
+                        $audio=$details.streams | Where-Object {$_.codec_type -eq 'audio'} | Select-Object -First 1
+                        if($audio){
+                            $read=$true;$native_read=$true
+                            if($details.format.duration -as [double]){$tag.duration=[double]$details.format.duration}
+                            $native=@{}
+                            foreach($fields in @($audio.tags,$details.format.tags)){
+                                foreach($field in $fields.PSObject.Properties){$native[$field.Name]=$field.Value}
+                            }
+                            $tag.has_art=(@($details.streams | Where-Object {$_.codec_type -eq 'video' -and $_.disposition.attached_pic -eq 1}).Count -gt 0)
+                        }
                     }
                 } catch {}
             }
@@ -347,7 +362,8 @@ try {
                 try {
                     $details=Read-KairoFFmpeg $ffmpeg $file
                     if($details){
-                        $native=$details.tags;$read=$true
+                        $native=$details.tags;$read=$true;$native_read=$true
+                        $signature=$prefix+'ffmpeg-v2'
                         if($details.duration -gt 0){$tag.duration=$details.duration}
                         $tag.has_art=$details.has_art
                     }
@@ -357,8 +373,17 @@ try {
                 $value=$native.($entry[0]);if($value){$key=$entry[1];$tag[$key]=[string]$value}
             }
             if(!$read){$errors++;continue}
+            if($native_read){
+                $tag.album_order_read=$true
+                if(!$tag.track){$tag.track='0'}
+                if(!$tag.disc){$tag.disc='0'}
+                $tag.fingerprint=$signature
+            } else {
+                $tag.partial=$true
+                if($probe -or $ffmpeg){$errors++}
+                else {$tag.album_order_read=$true;$tag.fingerprint=$signature}
+            }
             $tags[$file]=$tag
-            $tags[$file]['fingerprint']=$signature
         } catch {$errors++}
     }
 } catch {throw}

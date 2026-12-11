@@ -101,13 +101,8 @@ for _,width in ipairs({480,960}) do
         'Guest playback must show the shared title rather than its transport identity')
     assert(rendered:find('time:120',1,true) and rendered:find('time:600',1,true),
         'The normal timeline must use source time and duration')
-    assert(f.X.seek_geometry.duration==600 and f.hits['panel-watch-together'])
-    local seek=f.X.seek_geometry
-    f.X.seek_at(seek.x+seek.w/2,false)
-    assert(f.preview[1]==300 and #f.shared==0,'Dragging must preview without issuing encoder-restart seeks')
-    f.X.seek_at(seek.x+seek.w/2,true)
-    assert(f.shared[1][1]=='seek' and f.shared[1][2]==300 and #f.commands==0,
-        'A committed guest seek must target the room source, never the local HLS clock')
+    assert(not f.X.seek_geometry and f.hits['panel-watch-together'],
+        'Guest timeline is read-only even when an older host advertises controls')
     assert(not f.hits['panel-favorite'] and not f.hits['panel-bookmark-add'],
         'Temporary room transports must not be offered as persistent media references')
     f.hits['panel-playlist'].fn()
@@ -119,16 +114,13 @@ for _,width in ipairs({480,960}) do
         f.text={};f.footer={}
         f.env.draw_list()
         local text=table.concat(f.text,'\n')
-        assert(text:find('Changes apply to the whole room',1,true)
+        assert(text:find('Host controls playback',1,true)
             and not text:find('TRACKS\n',1,true),'The track-section heading must carry the shared permission status')
         for _,action in ipairs(f.footer) do
             assert(action[2]~='Add audio track' and action[2]~='Load external subtitle',
                 'Guest catalog footers must not expose local-only track imports')
         end
-        f.return_panel=pair[1]~='secondary'
-        rows[1].fn()
-        assert(f.selected and f.returned>0)
-        if pair[1]=='secondary' then assert(f.env.mode=='panel','Choosing a second subtitle must return through nested pickers') end
+        assert(rows[1] and f.env.mode==pair[1], 'Track details stay accessible during synchronized playback')
     end
     f.interactive=false;f.hits={};f.text={};f.env.mode='panel'
     f.env.draw_panel()
@@ -156,6 +148,8 @@ for _,width in ipairs({480,960}) do
     f.X.setting_apply=function(row,value) assert(row.k=='watch_quality');f.applied_quality=value end
     f.X.jam_toggle_queue=function() end
     f.X.draw_jams()
+    assert(not f.hits['jam-queue-switch'] and f.hits['jam-copy-invite'] and f.hits['jam-end'],
+        'Watch host keeps room actions without a guest control switch')
     f.hits['jam-watch-quality'].fn()
     assert(f.X.dropdown.sel==2,'Opening quality choices must focus the current preference')
     f.X.dropdown.items[3].fn()

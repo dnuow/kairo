@@ -36,9 +36,9 @@ local function fixture()
         watch={speed=1000,sid=0,secondary_sid=0,audio_tracks={},subtitle_tracks={}}}}
     local attached=false
     for index=1,32 do
-        local name=debug.getupvalue(env.X.jam_settings,index)
+        local name=debug.getupvalue(env.X.jam_room,index)
         if not name then break end
-        if name=='room' then debug.setupvalue(env.X.jam_settings,index,f.room);attached=true;break end
+        if name=='room' then debug.setupvalue(env.X.jam_room,index,f.room);attached=true;break end
     end
     assert(attached,'Could not attach the isolated room fixture')
     f.X,f.env=env.X,env
@@ -48,23 +48,22 @@ local function fixture()
     return f
 end
 
-for _,status in ipairs({202,409}) do
+do
     local f=fixture()
-    assert(f.X.jam_settings({speed=1250}))
-    assert(f.encoded[1].id==1 and f.encoded[1].settings.speed==1250)
-    f.room.state.track.id=2
-    assert(f.X.jam_settings({speed=1500}))
-    assert(#f.calls==1,'A second settings request bypassed the in-flight request')
-    f:reply(1,status)
-    assert(f.room.pending_settings and f.room.pending_settings.speed==1500
-        and f.room.pending_settings_track==2,
-        'An old-track response discarded the settings queued for the new track')
-    assert(not f.room.settings_job and f.room.next_poll==0,
-        'The old request must release its slot and request fresh room state')
+    assert(not f.X.jam_can_control(f.room), 'Watch guests must ignore legacy interactive state')
+    f.X.jam_control('pause')
+    f.X.jam_control('seek',15)
+    f.X.jam_queue('pause',1)
+    assert(#f.calls==0, 'A Watch guest sent a playback request')
+    f.room.role='host'
+    f.room.interactive=false
+    f.X.jam_toggle_queue()
+    assert(not f.room.interactive, 'A Watch host enabled guest controls')
 end
 
 for _,track in ipairs({1,2}) do
     local f=fixture()
+    f.room.watch=false
     f.X.jam_control('pause')
     assert(f.encoded[1].id==1 and f.encoded[1].action=='pause')
     f.room.state.track.id=track
@@ -76,49 +75,6 @@ for _,track in ipairs({1,2}) do
         'Retrying an old command overwrote the user\'s newer playback action')
     assert(not f.room.editing and f.room.next_poll==0,
         'The conflicted request must release its slot and request fresh room state')
-end
-
-for _,transition in ipairs({
-    {epoch='',status='paused',action='toggle',sent='play'},
-    {epoch='9',status='playing',action='pause',sent='pause'},
-}) do
-    local f=fixture()
-    f.room.volume_path='fixture'
-    f.room.state.epoch=transition.epoch
-    f.room.state.status=transition.status
-    f.room.state.track.duration=60000
-    f.room.state.track.can_seek=true
-    local command={sequence=1,epoch='7',track_id=1,action=transition.action}
-    f.env.io={open=function()
-        return {read=function() return 'child-control' end,close=function() end}
-    end}
-    f.env.utils.parse_json=function(value)
-        return value=='child-control' and {commands={command}} or {}
-    end
-    f.X.jam_watch_child_commands(f.room)
-    assert(#f.calls==1 and f.encoded[1].action==transition.sent and f.encoded[1].id==1,
-        'A current-track playback intent was lost when the stream epoch changed')
-    f:reply(1,202)
-    f.X.jam_watch_child_commands(f.room)
-    assert(#f.calls==1,'Reading the same child command twice repeated a playback action')
-    command={sequence=2,epoch='7',track_id=2,action=transition.action}
-    f.X.jam_watch_child_commands(f.room)
-    assert(#f.calls==1,'An old-track playback command escaped the track identity guard')
-    command={sequence=3,epoch='7',track_id=1,action='seek',position=5000}
-    f.X.jam_watch_child_commands(f.room)
-    assert(#f.calls==1,'A stale-epoch seek escaped its source-time guard')
-    command={sequence=4,epoch='7',track_id=1,action='settings',settings={speed=1250}}
-    f.X.jam_watch_child_commands(f.room)
-    assert(#f.calls==1,'Stale-epoch track settings were applied to the new stream')
-    command={sequence=5,epoch=transition.epoch,track_id=1,action='seek',position=5000}
-    f.X.jam_watch_child_commands(f.room)
-    assert(#f.calls==2 and f.encoded[2].action=='seek' and f.encoded[2].position==5000,
-        'A valid current-epoch seek did not reach playback control')
-    f:reply(2,202)
-    command={sequence=6,epoch=transition.epoch,track_id=1,action='settings',settings={speed=1250}}
-    f.X.jam_watch_child_commands(f.room)
-    assert(#f.calls==3 and f.encoded[3].action=='settings' and f.encoded[3].settings.speed==1250,
-        'Valid current-epoch settings did not reach the host')
 end
 
 local function upvalue(fn,wanted)
@@ -204,4 +160,4 @@ for _,watch in ipairs({true,false}) do
     end
 end
 
-print('Watch controls preserve newer actions, bounded video navigation and idle queue privacy')
+print('Watch is host-controlled, Music Jams preserve newer actions, bounded video navigation and idle queue privacy')

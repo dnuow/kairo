@@ -128,10 +128,7 @@ function X.jam_watch_change(settings)
         if applied then r.next_poll=0;dirty=true end
         return applied
     end
-    if not X.jam_can_control(r) or not r.state.watch then return false end
-    local patch=X.jam_watch_validate(settings,r.state.watch)
-    if not patch then return false end
-    return X.jam_settings(patch)
+    return false
 end
 
 function X.jam_watch_view()
@@ -143,7 +140,7 @@ end
 function X.jam_watch_rows(view)
     local r,state=X.jam_watch_view()
     if not state then return {} end
-    local enabled=r.role=='host' or X.jam_can_control(r)
+    local enabled=r.role=='host'
     local rows={}
     local function add(title,sub,fn,value)
         rows[#rows+1]={title=title,sub=sub or '',value=value or '',fn=fn or function() end}
@@ -197,41 +194,6 @@ function X.jam_watch_rows(view)
         add(title,'',function() change({[position]=value}) end,state[position]==value and 'SELECTED' or '')
     end
     return rows
-end
-
-function X.jam_watch_child_commands(r)
-    if not r.watch or r.role~='guest' or not r.volume_path then return end
-    local file=io.open(r.volume_path..'.control','rb')
-    if not file then return end
-    local text=file:read(16385);file:close()
-    if not text or #text>16384 then return end
-    local data=utils.parse_json(text)
-    if type(data)~='table' or type(data.commands)~='table' or #data.commands>16 then return end
-    if r.child_seek_epoch~=(r.state or {}).epoch then
-        r.child_seek_epoch=(r.state or {}).epoch;r.child_seek_target=nil
-    end
-    for _,command in ipairs(data.commands) do
-        if type(command)=='table' and type(command.sequence)=='number' and command.sequence%1==0
-            and command.sequence>=1 and command.sequence<9007199254740992
-            and command.sequence>(r.child_sequence or 0) then
-            r.child_sequence=command.sequence
-            local playback=command.action=='play' or command.action=='pause' or command.action=='toggle'
-            if (playback or tostring(command.epoch)==tostring((r.state or {}).epoch)) and X.jam_can_control(r)
-                and command.track_id==r.state.track.id then
-                if playback then X.jam_control(command.action)
-                elseif command.action=='seek' and type(command.position)=='number' and command.position==command.position then
-                    r.child_seek_target=command.position/1000
-                    X.jam_control('seek',r.child_seek_target)
-                elseif command.action=='seek-relative' and type(command.seconds)=='number' and math.abs(command.seconds)<=600 then
-                    local _,_,position=X.jam_guest_media()
-                    if position then
-                        r.child_seek_target=math.max(0,(r.child_seek_target or position)+command.seconds)
-                        X.jam_control('seek',r.child_seek_target)
-                    end
-                elseif command.action=='settings' then X.jam_watch_change(command.settings) end
-            end
-        end
-    end
 end
 
 for _,property in pairs(properties) do
