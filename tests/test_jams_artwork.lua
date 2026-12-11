@@ -92,12 +92,12 @@ local function fixture(image)
     return f
 end
 
-local function startup(missing)
+local function startup(missing,windows)
     local f=fixture()
     local attempt={}
     local start=upvalue(f.X.jam_start,'open_transport')
     upvalue(f.X.jam_start,'opening',attempt)
-    f.env.win=true
+    upvalue(start,'win',windows~=false)
     f.env.utils.file_info=function() if not missing then return {is_file=true} end end
     f.env.mp.add_timeout=function(_,tick)
         f.retry=tick
@@ -114,7 +114,9 @@ local function startup(missing)
 end
 
 do
-    local f=startup(true)
+    local f=startup(true,false)
+    assert(f.message=='Jams transport is missing' and #f.calls==0)
+    f=startup(true,true)
     assert(f.message=="kairo-jams-peer.exe is missing. Check antivirus history." and #f.calls==0)
     f=startup()
     f.poll()

@@ -132,7 +132,13 @@ def release_for_tag(tag: str) -> dict | None:
 
 
 def release_notes(version: str, source: str) -> str:
-    return f"""## Watch Together in the player
+    return f"""## What's new in this 0.6.16 refresh
+
+- Music Jam guests can use Discord Rich Presence and Last.fm with their own settings. Scrobbling counts listening time and excludes pauses and buffering.
+- Windows retries a temporary file lock during Jam startup. Jams and Watch Together give clearer feedback when a helper is missing, blocked or slow to start.
+- Choose Aubergine, Midnight Gold, Petrol or Ochre under **Settings > Appearance > Color theme**.
+
+## Watch Together in the player
 
 - Guests watch in the main KAIRO window with the source timeline, fullscreen, and read-only audio and subtitle selections. **Room** opens invitations, connection status, and sharing quality.
 - The host controls play/pause, source position, speed, previous/next, audio selection, and both subtitle tracks. Volume, mute, fullscreen, output device, and video processing stay personal.
