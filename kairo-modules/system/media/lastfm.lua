@@ -305,17 +305,17 @@ local function flush_queue()
     end)
 end
 
-local function current_track_info()
-    if idle() then return nil end
+local function current_track_info(guest)
+    if not guest and idle() then return nil end
     if X.integration_media_kind and X.integration_media_kind()~='music' then return nil end
-    local t=X.music_tags and X.music_tags() or {}
+    local t=guest and guest.meta or X.music_tags and X.music_tags() or {}
     local title=tostring(t.title or ''):gsub('^%s+',''):gsub('%s+$','')
     local artist=tostring(t.artist or ''):gsub('^%s+',''):gsub('%s+$','')
     local album=tostring(t.album or ''):gsub('^%s+',''):gsub('%s+$','')
     if title=='' or artist=='' or artist=='Unknown artist' then return nil end
     if album=='Unknown album' then album='' end
-    local dur=tonumber(mp.get_property_number('duration',0)) or 0
-    return {path=gp('path',''),title=title,artist=artist,album=album,duration=dur}
+    local dur=guest and guest.duration or tonumber(mp.get_property_number('duration',0)) or 0
+    return {path=guest and guest.path or gp('path',''),title=title,artist=artist,album=album,duration=dur}
 end
 
 local function send_now_playing(tr)
@@ -360,20 +360,22 @@ end
 local function lfm_tick()
     if prefs.lastfm_enabled~='yes' or not X.lastfm_connected() then reset_track();return end
     flush_queue()
-    if idle() then reset_track();return end
-    local paused=gb('pause',false) or gb('paused-for-cache',false) or gb('seeking',false)
+    local guest=X.integration_guest and X.integration_guest()
+    if (guest and not guest.path) or (not guest and idle()) then reset_track();return end
+    local paused=guest and guest.paused or (not guest and
+        (gb('pause',false) or gb('paused-for-cache',false) or gb('seeking',false)))
     local now=mp.get_time()
-    local cur_path=gp('path','')
+    local cur_path=guest and guest.path or gp('path','')
     if not track_state or track_state.path~=cur_path then
-        local info=current_track_info()
+        local info=current_track_info(guest)
         if not info then track_state=nil;return end
         track_state={
             path=info.path,title=info.title,artist=info.artist,album=info.album,duration=info.duration,
-            started_epoch=os.time(),last_tick=now,played=0,np_sent=false,scrobbled=false
+            started_epoch=os.time(),blocked=paused,last_tick=now,played=0,np_sent=false,scrobbled=false
         }
         return
     end
-    local dur=tonumber(mp.get_property_number('duration',0)) or 0
+    local dur=guest and guest.duration or tonumber(mp.get_property_number('duration',0)) or 0
     if dur>0 then track_state.duration=dur end
     if not paused and not track_state.blocked then
         local dt=now-(track_state.last_tick or now)

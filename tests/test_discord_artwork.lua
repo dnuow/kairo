@@ -68,6 +68,7 @@ local function fixture(options)
     load_module('media/integrations',env)
     load_module('settings/features',env)
     -- Only the transport refresh is replaced; artwork selection/cache are real.
+    f.discord_tick=env.X.discord_tick
     env.X.discord_tick=function() f.refreshes=f.refreshes+1 end
     env.X.discord_publish=function() end
     function f.local_art() return env.X.discord_local_artwork(f.kind,f.path) end
@@ -96,6 +97,69 @@ local function fixture(options)
         env.X.integration_track_start()
     end
     return f
+end
+
+-- Real integration ticks, with the primary player idle and all endpoints mocked.
+do
+    local f=fixture()
+    local env=f.env
+    local X,prefs=env.X,env.prefs
+    f.idle=true
+    X.media_loaded=false
+    prefs.discord_music_details='{title}'
+    prefs.discord_music_state='{artist}'
+    prefs.lastfm_enabled='yes'
+    prefs.lastfm_session='fixture'
+    local r={listener=1,listen_epoch='1',state={epoch='1',status='playing'}}
+    local track={id=10,title='Guest song',artist='Guest artist',album='Guest album'}
+    X.jam_music_media=function() return r,track,22,40 end
+    local queued=0
+    env.io={open=function(file,mode)
+        if mode=='wb' then
+            return {write=function() f.files[file]={};queued=queued+1;return true end,close=function() return true end}
+        end
+    end}
+    env.clock=tostring
+    env.mp.register_event=function() end
+    load_module('media/lastfm',env)
+    local tick=f.timers[#f.timers].callback
+    local function seconds(n)
+        for i=1,n do f.advance(1);tick() end
+    end
+    seconds(6)
+    check(not X.integration_media_kind() and #f.jobs==0,'No guest playback before audio starts')
+    r.listener_ready=true
+    f.discord_tick(f.now)
+    local act=X.discord_activity
+    check(act.type==2 and act.details==track.title and act.state==track.artist,'Guest presence uses shared music tags')
+    check(act.timestamps.start==f.wall-22 and act.timestamps['end']==f.wall+18,'Guest timeline uses room time')
+    check(X.discord_artwork_status()~='Waiting for playback' and f.thumb_requests==0,'Never upload unrelated local artwork')
+    seconds(5)
+    local args=table.concat(f.jobs[1].spec.args,' ')
+    check(args:find('track.updateNowPlaying',1,true) and args:find('artist=Guest artist',1,true),'Guest Last.fm now playing')
+    r.state.status='paused'
+    f.discord_tick(f.now)
+    check(not X.discord_activity.timestamps,'Pause freezes Discord')
+    seconds(25)
+    r.state.status='playing';r.listener_ready=false
+    seconds(25)
+    check(queued==0,'Paused and buffering time excluded')
+    r.listener_ready=true
+    seconds(17)
+    check(queued==1,'One scrobble at half of actual listening time')
+    seconds(24)
+    check(queued==1,'No duplicate scrobble')
+    track.id=11
+    seconds(5)
+    check(#f.jobs==2,'New queue item with same tags starts a fresh listen')
+    prefs.discord_artwork='yes'
+    f.discord_tick(f.now)
+    check(#f.jobs==3 and X.discord_artwork_status()=='Looking for public artwork','Guest artwork lookup')
+    f.public_reply(3,{results={{artistName=track.artist,collectionName=track.album,artworkUrl100='https://example.org/guest.jpg'}}})
+    f.discord_tick(f.now)
+    check(X.discord_activity.assets.large_image=='https://example.org/guest.jpg','Matching public guest artwork')
+    r=nil
+    check(not X.integration_media_kind(),'Leaving Jam restores idle player')
 end
 
 -- The new visible policy deliberately supersedes the indistinguishable old

@@ -34,7 +34,35 @@ local function invoke(action,data,cb)
     cb(false,'','Unsupported action');return nil
 end
 
+-- Guest audio runs in a separate player. Only expose host metadata after
+-- this listener has decoded audio, and never use the source URL as an artwork key.
+local guest_serial=0
+function X.integration_guest()
+    if not X.jam_music_media then return end
+    local r,t,pos,dur=X.jam_music_media()
+    if not r then return end
+    local state=r.state
+    if not t or not t.id or state.status=='waiting' then
+        r.integration_id=nil
+        return {}
+    end
+    local playing=state.status=='playing' and not r.offline and r.listener
+        and r.listener_ready and r.listen_epoch==state.epoch
+    if r.integration_id~=t.id then
+        r.integration_id=nil
+        if not playing then return {} end
+        guest_serial=guest_serial+1
+        r.integration_id=t.id
+        r.integration_key='jam://track/'..guest_serial
+    end
+    return {path=r.integration_key,paused=not playing,pos=pos or 0,duration=dur or 0,
+        speed=math.max(.25,(state.audio_speed or 1000)/1000),
+        meta={title=t.title or '',artist=t.artist or '',album=t.album or ''}}
+end
+
 function X.integration_media_kind()
+    local guest=X.integration_guest()
+    if guest then return guest.path and 'music' or nil end
     if idle() then return nil end
     local audio,video=false,false
     for _,t in ipairs(mp.get_property_native('track-list') or {}) do
@@ -90,6 +118,8 @@ local function media_path(p)
 end
 
 local function current_media(kind,p)
+    local guest=X.integration_guest()
+    if guest then return kind=='music' and guest.path==p end
     return not idle() and not X.loading_media and X.media_loaded~=false
         and media_path(gp('path',''))==p and X.integration_media_kind()==kind
 end
@@ -101,7 +131,8 @@ end
 
 function X.discord_artwork_status()
     if prefs.discord_enabled~='yes' then return X.ui_text('Disabled') end
-    if idle() or X.loading_media or X.media_loaded==false then return X.ui_text('Waiting for playback') end
+    local guest=X.integration_guest()
+    if (guest and not guest.path) or (not guest and (idle() or X.loading_media or X.media_loaded==false)) then return X.ui_text('Waiting for playback') end
     if not discord_ready() then return X.ui_text('Waiting for Discord') end
     return X.ui_text(artwork_state)
 end
@@ -393,7 +424,7 @@ function X.presence_artwork(kind,meta,p)
     if prefs.discord_artwork=='yes' then
         local fields=kind=='music' and {'cover_url','artwork_url','albumart_url'} or {'thumbnail_url','thumbnail'}
         for _,field in ipairs(fields) do image=public_url(meta[field]);if image then break end end
-        if not image and kind=='music' and X.online_presence_artwork then
+        if not image and kind=='music' and X.online_presence_artwork and not p:match('^jam://') then
             image=X.online_presence_artwork(p)
         end
         if not image and kind=='music' then
@@ -617,15 +648,32 @@ function X.discord_tick(now)
             return
         end
     end
-    local meta=X.music_tags();local title=kind=='video' and gp('media-title','') or (meta.title or gp('media-title',''));local artist=kind=='music' and (meta.artist or '') or '';local album=kind=='music' and (meta.album or '') or '';local pos=gn('time-pos',0);local dur=gn('duration',0);local paused=gb('pause',false) or gb('paused-for-cache',false)
-    local image=X.presence_artwork(kind,meta,gp('path',''));local fields={title=title,artist=artist,album=album,type=kind,status=paused and 'Paused' or kind=='music' and 'Listening' or 'Watching',duration=clock(dur),codec=gp(kind=='music' and 'audio-codec-name' or 'video-codec','')};local details=X.presence_format(prefs['discord_'..kind..'_details'],fields);local state_tpl=prefs['discord_'..kind..'_state'];if kind=='music' and image and album~='' and state_tpl=='{artist} / {album}' and artist~='' then state_tpl='{artist}' end;local state=X.presence_format(state_tpl,fields);local signature=table.concat({kind,gp('path',''),details,state,image or '',tostring(paused),tostring(gn('speed',1))},'\n')
-    local predicted=X.discord_position and X.discord_position+(paused and 0 or (now-(X.discord_time or now))*gn('speed',1)) or -100
+    local guest=X.integration_guest()
+    local path=guest and guest.path or gp('path','')
+    local speed=guest and guest.speed or gn('speed',1)
+    local meta=guest and guest.meta or X.music_tags()
+    local title=kind=='video' and gp('media-title','') or (meta.title or gp('media-title',''))
+    local artist=kind=='music' and (meta.artist or '') or ''
+    local album=kind=='music' and (meta.album or '') or ''
+    local pos=guest and guest.pos or gn('time-pos',0)
+    local dur=guest and guest.duration or gn('duration',0)
+    local paused=guest and guest.paused or (not guest and (gb('pause',false) or gb('paused-for-cache',false)))
+    local image=X.presence_artwork(kind,meta,path)
+    local fields={title=title,artist=artist,album=album,type=kind,
+        status=paused and 'Paused' or kind=='music' and 'Listening' or 'Watching',duration=clock(dur),
+        codec=guest and '' or gp(kind=='music' and 'audio-codec-name' or 'video-codec','')}
+    local details=X.presence_format(prefs['discord_'..kind..'_details'],fields)
+    local state_tpl=prefs['discord_'..kind..'_state']
+    if kind=='music' and image and album~='' and state_tpl=='{artist} / {album}' and artist~='' then state_tpl='{artist}' end
+    local state=X.presence_format(state_tpl,fields)
+    local signature=table.concat({kind,path,details,state,image or '',tostring(paused),tostring(speed)},'\n')
+    local predicted=X.discord_position and X.discord_position+(paused and 0 or (now-(X.discord_time or now))*speed) or -100
     if signature~=X.discord_signature or math.abs(pos-predicted)>3 then
         X.discord_signature=signature;X.discord_position=pos;X.discord_time=now
         local function limit(s) local n=0;local out={};for ch in tostring(s):gmatch('[%z\1-\127\194-\244][\128-\191]*') do if n+#ch>124 then break end;n=n+#ch;out[#out+1]=ch end;return table.concat(out) end
         local act={type=kind=='music' and 2 or 3,details=limit(details~='' and details or title~='' and title or (kind=='music' and 'Music' or 'Video')),state=limit(state),instance=false};if image then local ltext=kind=='music' and (album~='' and album or title) or title;if ltext~='' and (ltext==act.details or act.state:find(ltext,1,true)) then ltext=nil end;act.assets={large_image=image,large_text=ltext and limit(ltext) or nil} end
         if #act.details<2 then act.details=act.details..' ' end;if #act.state<2 then act.state=paused and 'Paused' or kind=='music' and 'Listening' or 'Watching' end
-        if paused then act.state=limit('Paused / '..act.state) elseif dur>0 then act.timestamps={start=os.time()-math.floor(pos/math.max(.25,gn('speed',1))),['end']=os.time()+math.ceil(math.max(0,dur-pos)/math.max(.25,gn('speed',1)))} end
+        if paused then act.state=limit('Paused / '..act.state) elseif dur>0 then act.timestamps={start=os.time()-math.floor(pos/math.max(.25,speed)),['end']=os.time()+math.ceil(math.max(0,dur-pos)/math.max(.25,speed))} end
         X.discord_activity=act
     end
     X.discord_publish(X.discord_activity)

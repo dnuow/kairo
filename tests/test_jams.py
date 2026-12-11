@@ -453,6 +453,11 @@ local function consume()
     if not room then if passed.joined then once('guest-ended') end;return end
     once('joined')
     once('guest-url',room.url)
+    if room.listener_ready and not room.watch and room.state.status=='playing' then
+        local guest=X.integration_guest()
+        if guest and not guest.paused and guest.meta and guest.meta.title==room.state.track.title
+            and guest.duration>0 and X.integration_media_kind()=='music' then once('guest-integrations') end
+    end
     if direct_fixture then
         if c.mode=='watch-source-confirm' then
             assert(not room.listener,'The shared site opened before approval')
@@ -1274,6 +1279,7 @@ class Jams(unittest.TestCase):
                 with player(guest, "guest", JAM_NATIVE="1", JAM_QUEUE_EDIT="1",
                             JAM_INVITE=(host/"invite").read_text()):
                     wait_until((guest/"decoded-1").exists, "guest audio")
+                    wait_until((guest/"guest-integrations").exists, "guest music for Discord and Last.fm", 10)
                     url = (guest/"guest-url").read_text()
                     (host/"interactive").touch()
                     def interactive():
