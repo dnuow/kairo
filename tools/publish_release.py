@@ -143,6 +143,7 @@ def release_notes(version: str, source: str) -> str:
 
 ## Watch Together in the player
 
+- Local video keeps a larger buffer for playback interruptions. A failed web video retries with a compatible format. Guests can retry the link in Room, or the host can select **Stream video** for the current video.
 - Guests watch in the main KAIRO window with the source timeline, fullscreen, and read-only audio and subtitle selections. **Room** opens invitations, connection status, and sharing quality.
 - The host controls play/pause, source position, speed, previous/next, audio selection, and both subtitle tracks. Volume, mute, fullscreen, output device, and video processing stay personal.
 - Primary and secondary text subtitles can appear together. SRT, WebVTT, and ASS content is shared as plain text; ASS styling and bitmap subtitles are not reproduced.

@@ -297,7 +297,14 @@ local function watch_room_details(r,x,y,w)
     local label=tr('共有画質','Sharing quality')..'  ·  '..X.ui_text(preferred or 'Auto')
     bevel(x,top,w,86,mix(C.panel,C.deep,.43),C.deep,0)
     local direct=r.direct_url or r.state and r.state.direct_url
-    if direct then
+    if direct and r.link_failed then
+        button('jam-link-retry',x+10,top+9,quality_w,31,'再試行','Retry link',function() X.watch_retry_link(r) end)
+        X.label(x+13,top+55,tr('動画リンクを再生できません','Could not play the video link'),11,C.pearl,4,EN,{x+10,top+43,x+w-10,top+67},false,true)
+        X.label(x+13,top+74,tr('ホストに「動画を配信」を依頼してください','Ask the host to select Stream video in Room'),10,C.mute,4,EN,{x+10,top+65,x+w-10,top+85},false,true)
+        return
+    elseif direct and r.role=='host' then
+        button('jam-stream-video',x+10,top+9,quality_w,31,'動画を配信','Stream video',function() X.jam_stream_current(r) end)
+    elseif direct then
         X.label(x+13,top+24,tr('元の画質','Source quality'),12,C.pearl,4,EN,{x+10,top+7,action_x-8,top+42},false,true)
     elseif r.role=='host' then
         button('jam-watch-quality',x+10,top+9,quality_w,31,'画質','Quality',
@@ -311,7 +318,7 @@ local function watch_room_details(r,x,y,w)
         false,nil,nil,nil,.24)
     X.label(x+13,top+55,direct and tr('各プレーヤーで元の動画を再生','Play the source on each player') or watch_quality_text(r),
         11,C.mute,4,EN,{x+10,top+43,x+w-10,top+67},false,true)
-    X.label(x+13,top+74,live and tr('再開すると全員がライブ位置に戻ります','Resume returns everyone to the live edge')
+    X.label(x+13,top+74,direct and r.role=='host' and tr('リンクが開けない場合は配信します','Stream this video if a guest cannot open the link') or live and tr('再開すると全員がライブ位置に戻ります','Resume returns everyone to the live edge')
         or r.role=='host' and tr('通常の再生バーで操作できます','Use the normal playback controls') or '',10,C.mute,4,EN,
         {x+10,top+65,x+w-10,top+85},false,true)
 end

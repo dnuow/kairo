@@ -1,4 +1,9 @@
 X.translations_pt={
+    ["Retry link"]="Tentar de novo",
+    ["Could not play the video link"]="Não foi possível reproduzir o link do vídeo",
+    ["Ask the host to select Stream video in Room"]="Peça ao anfitrião para escolher Transmitir vídeo na sala",
+    ["Stream video"]="Transmitir vídeo",
+    ["Stream this video if a guest cannot open the link"]="Transmita este vídeo se alguém não conseguir abrir o link",
     ["Get this album"]="Obter álbum",
     ["Find track"]="Buscar faixa",
     ["Search on Soulseek"]="Buscar no Soulseek",

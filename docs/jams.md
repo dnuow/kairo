@@ -30,6 +30,8 @@ Jams, including future rooms. Guests need access to the same media and a current
 KAIRO build. Local files and sources that are ineligible for URL sync use a stream
 from the host.
 
+If a video link fails twice, the guest can choose **Retry link** in Room. The host can also choose **Room → Stream video** to send the current video to everyone from the host player. The next eligible video returns to direct playback.
+
 ### Shared playback
 
 The room follows play/pause, source position, playback speed, previous/next video, audio selection, and both subtitle selections. The host controls these settings. Guests see the room’s current playback and track selections. Volume, mute, output device, fullscreen, and video processing remain personal.

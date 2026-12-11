@@ -361,6 +361,27 @@ function X.watch_source_confirm_rows()
     }
 end
 
+local function direct_failed(s)
+    if s.room.link_failed or s.retry_at then return end
+    s.loaded=false;s.loading=false;s.pending_seek=nil
+    s.direct_errors=(s.direct_errors or 0)+1
+    if s.direct_errors==1 then
+        s.retry_at=mp.get_time()+1
+    else
+        s.room.link_failed=true
+        s.presented=false
+        set_mode('watch-together',true)
+    end
+end
+
+function X.watch_retry_link(r)
+    local s=active
+    if not s or s.room~=r or not r.link_failed then return end
+    r.link_failed=nil
+    s.direct_errors=0;s.retry_at=mp.get_time()
+    X.watch_playback_update(r)
+end
+
 function X.watch_playback_update(r,received)
     local s=active
     if not s or s.room~=r then return end
@@ -385,6 +406,22 @@ function X.watch_playback_update(r,received)
     local url=direct and state.direct_url or epoch and s.prefix..epoch..'/live.m3u8'
     local item=state.track and state.track.id
     local reload=s.url~=url or s.direct~=direct or (direct and s.item~=item)
+    if r.link_failed and reload then s.presented=false end
+    if reload then
+        r.link_failed=nil;s.direct_errors=0;s.video_seen=nil
+    elseif direct and r.link_failed then return
+    elseif direct and s.loaded and not s.video_seen then
+        local selected=false
+        for _,track in ipairs(mp.get_property_native('track-list') or {}) do
+            if track.type=='video' and track.selected and not track.image and not track.albumart then selected=true;break end
+        end
+        if selected and gn('video-params/w',0)>0 then s.video_seen=true
+        elseif mp.get_time()-s.loaded_at>=6 and (not gb('paused-for-cache',false) or mp.get_time()-s.loaded_at>=25) then
+            put(s,'pause',true)
+            direct_failed(s)
+            return
+        end
+    end
     -- keep-open retains a failed HLS stream without an end-file error. Retry
     -- that stream explicitly instead of waiting for a quality/clock restart.
     local ended=premature_eof(s)
@@ -394,7 +431,7 @@ function X.watch_playback_update(r,received)
     end
     if epoch and (reload or (not direct and s.epoch~=epoch) or s.retry_at and mp.get_time()>=s.retry_at
         and (not s.loaded or state.status~='paused')) then
-        if reload then s.direct_errors=0 end
+        s.video_seen=nil
         s.epoch=epoch;s.url=url;s.direct=direct;s.item=item;s.loading=true;s.loaded=false;s.retry_at=nil
         s.roles={};s.expected={pause=true};s.ignore_seek=mp.get_time()+1;s.pending_seek=nil
         r.listen_epoch=epoch;r.listener=true
@@ -412,13 +449,24 @@ function X.watch_playback_update(r,received)
         -- FFmpeg builds stop after three reloads, even with healthy responses.
         -- Allow a bounded wait across pauses without retrying bad segments more.
         local stream_options={
-            ['network-timeout']='8',cache='yes',['cache-secs']='3',['demuxer-readahead-secs']='3',
+            ['network-timeout']='8',cache='yes',['cache-secs']='5',['demuxer-readahead-secs']='5',
             ['cache-pause-initial']='yes',['cache-pause-wait']='0.6',['demuxer-lavf-format']='hls',
             ['demuxer-lavf-o']='live_start_index='..start_index..',seg_max_retry=3,max_reload=120'}
-        if direct then options.vid='auto'
+        options.vid='auto'
+        if direct then
+            -- A guest may have previously used an audio-only online format.
+            if site=='youtu.be' or site=='youtube.com' or site:match('%.youtube%.com$') or gp('ytdl-format',''):match('^bestaudio') then
+                options['ytdl-format']='bestvideo+bestaudio/best'
+            end
+            if (s.direct_errors or 0)>0 then
+                options['ytdl-format']='best[ext=mp4][height<=?1080]/bestvideo[height<=?1080]+bestaudio/best'
+                options.hwdec='no'
+            end
         else for key,value in pairs(stream_options) do options[key]=value end end
         local ok=mp.command_native({name='loadfile',url=s.url,flags='replace',options=options})
-        if ok==nil or ok==false then s.retry_at=mp.get_time()+1 end
+        if ok==nil or ok==false then
+            if direct then direct_failed(s) else s.retry_at=mp.get_time()+1 end
+        end
     else
         if direct and epoch then s.epoch=epoch;r.listen_epoch=epoch end
         apply_state(s)
@@ -527,9 +575,7 @@ mp.register_event('end-file',function(event)
     if event.reason=='error' then
         s.loading=false
         if s.direct then
-            s.direct_errors=(s.direct_errors or 0)+1
-            if s.direct_errors==1 then s.retry_at=mp.get_time()+2
-            else toast(X.language_text('リンクを再生できません','Could not play the link. Ask the host to stream it.')) end
+            direct_failed(s)
         else s.retry_at=mp.get_time()+1 end
     end
 end)

@@ -28,6 +28,15 @@ local function fixture()
     return f
 end
 
+do
+    local f=fixture();local r=f.room
+    r.encoder.segment_seconds=.75
+    f.X.watch_sync_reset(r)
+    assert(not f.X.watch_sync_freeze(r),'Retain additional local media during a hold')
+    r.encoder.published_end=23.75
+    assert(f.X.watch_sync_freeze(r),'Retain the current frame within six local segments')
+end
+
 local function feedback(ready,starved,epoch)
     return {epoch=tostring(epoch or 7),track_id=2,count=1,ready=ready and 1 or 0,
         min_buffer_ms=ready and 1300 or 100,starved=starved==true,min_position=20000,max_position=20000}

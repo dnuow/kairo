@@ -558,12 +558,15 @@ local function begin_encoder(r,p,resume)
     local fps=gn('container-fps',0)
     if fps<=0 then fps=gn('estimated-vf-fps',30) end
     local plan=r.watch and X.watch_quality_plan(r,fps)
+    -- Six local segments retain 4.5 seconds, including the held frame.
+    e.segment_seconds=r.watch and (network and .5 or .75) or 1
+    local gop=plan and math.ceil(plan.gop*2*e.segment_seconds)
     -- Pace decoded Watch frames after accurate input seeking has discarded
     -- preroll. Input readrate can otherwise replay that discarded interval.
     local stream_opts=r.watch and {'-map',video_map,'-vf',plan.vf..',realtime=speed='..speed,
         '-pix_fmt','yuv420p','-c:v','libx264','-preset',plan.preset,'-tune','zerolatency',
-        '-threads','4','-fps_mode','passthrough','-crf',tostring(plan.crf),'-force_key_frames','expr:gte(t,n_forced*0.5)',
-        '-g',tostring(plan.gop),'-keyint_min','1','-sc_threshold','0',
+        '-threads','4','-fps_mode','passthrough','-crf',tostring(plan.crf),'-force_key_frames','expr:gte(t,n_forced*'..e.segment_seconds..')',
+        '-g',tostring(gop),'-keyint_min','1','-sc_threshold','0',
         '-maxrate',tostring(plan.video_kbps)..'k','-bufsize',tostring(plan.bufsize_kbps)..'k'}
         or {'-map',audio_map or '0:a:0','-vn'}
     for _,arg in ipairs(stream_opts) do args[#args+1]=arg end
@@ -573,7 +576,7 @@ local function begin_encoder(r,p,resume)
     end
     for _,arg in ipairs({
         '-c:a','aac','-b:a',tostring(plan and plan.audio_kbps or 128)..'k','-ac','2','-ar','48000',
-        '-f','hls','-hls_time',r.watch and '0.5' or '1',
+        '-f','hls','-hls_time',tostring(e.segment_seconds),
         '-hls_list_size','6','-hls_delete_threshold','3',
         '-hls_flags','temp_file+omit_endlist+delete_segments'..(resume and '+append_list' or ''),
         '-hls_segment_filename',utils.join_path(dir,stem..'s%08d.ts'),utils.join_path(dir,stem..'live.m3u8')
@@ -626,7 +629,7 @@ local function upload_next(r)
     if r.watch then
         local last_end
         local sequence=tonumber(list:match('#EXT%-X%-MEDIA%-SEQUENCE:(%d+)')) or 0
-        local cursor=e.segment_ends[sequence-1] or e.start_position+sequence*.5
+        local cursor=e.segment_ends[sequence-1] or e.start_position+sequence*(e.segment_seconds or .5)
         for duration,name in list:gmatch('#EXTINF:([%d%.]+),[^\r\n]*[\r\n]+(s%d%d%d%d%d%d%d%d%.ts)') do
             duration=tonumber(duration)
             local number=tonumber(name:match('s(%d+)'))
@@ -1070,7 +1073,8 @@ end
 local function host_tick(r)
     local status,p,id=playback_snapshot(r)
     if not r.watch and status=='waiting' and p==r.path and id==r.track and gb('seeking',false) then return end
-    local direct=r.allow_direct and (status=='playing' or status=='paused') and X.watch_direct_source(p,not r.watch) or nil
+    if r.stream_item and (id~=r.stream_item or p~=r.path) then r.stream_item=nil end
+    local direct=not r.stream_item and r.allow_direct and (status=='playing' or status=='paused') and X.watch_direct_source(p,not r.watch) or nil
     local delivery_changed=r.direct_url~=direct
     r.direct_url=direct
     local changed=id~=r.track or p~=r.path
@@ -1312,6 +1316,13 @@ local function listen(r,epoch,copy,direct,remote_format)
         repaint()
     end)
     r.listener=job
+end
+
+function X.jam_stream_current(r)
+    if r~=room or not r.watch or r.role~='host' or not r.direct_url or not r.track then return end
+    r.stream_item=r.track
+    r.next_poll=0
+    repaint()
 end
 
 function X.jam_show_video()

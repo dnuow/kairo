@@ -95,6 +95,31 @@ local function fixture()
 end
 
 do
+    local f=fixture()
+    f.room.state.direct_url='https://www.youtube.com/watch?v=fixture'
+    f.X.watch_direct_url=function(url) return url,'www.youtube.com' end
+    f.X.watch_site_approved=function() return true end
+    f:load()
+    assert(f.commands[1][5].vid=='auto' and f.commands[1][5]['ytdl-format']=='bestvideo+bestaudio/best')
+    f.now=f.now+7
+    f.X.watch_playback_update(f.room,true)
+    f.now=f.now+2
+    f.X.watch_playback_update(f.room,true)
+    local retry=f.commands[#f.commands]
+    assert(retry[1]=='loadfile' and retry[5].hwdec=='no' and retry[5]['ytdl-format']:match('^best%[ext=mp4%]'))
+    f.events['end-file']({reason='error'})
+    assert(f.room.link_failed and f.env.mode=='watch-together','An unreadable link keeps recovery actions visible')
+    local count=#f.commands
+    f.now=f.now+8;f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==count,'A failed link must not cause a reload loop')
+    f.X.watch_retry_link(f.room)
+    assert(not f.room.link_failed and #f.commands==count+1)
+    f.room.state.direct_url=nil;f.room.state.epoch='8'
+    f.X.watch_playback_update(f.room,true)
+    assert(f.commands[#f.commands][2]:find('/audio/8/',1,true),'Host streaming replaces guest direct playback')
+end
+
+do
     local f=fixture();f.X.watch_playback_enter(f.room);f.X.watch_playback_update(f.room,true)
     local value=f.X.watch_playback_feedback(f.room)
     assert(value.ready==false and value.buffer_ms==0,

@@ -150,6 +150,12 @@ for _,width in ipairs({480,960}) do
     f.X.draw_jams()
     assert(not f.hits['jam-queue-switch'] and f.hits['jam-copy-invite'] and f.hits['jam-end'],
         'Watch host keeps room actions without a guest control switch')
+    f.room.direct_url='https://example.org/watch'
+    f.X.jam_stream_current=function(r) assert(r==f.room);f.stream=true end
+    f.X.draw_jams()
+    f.hits['jam-stream-video'].fn()
+    assert(f.stream)
+    f.room.direct_url=nil
     f.hits['jam-watch-quality'].fn()
     assert(f.X.dropdown.sel==2,'Opening quality choices must focus the current preference')
     f.X.dropdown.items[3].fn()
