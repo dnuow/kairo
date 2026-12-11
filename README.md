@@ -8,25 +8,25 @@ Play local and web media, share music with Jams and video with Watch Together, k
 
 ![KAIRO playing Tsukihi Phoenix, Part 4, with Watch Together in the top playback bar](docs/screenshots/playback.png)
 
-Obsidian playback controls over *Tsukihi Phoenix, Part 4*.
+*Nisemonogatari*, Tsukihi Phoenix, Part 4. The Obsidian playback bar shows elapsed and remaining time.
 
 ## Explore the interface
 
 | Matrix over video | Media library |
 | :---: | :---: |
-| ![Bilingual Matrix panel over a paused video](docs/screenshots/home.png) | ![Media library with soundtrack covers, a video preview and the Back action](docs/screenshots/library.png) |
+| ![Bilingual Matrix panel over a paused video](docs/screenshots/home.png) | ![Nisemonogatari episodes in the Library, sorted by episode with video previews](docs/screenshots/library.png) |
 | **Video profiles** | **10-band equalizer** |
 | ![KAIRO video profiles](docs/screenshots/profiles.png) | ![KAIRO 10-band equalizer](docs/screenshots/equalizer.png) |
 | **Settings** | **Online Media** |
-| ![KAIRO settings](docs/screenshots/settings.png) | ![Recent Streams, Media servers, Soulseek and Watch Together in KAIRO Online Media](docs/screenshots/online-media.png) |
+| ![Library settings with the server layout and download folder](docs/screenshots/settings.png) | ![Recent Streams, Media servers, Soulseek and Watch Together in KAIRO Online Media](docs/screenshots/online-media.png) |
 | **Media servers in Library** | **Browsing a server** |
-| ![Multiple saved media servers in the Library sidebar](docs/screenshots/media-servers.png) | ![Browsing a WebDAV library with Fishmans, advantage Lucy, and Nisemonogatari](docs/screenshots/server-library.png) |
+| ![Multiple saved media servers in the Library sidebar](docs/screenshots/media-servers.png) | ![Nisemonogatari on a WebDAV server with Add server to Library](docs/screenshots/server-library.png) |
 | **Music System** | **File browser** |
 | ![Fishmans’ ナイトクルージング in the bilingual Teal Music System, with lyrics, cover art, and queue](docs/screenshots/music.png) | ![KAIRO file browser](docs/screenshots/file-browser.png) |
 | **Music Jams** | **Watch Together** |
 | ![Start or join a music Jam](docs/screenshots/jams-lobby.png) | ![Start watching the current video or join a Watch Together room](docs/screenshots/watch-together.png) |
 | **Appearance preview** | **Queue URLs** |
-| ![Colored Play icon in the Appearance live preview](docs/screenshots/appearance-preview.png) | ![Add files and Add URL actions in Queue](docs/screenshots/queue-add-url.png) |
+| ![Appearance settings with the Pearl theme and Music icon preview](docs/screenshots/appearance-preview.png) | ![Add files and Add URL actions in Queue](docs/screenshots/queue-add-url.png) |
 | **Global Search** | **Album tracks** |
 | ![Live search results for preview settings](docs/screenshots/search.png) | ![Luv(sic) Hexalogy with album art, disc heading and numbered tracks](docs/screenshots/album.png) |
 
@@ -116,13 +116,11 @@ Play/pause, seeking, speed, previous/next, audio, and both subtitle tracks follo
 
 **Auto** quality starts with up to 1080p at the source frame rate, CRF 18, a 48 Mbps video ceiling, and 192 kbps AAC. It adapts to sustained encoding or delivery trouble and recovers gradually. Fixed High, Balanced, Low, and Economy options are also available. Live rooms return to the live edge when resumed.
 
-![KAIRO Jams with a connected guest and shared queue](docs/screenshots/jams.png)
+![Fishmans playing in a Jam with one connected guest and Interactive enabled](docs/screenshots/jams.png)
 
 | Listening as a guest | Watching as a guest |
 | :---: | :---: |
-| ![Full Music Jam guest layout with cover art, lyrics pane, shared queue and permission-aware controls](docs/screenshots/music-jam-guest.png) | ![Watch Together video in the main KAIRO player with its ordinary playback controls](docs/screenshots/watch-guest.png) |
-
-The Watch Together, Music Jam guest, Library, Appearance preview, and Queue URL images are native Linux client-area captures. The shared video, soundtrack excerpts, and cover frames come from *Sintel Trailer*, © copyright Blender Foundation | [durian.blender.org](https://durian.blender.org/sharing/), under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The other gallery images show Windows.
+| ![Fishmans in a Music Jam with synchronized lyrics and controls to reorder or remove tracks](docs/screenshots/music-jam-guest.png) | ![Karen Bee, Part 1 in the Watch Together guest player at 03:31](docs/screenshots/watch-guest.png) |
 
 Jams uses Iroh for direct connections and can use its shared public relays when needed. The relays are rate-limited and availability can vary. Hosting requires FFmpeg. [Read the Jams guide](docs/jams.md).
 

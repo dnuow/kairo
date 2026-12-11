@@ -4,37 +4,34 @@ Capture the native KAIRO window with its installed fonts and icon banks. For ref
 
 | Image | Theme | Language | State | Window pixels |
 | --- | --- | --- | --- | --- |
-| Playback | Obsidian | English only | *Tsukihi Phoenix, Part 4*, around 16:40, both playback bars with Watch Together visible | 1920 × 1079 |
+| Playback | Obsidian | English only | *Nisemonogatari*, “Tsukihi Phoenix, Part 4” at 16:37 with remaining time and both playback bars | 1542 × 898 |
 | Matrix | Indigo | EN / JP | Hanging panel over video, populated Recent Media | 1908 × 1060 |
-| Library | Emerald | English only | Soundtrack excerpts and video from *Sintel Trailer*, real cover frames, the Media servers sidebar entry, and Back; native Linux client area | 1202 × 752 |
+| Library | Emerald | English only | *Nisemonogatari* in All media, sorted by episode with cached video previews | 1542 × 898 |
 | Video profiles | Sakura | English only | Profile chooser | 1920 × 1079 |
 | Equalizer | Glacier | Português | Warm preset | 1920 × 1080 |
-| Settings | Olive | English only | Interface, App presentation and pause setting visible | 1920 × 1080 |
+| Settings | Olive | English only | Library settings with Server download location selected | 1542 × 898 |
 | Online media | Amethyst | English only | Recent Streams and the Media servers, Soulseek and Watch Together shortcuts | 1202 × 752 |
 | Media servers | Silver | English only | Library sidebar with saved example connections, Edit, Discover and Add server | 1586 × 893 |
-| Server library | Cobalt | English only | WebDAV cover cards for real albums, tracks, and episodes. Show Cards, List, and density controls | 1586 × 893 |
-| Music | Teal | JP / EN | Fishmans, ナイトクルージング, from 空中キャンプ. Show lyrics, the cover, queue, and Auto DJ | 1586 × 893 |
-| Jams | Emerald | English only | Host view with shared queue, a connected test guest, and Interactive on | 1920 × 1080 |
+| Server library | Cobalt | English only | Eight *Nisemonogatari* episodes over WebDAV with Add server to Library and landscape previews | 1542 × 898 |
+| Music | Teal | JP / EN | Fishmans playing ナイトクルージング from 空中キャンプ with lyrics, album art and queue controls | 1542 × 898 |
+| Jams | Aubergine | English only | Hanging host panel with one guest listening to Fishmans and Interactive on | 1542 × 898 |
 | Jams lobby | Sepia | English only | Start Jam and Join Jam cards | 1586 × 893 |
 | Watch Together | Rosewood | English only | Start watching and Join room cards with a video loaded on the host | 1586 × 893 |
-| Watch Together room | Obsidian | English only | Connected guest, host playback status, applied source quality, and Return to video; native Linux client area | 1202 × 752 |
-| Watch Together guest | Obsidian | English only | *Sintel Trailer* at 00:14, normal playback bar and source timeline in the main guest player; native Linux client area | 1202 × 752 |
-| Music Jam guest | Emerald | English only | Full Music layout, shared queue, cover art, lyrics pane, per-track actions and transport; native Linux client area | 1202 × 752 |
-| Appearance preview | Emerald | English only | Colored Play icon with Icon coloration set to Original; native Linux client area | 1202 × 752 |
-| Queue URLs | Obsidian | English only | Empty queue with Add files and Add URL; native Linux client area | 1202 × 752 |
+| Watch Together room | Petrol | English only | One guest connected, “Karen Bee, Part 1” paused by the host at High quality | 1542 × 898 |
+| Watch Together guest | Ochre | English only | “Karen Bee, Part 1” at 03:31 in the guest player with host-controlled playback | 1542 × 898 |
+| Music Jam guest | Midnight gold | English only | Fishmans with timed lyrics, a shared queue and controls on past, current and upcoming tracks | 1542 × 898 |
+| Appearance preview | Pearl | English only | Music icon, clock and palette in the live preview | 1542 × 898 |
+| Queue URLs | Graphite | English only | Empty queue with Playlists, Add files and Add URL | 1542 × 898 |
 | File browser | Amber | Japanese only | Music folders filtered to Fishmans | 1586 × 893 |
 | Search | Burgundy | English only | Client-area capture of live results for “preview”, over a paused solid-color clip | 1920 × 1080 |
 | Album tracks | Copper | English only | Nujabes feat. Shing02, *Luv(sic) Hexalogy* | 1920 × 1080 |
 | Full-window Matrix | Marine | EN / JP | Recent Nisemonogatari episodes and advantage Lucy tracks. Use titles and durations from the actual media | 1586 × 893 |
 
-The media-server gallery uses saved example addresses. The server-library view browses real files from the collection over a local WebDAV connection. The Music capture uses a matching local LRC file.
+The 1542 × 898 images come from the installed Windows player in an isolated profile. The Library uses episode titles from the local files. The server view uses a loopback WebDAV server with video stills as sidecar previews. The saved server list uses example addresses.
 
-The Watch Together, Music Jam guest, Library, Appearance preview, and Queue URL images are direct captures of the native Linux libmpv framebuffer with KAIRO's installed fonts and icon banks. A separate host actually streams the trailer or its soundtrack to the guest through the local room transport. The Music Jam capture has Interactive enabled; Add a track remains disabled because this capture transport does not accept guest file transfers. The lyrics lookup is disabled in the capture configuration. Initialize its cache directory before capturing Library so artwork can finish loading. These images contain no added window decorations or composited interface. The remaining gallery images retain their original Windows captures.
+For Jams and Watch Together, run two players connected through a local relay. Use the same host and guest session for each pair of screenshots. The music session uses Fishmans’ ナイトクルージング. Pause “Karen Bee, Part 1” on the host at 03:31 for the video session.
 
-*Sintel Trailer*: © copyright Blender Foundation | [durian.blender.org](https://durian.blender.org/sharing/),
-[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
-The trailer is available from [W3C's media sample](https://media.w3.org/2010/05/sintel/trailer.mp4)
-(SHA-256 `b670602fa00934ca27c4351bb0efe7ea7a07fae57284e44226025eeed7c51254`).
+Aubergine, Petrol, Ochre and Midnight gold are custom palettes. The gallery uses a different palette for each view.
 
 Check the entire frame for personal paths, account information and unrelated windows before replacing an image.
 
