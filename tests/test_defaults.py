@@ -62,6 +62,21 @@ local function run()
             X.profile('Efficient');X.profile('Original')
             check('scale','spline36')
         end
+    elseif phase=='gallery' then
+        local theme=X.setting_specs.color_theme
+        for _,entry in ipairs({{'Aubergine','E1A9C6'},{'Petrol','86CBE2'},{'Ochre','EAC779'},{'Midnight Gold','EEC476'}}) do
+            local name=entry[1]
+            assert(X.builtin_theme_names[name] and not c.prefs.palette_presets[name])
+            assert(X.setting_apply(theme,name))
+            assert(c.prefs.color_theme==name and c.C.jade==entry[2])
+            for key in pairs(X.color_defaults) do
+                assert(X.builtin_palettes[name][key],name..' missing '..key)
+            end
+        end
+    elseif phase=='gallery-reopen' then
+        assert(c.prefs.color_theme=='Midnight Gold' and c.C.jade=='EEC476')
+        c.change(X.setting_specs.color_theme,0,true)
+        assert(c.prefs.color_theme=='Obsidian' and c.C.jade=='A6B0BE')
     elseif phase=='custom-config' then
         check('scale','bilinear');check('volume','43');check('sub-auto','no')
         check('slang','');check('options/demuxer-max-bytes','33554432')
@@ -94,7 +109,7 @@ class PlayerDefaults(unittest.TestCase):
             driver = cfg / "defaults.lua"
             driver.write_text(DRIVER, encoding="utf-8")
             prefs = cfg / "kairo-preferences.json"
-            for phase in ("fresh", "reopen", "custom-config", "existing", "reset"):
+            for phase in ("fresh", "reopen", "gallery", "gallery-reopen", "custom-config", "existing", "reset"):
                 conf = CONFIG.read_text(encoding="utf-8")
                 if phase == "custom-config":
                     prefs.unlink()

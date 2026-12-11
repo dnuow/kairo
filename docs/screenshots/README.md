@@ -5,7 +5,7 @@ Capture the native KAIRO window with its installed fonts and icon banks. For ref
 | Image | Theme | Language | State | Window pixels |
 | --- | --- | --- | --- | --- |
 | Playback | Obsidian | English only | *Nisemonogatari*, “Tsukihi Phoenix, Part 4” at 16:37 with remaining time and both playback bars | 1542 × 898 |
-| Matrix | Indigo | EN / JP | Hanging panel over video, populated Recent Media | 1908 × 1060 |
+| Matrix | Indigo | EN / JP | Hanging panel over *Nisemonogatari*, “Karen Bee, Part 1” at 07:12 with three recent episodes | 1542 × 898 |
 | Library | Emerald | English only | *Nisemonogatari* in All media, sorted by episode with cached video previews | 1542 × 898 |
 | Video profiles | Sakura | English only | Profile chooser | 1920 × 1079 |
 | Equalizer | Glacier | Português | Warm preset | 1920 × 1080 |
@@ -19,7 +19,7 @@ Capture the native KAIRO window with its installed fonts and icon banks. For ref
 | Watch Together | Rosewood | English only | Start watching and Join room cards with a video loaded on the host | 1586 × 893 |
 | Watch Together room | Petrol | English only | One guest connected, “Karen Bee, Part 1” paused by the host at High quality | 1542 × 898 |
 | Watch Together guest | Ochre | English only | “Karen Bee, Part 1” at 03:31 in the guest player with host-controlled playback | 1542 × 898 |
-| Music Jam guest | Midnight gold | English only | Fishmans with timed lyrics, a shared queue and controls on past, current and upcoming tracks | 1542 × 898 |
+| Music Jam guest | Midnight Gold | English only | Fishmans with timed lyrics, a shared queue and controls on past, current and upcoming tracks | 1542 × 898 |
 | Appearance preview | Pearl | English only | Music icon, clock and palette in the live preview | 1542 × 898 |
 | Queue URLs | Graphite | English only | Empty queue with Playlists, Add files and Add URL | 1542 × 898 |
 | File browser | Amber | Japanese only | Music folders filtered to Fishmans | 1586 × 893 |
@@ -31,7 +31,7 @@ The 1542 × 898 images come from the installed Windows player in an isolated pro
 
 For Jams and Watch Together, run two players connected through a local relay. Use the same host and guest session for each pair of screenshots. The music session uses Fishmans’ ナイトクルージング. Pause “Karen Bee, Part 1” on the host at 03:31 for the video session.
 
-Aubergine, Petrol, Ochre and Midnight gold are custom palettes. The gallery uses a different palette for each view.
+Aubergine, Petrol, Ochre and Midnight Gold are available under **Settings → Appearance → Color theme**. The gallery uses a different palette for each view.
 
 Check the entire frame for personal paths, account information and unrelated windows before replacing an image.
 

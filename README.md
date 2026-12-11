@@ -14,7 +14,7 @@ Play local and web media, share music with Jams and video with Watch Together, k
 
 | Matrix over video | Media library |
 | :---: | :---: |
-| ![Bilingual Matrix panel over a paused video](docs/screenshots/home.png) | ![Nisemonogatari episodes in the Library, sorted by episode with video previews](docs/screenshots/library.png) |
+| ![Indigo Matrix over Karen Bee, Part 1 with English and Japanese controls and three recent episodes](docs/screenshots/home.png) | ![Nisemonogatari episodes in the Library, sorted by episode with video previews](docs/screenshots/library.png) |
 | **Video profiles** | **10-band equalizer** |
 | ![KAIRO video profiles](docs/screenshots/profiles.png) | ![KAIRO 10-band equalizer](docs/screenshots/equalizer.png) |
 | **Settings** | **Online Media** |

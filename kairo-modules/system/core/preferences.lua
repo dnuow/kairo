@@ -70,7 +70,7 @@ prefs.music_layout=nil
 prefs.library_limit_revision=2
 prefs.gradient_revision=2
 icon_themes={'Universal'}
-theme_names={'Emerald','Silver','Amber','Sakura','Marine','Graphite','Cobalt','Indigo','Amethyst','Burgundy','Copper','Sepia','Olive','Glacier','Teal','Obsidian','Pearl','Rosewood','Custom'}
+theme_names={'Emerald','Silver','Amber','Sakura','Marine','Graphite','Cobalt','Indigo','Amethyst','Burgundy','Copper','Sepia','Olive','Glacier','Teal','Obsidian','Pearl','Rosewood','Aubergine','Midnight Gold','Petrol','Ochre','Custom'}
 prefs._builtin_palettes={
     Cobalt={bg='090F1C',deep='111C2D',panel='1A2A41',edge='466387',line='2E4562',jade='83ACEE',pearl='E7EFFB',mute='A4B6CF',lcd='C4D9FA',ink='13243D',amber='E8C88E',chrome='3F5E87',black='050913'},
     Indigo={bg='100E20',deep='1C1930',panel='292442',edge='615982',line='403957',jade='A9A2E9',pearl='EFECFC',mute='B8B1D1',lcd='DED9FA',ink='24203B',amber='E9C488',chrome='514976',black='0A0815'},
@@ -84,6 +84,10 @@ prefs._builtin_palettes={
     Obsidian={bg='08090B',deep='121417',panel='1C1F23',edge='4A5059',line='30353C',jade='A6B0BE',pearl='F0F2F5',mute='ACB2BC',lcd='D9DEE6',ink='20262D',amber='E1BB79',chrome='3B414A',black='040507'},
     Pearl={bg='26292F',deep='333840',panel='454B55',edge='78828D',line='59636E',jade='B9CBDD',pearl='F9FBFF',mute='CAD2DD',lcd='E8EDF2',ink='303A45',amber='F4D19A',chrome='6B7684',black='171A20'},
     Rosewood={bg='1B1114',deep='2B1D22',panel='3C2A30',edge='88626C',line='60434B',jade='D0A0AA',pearl='F8EDF0',mute='CEB7BD',lcd='F0D5DB',ink='3C2930',amber='E8C58D',chrome='7B5863',black='10090C'},
+    ['Midnight Gold']={bg='090E1C',deep='11192D',panel='1E2840',edge='6E7791',line='3A4867',jade='EEC476',pearl='FFF4DF',mute='BFC9DF',lcd='F2D898',ink='272232',amber='F2A374',chrome='394969',black='050814'},
+    Aubergine={bg='180F19',deep='29192A',panel='382439',edge='755871',line='563A54',jade='E1A9C6',pearl='FFF2F6',mute='D6B9CA',lcd='F8DBE6',ink='371D2A',amber='EEC694',chrome='67435B',black='100910'},
+    Petrol={bg='08151B',deep='11232C',panel='19333E',edge='446B79',line='2E505F',jade='86CBE2',pearl='EFFAFF',mute='ABC7D5',lcd='C8E5EF',ink='122F40',amber='EDB87D',chrome='325B6A',black='040A10'},
+    Ochre={bg='17130C',deep='2C2418',panel='3D3221',edge='86734A',line='5B4A2B',jade='EAC779',pearl='FFF7E6',mute='D0BFA2',lcd='F4E4B9',ink='392D17',amber='EEBF75',chrome='6B5534',black='0F0C05'},
 }
 prefs._builtin_theme_names={};for _,name in ipairs(theme_names) do prefs._builtin_theme_names[name]=true end
 local validated={};if type(prefs.palette_presets)=='table' then for name,colors in pairs(prefs.palette_presets) do if type(name)=='string' and #name>0 and #name<=80 and not name:find('[%c{}\\]') and type(colors)=='table' then local clean={};for k,v in pairs(colors) do if C[k] and type(v)=='string' and v:match('^%x%x%x%x%x%x$') then clean[k]=v:upper() end end;validated[name]=clean end end end
