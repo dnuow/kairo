@@ -340,7 +340,7 @@ function X.media_server_download_location(done)
     local current=prefs.media_server_download_dir
     X.folder_dialog(X.ui_text('Server download location'),function(folder)
         if not folder or folder=='' then return end
-        prefs.media_server_download_dir=folder;save_prefs()
+        if not X.commit_preference_values({media_server_download_dir=folder}) then return end
         if done then done(folder)
         else toast(X.ui_text('Download location saved')) end
     end,current~='' and current or nil)

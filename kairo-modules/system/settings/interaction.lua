@@ -327,6 +327,7 @@ local function reset_all()
     for _,freq in ipairs(X.eq_freqs) do ui_values['eq_'..freq]=0 end
     ui_values.screenshot_dir=release_ui_defaults.screenshot_dir
     ui_values.record_dir=release_ui_defaults.record_dir
+    ui_values.media_server_download_dir=release_ui_defaults.media_server_download_dir
     local saved,unavailable=X.commit_preference_values(ui_values,options,volatile,true)
     if not saved then
         if profile_before then

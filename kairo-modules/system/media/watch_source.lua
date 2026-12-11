@@ -58,6 +58,16 @@ function X.watch_approve_site(site)
     return write(approvals_file,saved)
 end
 
+function X.watch_clear_site_approvals()
+    read(approvals_file)
+    if not write(approvals_file,{}) then
+        toast(X.language_text('許可を保存できませんでした','Could not save site approvals'))
+        return
+    end
+    session_approvals={}
+    toast(X.language_text('共有サイトの許可をリセットしました','Shared site approvals cleared'))
+end
+
 function X.watch_source_title(url,value)
     local remote=X.media_server_metadata and X.media_server_metadata(url)
     if remote then return remote.title end

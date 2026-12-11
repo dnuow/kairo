@@ -29,7 +29,6 @@ cats={
     num('拡大率','Zoom','video-zoom',-1,2,.1,0,false)}},
  {j='音声',e='Audio',rows={
     ui('音量正規化','Volume normalization','normalization',{'Off','Track tags','Album tags','Dynamic'},'Off'),
-    act('イコライザー','Ten-band equalizer',function() set_mode('equalizer') end),
     num('音量','Volume','volume',0,100,5,70),
     opt('消音','Mute','mute',yn,'no',false),
     opt('音程補正','Pitch correction','audio-pitch-correction',yn,'yes'),
@@ -66,8 +65,6 @@ cats={
     uin('音量調整幅','Volume step','volume_step',1,10,1,2),
     ui('終了後の画面','Close media destination','close_return',{'Context','Home','Library'},'Context'),
     ui('プレイリスト書き出しパス','Playlist export paths','playlist_export_paths',{'Portable','Absolute'},'Portable'),
-    act('プレイリスト','Playlists',function() set_mode('saved-playlists') end),
-    act('キュー','Queue',function() set_mode('playlist') end),
     ui('再生一覧の保持','Queue on close media','close_playlist',{'Keep','Clear'},'Keep'),
     ui('移動中シーク','Seek while dragging','seek_live',yn,'yes'),
     ui('プレビュー','Timeline previews','timeline_preview',yn,'yes'),
@@ -146,6 +143,10 @@ cats={
     ui('並び順','Sort order','library_sort',{'Title','Title Z-A','Episode','Progress','Recently watched'},'Title'),
     ui('絞り込み','Media filter','library_filter',{'All','Video','Music','Unwatched','In progress','Watched'},'All'),
     act('ライブラリ','Media library',X.open_library),
+    act('メディアサーバー','Media servers',function() X.media_servers_open() end),
+    ui('サーバー表示形式','Media server layout','media_server_layout',{'Cards','List'},'Cards'),
+    act('サーバーの保存先','Server download location',function() X.media_server_download_location() end,
+        function() local dir=prefs.media_server_download_dir;return dir and dir~='' and dir or 'Choose folder' end),
     act('フォルダ追加','Add library folder',X.add_folder),
     act('管理','Manage library',function() X.open_library();X.nav_to(X.nav_index('manage')) end),
     act('索引更新','Rescan library',X.rescan_all),
@@ -191,10 +192,6 @@ cats={
         return api~='' and (v..' ('..api..')') or v
     end),
     act('再生エンジン','Playback engine',nil,function() return gp('mpv-version','unknown') end),
-    act('解像度','Resolution',nil,function() return gp('width','--')..' x '..gp('height','--') end),
-    act('映像コーデック','Video codec',nil,function() return gp('video-codec','--') end),
-    act('フレームレート','Source FPS',nil,function() return string.format('%.3f',gn('container-fps',0)) end),
-    act('描画落ち','Dropped frames',nil,function() return gp('frame-drop-count','0') end),
     act('全設定初期化','Reset all settings',function() X.request_all_reset() end),
     act('設定の書出','Export preferences',function() X.transfer('preferences','export') end),
     act('設定の読込','Import preferences',function() X.transfer('preferences','import') end),
@@ -274,7 +271,6 @@ local function text_setting(j,e,k,default)
     return r
 end
 local integration_rows={
-    ui('共有画質','Watch Together quality','watch_quality',{'Auto','High','Balanced','Low','Economy'},'Auto'),
     ui('Discord 連携','Discord Rich Presence','discord_enabled',yn,'no'),
     {j='Discord 接続状態',e='Discord status',read_only=true,value=function() return X.integration_status('discord') end},
     ui('音楽の表示','Discord music activity','discord_music',yn,'yes'),
@@ -298,6 +294,10 @@ local integration_rows={
     act('yt-dlp 更新','Update yt-dlp',function() X.online_update() end,function() return X.online and X.online.updating and X.language_text('更新中…','Updating…') or X.language_text('更新','Update') end)
 }
 table.insert(cats,{j='外部サービス',e='Integrations',rows=integration_rows})
+table.insert(cats,{j='共有',e='Sharing',rows={
+    ui('共有画質','Watch Together quality','watch_quality',{'Auto','High','Balanced','Low','Economy'},'Auto'),
+    act('サイトの許可をリセット','Clear shared site approvals',function() X.watch_clear_site_approvals() end),
+}})
 local byname={};for _,cat in ipairs(cats) do byname[cat.e]=cat end
 local music=byname.Music.rows
 local function take(rows,name) for i,r in ipairs(rows) do if r.e==name then return table.remove(rows,i) end end end
@@ -313,14 +313,14 @@ local function arrange(name,names)
     local rows=byname[name].rows;local out={};for _,n in ipairs(names) do local r=take(rows,n);if r then out[#out+1]=r end end;for _,r in ipairs(rows) do out[#out+1]=r end;byname[name].rows=out
 end
 arrange('Video',{'Video profiles','Shader manager','Hardware decoding','Upscaling','Downscaling','Chroma scaling','Debanding','Deinterlace','Video sync','Interpolation','Aspect ratio','Rotation','Zoom','Brightness','Contrast','Saturation','Gamma'})
-arrange('Audio',{'Volume','Mute','Audio device','Channels','Audio language preference','Audio tracks','Load audio file','Audio delay (s)','Pitch correction','Volume normalization','Ten-band equalizer','EQ preamp (dB)','EQ automatic headroom'})
+arrange('Audio',{'Volume','Mute','Audio device','Channels','Audio language preference','Audio tracks','Load audio file','Audio delay (s)','Pitch correction','Volume normalization','EQ preamp (dB)','EQ automatic headroom'})
 arrange('Subtitles',{'Visible','Language preference','Subtitle tracks','Secondary subtitles','External subtitle autoload','Load subtitle file','Font','Font size','Subtitle scale','Outline','Shadow','ASS style override','Position (%)','Bottom margin','Subtitle delay (s)'})
 arrange('Playback',{'Speed','Seek step (s)','Volume step','Seek while dragging','Timeline previews','Preview interval (s)','Preview decoder threads','Chapter markers','Bookmark markers','Loop file','Loop playlist','Keep open','Save position','Resume from history','Close media destination','Queue on close media'})
 arrange('Interface',{'Interface language','App presentation','Pause video in menus','Interface refresh rate','Animation (ms)','Reduce idle UI work','Header clock','24-hour clock','Show clock seconds','Hover controls','Auto-hide controls','Hide delay (ms)','Panel placement','Panel opacity (%)','Panel height (%)','Navigation sounds','Sound style','UI sound volume (%)','Always on top','Window border','Fullscreen'})
 arrange('Appearance',{'Color theme','Color presets','Surface material','Bevel intensity (%)','Gradient quality','Icon size','Icon coloration','Icon opacity (%)','Interface scale (%)','Density','Motion style','Timer visibility','Timer style','Live theme preview'})
-arrange('Library',{'Default view','Music browsing','Library layout','Preview size','Sort order','Media filter','Media library','Add library folder','Manage library','Rescan library','Track library progress','Resume library media','Completed at (%)','Include subfolders','Library file limit','Read music tags','Local cover art','Thumbnail engine','Preview cache limit (MB)','Preview maximum age (days)','Manage preview cache','Export library','Import library'})
+arrange('Library',{'Default view','Music browsing','Library layout','Preview size','Sort order','Media filter','Media library','Add library folder','Media servers','Media server layout','Server download location','Manage library','Rescan library','Track library progress','Resume library media','Completed at (%)','Include subfolders','Library file limit','Read music tags','Local cover art','Thumbnail engine','Preview cache limit (MB)','Preview maximum age (days)','Manage preview cache','Export library','Import library'})
 arrange('History',{'Record local history','History limit','Recent media','Clear history','Thumbnails','Thumbnail position (%)','Clear thumbnail cache'})
-local order={'Playback','Video','Audio','Subtitles','Music','Library','History','Interface','Appearance','Typography','OSD','Keybinds','Capture','Integrations','System'}
+local order={'Playback','Video','Audio','Subtitles','Music','Library','Sharing','History','Interface','Appearance','Typography','OSD','Keybinds','Capture','Integrations','System'}
 local sorted={};for _,name in ipairs(order) do if byname[name] then sorted[#sorted+1]=byname[name];byname[name]=nil end end
 for _,cat in ipairs(cats) do if byname[cat.e] then sorted[#sorted+1]=cat end end;cats=sorted
 X.setting_specs={};for _,cat in ipairs(cats) do for _,r in ipairs(cat.rows) do if r.k then X.setting_specs[r.k]=r end end end
