@@ -223,6 +223,33 @@ do
         'Initial alignment must become available after the target reaches the seekable cache')
 end
 
+do
+    local f=fixture();f:load();f.now=12
+    f.room.state.status='paused';f.room.state.clock.paused=true
+    f.room.state.clock.source_start=375;f.room.state.clock.presentation_position=8167
+    f.props['time-pos']=4.396333;f.props['demuxer-start-time']=9.978667
+    f.props.seekable=false;f.props['demuxer-cache-duration']=3.02
+    f.props['demuxer-cache-state']={['cache-end']=7.416333,
+        ['seekable-ranges']={{start=4.3,['end']=7.416333}}}
+    local before=#f.commands
+    f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before+1 and math.abs(f.props['time-pos']-7.266333)<.000001 and f.props.pause,
+        'A paused HLS guest must advance within its full cache when the held frame is beyond that cache')
+    assert(not f.X.watch_playback_feedback(f.room).ready and #f.sent==0,
+        'An intermediate frame must not release the host or submit a playback control')
+    f.now=12.25;f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before+1,
+        'Consuming the buffered step must wait for refill instead of seeking repeatedly at the cache edge')
+    f.props['demuxer-cache-state']['cache-end']=10.266333
+    f.now=12.5;f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before+1 and not f.X.watch_internal_seek(),
+        'A newer cache end must not seek outside the actual seekable ranges')
+    f.props['demuxer-cache-state']['seekable-ranges'][1]['end']=10.266333
+    f.now=12.75;f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before+2 and math.abs(f.props['time-pos']-7.813333)<.000001 and f.props.pause,
+        'Refill must reach the authoritative paused frame without resuming or reloading the stream')
+end
+
 for _,observed in ipairs({{jump=.469,buffer=.958333},{jump=1.115,buffer=1.333333}}) do
     local f=fixture();f:load();f.now=12
     f.room.state.status='buffering';f.room.state.clock.paused=true

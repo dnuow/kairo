@@ -222,9 +222,9 @@ local function seek_source(s,target)
     return ok and true or false
 end
 
-local function correction_ready(s,target,position)
-    if s.pending_seek or gb('seeking',false) or gb('paused-for-cache',false) or not position then return false end
-    if target<=position then return true end
+local function correction_target(s,target,position)
+    if s.pending_seek or gb('seeking',false) or gb('paused-for-cache',false) or not position then return end
+    if target<=position then return target end
     local duration=finite(s.room.state.track and s.room.state.track.duration,0)/1000
     local state=s.room.state
     local held=state.status=='paused' or state.clock and state.clock.paused==true
@@ -242,7 +242,22 @@ local function correction_ready(s,target,position)
         -- demuxer-cache-duration reserve when playback is running.
         available=held and forward or math.min(available,forward)
     end
-    return available>=target-position+reserve
+    if available>=target-position+reserve then return target end
+    if held and edge and current and available>.65 and not gb('seekable',true) then
+        -- A paused reader cannot refill beyond its forward cache limit. Move
+        -- through an available frame to make space for the held target.
+        local next_position
+        for _,range in ipairs(type(cache)=='table' and cache['seekable-ranges'] or {}) do
+            local first,last=finite(range.start),finite(range['end'])
+            if first and last then
+                local limit=math.min(current+available-.15,last-.15)
+                if limit>=first and limit-current>=.5 then
+                    next_position=math.max(next_position or current,limit)
+                end
+            end
+        end
+        if next_position then return position+next_position-current end
+    end
 end
 
 local function apply_state(s,force)
@@ -264,12 +279,13 @@ local function apply_state(s,force)
     elseif resumed then s.resume_correction=true end
     s.applied_pause=paused
     s.applying=true
-    if not live and (force or changed or correction_ready(s,target,position))
+    local correction=not live and correction_target(s,target,position)
+    if not live and (force or changed or correction)
         and (force or changed or s.resume_correction and math.abs(drift)>.1 or paused and math.abs(drift)>.08 or math.abs(drift)>1.1)
         and (not s.last_correction or now-s.last_correction>(paused and .2 or 1)) then
         -- A resume correction may need a later refill to retain its reserve.
         -- Keep it pending only until that correction or normal playback aligns.
-        if seek_source(s,target) then s.resume_correction=nil end
+        if seek_source(s,correction or target) then s.resume_correction=nil end
     end
     put(s,'pause',paused)
     local speed=watch_speed(s)
