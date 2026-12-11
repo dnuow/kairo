@@ -132,6 +132,7 @@ function X.open_library(restore_server)
 end
 function X.match(v) return X.query=='' or tostring(v):lower():find(X.query:lower(),1,true)~=nil end
 function X.play(p,force_reload)
+    if X.jam_music_media and X.jam_music_media() then X.jam_queue_tracks({p},true);return end
     if not force_reload and X.return_if_current(p) then return end
     if mode=='library' then X.browser.saved=X.snapshot() end
     X.return_library=true

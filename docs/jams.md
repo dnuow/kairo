@@ -6,7 +6,7 @@ Jams uses Iroh. Iroh tries a direct connection first and uses its relay when nee
 
 ## Music Jams
 
-The host controls playback by default. With **Interactive** on, guests can also pause, resume, seek, and change tracks from Music. They can select a track to play, drag or remove upcoming tracks, and open the Library with **Add a track**. When a guest queues a local track, KAIRO sends the source audio to the host without re-encoding it. It joins the shared queue once the transfer completes and can then play even if the guest leaves. Copies stay outside the Library and are removed when the Jam ends or the active track finishes.
+The host controls playback by default. With **Interactive** on, guests can also pause, resume, seek, and change tracks from Music. They can select a track to play, drag or remove tracks in the shared queue, and open the Library with **Add a track**. Moving the current track preserves playback. Removing it advances to the next track when one is available. When a guest queues a local track, KAIRO sends the source audio to the host without re-encoding it. It joins the shared queue once the transfer completes and can then play even if the guest leaves. Copies stay outside the Library and are removed when the Jam ends or the active track finishes.
 
 The room display shows how many guests are connected, including when audio is paused. Joining a Music Jam opens the regular Music player with the host's track, artwork, shared queue and playback position. Guests can adjust their own listening volume. Audio can trail the host's clock briefly while it buffers. Local playback is paused while listening to another Jam.
 

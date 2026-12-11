@@ -57,7 +57,7 @@ function X.draw_album_tracks(data,x,y,w,h,count)
                 else txt(bx+bw/2,cy+sink,label,14,ink,5,EN) end
                 hit(id,bx,sy,bw,bh,fn)
             end
-            small('queue-track'..i,'+',59,function() mp.commandv('loadfile',row.path,'append');toast('Added to queue') end,'queue')
+            small('queue-track'..i,'+',59,function() X.queue_library_track(row.path) end,'queue')
             small('rowact'..i,'⋯',30,function(px,py) sel=i;X.context_open(row,px,py) end,'dots')
         end
         hit('librow'..i,x,by,w,row_h,function() sel=i;X.browser.focus='content';row.fn() end,i)

@@ -212,7 +212,7 @@ function X.music_queue_drag_update(x,y,scroll)
         local state=drag.room.state
         local before=state.queue[drag.index]
         if X.jam_music_media()~=drag.room or drag.room.offline or not state.interactive
-            or drag.revision~=state.revision or before and before.place~='next' then drag.index=nil end
+            or drag.revision~=state.revision or before and before.place=='unavailable' then drag.index=nil end
     end
     dirty=true
 end
@@ -610,11 +610,11 @@ function X.draw_music()
         X.music_queue_geometry={x=g.qx,y=g.qy,w=g.qw,h=qh,count=cap,total=#rows,top=q_top,pitch=rowh,offset=off}
         local reorder=not q_open and #rows>1
         if guest then
-            local upcoming=0
+            local movable=0
             for _,row in ipairs(rows) do
-                if row.place=='next' then upcoming=upcoming+1 end
+                if row.place~='unavailable' then movable=movable+1 end
             end
-            reorder=editable and not q_open and upcoming>1
+            reorder=editable and not q_open and movable>1
         end
         for i=off+1,math.min(off+cap,#rows) do
             local v=rows[i]
@@ -624,7 +624,7 @@ function X.draw_music()
             local hot=hover_id==id or X.music_queue_focus and X.music_queue_selected==i
             local left,right=g.qx+4,g.qx+g.qw-17
             local height=rowh-3
-            if not active and (not guest or editable and v.place=='next') then
+            if guest and editable and v.place~='unavailable' or not guest and not active then
                 local compact=guest or g.qw<290
                 local width=compact and 25 or 68
                 local label=compact and '×' or names('削除','Remove')
@@ -642,7 +642,7 @@ function X.draw_music()
             local dragging=X.music_queue_drag and X.music_queue_drag.id==v.id
             local ink,muted=X.key_face(left,y,right-left,height,hot and .84 or dragging and .63 or active and .44 or 0)
             if active then rect(left,y,2,height,C.jade) end
-            if reorder and (not guest or v.place=='next') then
+            if reorder and (not guest or v.place~='unavailable') then
                 draw_queue_grip(id..'-drag',left,y,height,muted,dragging,function()
                     if guest and guest.editing then return end
                     X.music_queue_focus=true;X.music_queue_selected=i

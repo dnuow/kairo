@@ -208,10 +208,10 @@ function X.collection_queue(row,play)
         if a.key~=b.key then return a.key<b.key end
         return a.path<b.path
     end)
-    if not play and X.jam_queue_tracks then
+    if X.jam_queue_tracks and (not play or X.jam_music_media and X.jam_music_media()) then
         local files={}
         for i,item in ipairs(members) do files[i]=item.path end
-        if X.jam_queue_tracks(files) then return end
+        if X.jam_queue_tracks(files,play) then return end
     end
     for i,item in ipairs(members) do
         if play and i==1 then X.play(item.path,true) else mp.commandv('loadfile',item.path,'append') end

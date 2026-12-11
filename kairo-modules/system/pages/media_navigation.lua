@@ -27,6 +27,7 @@ local function current_path()
 end
 local function open_path(p,append)
     if not p or p=='' then return false end
+    if X.jam_music_media and X.jam_music_media() then return X.jam_queue_tracks({p},not append) end
     if is_url(p) and X.online_load then return X.online_load(p,append) end
     if not append then X.return_library=false;update_current();save_history();pending=nil end
     local ok=mp.commandv('loadfile',p,append and 'append' or 'replace')

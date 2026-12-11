@@ -430,12 +430,27 @@ function X.draw_favorites_deck()
         rx_r=rx_r-qw
         local qfg,_,sink=X.button_face('fav-queue-all',rx_r,controls_y,qw,bar_h,false,nil,.16)
         X.icon_button_label('queue',rx_r,controls_y+sink,qw,bar_h,queue_label,qfg,false)
-        hit('fav-queue-all',rx_r,controls_y,qw,bar_h,function() for _,it in ipairs(filtered) do mp.commandv('loadfile',it.path,'append') end;toast(X.language_text('すべて再生一覧に追加しました','Added favorites to queue')) end)
+        hit('fav-queue-all',rx_r,controls_y,qw,bar_h,function()
+            local paths={}
+            for i,it in ipairs(filtered) do paths[i]=it.path end
+            if X.jam_queue_tracks and X.jam_queue_tracks(paths) then return end
+            for _,file in ipairs(paths) do mp.commandv('loadfile',file,'append') end
+            toast(X.language_text('すべて再生一覧に追加しました','Added favorites to queue'))
+        end)
         rx_r=rx_r-6-pw
         local phot=hover_id=='fav-play-all';local pfg=X.key_face(rx_r,controls_y,pw,bar_h,phot and .90 or .30)
         rect(rx_r,controls_y+bar_h-1,pw,1,C.jade)
         X.label(rx_r+pw/2,controls_y+bar_h/2,play_label,9,pfg,5,EN,{rx_r+4,controls_y,rx_r+pw-4,controls_y+bar_h},false,true)
-        hit('fav-play-all',rx_r,controls_y,pw,bar_h,function() for i,it in ipairs(filtered) do if i==1 then X.play(it.path) else mp.commandv('loadfile',it.path,'append') end end;close_ui() end)
+        hit('fav-play-all',rx_r,controls_y,pw,bar_h,function()
+            if X.jam_music_media and X.jam_music_media() then
+                local paths={}
+                for i,it in ipairs(filtered) do paths[i]=it.path end
+                X.jam_queue_tracks(paths,true)
+                return
+            end
+            for i,it in ipairs(filtered) do if i==1 then X.play(it.path) else mp.commandv('loadfile',it.path,'append') end end
+            close_ui()
+        end)
     end
     local top=88+(wrapped and bar_h+6 or 0);local avail_h=h-62-top
     local cols=w>=760 and 4 or 3;local rows=2;local cap=cols*rows

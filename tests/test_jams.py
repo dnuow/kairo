@@ -517,6 +517,37 @@ local function consume()
         once('seek-rejected')
     end
     if room.cover and room.cover.ready then once('guest-cover') end
+    local reorder_current=read_marker('reorder-current')
+    if reorder_current and state.interactive and not room.editing and not passed['drag-current'] then
+        local idx=assert(tonumber(reorder_current))
+        local item=state.queue[idx]
+        if item and item.place=='current' then
+            c.set_mode('music');assert(c.layout(700,650));c.hits={};X.draw_music()
+            local grip
+            for _,control in ipairs(c.hits) do
+                if control.id=='music-track'..idx..'-drag' then grip=control end
+            end
+            assert(grip,'Current track must have a drag handle').fn()
+            local g=X.music_queue_geometry
+            assert(g.offset==0 and g.count>=#state.queue)
+            X.music_queue_drop(grip.x+2,g.top+#state.queue*g.pitch)
+            once('drag-current')
+        end
+    end
+    local delete_current=read_marker('delete-current')
+    if delete_current and state.interactive and not room.editing and not passed['remove-current'] then
+        local idx=assert(tonumber(delete_current))
+        local item=state.queue[idx]
+        if item and item.place=='current' then
+            c.set_mode('music');assert(c.layout(700,650));c.hits={};X.draw_music()
+            local remove
+            for _,control in ipairs(c.hits) do
+                if control.id=='music-track'..idx..'-remove' then remove=control end
+            end
+            assert(remove,'Current track must have a Remove button').fn()
+            once('remove-current')
+        end
+    end
     if read_marker('offer-track') and state.interactive and state.can_offer and not passed.offered then
         once('offered')
         c.set_mode('music');assert(c.layout(700,430));c.hits={};X.draw_music()
@@ -526,7 +557,8 @@ local function consume()
         assert(c.mode=='library' and X.jam_room()==room,'Add track must open the full Library')
         X.context={path=os.getenv('JAM_OFFER_SOURCE') or root..'/Delta from guest.wav'}
         for _,action in ipairs(X.context_rows(true)) do
-            if action.title=='Add to queue' then
+            local action_title=os.getenv('JAM_OFFER_PLAY')=='1' and 'Play' or 'Add to queue'
+            if action.title==action_title then
                 action.fn()
                 assert(c.mode=='library' and X.jam_room()==room,'Queueing must preserve Library browsing')
                 once('added-through-library')
@@ -558,7 +590,7 @@ local function consume()
                 mp.add_timeout(3,function() os.remove(root..'/offline') end)
             end
         end
-    elseif not room.watch and state.interactive and state.status=='playing' and not room.offline and state.queue and #state.queue>=3 then
+    elseif not os.getenv('JAM_QUEUE_EDIT') and not room.watch and state.interactive and state.status=='playing' and not room.offline and state.queue and #state.queue>=3 then
         if not passed.add then
             once('add');X.jam_queue('add',state.queue[1].id)
         elseif #state.queue==4 and not passed.move then
@@ -1231,6 +1263,52 @@ class Jams(unittest.TestCase):
     def test_bundled_iroh_players_and_reconnect(self):
         with tempfile.TemporaryDirectory(prefix="kairo-jams-iroh-") as tmp:
             self.exercise(Path(tmp), None)
+
+    @unittest.skipUnless(os.getenv("KAIRO_JAMS_TEST_PEER"), "packaged Iroh helper is required")
+    def test_interactive_guest_can_move_and_remove_the_playing_track(self):
+        with tempfile.TemporaryDirectory(prefix="kairo-jam-queue-edit-") as tmp:
+            root = Path(tmp)
+            host, guest = root/"host", root/"guest"
+            with player(host, "host", JAM_NATIVE="1"):
+                wait_until((host/"invite").exists, "native Jam", 30)
+                with player(guest, "guest", JAM_NATIVE="1", JAM_QUEUE_EDIT="1",
+                            JAM_INVITE=(host/"invite").read_text()):
+                    wait_until((guest/"decoded-1").exists, "guest audio")
+                    url = (guest/"guest-url").read_text()
+                    (host/"interactive").touch()
+                    def interactive():
+                        state = api(url+"/state")
+                        return state if state["interactive"] else None
+                    state = wait_until(interactive, "interactive queue")
+                    track_id = state["track"]["id"]
+                    epoch = state["epoch"]
+                    (guest/"reorder-current").write_text("1")
+                    wait_until(lambda: api(url+"/state")["queue"][-1]["place"]=="current",
+                               "current track moved to the end")
+                    after = api(url+"/state")
+                    self.assertEqual(after["track"]["id"], track_id)
+                    self.assertEqual(after["epoch"], epoch)
+                    (guest/"delete-current").write_text(str(len(after["queue"])))
+                    wait_until(lambda: all(row["id"]!=track_id for row in api(url+"/state")["queue"]),
+                               "the regular Remove button removes the playing track")
+
+    @unittest.skipUnless(os.getenv("KAIRO_JAMS_TEST_PEER"), "packaged Iroh helper is required")
+    def test_guest_library_play_starts_the_uploaded_track_without_leaving(self):
+        with tempfile.TemporaryDirectory(prefix="kairo-jam-library-play-") as tmp:
+            root = Path(tmp)
+            host, guest = root/"host", root/"guest"
+            with player(host, "host", JAM_NATIVE="1"):
+                wait_until((host/"invite").exists, "native Jam", 30)
+                with player(guest, "guest", JAM_NATIVE="1", JAM_OFFER_PLAY="1",
+                            JAM_INVITE=(host/"invite").read_text()):
+                    wait_until((guest/"decoded-1").exists, "guest audio")
+                    (host/"interactive").touch()
+                    (guest/"offer-track").touch()
+                    url = (guest/"guest-url").read_text()
+                    wait_until(lambda: api(url+"/state").get("track", {}).get("title")=="Delta from guest",
+                               "host plays the guest's Library selection", 30)
+                    wait_until((guest/"decoded-2").exists, "guest plays the new track")
+                    self.assertFalse((guest/"guest-ended").exists())
 
     @unittest.skipUnless(os.getenv("KAIRO_JAMS_TEST_PEER"), "packaged Iroh helper is required")
     def test_guest_m4a_with_long_metadata_plays_at_the_queue_boundary(self):

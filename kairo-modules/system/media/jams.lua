@@ -423,13 +423,13 @@ local function apply_guest(r,command)
         mp.commandv('loadfile',paths[command.id],'append')
     elseif action=='select' and i~=pos then
         mp.commandv('playlist-play-index',i-1)
-    elseif action=='remove' and i>pos then
+    elseif action=='remove' then
         mp.commandv('playlist-remove',i-1)
-    elseif action=='move' and i>pos then
+    elseif action=='move' then
         local target
         if command.before then
             local anchor=indices[command.before]
-            if anchor and anchor>pos and paths[command.before] then target=anchor-1 end
+            if anchor and paths[command.before] then target=anchor-1 end
         elseif queue[#queue] then
             target=indices[queue[#queue].id]
         end
@@ -818,20 +818,26 @@ local function take_offer(r,id)
             '-f',format,'-i',file,'-map','0:a:0','-t','0.1','-f','null','-','-f','ffmetadata','-'},function(valid,metadata)
             if not valid or room~=r or not r.interactive or gn('playlist-count',0)>=MAX_QUEUE then complete(false);return end
             local tags={}
-            for key,value in metadata:gmatch('[\r\n]([%a]+)=([^\r\n]+)') do tags[key:lower()]=value end
+            for key,value in metadata:gmatch('[\r\n]([%w_]+)=([^\r\n]+)') do tags[key:lower()]=value end
             local title=tags.title or tags.description
             if not title or title=='' then title=X.language_text('共有された楽曲','Shared track') end
             local key=X.key(file)
             shared_files[key]={path=file,title=title,owner=r}
+            local play=tags.kairo_jam_play=='1'
+            local slot=gn('playlist-count',0)
             local added=mp.commandv('loadfile',file,idle() and 'append-play' or 'append')
-            if not added then shared_files[key]=nil end
+            if not added then shared_files[key]=nil
+            elseif play then
+                mp.commandv('playlist-play-index',tostring(slot))
+                mp.set_property_bool('pause',false)
+            end
             complete(added)
             if added then toast(X.language_text('ゲストの楽曲を追加しました','Guest track added')) end
         end)
     end,'offer')
 end
 
-function X.jam_offer_track(file)
+function X.jam_offer_track(file,play)
     local r=room
     if r and r.watch then return end
     if not r or r.role~='guest' or r.offline or r.offer_job or not r.state.interactive or not r.state.can_offer then return end
@@ -853,7 +859,8 @@ function X.jam_offer_track(file)
     local function package_audio(has_cover)
         local args={ffmpeg(),'-nostdin','-hide_banner','-loglevel','error','-y','-protocol_whitelist','file',
             '-i',source,'-map','0:a:0','-vn','-sn','-dn','-map_metadata','0',
-            '-metadata','description='..X.basename(source):gsub('%.[^.]+$',''),'-c:a','copy'}
+            '-metadata','description='..X.basename(source):gsub('%.[^.]+$',''),
+            '-metadata','kairo_jam_play='..(play and '1' or '0'),'-c:a','copy'}
         if has_cover then
             for _,arg in ipairs({'-attach',cover,'-metadata:s:t:0','filename=cover.jpg',
                 '-metadata:s:t:0','mimetype=image/jpeg'}) do args[#args+1]=arg end
@@ -868,7 +875,7 @@ function X.jam_offer_track(file)
                 if code==403 then r.pending_offers=nil end
                 if code==409 then
                     r.pending_offers=r.pending_offers or {}
-                    table.insert(r.pending_offers,1,source)
+                    table.insert(r.pending_offers,1,{source=source,play=play})
                 end
                 done(code==202,false,code==409)
             end,r.listener_id,240)
@@ -890,7 +897,7 @@ function X.jam_offer_track(file)
     repaint()
 end
 
-function X.jam_queue_tracks(files)
+function X.jam_queue_tracks(files,play_first)
     local r=room
     if not r or r.watch then return false end
     if r.role=='host' then
@@ -914,12 +921,14 @@ function X.jam_queue_tracks(files)
     for _,file in ipairs(files) do
         if #queue>=16 then break end
         local source=local_audio(file,true)
-        if source then queue[#queue+1]=source end
+        if source then queue[#queue+1]={source=source,play=play_first and #queue==previous} end
     end
     r.pending_offers=queue
     if #queue==previous then
         toast(X.language_text('ローカルの音声ファイルを選択','Choose a local audio file'))
-    elseif not r.offer_job and not r.state.offer_busy then X.jam_offer_track(table.remove(queue,1))
+    elseif not r.offer_job and not r.state.offer_busy then
+        local item=table.remove(queue,1)
+        X.jam_offer_track(item.source,item.play)
     else toast(X.language_text('楽曲の送信を待っています','Waiting to send the track')) end
     return true
 end
@@ -1348,7 +1357,10 @@ local function guest_tick(r)
                 if not state.interactive or not state.can_offer then
                     r.pending_offers=nil
                     toast(X.language_text('ジャムの楽曲追加は利用できません','Adding tracks to this Jam is unavailable'))
-                elseif not state.offer_busy then X.jam_offer_track(table.remove(r.pending_offers,1)) end
+                elseif not state.offer_busy then
+                    local item=table.remove(r.pending_offers,1)
+                    X.jam_offer_track(item.source,item.play)
+                end
             end
             r.track_at=mp.get_time()
             if not r.editing and r.pending_control then

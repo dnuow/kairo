@@ -242,6 +242,7 @@ end
 function X.media_server_play(source,item,append)
     local uri=X.media_server_uri(source,item)
     if not uri then toast(X.ui_text('Could not open media'));return false end
+    if X.jam_music_media and X.jam_music_media() then return X.jam_queue_tracks({uri},not append) end
     remember_music_scope(uri,item)
     if not append then
         X.return_library=X.media_server_remember_browse and X.media_server_remember_browse(source) or false

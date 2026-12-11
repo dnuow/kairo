@@ -698,17 +698,14 @@ class Handler(BaseHTTPRequestHandler):
         if action not in ("add", "up", "down", "move", "select", "remove") or index is None or queue[index]["place"] == "unavailable":
             raise RequestError(400)
         if action in ("select", "remove"):
-            if ((action == "remove" and queue[index]["place"] != "next")
-                    or (action == "select" and queue[index]["place"] == "current")):
+            if action == "select" and queue[index]["place"] == "current":
                 raise RequestError(400)
             return self.enqueue_command(room, {"id": key, "action": action})
         if action == "move":
-            if queue[index]["place"] != "next":
-                raise RequestError(400)
             command = {"id": key, "action": action}
             if "before" in data:
                 before = integer(data["before"], 1, 2**53 - 1)
-                if before == key or not any(row["id"] == before and row["place"] == "next" for row in queue):
+                if before == key or not any(row["id"] == before and row["place"] != "unavailable" for row in queue):
                     raise RequestError(400)
                 command["before"] = before
             return self.enqueue_command(room, command)
