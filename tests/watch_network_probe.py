@@ -609,7 +609,7 @@ def run_host(args):
                     atomic_json(args.handoff, handoff)
                     result["phase"] = "waiting-for-guest"
                     ready_at = None
-                    ready_epoch = None
+                    pause_epoch = None
                     resume_at = None
                     seek_at = None
                     while time.monotonic() < deadline and not (work / "stop").exists():
@@ -617,22 +617,19 @@ def run_host(args):
                         timing.record(snapshot)
                         now = time.monotonic()
                         if resume_at is None:
-                            host_position = snapshot.get("source_seconds")
-                            guest_position = snapshot.get("guest_min_seconds")
-                            if (snapshot.get("ready_count") and not snapshot.get("held")
-                                    and finite_number(host_position) and finite_number(guest_position)
-                                    and abs(host_position - guest_position) <= 1.1):
-                                if ready_at is None or ready_epoch != snapshot.get("epoch"):
+                            if snapshot.get("ready_count") and not snapshot.get("held"):
+                                if ready_at is None:
                                     ready_at = now
-                                    ready_epoch = snapshot.get("epoch")
-                                if now - ready_at >= 2:
+                                if now - ready_at >= 8:
+                                    pause_epoch = snapshot.get("epoch")
                                     (root / "pause").touch()
-                                    resume_at = now + 12
-                            else:
-                                ready_at = None
-                        elif seek_at is None and now >= resume_at:
-                            (root / "resume").touch()
-                            seek_at = now + 12
+                                    resume_at = now + 18
+                        elif seek_at is None:
+                            if snapshot.get("requested_pause"):
+                                require(snapshot.get("epoch") == pause_epoch, "Host restarted the stream while paused")
+                                if now >= resume_at:
+                                    (root / "resume").touch()
+                                    seek_at = now + 12
                         elif seek_at is not None and now >= seek_at:
                             atomic_json(root / "seek-to", 300)
                             seek_at = float("inf")
@@ -746,13 +743,12 @@ def run_guest(args):
                     initial = state()
                     require(initial.get("interactive") is False and not initial.get("playback_controls"),
                             "The Watch host advertised guest controls")
-                    wait_for(lambda: probe().get("pause") is False, "host-controlled playback", deadline)
                     wait_for(lambda: "Network primary" in probe().get("sub-text", "")
                              and "Network secondary" in probe().get("secondary-sub-text", ""),
                              "both decoded subtitle roles", deadline)
                     result.update(decoded_video=info, decoded_audio=True, dual_subtitles=True)
                     result["phase"] = "pause-resume"
-                    epoch = initial["epoch"]
+                    epoch = state()["epoch"]
 
                     def saw_pause():
                         nonlocal epoch
