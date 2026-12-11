@@ -14,7 +14,7 @@ import time
 import unittest
 import wave
 
-from tools.build_release import LEGACY_ROOT, MODULE_ROOT, make_patch, validate
+from tools.build_release import BUILD_INFO, LEGACY_ROOT, MODULE_ROOT, make_patch, validate
 
 
 MPV = shutil.which("mpv.exe") or shutil.which("mpv")
@@ -187,8 +187,19 @@ class SyncRestart(unittest.TestCase):
                         installed = name.replace(LEGACY_ROOT + '/', MODULE_ROOT + '/', 1)
                         self.assertNotIn(installed, original)
                         original[installed] = previous.extractfile(item).read()
+                candidate_path = Path(os.environ['KAIRO_CANDIDATE_PATCH'])
+                patch = candidate_path.read_bytes()
+                with tarfile.open(candidate_path) as candidate:
+                    metadata_name = BUILD_INFO.replace(MODULE_ROOT + '/', LEGACY_ROOT + '/', 1)
+                    app[BUILD_INFO] = candidate.extractfile(metadata_name).read()
+                build = json.loads(app[BUILD_INFO])
+                self.assertEqual((build['schema'], build['version'], build['modified']), (1, version, False))
+                self.assertRegex(build['revision'], r'^[0-9a-f]{40}$')
+                if os.getenv('GITHUB_SHA'):
+                    self.assertEqual(build['revision'], os.environ['GITHUB_SHA'])
+                if same_version:
+                    self.assertNotEqual(json.loads(original[BUILD_INFO])['revision'], build['revision'])
                 self.assertNotEqual(original, app, 'The test baseline must contain older application files')
-                patch = Path(os.environ['KAIRO_CANDIDATE_PATCH']).read_bytes()
             else:
                 app['scripts/kairo.lua'] += b'\n-- Sync test replacement\n'
                 patch = make_patch(app, version, 0)
