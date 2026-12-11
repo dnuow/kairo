@@ -71,6 +71,14 @@ The public relays are shared, rate-limited, and intended for development and tes
 
 On Windows the bundled Iroh transport runs from a stable path under `%LOCALAPPDATA%\KAIRO\transports`.
 
+### Windows startup problems
+
+Hosting and joining both use `kairo-jams-peer.exe`, which starts the Iroh transport (`dumbpipe.exe`). KAIRO retries once if the helper reports a temporary Windows file lock before the room opens.
+
+If a component is missing or security software blocked startup, check your antivirus history at the time of the failure. For Microsoft Defender, open **Windows Security → Virus & threat protection → Protection history**. A missing file alone does not establish that antivirus removed it.
+
+For a suspected false positive, report the antivirus product, detection name, affected filename and KAIRO version. Omit invite codes, personal paths and unrelated history. Keep protection enabled during review.
+
 ## Bundling the transport
 
 Build on each target platform with Python 3.10+ and PyInstaller. The builder verifies a pinned Dumbpipe archive and includes it in the executable. No separate Python or Iroh installation is needed on a packaged player's machine. Hosting requires FFmpeg with AAC audio and H.264 video encoding, shipped with Windows Full or available on the player's PATH. Website playback uses mpv's normal URL support, including yt-dlp where required.

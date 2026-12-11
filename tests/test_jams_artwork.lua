@@ -99,6 +99,10 @@ local function startup(missing)
     upvalue(f.X.jam_start,'opening',attempt)
     f.env.win=true
     f.env.utils.file_info=function() if not missing then return {is_file=true} end end
+    f.env.mp.add_timeout=function(_,tick)
+        f.retry=tick
+        return {kill=function() f.cancelled=true end}
+    end
     f.env.mp.add_periodic_timer=function(_,tick)
         f.poll=tick
         return {kill=function() f.stopped=true end}
@@ -122,6 +126,27 @@ do
     assert(f.stopped and f.message=='Could not read the connection helper status.')
     f=startup();f.calls[1].callback(true,{status=1,stderr='Iroh did not start: private data'})
     assert(f.message=='Iroh connection timed out. Check your network and try again.')
+    for _,code in ipairs({225,226}) do
+        f=startup();f.calls[1].callback(true,{status=1,stderr='[WinError '..code..'] private data'})
+        assert(not f.retry and f.message=='Security software blocked startup. Check protection history.')
+    end
+    f=startup();f.calls[1].callback(true,{status=1,stderr='The Iroh transport is missing'})
+    assert(not f.retry and f.message=='Iroh transport is missing. Check the installation.')
+    f=startup();f.calls[1].callback(true,{status=1,stderr='[WinError 5]'})
+    assert(not f.retry and f.message)
+    f=startup();f.calls[1].callback(true,{status=1,stderr='[WinError 32]'})
+    f.now=f.now+25;f.retry()
+    assert(#f.calls==1 and f.message=='Connection helper startup timed out. Try again.')
+    local lock={status=1,stderr='[WinError 32] private data'}
+    f=startup();f.calls[1].callback(true,lock)
+    f.X.jam_cancel();assert(f.cancelled);f.retry();assert(#f.calls==1)
+    f=startup();f.calls[1].callback(true,lock);f.retry()
+    f.calls[2].callback(true,{status=1,stderr='[WinError 33]'})
+    assert(#f.calls==2 and f.message=='Connection file is in use. Try again shortly.')
+    f=startup();f.calls[1].callback(true,lock);f.retry()
+    f.env.read=function() return {port=5000,ticket='endpoint'..string.rep('a',40)} end
+    f.poll();assert(f.base and not f.message)
+    f.retry=nil;f.calls[2].callback(true,lock);assert(not f.retry)
     f=startup();f.calls[1].callback(false,nil)
     assert(f.message=='Cannot launch the connection helper. Check app permissions.')
 end

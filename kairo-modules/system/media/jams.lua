@@ -203,6 +203,7 @@ local function open_transport(attempt,role,ticket,ready)
         args[#args+1]='--ticket'
         args[#args+1]=ticket
     end
+    local deadline=attempt.transport_deadline or mp.get_time()+24
     local t={stem=stem}
     attempt.transport=t
     t.job=start_job(args,function(_,_,result)
@@ -211,9 +212,28 @@ local function open_transport(attempt,role,ticket,ready)
         os.remove(status);os.remove(stem..'.stop')
         if opening==attempt then
             -- Never put raw helper output or invitation data in the activity log.
-            if not result or not result.status or result.status<0 then
+            local err=result and result.stderr or ''
+            local blocked=win and (err:find('[WinError 225]',1,true) or err:find('[WinError 226]',1,true))
+            local locked=win and (err:find('[WinError 32]',1,true) or err:find('[WinError 33]',1,true))
+            if blocked then
+                open_failed(attempt,'セキュリティソフトが接続をブロックしました。保護の履歴を確認してください','Security software blocked startup. Check protection history.',true)
+            elseif err:find('The Iroh transport is missing',1,true) then
+                open_failed(attempt,'Iroh の通信機能がありません。インストールを確認してください','Iroh transport is missing. Check the installation.',true)
+            elseif locked and not t.ready and not attempt.transport_deadline and mp.get_time()+1<deadline then
+                -- Retry one sharing/lock violation before handing off the port. Keep the original deadline.
+                attempt.transport_deadline=deadline
+                t.watch=mp.add_timeout(.75,function()
+                    if opening==attempt and attempt.transport==t and mp.get_time()<deadline then
+                        open_transport(attempt,role,ticket,ready)
+                    elseif opening==attempt and attempt.transport==t then
+                        open_failed(attempt,'通信ヘルパーの起動がタイムアウトしました','Connection helper startup timed out. Try again.',true)
+                    end
+                end)
+            elseif locked then
+                open_failed(attempt,'接続ファイルが使用中です。後でもう一度お試しください','Connection file is in use. Try again shortly.',true)
+            elseif not result or not result.status or result.status<0 then
                 open_failed(attempt,'通信ヘルパーを起動できません。アプリの権限を確認してください','Cannot launch the connection helper. Check app permissions.',true)
-            elseif (result.stderr or ''):find('Iroh did not start',1,true) then
+            elseif err:find('Iroh did not start',1,true) then
                 open_failed(attempt,'Iroh の接続がタイムアウトしました','Iroh connection timed out. Check your network and try again.',true)
             else
                 open_failed(attempt,'接続中に通信ヘルパーが終了しました','The connection helper stopped during startup.',true)
@@ -224,7 +244,6 @@ local function open_transport(attempt,role,ticket,ready)
             toast(room_text(r,'ジャムの接続が終了しました','Jam connection ended','ルームの接続が終了しました','Room connection ended'))
         end
     end)
-    local deadline=mp.get_time()+24
     t.watch=mp.add_periodic_timer(.15,function()
         if utils.file_info(status) then
             local data=read(status)
@@ -233,6 +252,7 @@ local function open_transport(attempt,role,ticket,ready)
                 and (role=='guest' or valid_ticket(data.ticket)) then
                 os.remove(status)
                 t.watch:kill();t.watch=nil
+                t.ready=true
                 ready('http://127.0.0.1:'..port,data)
             elseif mp.get_time()>=deadline then
                 open_failed(attempt,'通信ヘルパーの状態を読み取れません','Could not read the connection helper status.',true)
