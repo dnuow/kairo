@@ -294,7 +294,7 @@ function X.sync_thumbs(blocked)
                 if t.direct or X.thumb_cached(t.path,nw,nh) then
                     if not t.direct then X.cache_touch(t.path,nw,nh) end
                     if grid and not t.direct and off==0 and not t.stride and t.item.preview_shape=='library-square' then
-                        grid[#grid+1]={id=id,key=key,path=t.path,x=x,y=y,w=nw,h=nh,dw=dw,dh=dh}
+                        grid[#grid+1]={album=t.album,id=id,key=key,path=t.path,x=x,y=y,w=nw,h=nh,dw=dw,dh=dh}
                     else
                         wanted[id]=key
                     end

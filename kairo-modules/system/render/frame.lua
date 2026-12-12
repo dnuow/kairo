@@ -60,7 +60,8 @@ end
 render=function(now,sw,sh)
     if X.quitting or X.tray_hidden then return end
     local p=perf
-    local start=p and mp.get_time()
+    local monitor_grid=mode=='library' and prefs.menu_gpu=='yes'
+    local start=(p or monitor_grid) and mp.get_time()
     if not sw then sw,sh=mp.get_osd_size() end
     if not X.resize_check(sw,sh,now) or not layout(sw,sh) then return end
     if X.fs_pending then
@@ -182,6 +183,12 @@ render=function(now,sw,sh)
     X.sync_icons(perf_report~=nil or resizing,sw,sh)
     if X.menu_gpu_sync then X.menu_gpu_sync() end
     if X.release_measure_overlay then X.release_measure_overlay() end
+    if monitor_grid and not resizing then
+        -- Smooth over isolated outliers. Back off speculative work after
+        -- sustained slow frames and recover when rendering catches up.
+        local slow=mp.get_time()-start>math.max(.018,1.8*X.refresh_interval())
+        X.grid_pressure=clamp((X.grid_pressure or 0)+(slow and 1 or -1),0,5)
+    end
     if p then
         local finished=mp.get_time()
         p.cost[#p.cost+1]=(finished-start)*1000

@@ -86,6 +86,8 @@ function X.button_face(id,x,y,w,h,focus,opacity,minimum_highlight)
     return fg,sub,sink
 end
 function X.icon_button_label(icon_name,x,y,w,h,label,fg,compact,skip_bitmap)
+    -- names() marks translated text. Plain labels bypass the usual marker removal.
+    if label:byte(1)==1 then label=label:sub(2) end
     local size=math.min(16,h-5)
     local label_width=not skip_bitmap and not compact and X.text_width(label,10,EN) or 0
     local group_width=size+5+label_width
@@ -151,13 +153,26 @@ function X.draw_remove_button(x,y,w,hot)
     X.icon_button_label('trash',x,y,w,20,X.language_text('削除','Del'),fg,w<50)
 end
 function button(id,x,y,w,h,j,e,fn,focus,index,depth,opacity,minimum_highlight,icon_name)
-    if X.menu_gpu_button and not icon_name and (not opacity or opacity>=100)
-        and X.menu_gpu_button(id,x,y,w,h,j,e,focus,minimum_highlight) then
-        hit(id,x,y,w,h,fn,index)
-        return
+    -- Retain the original ASS drawing verbatim. Icon registration, presses
+    -- and focus interpolation must still run on every frame.
+    local amount=math.max(minimum_highlight or 0,tween(id,focused(id,focus) and 1 or 0))
+    local sink=not X.settings_search_edit and X.press_feedback(id)>.35 and 1 or 0
+    local key
+    if not icon_name and surface_cache and not X.resize_until and (amount==0 or amount==1) then
+        local f,b=X.font_face(EN,false)
+        local g,k=X.font_face(JP,false)
+        key=table.concat({'button',j or '',e or '',x,y,w,h,shift,sink,amount,opacity or 100,
+            prefs.language,prefs.text_scale,f,g,b and 1 or 0,k and 1 or 0,W,H,X.osd_w or 0,X.osd_h or 0,
+            prefs.material,prefs.gradient_quality,prefs.bevel_strength,prefs.color_theme,C.deep,C.chrome,
+            C.panel,C.edge,C.pearl,C.black,C.lcd},'\0')
     end
-    local fg,sub,sink=X.button_face(id,x,y,w,h,focus,opacity,minimum_highlight)
-    button_labels(x,y,w,h,j,e,fg,sub,sink,opacity,icon_name)
+    if key and surface_cache[key] then add(surface_cache[key])
+    else
+        local first=key and #layers
+        local fg,sub=X.key_face(x,y+sink,w,h,amount,opacity)
+        button_labels(x,y,w,h,j,e,fg,sub,sink,opacity,icon_name)
+        if key then surface_store(key,first) end
+    end
     hit(id,x,y,w,h,fn,index)
 end
 function frame(w,h,j,e,short_title)

@@ -98,8 +98,10 @@ local function perf_finish()
         data[#data+1]={'Tile cache (MiB)',string.format('%.1f / %d',gpu.bytes/1048576,gpu.limit/1048576)}
         data[#data+1]={'Texture hits / uploads',delta('hits')..' / '..delta('uploads')}
         data[#data+1]={'Preloaded covers',delta('prefetched')}
-        data[#data+1]={'Button faces built',delta('panels')}
-        data[#data+1]={'GPU hover transitions',delta('hovers')}
+        data[#data+1]={'Layouts built / reused',delta('built')..' / '..delta('reused')}
+        data[#data+1]={'Background covers',delta('prepared')}
+        data[#data+1]={'Build + submit P99',perf_ms(perf_percentile(p.cost,.99))}
+        data[#data+1]={'Grid pressure',tostring(X.grid_pressure or 0)..' / 5'}
         data[#data+1]={'Grid / seek draws',delta('submits')}
     end
     local lines={string.format('KAIRO / UI diagnostic (%.1f s) | Budget %s | Active intervals %d',elapsed,perf_ms(p.budget),#p.intervals)}
@@ -124,7 +126,7 @@ function draw_perf_report()
     local r=perf_report
     if not r then return end
     hits={};X.icons={};X.thumbs={}
-    local w,h=math.min(W-24,834),math.min(H-24,#r.data>14 and 455 or 380)
+    local w,h=math.min(W-24,834),math.min(H-24,#r.data>14 and 487 or 380)
     local x,y=(W-w)/2,(H-h)/2
     rect(0,0,W,H,C.black,'50',true)
     rect(x-1,y-1,w+2,h+2,C.edge)

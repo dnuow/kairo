@@ -736,8 +736,13 @@ function X.draw_music()
             local duration=right-track_x>=160 and tonumber(v.duration)
             local endpad=duration and 43 or 6
             local dim=guest and (v.place=='past' or v.place=='unavailable') and not hot
-            X.label(track_x+29,y+height/2,v.title,12,dim and mix(ink,C.deep,.26) or ink,4,'KAIRO_MEDIA',
-                {track_x+29,y,right-endpad,y+height},active,true)
+            local retained=not active and not dragging and not X.music_queue_drag and X.menu_cell
+                and X.menu_cell(i%48,0,track_x+29,y,right-endpad-track_x-29,height,v.title,12,
+                    dim and mix(ink,C.deep,.26) or ink,'KAIRO_MEDIA',0,height/2)
+            if not retained then
+                X.label(track_x+29,y+height/2,v.title,12,dim and mix(ink,C.deep,.26) or ink,4,'KAIRO_MEDIA',
+                    {track_x+29,y,right-endpad,y+height},active,true)
+            end
             if duration then txt(right-7,y+height/2,clock(duration),10,muted,6,NUM) end
             if not guest or interactive and not active and v.place~='unavailable' then
                 hit(id,track_x,y,right-track_x,height,function()

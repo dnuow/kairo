@@ -40,12 +40,12 @@ end
 local native,failed,active,signature,declared
 local ids,sequence={},0
 local meter,release_timer
-local controls,count,next_key={},0,0
-local ready,visible,metrics,retained
+local next_key=0
+local ready,visible,metrics
 local function stop()
     if release_timer then release_timer:kill();release_timer=nil end
     if visible then X.icon_retry=true end
-    visible,ready,count=nil,nil,0
+    visible,ready=nil,nil
     if native then native.km_close() end
     meter=nil
     active,signature=nil,nil
@@ -75,13 +75,14 @@ local function enabled()
         or perf_report or gp('current-vo','')~='gpu-next' then return false end
     if not native then
         if not declared then ffi.cdef[[
-            typedef struct {unsigned top,bottom,edge,foot,ink;} KMFace;
-            typedef struct {int x,y,w,h;float size;unsigned key;KMFace normal,hot;} KMControl;
-            typedef struct {unsigned hits,uploads,prefetched,panels,hovers,submits,bytes,limit;} KMMetrics;
+            typedef struct {unsigned hits,uploads,prefetched,panels,hovers,submits,bytes,limit,built,reused,prepared;} KMMetrics;
+            typedef struct {int x,y,w,h;unsigned key,kind,top,bottom,edge;float pad,y1,y2,size1,size2;unsigned ink1,ink2;} KMCell;
+            int km_album_draw(unsigned,const KMCell*);
+            int km_cell(unsigned,const KMCell*,const unsigned short*,const unsigned short*,const unsigned short*,const unsigned short*,const unsigned short*);
+            int km_prepare(unsigned,const unsigned short*);
             int km_ready(int,int);
-            int km_panel(unsigned,const KMControl*,const unsigned short*,const unsigned short*,const unsigned short*,int,float);
             int km_panels_end(int);
-            int km_metrics(KMMetrics*);
+            int km_metrics2(KMMetrics*);
             int km_begin(int,int,int,int,int,int);
             int km_tile(unsigned,int,int,int,int,int,int,const void*);
             int km_gradient_cached(unsigned,float,float,float,float,unsigned,unsigned);
@@ -94,8 +95,8 @@ local function enabled()
         if not file or not file:match('^%a:[/\\]') then return disable('missing module path') end
         local loaded,lib=pcall(function()
             local dll=ffi.load(file)
-            return {km_ready=dll.km_ready,km_panel=dll.km_panel,km_panels_end=dll.km_panels_end,
-                km_metrics=dll.km_metrics,km_begin=dll.km_begin,km_tile=dll.km_tile,km_gradient=dll.km_gradient_cached,
+            return {km_ready=dll.km_ready,km_panels_end=dll.km_panels_end,
+                km_metrics=dll.km_metrics2,km_album_draw=dll.km_album_draw,km_cell=dll.km_cell,km_prepare=dll.km_prepare,km_begin=dll.km_begin,km_tile=dll.km_tile,km_gradient=dll.km_gradient_cached,
                 km_meter=dll.km_meter,km_hide=dll.km_hide,
                 km_end=dll.km_end,km_close=dll.km_close,library=dll}
         end)
@@ -126,17 +127,19 @@ function X.menu_gpu_stats()
     if not native or native.km_metrics(metrics)==0 then return end
     local s=metrics
     return {hits=s.hits,uploads=s.uploads,prefetched=s.prefetched,panels=s.panels,
-        hovers=s.hovers,submits=s.submits,bytes=s.bytes,limit=s.limit}
+        hovers=s.hovers,submits=s.submits,bytes=s.bytes,limit=s.limit,built=s.built,reused=s.reused,prepared=s.prepared}
 end
 
 -- Yield between cached images. The next navigation invalidates this work
 -- by changing the grid signature. Never start a decoder or evict a visible tile.
+local wide
 local function warm(key,items)
     if not items or #items==0 then return end
     local i=0
     local function step()
         if active~='covers' or key~=signature or mode~='library' or X.resize_until
             or X.quitting or X.tray_hidden or not enabled() or native.km_metrics(metrics)==0 then return end
+        if native.km_prepare(0,nil)==1 then mp.add_timeout(.003,step);return end
         local item=items[i+1]
         if not item then return end
         i=i+1
@@ -146,10 +149,7 @@ local function warm(key,items)
         if p and X.thumb_cached(p,w,h) then
             local id=ids[p]
             if not id then sequence=sequence+1;id=sequence;ids[p]=id end
-            if native.km_tile(id,0,0,0,0,w,h,nil)==1 then
-                input=input or ffi.new('uint8_t[?]',512*512*4+1)
-                if read_tile(p,w*h*4) and native.km_tile(id,0,0,0,0,w,h,input)~=0 then return end
-            end
+            if native.km_prepare(id,wide(p))==1 then mp.add_timeout(.003,step);return end
         end
         if i<#items then mp.add_timeout(.004,step) end
     end
@@ -161,6 +161,10 @@ local function gpu_grid(list,key,left,top,w,h,kind)
     if not begin(kind or 'covers',left,top,w,h) then return false end
     local current={}
     for _,t in ipairs(list) do
+        if t.album then
+            local status=native.km_album_draw(t.album.slot,t.album.box)
+            if status~=0 then return disable(status) end
+        end
         local source=t.source or t.path
         local id=ids[source] or current[source]
         if not id then sequence=sequence+1;id=sequence end
@@ -179,7 +183,9 @@ local function gpu_grid(list,key,left,top,w,h,kind)
     end
     ids=current
     if not finish(key) then return false end
-    if not kind and list[1].dw<=192 and list[1].dh<=192 then warm(key,X.prefetch_thumbs) end
+    if not kind and list[1].dw<=192 and list[1].dh<=192 and (X.grid_pressure or 0)<3 then
+        warm(key,X.prefetch_thumbs)
+    end
     return true
 end
 function X.menu_gpu_icons(list,sw,sh)
@@ -247,7 +253,7 @@ function X.menu_gpu_meter(x,y,ink)
     X.meter_used=true
     return true
 end
-local function wide(text)
+wide=function(text)
     local buf=ffi.new('unsigned short[?]',#text+1)
     if ffi.C.MultiByteToWideChar(65001,8,text,-1,buf,#text+1)>0 then return buf end
 end
@@ -255,38 +261,10 @@ local function color(c)
     local bgr=rgb(c)
     return tonumber(bgr:sub(5,6)..bgr:sub(3,4)..bgr:sub(1,2),16)
 end
-local function face(out,q)
-    local a=mix(mix(C.panel,C.chrome,.22),C.lcd,q)
-    local b=mix(C.deep,mix(C.chrome,C.lcd,.66),q)
-    out.ink=color(X.legible(mix(a,b,.5)))
-    a,b=X.material(a,b)
-    local strength=(tonumber(prefs.bevel_strength) or 50)/50
-    out.edge=color(mix(a,C.pearl,clamp(.22*strength,0,.78)))
-    out.foot=color(mix(b,C.black,clamp(.28*strength,0,.85)))
-    if prefs.material~='Matte' then
-        a=mix(a,C.pearl,clamp(strength*(prefs.material=='Glass' and .16 or .08),0,.3))
-    end
-    out.top,out.bottom=color(a),color(b)
-end
-local music={['music-albums']=true,['music-details']=true,['music-settings']=true,
-    ['music-menu']=true,['pane-queue']=true,['pane-lyrics']=true}
-local font,family
-function X.menu_gpu_button(id,x,y,w,h,j,e,focus,q)
-    if type(id)~='string' or count>=12 or prefs.menu_gpu~='yes' then return end
-    if mode=='music' then
-        if not music[id] and not id:match('^music%-action%d+$') then return end
-    elseif mode=='home' or mode=='library' then
-        if not id:match('^soft%d+$') and not (mode=='home' and id=='library') then return end
-    elseif mode and mode:match('^sharing') then
-        if not (id=='share-open' or id=='share-destination' or id:match('^soft%d+$')
-            or mode=='sharing-settings' and id:match('^row%d+$')) then return end
-    else return end
-    if X.music_entering or X.music_cover_zoom or X.popup_image_bounds or X.library_popup
-        or X.exit_scene or (shift or 0)~=0 or ready==false then return end
-    local text,sub,f=names(j,e)
-    if sub or (f~=EN and f~=JP) then return end
-    local name,bold=X.font_face(f,false)
-    if bold or name~='Zen Kaku Gothic New' then return end
+local font
+local cells={}
+local cells_used=false
+local function device_ready()
     if ready==nil then
         ready=false
         if not enabled() then return end
@@ -294,64 +272,64 @@ function X.menu_gpu_button(id,x,y,w,h,j,e,focus,q)
         if status==1 then return end
         if status~=0 then return disable(status) end
         font=font or wide(path('~~/fonts/ZenKakuGothicNew-Regular.ttf'):gsub('/','\\'))
-        family=family or wide(name)
-        if not font or not family then return end
+        if not font then return end
         ready=true
     end
-    local sx,sy=X.osd_w/W,X.osd_h/H
-    local left,top=math.floor(x*sx+.5),math.floor(y*sy+.5)
-    local width,height=math.floor((x+w)*sx+.5)-left,math.floor((y+h)*sy+.5)-top
-    local size=math.floor(clamp(math.floor(h*.39),11,14)*(tonumber(prefs.text_scale) or 100)/100+.5)*sy*.72
-    local key=table.concat({text,width,height,size,q or 0,C.panel,C.chrome,C.deep,C.pearl,C.lcd,C.black,
-        prefs.color_theme or '',prefs.material or '',prefs.bevel_strength or 50},':')
-    local item=controls[count]
-    if not item or item.key~=key then
-        local label=wide(text:gsub('^\1',''))
-        if not label then return end
-        local box=ffi.new('KMControl')
-        next_key=next_key+1
-        box.w,box.h,box.size,box.key=width,height,size,next_key
-        face(box.normal,q or 0);face(box.hot,1)
-        item={key=key,box=box,label=label}
-        controls[count]=item
-    end
-    item.box.x,item.box.y=left,top+(X.press_feedback(id)>.35 and 1 or 0)
-    local status=native.km_panel(count,item.box,font,family,item.label,focused(id,focus) and 1 or 0,X.motion_ms()/1000)
-    if status==1 then return end
-    if status~=0 then return disable(status) end
-    item.id=id
-    count=count+1
-    visible=true
-    return true
+    return ready
 end
--- Reuse the current control tree for pointer-only transitions. Keep all
--- other input on the full path so hit targets, tooltips and layouts stay live.
-function X.menu_gpu_hover(old,new)
-    if not visible or mode~='music' or not retained or not enabled()
-        or X.music_entering or X.music_cover_zoom or X.exit_scene or X.popup_image_bounds then return end
-    local from,to=old==nil,new==nil
-    for i=0,retained-1 do
-        from=from or controls[i].id==old
-        to=to or controls[i].id==new
+-- The slot belongs to the data row, so scrolling only changes its offset.
+function X.menu_cell(slot,kind,x,y,w,h,text,size,ink,face1,pad,baseline,detail,size2,ink2,face2,y2,top,bottom,edge)
+    if prefs.menu_gpu~='yes' or X.music_entering or X.music_cover_zoom or X.exit_scene or X.library_popup
+        or (X.popup_image_bounds and kind~=3) or X.osd_event or shift~=0 or slot>=64 or not device_ready() then return end
+    local f,bold=X.font_face(face1,false)
+    local f2=detail and X.font_face(face2,false) or f
+    if bold or not f or not f2 or not text or #text>1024 or (detail and #detail>1024) then return end
+    local sx,sy=X.osd_w/W,X.osd_h/H
+    local l,t=math.floor(x*sx+.5),math.floor(y*sy+.5)
+    local width,height=math.floor((x+w)*sx+.5)-l,math.floor((y+h)*sy+.5)-t
+    if kind==1 then
+        -- Rounding the two edges independently can vary by a pixel when
+        -- moving an otherwise identical card. Reuse its original surface.
+        local prev=cells[slot]
+        if prev and prev.box.kind==1 and math.abs(prev.box.w-width)<=2 and math.abs(prev.box.h-height)<=2 then
+            width,height=prev.box.w,prev.box.h
+        end
     end
-    if not from or not to then return end
-    local seconds=X.motion_ms()/1000
-    for i=0,retained-1 do
-        local item=controls[i]
-        local status=native.km_panel(i,item.box,font,family,item.label,item.id==new and 1 or 0,seconds)
-        if status~=0 then return disable(status) end
+    local scale=sy*.72*clamp(tonumber(prefs.text_scale) or 100,80,120)/100
+    local key=table.concat({kind,width,height,text,f,detail or '',f2,size,size2 or 0,scale,pad,sx,baseline,y2 or 0,
+        ink,ink2 or ink,top or '',bottom or '',edge or '',prefs.color_theme},'\0')
+    local c=cells[slot]
+    if not c or c.key~=key then
+        local box=ffi.new('KMCell')
+        next_key=next_key+1
+        box.w,box.h,box.key,box.kind=width,height,next_key,kind
+        box.pad,box.y1,box.y2=pad*sx,baseline*sy,(y2 or 0)*sy
+        box.size1,box.size2=size*scale,(size2 or size)*scale
+        box.ink1,box.ink2=color(ink),color(ink2 or ink)
+        if top then box.top,box.bottom,box.edge=color(top),color(bottom),color(edge) end
+        c={key=key,box=box,label=wide(text),line=detail and wide(detail),face=wide(f),second=wide(f2)}
+        cells[slot]=c
     end
-    local status=native.km_panels_end(0)
-    if status~=0 then return disable(status) end
+    if c.unsupported or not c.label or (detail and not c.line) then return end
+    c.box.x,c.box.y=l,t
+    local result=native.km_cell(slot,c.box,font,c.face,c.label,c.second,c.line)
+    if result==1 then c.unsupported=true;return end
+    if result~=0 then return disable(result) end
+    if kind==1 then
+        c.slot=slot
+        X.thumbs[#X.thumbs].album=c
+        return true
+    end
+    visible,cells_used=true,true
     return true
 end
 function X.menu_gpu_sync()
     if visible then
         if native.km_panels_end(0)~=0 then stop() end
-        visible=count>0
+        visible=cells_used
     end
-    retained=count
-    ready,count=nil,0
+    cells_used=false
+    ready=nil
     if X.meter_waiting and active=='seek' and X.menu_gpu_used then X.icon_retry=true end
     X.meter_waiting=nil
     if active and not X.menu_gpu_used then hide()
@@ -416,6 +394,12 @@ function X.upload_cover_grid(list,wanted,sw,sh)
             or t.dw<1 or t.dh<1 or t.dw>t.w or t.dh>t.h or t.w>512 or t.h>512
             or t.x<0 or t.y<0 or t.x+t.dw>sw or t.y+t.dh>sh then return false end
         keys[i+1]=t.key
+        if t.album then
+            local b=t.album.box
+            keys[i+1]=t.key..':'..b.key..':'..b.x..':'..b.y
+            left=math.min(left,b.x);top=math.min(top,b.y)
+            right=math.max(right,b.x+b.w);bottom=math.max(bottom,b.y+b.h)
+        end
         left=math.min(left,t.x);top=math.min(top,t.y)
         right=math.max(right,t.x+t.dw);bottom=math.max(bottom,t.y+t.dh)
     end
@@ -425,6 +409,7 @@ function X.upload_cover_grid(list,wanted,sw,sh)
     local size=w*h*4
     if size<=0 or size>12*1024*1024 then return false end
     if gpu_grid(list,key,left,top,w,h) then X.menu_gpu_used=true;return true end
+    for _,t in ipairs(list) do if t.album then X.icon_retry=true;break end end
     if X.shown[slot]==key then wanted[slot]=key;return true end
     if size>capacity then plane=ffi.new('uint8_t[?]',size);capacity=size
     else ffi.fill(plane,size) end

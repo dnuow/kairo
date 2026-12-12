@@ -14,21 +14,65 @@ using Microsoft::WRL::ComPtr;
 #define API extern "C" __declspec(dllexport)
 #define CHECK(call) do { HRESULT result=(call); if(FAILED(result)) return result; } while(0)
 
-struct Panel {
-    ComPtr<IDCompositionVisual2> base,lit;
-    ComPtr<IDCompositionEffectGroup> fade;
-    unsigned key{};
+static void reduce_cover(const unsigned char* src,unsigned* dst) {
+    for(int y0=0;y0<384;y0+=2) {
+        auto a=src+y0*384*4;
+        auto b=a+384*4;
+        for(int i=0;i<384*4;i+=8) {
+            unsigned pixel=0;
+            for(int c=0;c<4;c++) {
+                unsigned sum=a[i+c]+a[i+4+c]+b[i+c]+b[i+4+c];
+                pixel|=((sum+2)>>2)<<(8*c);
+            }
+            *dst++=pixel;
+        }
+    }
+}
+// One bounded task. File I/O and resampling never touch Lua or Direct2D.
+struct CoverWork {
+    wchar_t path[1024]{};
+    unsigned key{},pixels[192*192];
+    unsigned char source[384*384*4];
+    volatile LONG state{};
+    PTP_WORK work{};
+    static void CALLBACK run(PTP_CALLBACK_INSTANCE,void* ptr,PTP_WORK) {
+        auto& c=*static_cast<CoverWork*>(ptr);
+        HANDLE file=CreateFileW(c.path,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,
+            nullptr,OPEN_EXISTING,FILE_FLAG_SEQUENTIAL_SCAN,nullptr);
+        bool ok=false;
+        if(file!=INVALID_HANDLE_VALUE) {
+            LARGE_INTEGER size{};
+            DWORD n=0;
+            ok=GetFileSizeEx(file,&size) && size.QuadPart==sizeof(c.source)
+                && ReadFile(file,c.source,sizeof(c.source),&n,nullptr) && n==sizeof(c.source);
+            CloseHandle(file);
+        }
+        if(ok) reduce_cover(c.source,c.pixels);
+        InterlockedExchange(&c.state,ok ? 2 : -1);
+    }
+    ~CoverWork() {
+        if(work) { WaitForThreadpoolWorkCallbacks(work,TRUE); CloseThreadpoolWork(work); }
+    }
+};
+struct Cell {
+    ComPtr<IDCompositionVisual2> visual;
+    unsigned key{},bytes{};
     int x{},y{};
-    bool hot{},shown{};
+    bool shown{},live{};
 };
 struct Metrics {
-    unsigned hits{},uploads{},prefetched{},panels{},hovers{},submits{},bytes{},limit{};
+    unsigned hits{},uploads{},prefetched{},panels{},hovers{},submits{},bytes{},limit{},built{},reused{},prepared{};
 };
 struct Menu {
     Metrics stats{};
-    Panel panels[12];
+    Cell cells[64];
+    struct Album { unsigned key{}; ComPtr<IDWriteTextLayout> lines[2]; } albums[48];
+    ComPtr<ID2D1SolidColorBrush> cardInk;
+    ComPtr<ID2D1LinearGradientBrush> cardRamp;
+    unsigned cardTop{},cardBottom{};
+    unsigned cellBytes{};
+    std::unique_ptr<CoverWork> pending;
     bool panelDirty{};
-    unsigned liveMask{};
     ComPtr<IDWriteFactory3> fonts;
     ComPtr<IDWriteFontCollection1> bundled;
     ComPtr<IDXGIAdapter3> adapter;
@@ -167,18 +211,7 @@ API HRESULT km_tile(unsigned key,int x,int y,int dw,int dh,int w,int h,const voi
             if(!menu->reduced) return E_OUTOFMEMORY;
             auto src=static_cast<const unsigned char*>(data);
             auto dst=menu->reduced.get();
-            for(int y0=0;y0<384;y0+=2) {
-                auto a=src+y0*384*4;
-                auto b=a+384*4;
-                for(int i=0;i<384*4;i+=8) {
-                    unsigned pixel=0;
-                    for(int c=0;c<4;c++) {
-                        unsigned sum=a[i+c]+a[i+4+c]+b[i+c]+b[i+4+c];
-                        pixel|=((sum+2)>>2)<<(8*c);
-                    }
-                    *dst++=pixel;
-                }
-            }
+            reduce_cover(src,dst);
             data=menu->reduced.get();
             w=h=192;
         }
@@ -284,8 +317,35 @@ API HRESULT km_hide() {
     return menu->desktop->Commit();
 }
 API void km_close() { menu.reset(); }
-API int km_metrics(Metrics* out) {
+API int km_metrics2(Metrics* out) {
     if(!menu || !out) return 0;
     *out=menu->stats; return 1;
 }
+// Poll from the owner thread, where all GPU uploads are serialized.
+API int km_prepare(unsigned key,const wchar_t* path) {
+    if(!menu) return -1;
+    auto& job=menu->pending;
+    if(!job) {
+        if(!key) return 0;
+        job.reset(new(std::nothrow) CoverWork);
+        if(!job) return -1;
+        job->work=CreateThreadpoolWork(CoverWork::run,job.get(),nullptr);
+        if(!job->work) {job.reset();return -1;}
+    }
+    LONG state=InterlockedCompareExchange(&job->state,0,0);
+    if(state==1) return 1;
+    if(state==2 && menu->stats.bytes+sizeof(job->pixels)<=menu->stats.limit) {
+        if(km_tile(job->key,0,0,0,0,192,192,job->pixels)==S_OK) menu->stats.prepared++;
+    }
+    InterlockedExchange(&job->state,0);
+    if(!key) return 0;
+    if(!path || wcslen(path)>=1024 || path[0]==L'\\' || path[1]!=L':') return -1;
+    if(km_tile(key,0,0,0,0,384,384,nullptr)!=S_FALSE) return 0;
+    wcscpy_s(job->path,path);
+    job->key=key;
+    InterlockedExchange(&job->state,1);
+    SubmitThreadpoolWork(job->work);
+    return 1;
+}
 #include "kairo_panels.h"
+#include "kairo_cells.h"
