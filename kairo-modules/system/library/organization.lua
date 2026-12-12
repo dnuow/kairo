@@ -56,9 +56,9 @@ function X.library_root_actions(root)
         end
     end
     local rows={
-        {title='Browse folder',sub=root,fn=return_to_library(function() X.route('folders',root) end),value='>'},
+        {title='Browse folder',sub=root,fn=return_to_library(function() X.route('folders',root) end)},
         {title='Open folder on disk',sub=root,fn=return_to_library(function() X.open_folder(root) end)},
-        {title='Rescan this root',sub=root,fn=return_to_library(function() X.scan(root) end),value='↻'},
+        {title='Rescan this root',sub=root,fn=return_to_library(function() X.scan(root) end)},
     }
     if X.share_selection then
         rows[#rows+1]={title='Share folder',sub='Review media in this folder and its subfolders',fn=function() X.share_selection({root},true) end}
@@ -123,7 +123,7 @@ function X.context_rows(popup_mode)
         action('Mark unwatched','Reset saved library progress',function()
             X.library.progress[X.key(r.path)]={pos=0,duration=0,completed=false,updated=os.time()};X.progress_dirty=true;X.save_progress();X.invalidate()
         end)
-        action('Edit organization','Title, media type, series, season, episode, artist and album',function() set_mode('metadata-edit') end,'>')
+        action('Edit organization','Title, media type, series, season, episode, artist and album',function() set_mode('metadata-edit') end)
     else
         local is_album=r.art_key and r.art_key:match('^album:')
         if r.folder_path then

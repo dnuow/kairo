@@ -138,7 +138,7 @@ Watch Together can render the primary embedded ASS subtitle with the host’s fo
 
 **Auto** quality starts with up to 1080p at the source frame rate, CRF 18, a 48 Mbps video ceiling, and 192 kbps AAC. It adapts to sustained encoding or delivery trouble and recovers gradually. Fixed High, Balanced, Low, and Economy options are also available. Live rooms return to the live edge when resumed.
 
-Letting someone pick the next song and letting them save the file are separate choices. **Share originals** offers a track or album. A guest can turn on **Share songs I add** so others in the Jam, including the host, can keep a copy. In sharing settings, you can remember permissions for music and video separately.
+Letting someone pick the next song and letting them save the file are separate choices. **Share originals** offers a track or album. A guest can turn on **Share songs I add** so others in the Jam, including the host, can keep a copy. If you change your mind halfway through an album, choose **Track only** to keep sharing the current song or **Revoke** to stop sharing the album. **Sharing settings** remembers separate permissions for tracks and videos.
 
 For video, open **Playback source**. Guests can stay on the stream, play the original as it downloads or wait for the download to finish.
 
@@ -178,7 +178,7 @@ Open **Online Media** and paste a direct stream URL or a link from a supported s
 
 ### Media servers
 
-Open **Library → Media servers → Add server**. Each saved server appears in the Library's Media servers section. Open a server to browse cover cards, or choose **List** for rows. Use the item menu to queue a title or add it to your regular Library. Added items play from the server. The shortcut in Online Media opens the same Library section.
+Open **Library → Media servers → Add server**. Each saved server appears in the Library's Media servers section. Open a server to browse cover cards, or choose **List** for rows. Use the item menu to queue a title or add it to your regular Library. Added items play from the server. The shortcut in Online Media opens the same Library section. To get back to a song you streamed, look under **Music** in **Recent Media**. KAIRO shows the album cover when the server supplies one.
 
 Choose **Add server to Library** at the server root or **Add folder to Library** inside a folder to index playable links and metadata. The server still hosts the files. For a local copy, open a track or video's **⋯** menu and choose **Download**. Set the destination in **Settings → Library → Server download location**.
 
@@ -198,11 +198,13 @@ When a Library music search has no matches, choose **Find on Soulseek** to reuse
 
 A search result tells you which tracks matched. Open the folder to see what else the peer has in that directory. If the peer doesn’t send a complete listing, KAIRO marks the result as partial. Try **Refresh** before downloading a whole album. **View** cycles through List, Details and Compact.
 
+Comparing two copies of an album? Use **Previous** and **Next** inside a folder to move between results. Adjust **Rows** with **+** and **−** or choose **Auto**. KAIRO remembers separate row counts for search results and folder contents.
+
 Filter by format or free upload slot, then download individual songs or the folder’s audio. In **Downloads**, open a batch to follow each track. **Add ready tracks** puts finished songs in the Library while the rest are coming in.
 
 Use the album footer to pause or resume a batch, **Actions** for a single track and **Manage transfers** to retry, cancel or open the album folder. Closing KAIRO can leave slskd downloading in the background. Resuming puts you back in the peer’s queue and reuses the partial file if slskd allows it.
 
-For a connection set up by KAIRO, use **Connection → Change folder…** to choose where future downloads go once current downloads finish. New album folders go directly inside that location. Use **Choose share…** to offer a folder and its subfolders to Soulseek peers. **Rescan** picks up changes, and **Stop sharing** removes the KAIRO-managed share while keeping its files on disk.
+For a connection set up by KAIRO, use **Connection → Change folder…** to choose where future downloads go once current downloads finish. New album folders go directly inside that location. Use **Choose share…** to offer a folder and its subfolders to Soulseek peers. You can also open a local folder’s **Media Actions** menu and choose **Share on Soulseek**. Check the path before you confirm. The new folder replaces your existing KAIRO share and includes all subfolders. **Rescan** picks up changes, and **Stop sharing** removes the KAIRO-managed share while keeping its files on disk.
 
 To use an existing [slskd 0.26.2 or newer](https://github.com/slskd/slskd/releases), [create an API key](https://github.com/slskd/slskd/blob/master/docs/config.md#api-keys) with permission to search and queue downloads. In your KAIRO mpv configuration directory, create `kairo-soulseek.json` with the local slskd HTTP port and its completed-download directory. Use forward slashes in Windows paths.
 

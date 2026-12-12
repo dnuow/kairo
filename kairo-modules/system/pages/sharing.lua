@@ -266,10 +266,7 @@ local function preferences_grid(rows,x,y,w,foot)
         end
     end
     button('soft1',x,foot,130,36,'戻る','Back',back)
-    if X.soulseek_share_folder then
-        action('soft2',x+140,foot+3,172,'Share on Soulseek',false,function() X.soulseek_share_folder() end)
-    end
-    label(x+324,foot+18,w-324,ui('Only share originals with people you trust'),13,C.mute,true)
+    label(x+146,foot+18,w-146,ui('Only share originals with people you trust'),13,C.mute,true)
 end
 
 local function activity(rows,x,y,w,foot)
