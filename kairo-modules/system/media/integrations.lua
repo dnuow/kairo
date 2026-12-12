@@ -172,7 +172,7 @@ end
 local function prune_artwork(cache,keep)
     local now,count=os.time(),0
     for k,v in pairs(cache) do
-        if (v.expires or v.retry or 0)<=now then cache[k]=nil else count=count+1 end
+        if (v.until_time or v.expires or v.retry or 0)<=now then cache[k]=nil else count=count+1 end
     end
     if count>256 then
         for k in pairs(cache) do
@@ -190,7 +190,7 @@ local function finish_upload(job,url,failure,cached)
     artwork_pending=nil
     local entry
     if url then
-        entry={url=url,expires=cached and cached.expires or os.time()+artwork_hours*3600}
+        entry=cached or {url=url,expires=os.time()+artwork_hours*3600}
         artwork_status('Using uploaded artwork')
     else
         entry={retry=cached and cached.retry or os.time()+(job.retry_delay or 300),failure=failure}
@@ -222,6 +222,40 @@ local function upload_command(job,args,done)
     -- Also works with synchronous test callbacks: never replace a child curl ID
     -- with the completed encoder's ID.
     if job.command==token then job.id=id end
+end
+
+-- Never pass an arbitrary response URL to curl or Discord. The API supplies
+-- a landing page and that page supplies a short-lived JPEG link.
+local function backup_art(job,file,prior)
+    local curl=package.config:sub(1,1)=='\\' and 'curl.exe' or 'curl'
+    local function failed() finish_upload(job,nil,'Backup artwork unavailable') end
+    local function resolve(id,until_time)
+        local page='https://tmpfiles.org/'..id..'/cover.jpg'
+        upload_command(job,{curl,'--disable','-fsS','-m','8','--max-filesize','32768',page},function(ok,res)
+            local stamp,key=(ok and res and res.status==0 and res.stdout or ''):match(
+                'href="https://tmpfiles%.org/dl/(%d+)%.(%x+)/'..id..'/cover%.jpg"')
+            if not key or #key>96 or #stamp>11 or tonumber(stamp)<=os.time()+60 then failed();return end
+            local url='https://tmpfiles.org/dl/'..stamp..'.'..key..'/'..id..'/cover.jpg'
+            local image=utils.file_info(job.jpg)
+            if not image then failed();return end
+            upload_command(job,{curl,'--disable','-fsS','-m','8','--max-filesize','524288','-o',job.jpg,
+                '-w','%{http_code} %{content_type} %{size_download}',url},function(success,response)
+                local size=success and response and response.status==0 and response.stdout:match('^200 image/jpeg (%d+)%s*$')
+                if not size or tonumber(size)~=image.size then failed();return end
+                finish_upload(job,url,nil,{url=url,backup=id,until_time=until_time,expires=math.min(until_time,tonumber(stamp))})
+            end)
+        end)
+    end
+    artwork_status('Checking backup artwork')
+    if prior then resolve(prior.backup,prior.until_time);return end
+    upload_command(job,{curl,'--disable','-fsS','-m','15','--max-filesize','8192','-F','expire=86400',
+        '-F','file=@'..file..';filename=cover.jpg;type=image/jpeg','https://tmpfiles.org/api/v1/upload'},function(ok,res)
+        local result=ok and res and res.status==0 and utils.parse_json(res.stdout or '')
+        local url=type(result)=='table' and result.status=='success' and type(result.data)=='table' and result.data.url
+        local id=type(url)=='string' and url:match('^https://tmpfiles%.org/([%w_-]+)/cover%.jpg$')
+        if not id or #id>64 then failed();return end
+        resolve(id,os.time()+86340)
+    end)
 end
 
 local function begin_artwork_upload(job)
@@ -267,16 +301,21 @@ local function begin_artwork_upload(job)
                 return
             end
             if http=='412' then job.retry_delay=120 end
+            if prefs.discord_tmpfiles=='yes' and code~=26 and utils.file_info(job.jpg) then
+                backup_art(job,file);return
+            end
             finish_upload(job,nil,reason);return
         end
         -- The upload API and image server can fail independently. Validate the
         -- small JPEG once before caching its URL for the whole album.
         local image=utils.file_info(job.jpg)
         if not image then finish_upload(job,nil,'Cannot read the cover image');return end
-        upload_command(job,{curl,'-fsS','-m','8','--max-filesize','524288','-o',job.jpg,
+        local sink=package.config:sub(1,1)=='\\' and 'NUL' or '/dev/null'
+        upload_command(job,{curl,'--disable','-fsS','-m','8','--max-filesize','524288','-o',sink,
             '-w','%{http_code} %{content_type} %{size_download}',url},function(success,response)
             local size=response and tostring(response.stdout or ''):match('^200 image/jpeg (%d+)%s*$')
             local valid=success and response.status==0 and size and tonumber(size)==image.size
+            if not valid and prefs.discord_tmpfiles=='yes' then backup_art(job,file);return end
             finish_upload(job,valid and url or nil,'Artwork link unavailable')
         end)
     end)
@@ -301,6 +340,9 @@ local function start_upload(job,w,h)
         local cached=artwork_content_cache[job.content]
         if cached and cached.url and cached.expires>os.time()+60 then finish_upload(job,cached.url,nil,cached);return end
         if cached and cached.retry and cached.retry>os.time() then finish_upload(job,nil,cached.failure,cached);return end
+        if cached and cached.backup and cached.until_time>os.time()+60 and prefs.discord_tmpfiles=='yes' then
+            backup_art(job,nil,cached);return
+        end
         begin_artwork_upload(job)
     end)
 end
@@ -484,7 +526,7 @@ function X.presence_artwork(kind,meta,p)
     if upload_disabled() then X.cancel_artwork_upload() end
     local local_image,local_state=X.discord_local_artwork(kind,p)
     if local_image then cancel_public_artwork();artwork_status('Using uploaded artwork');return local_image end
-    if local_state=='Waiting for artwork' or local_state=='Preparing artwork' or local_state=='Uploading artwork'
+    if local_state=='Checking backup artwork' or local_state=='Waiting for artwork' or local_state=='Preparing artwork' or local_state=='Uploading artwork'
         or local_state=='Waiting for Discord' or local_state=='Waiting for playback' then
         cancel_public_artwork();artwork_status(local_state);return nil
     end
@@ -753,6 +795,10 @@ function X.discord_tick(now)
 end
 
 function X.integration_changed(key)
+    if key=='discord_tmpfiles' then
+        X.cancel_artwork_upload()
+        artwork_cache={};artwork_content_cache={};X.discord_signature=nil
+    end
     if key=='discord_music_cover_upload' or key=='discord_video_thumbnail_upload' or key=='discord_music' or key=='discord_video' or key=='discord_artwork' then
         if upload_disabled() then X.cancel_artwork_upload() end
         if discord_cover_pending and (prefs.discord_artwork~='yes' or prefs['discord_'..discord_cover_pending.kind]~='yes') then cancel_public_artwork() end

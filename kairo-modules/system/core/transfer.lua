@@ -29,7 +29,7 @@ function X.preference_data(data)
         if v~=nil then if type(v)~='number' or v~=v or v< -12 or v>12 then return nil,'Invalid equalizer gain' end;result.ui[key]=v end
     end
     result.ui.music_layout=nil
-    result.ui.lastfm_enabled=nil;result.ui.lastfm_session=nil;result.ui.lastfm_user=nil;result.ui.discord_enabled=nil;result.ui.discord_upload_music=nil;result.ui.discord_music_cover_upload=nil;result.ui.discord_upload_video=nil;result.ui.discord_video_thumbnail_upload=nil;result.ui.lrclib_enabled=nil
+    result.ui.lastfm_enabled=nil;result.ui.lastfm_session=nil;result.ui.lastfm_user=nil;result.ui.discord_enabled=nil;result.ui.discord_tmpfiles=nil;result.ui.discord_upload_music=nil;result.ui.discord_music_cover_upload=nil;result.ui.discord_upload_video=nil;result.ui.discord_video_thumbnail_upload=nil;result.ui.lrclib_enabled=nil
     result.ui.home_layout=nil
     if data.ui.eq_preset then local found=false;for _,name in ipairs(X.eq_names) do if data.ui.eq_preset==name then found=true end end;if not found then return nil,'Invalid equalizer preset' end;result.ui.eq_preset=data.ui.eq_preset end
     if data.ui.custom_palette then

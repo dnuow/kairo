@@ -9,7 +9,7 @@ local function run(origin,action)
             if name:match('%.stop$') then stopped=true end
             return {write=function() return true end,close=function() return true end}
         end},os={time=function() return 1 end,remove=noop,rename=function() return true end},
-        utils={getpid=function() return 5 end,format_json=function() return '{}' end,parse_json=function()
+        utils={file_info=function() return {} end,getpid=function() return 5 end,format_json=function() return '{}' end,parse_json=function()
             local files={}
             for i=1,action=='large' and 1000 or 1 do
                 files[i]={path='/music/song'..i..'.flac',size=1024,stamp='ok'}

@@ -106,6 +106,20 @@ end
 
 do
     local f=fixture()
+    f.env.prefs.discord_tmpfiles='yes'
+    f.presence();f.encode(1,true);f.complete(2,false,{status=22,stdout='\n503'})
+    check(table.concat(f.jobs[3].spec.args,' '):find('filename=cover.jpg',1,true),'anonymous backup name')
+    f.public_reply(3,{status='success',data={url='https://tmpfiles.org/abc/cover.jpg'}})
+    local url='https://tmpfiles.org/dl/'..(f.wall+300)..'.f0ea/abc/cover.jpg'
+    f.complete(4,true,{status=0,stdout='href="'..url..'"'})
+    f.complete(5,true,{status=0,stdout='200 image/jpeg 1234'})
+    check(f.presence()==url,'temporary verified backup')
+    f.advance(250);f.presence();f.encode(6,true)
+    check(f.jobs[7].spec.args[#f.jobs[7].spec.args]=='https://tmpfiles.org/abc/cover.jpg','refresh without reupload')
+end
+
+do
+    local f=fixture()
     local env,X=f.env,f.env.X
     env.mp.add_hook=function() end;env.mp.observe_property=function() end;env.mp.register_event=function() end
     X.library={server_media={},artwork={}}

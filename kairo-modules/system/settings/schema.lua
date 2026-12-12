@@ -284,6 +284,7 @@ local integration_rows={
     text_setting('動画の状態','Video presence state','discord_video_state','Watching video'),
     text_setting('動画の代替画像','Video fallback artwork','discord_video_image',''),
     ui('公開画像の使用','Discord public artwork','discord_artwork',yn,'yes'),
+    ui('予備の画像送信先','Discord fallback uploads to tmpfiles.org','discord_tmpfiles',yn,'no'),
     {j='Discord 画像の状態',e='Discord artwork status',read_only=true,value=function() return X.discord_artwork_status() end},
     ui('LRCLIB 歌詞','LRCLIB lyrics','lrclib_enabled',yn,'yes'),
     ui('Last.fm スクロブル','Last.fm scrobbling','lastfm_enabled',yn,'no'),
@@ -295,6 +296,7 @@ local integration_rows={
 }
 table.insert(cats,{j='外部サービス',e='Integrations',rows=integration_rows})
 table.insert(cats,{j='共有',e='Sharing',rows={
+    ui('ホスト側で字幕を描画','Render embedded ASS on host','watch_host_fonts',yn,'no'),
     ui('共有画質','Watch Together quality','watch_quality',{'Auto','High','Balanced','Low','Economy'},'Auto'),
     act('サイトの許可をリセット','Clear shared site approvals',function() X.watch_clear_site_approvals() end),
 }})

@@ -116,7 +116,7 @@ Open **Media Sharing** in the main menu. Choose **Send media** or **Send folder*
 
 Choose **Receive media**, paste the invite and check **Save to** before downloading. Save individual files or accept the whole selection. In **Settings**, you can change the folder, limit bandwidth and add completed downloads to the Library automatically.
 
-**Transfers** lets you pause and resume while connected. Keep both players open until the transfer finishes. If the session ends, completed files stay on disk and unfinished downloads must restart. Only accept files from people you trust.
+**Transfers** lets you pause and resume while connected. Keep both players open until the transfer finishes. Active standalone downloads retry for up to 90 seconds after losing contact. After a longer interruption, rejoin and choose **Resume** in the same folder. KAIRO checks saved blocks against the sender before continuing. Room transfers and temporary playback remain session-only. Only accept files from people you trust.
 
 Both new themes are available under **Settings → Appearance → Color theme**.
 
@@ -127,6 +127,8 @@ Open **Music player → Jams → Start Jam**, then share the invite privately. F
 For video, choose **Watch Together** in the top playback bar, then **Start watching** in its own lobby. Friends choose **Online media → Watch Together → Join room**. Guests watch in the main KAIRO window with the normal playback bar, source timeline, fullscreen, keyboard controls, and audio/subtitle menus. **Room** opens invitations, connection status, and quality.
 
 Play/pause, seeking, speed, previous/next, audio, and both subtitle tracks follow the room. The host controls playback for the room. Volume, mute, fullscreen, and processing stay personal. A brief readiness wait and bounded clock correction help keep seekable video aligned. Leaving restores the guest's previous local queue and position paused.
+
+Watch Together can render the primary embedded ASS subtitle with the host’s fonts on local MKV streams. Enable **Render embedded ASS on host** if you need matching sign typography. Guests cannot hide that layer. Guest rendering remains the default.
 
 **Auto** quality starts with up to 1080p at the source frame rate, CRF 18, a 48 Mbps video ceiling, and 192 kbps AAC. It adapts to sustained encoding or delivery trouble and recovers gradually. Fixed High, Balanced, Low, and Economy options are also available. Live rooms return to the live edge when resumed.
 
@@ -151,6 +153,8 @@ Open **Settings → Integrations → Last.fm account** and approve the connectio
 Enable **Settings → Integrations → Discord Rich Presence** on Windows to show music or video activity in Discord. You can customize the displayed details and choose which artwork to share.
 
 On Windows, **Settings > Integrations** has separate controls for **Upload local music covers**, **Upload local video thumbnails**, and **Discord public artwork** (online image lookups). Both local-upload settings default to **Follow RPC**: they work when Discord RPC and the corresponding music or video activity are enabled. Each has an **Off** choice for keeping text activity without that type of local upload. RPC itself still defaults off.
+
+**Discord fallback uploads to tmpfiles.org** is off by default. If enabled and Litterbox fails, KAIRO can send a resized JPEG to a second public service for up to 24 hours. Existing music and video upload controls still apply.
 
 Music uses the cover KAIRO displays, including media server artwork and shared Jam covers for guests. Music Jams can share a resized server cover. Last.fm can use the server’s artist, title and duration when stream tags are incomplete. Videos use a video thumbnail. These are encoded as small JPEG images and uploaded through the existing Litterbox service with a requested 24-hour lifetime. The media file itself is not uploaded. Identical artwork across tracks reuses its uploaded URL within the current player session, without confusing different covers that share an album name. While a local image is being prepared, KAIRO keeps its neutral icon instead of briefly substituting a different catalog cover.
 

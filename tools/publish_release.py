@@ -134,10 +134,14 @@ def release_for_tag(tag: str) -> dict | None:
 def release_notes(version: str, source: str) -> str:
     return f"""## Media Sharing
 
-- Send a file or folder directly from KAIRO. Review the selection, copy an invite and keep KAIRO open while your friend downloads. Stop sharing to close the session. Pause and resume work within a session. If the session ends, completed files stay on disk and unfinished downloads must restart.
+- Send a file or folder directly from KAIRO. Review the selection, copy an invite and keep KAIRO open while your friend downloads. Stop sharing to close the session. Pause and resume work within a session. Active standalone downloads retry for up to 90 seconds after losing contact. After a longer interruption, rejoin and choose **Resume** in the same folder. KAIRO checks saved blocks against the sender before continuing. Room transfers and temporary playback remain session-only.
 - Recipients can preview covers, choose a download folder, save individual files or accept the full selection. Transfers shows progress, speed and time remaining. Sharing settings include a bandwidth limit and automatic Library import.
 - Music Jams and Watch Together can share original media with the host’s permission. Both players should update before using these features.
 - Downloads check media headers and verify each block before writing it. Parallel requests help keep large files moving on higher-latency connections. Only accept files from people you trust.
+
+
+- Watch Together can render the primary embedded ASS subtitle with the host’s fonts on local MKV streams. Enable **Render embedded ASS on host** if you need matching sign typography. Guests cannot hide that layer. Guest rendering remains the default.
+- **Discord fallback uploads to tmpfiles.org** is off by default. If enabled and Litterbox fails, KAIRO can send a resized JPEG to a second public service for up to 24 hours. Existing music and video upload controls still apply.
 
 ## Library and interface
 

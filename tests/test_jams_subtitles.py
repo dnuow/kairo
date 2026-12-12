@@ -114,6 +114,14 @@ Dialogue: 0,0:01:00.00,0:02:00.00,Default,,0,0,0,,Secondary ending 日本語
             return state
         return wait_until(ready, f"native subtitle roles: {primary!r}, {secondary!r}", timeout)
 
+    def test_host_caption_does_not_duplicate_guest_text(self):
+        with tempfile.TemporaryDirectory(prefix="kairo-render-") as tmp, patch.dict(os.environ, {"JAM_RENDER_ASS": "1"}):
+            with self.sharing(Path(tmp), {"sid": 2, "secondary-sid": "no"}) as (host, guest, url, _):
+                state = api(url + "/state")
+                self.assertNotIn("primary", state.get("subtitles") or {})
+                marker(host / "select-tracks", {"sid": 1})
+                self.subtitles(guest, "Primary opening", None)
+
     def test_sign_layout_preserves_position_and_simultaneous_dialogue(self):
         with tempfile.TemporaryDirectory(prefix="kairo-ass-") as tmp:
             with self.sharing(Path(tmp), {"sid": 2, "secondary-sid": "no"}) as (host, guest, url, _):

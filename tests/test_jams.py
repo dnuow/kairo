@@ -656,6 +656,7 @@ end
 local function open_watch_from_playback()
     c.set_mode('panel')
     assert(not mp.get_property_bool('pause'))
+    if os.getenv('JAM_RENDER_ASS')=='1' then c.prefs.watch_host_fonts='yes' end
     watch_menu_pause=c.prefs.pause_video_in_menus
     c.prefs.pause_video_in_menus='yes'
     local target

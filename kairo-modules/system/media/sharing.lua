@@ -208,6 +208,17 @@ local function show(s,page)
     local replace=mode=='sharing-send' and target=='sharing-files'
     view=s;set_mode(target,replace);sel=1;offset=0;refresh()
 end
+local function helper_failure(exe,res)
+    if not utils.file_info(exe) then return 'Media helper missing. Reinstall KAIRO and check protection history.' end
+    local err=res and res.stderr or ''
+    if win and (err:find('[WinError 225]',1,true) or err:find('[WinError 226]',1,true)) then
+        return 'Security software blocked startup. Check protection history.'
+    end
+    if err:find('The Iroh transport is missing',1,true) or err:find('Failed to extract',1,true) then
+        return 'Media helper incomplete. Reinstall KAIRO.'
+    end
+    if not res or (res.status or -1)<0 then return 'Cannot start media helper. Check file permissions.' end
+end
 local function standalone(files,approved,invite,offered)
     local host=not invite
     if host and outgoing or invite and incoming then toast('End the existing share first');return end
@@ -219,9 +230,9 @@ local function standalone(files,approved,invite,offered)
     local args={exe,host and 'host' or 'guest','--owner',tostring(utils.getpid()),'--status',stem..'.json'}
     if invite then args[#args+1]='--ticket';args[#args+1]=invite:gsub('^KS1%-','KJ2-') end
     s.handle=mp.command_native_async({name='subprocess',args=args,playback_only=false,
-        capture_stdout=true,capture_stderr=true},function()
+        capture_stdout=true,capture_stderr=true},function(_,res)
         if sessions[s.stem] then
-            close_remote(s,'Media Sharing connection ended')
+            close_remote(s,helper_failure(exe,res) or 'Media Sharing connection ended')
         end
         for _,suffix in ipairs({'.share','.progress','.json','.stop','.new'}) do os.remove(stem..suffix) end
     end)
@@ -262,7 +273,7 @@ local function review(files,folder)
         local result=ok and res and res.status==0 and utils.parse_json(res.stdout or '')
         s.checking=false
         if not result or type(result.files)~='table' then
-            s.error=result and result.error or 'Could not check selected files'
+            s.error=result and result.error or helper_failure(exe,res) or 'Could not check selected files'
         else
             s.files=result.files
             if #s.files==0 then s.error='No supported media found' end

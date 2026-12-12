@@ -1,6 +1,10 @@
 -- Loaded only when Portuguese setting details or the guide are opened.
 -- Keys are source text, independent of menu/shortcut order.
 return {
+    ["Allow a second public image host if Litterbox fails."]="Permite outro serviço público de imagens se o Litterbox falhar.",
+    ["Only for enabled uploads. Sends a resized JPEG with a generic filename to tmpfiles.org for up to 24 hours. Anyone with the link can see it."]="Apenas para envios autorizados. Publica um JPEG reduzido com nome genérico no tmpfiles.org por até 24 horas. Qualquer pessoa com o link pode vê-lo.",
+    ["Keep embedded fonts and sign placement in shared local videos."]="Preserva as fontes embutidas e a posição das placas nos vídeos locais compartilhados.",
+    ["Draw the primary embedded ASS subtitle in the video stream using FFmpeg. Guests cannot hide it. Requires more host CPU. Leave off for guest-side subtitles."]="O FFmpeg desenha a legenda ASS principal no vídeo. Os convidados não podem ocultá-la. Usa mais CPU do anfitrião. Desative para renderizar no convidado.",
     ["Choose floating panels or fill the player window with menus."]="Escolha painéis flutuantes ou use toda a janela do player para os menus.",
     ["Full window applies to menus opened from any screen. Dialogs stay centered. Music and playback controls keep their own layouts."]="A janela inteira se aplica aos menus abertos de qualquer tela. Os diálogos continuam centralizados. O player de música e os controles de reprodução mantêm seus próprios layouts.",
     ["Pause a playing video when you enter a menu."]="Pause o vídeo em reprodução ao abrir um menu.",

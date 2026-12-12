@@ -91,7 +91,7 @@ function X.jam_send_layouts(r,file,ffmpeg)
     if not file or not r.state.epoch or r.state.epoch=='' then return end
     for _,role in ipairs({'primary','secondary'}) do
         local bank=banks[role]
-        local track=bank and selected(role)
+        local track=bank and (role~='primary' or not r.host_caption) and selected(role)
         if track and track.id==bank.id and (track.codec=='ass' or track.codec=='ssa') then
             local source=track.external and track['external-filename'] or file
             local index=track.external and 0 or track['ff-index']
@@ -202,7 +202,7 @@ function X.jam_subtitle_snapshot(room)
     local any=false
     for _,role in ipairs({'primary','secondary'}) do
         local bank=banks[role]
-        if bank then
+        if bank and (role~='primary' or not room.host_caption) then
             local cues,bytes={},0
             for i=#bank.cues,1,-1 do
                 local cue=bank.cues[i]

@@ -482,6 +482,25 @@ local function local_stream_index(kind)
     end
 end
 
+-- FFmpeg reads fonts from the same local container. No font attachments
+-- are exported to the guest or installed. Only quote ordinary local paths.
+local function host_caption(p)
+    if prefs.watch_host_fonts~='yes' or not gb('sub-visibility',true) or
+        not p:lower():match('%.mkv$') or p:find("['%c]") or p:match('^[/\\][/\\]') or
+        not (p:match('^/') or p:match('^%a:[/\\]')) then return end
+    local ordinal=0
+    for _,t in ipairs(mp.get_property_native('track-list') or {}) do
+        if t.type=='sub' and not t.external then
+            if t.id==gn('sid',0) and (t.codec=='ass' or t.codec=='ssa') then
+                local file=win and p:gsub('\\','/') or p
+                file=file:gsub('\\','\\\\'):gsub(':','\\:')
+                return "subtitles=filename='"..file.."':si="..ordinal,gn('sub-delay',0)
+            end
+            ordinal=ordinal+1
+        end
+    end
+end
+
 local function begin_encoder(r,p,resume)
     if not shared_source(r,p,true) then r.encoder_error=true;return end
     local network=X.watch_source_identity(p)
@@ -563,7 +582,13 @@ local function begin_encoder(r,p,resume)
     local gop=plan and math.ceil(plan.gop*2*e.segment_seconds)
     -- Pace decoded Watch frames after accurate input seeking has discarded
     -- preroll. Input readrate can otherwise replay that discarded interval.
-    local stream_opts=r.watch and {'-map',video_map,'-vf',plan.vf..',realtime=speed='..speed,
+    local filters=plan and plan.vf
+    if r.host_caption and not network then
+        local shift=string.format('%.4f',input_start-r.caption_delay)
+        filters='setpts=PTS+('..shift..')/TB,'..r.host_caption..',setpts=PTS-('..shift..')/TB,'..filters
+        e.caption=true
+    end
+    local stream_opts=r.watch and {'-map',video_map,'-vf',filters..',realtime=speed='..speed,
         '-pix_fmt','yuv420p','-c:v','libx264','-preset',plan.preset,'-tune','zerolatency',
         '-threads','4','-fps_mode','passthrough','-crf',tostring(plan.crf),'-force_key_frames','expr:gte(t,n_forced*'..e.segment_seconds..')',
         '-g',tostring(gop),'-keyint_min','1','-sc_threshold','0',
@@ -590,7 +615,10 @@ local function begin_encoder(r,p,resume)
             and not (r.watch and X.watch_sync_paused(r) or not r.watch and gb('pause',false))
             and (source.live or gn('duration',0)<=0 or gn('time-pos',0)<gn('duration',0)-1) then
             stop_encoder(r)
-            if network and (r.encoder_retries or 0)<3 then
+            if e.caption then
+                r.caption_failed=p;r.next_poll=0
+                toast(X.language_text('字幕をゲスト側で描画します','Using guest-side subtitles'))
+            elseif network and (r.encoder_retries or 0)<3 then
                 r.encoder_retries=(r.encoder_retries or 0)+1
                 r.encoder_retry_at=mp.get_time()+2^r.encoder_retries
                 r.refresh_source=true
@@ -1109,6 +1137,8 @@ local function host_tick(r)
     if changed then
         r.encoder_retries=0;r.encoder_retry_at=nil;r.refresh_source=nil;r.resolving=nil;r.source=nil;r.live_paused=nil;r.live_aligned=nil
     end
+    if changed then r.caption_failed=nil end
+    r.host_caption=nil
     local source,source_identity
     if direct then
         source_identity=direct
@@ -1116,6 +1146,10 @@ local function host_tick(r)
         source,source_identity=X.watch_source_get(p)
     elseif p then
         source_identity='local:'..gp('vid','')..'/'..gp('aid','')
+        if r.watch and r.caption_failed~=p and r.original_only~=id then
+            r.host_caption,r.caption_delay=host_caption(p)
+            if r.host_caption then source_identity=source_identity..r.host_caption..':'..r.caption_delay end
+        end
     end
     if source_identity~=r.source_identity then r.resolving=nil end
     if source and source.live and status=='paused' then r.live_paused=true end

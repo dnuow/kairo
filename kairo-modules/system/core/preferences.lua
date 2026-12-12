@@ -7,7 +7,7 @@ stored=type(saved.options)=='table' and saved.options or {}
 release_ui_defaults={
     -- Playback and music
     resume='yes', seek=5, volume_step=2, close_return='Context', close_playlist='Keep',
-    playlist_export_paths='Portable', watch_quality='Auto', music_mode='yes', music_auto_dj='no', music_library_view='Albums', visualizer='Off',
+    playlist_export_paths='Portable', watch_quality='Auto', watch_host_fonts='no', discord_tmpfiles='no', music_mode='yes', music_auto_dj='no', music_library_view='Albums', visualizer='Off',
     visualizer_quality='Balanced', normalization='Off', av_profile='Original', eq_enabled='no',
     eq_headroom='yes', eq_preamp=0, eq_preset='Flat',
     -- Library and media history
