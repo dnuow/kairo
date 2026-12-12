@@ -177,13 +177,13 @@ end
 
 function X.draw_sharing()
     local rows=X.sharing_rows()
-    local w,h=X.menu_size(820,318,414)
+    local w,h=X.menu_size(820,362,458)
     local x,y=frame(w,h,'メディア共有','Media Sharing')
     local stacked=X.portrait_layout
     local width=w-24
     local foot=y+h-46
     local gap=10
-    local cx,cy,cw,ch=centered_bounds(x+12,y+56,width,h-112,800,stacked and 288 or 202)
+    local cx,cy,cw,ch=centered_bounds(x+12,y+56,width,h-156,800,stacked and 288 or 202)
     local card_w=stacked and cw or math.floor((cw-gap)/2)
     local card_h=stacked and math.floor((ch-gap)/2) or ch
     sel=clamp(sel,1,#rows)
@@ -194,6 +194,7 @@ function X.draw_sharing()
         lobby_card(card,i,cx+(stacked and 0 or (i-1)*(card_w+gap)),
             cy+(stacked and (i-1)*(card_h+gap) or 0),card_w,card_h,stacked,false)
     end
+    X.share_destination(rows,x+12,foot-42,width)
     local buttons=#rows-1
     local pitch=(width+6)/buttons
     back_button(x+12,foot,pitch-6)

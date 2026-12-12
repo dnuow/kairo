@@ -52,6 +52,7 @@ local function stop(s)
     if outgoing==s then outgoing=nil end
     if incoming==s then incoming=nil end
     if view==s then view=nil end
+    if X.share_visible then X.share_visible[s]=nil end
     refresh()
 end
 local function close_remote(s,message)
@@ -73,6 +74,10 @@ local function load_status(s)
     local data=utils.parse_json(bytes)
     if type(data)~='table' then return end
     s.raw=bytes;s.data=data
+    if not s.host and not s.room then
+        s.indices={}
+        for i,file in ipairs(data.files or {}) do s.indices[file.id]=i end
+    end
     for _,row in ipairs(data.jobs or {}) do
         local request=s.config.jobs and s.config.jobs[row.id]
         if request and row.path and not s.saved[row.id] then
@@ -101,6 +106,41 @@ local function load_status(s)
         close_remote(s,data.message=='Sender ended sharing' and 'Sender ended sharing' or 'Sender unreachable')
     elseif mode:match('^sharing') then refresh() else cached_rows=nil end
 end
+-- Visible rows queue cheap, fixed-size artwork over the same authenticated
+-- connection. Keep filesystem work out of the mouse/keyboard render path.
+function X.share_preview_item(file)
+    return {path=file,duration=0,silent_preview=true,strict_cover=true,
+        preview_shape=X.media_kind(file)=='Music' and 'music-cover' or nil}
+end
+local function update_covers(s)
+    if s.room or prefs.thumbnails~='yes' then return end
+    if not s.host then
+        local visible=mode:match('^sharing%-') and X.share_visible or nil
+        local indices=visible and visible[s] or {}
+        local key=table.concat(indices,',')
+        if key~=(s.visible or '') then
+            s.visible=key;s.config.visible=indices;send(s)
+        end
+        return
+    end
+    local changed=false
+    local covers=s.config.covers or {}
+    for _,index in ipairs(s.data.wanted or {}) do
+        local file=s.offered and s.offered[index]
+        local id=tostring(index)
+        if file and not covers[id] then
+            local item=X.share_preview_item(file.path)
+            local thumb=X.thumb_path(item)
+            if X.thumb_cached(thumb,X.thumb_dims(item)) then
+                covers[id]=thumb;changed=true
+            elseif not X.busy and not X.failed[thumb] and not X.loading_media and not X.buffering then
+                item.jam_artwork=true
+                X.make_thumb(item,thumb)
+            end
+        end
+    end
+    if changed then s.config.covers=covers;send(s) end
+end
 local function tick()
     for _,s in pairs(sessions) do
         if s.room and s.room~=X.jam_room() then
@@ -121,6 +161,7 @@ local function tick()
                 end
             end
             load_status(s)
+            if sessions[s.stem] then update_covers(s) end
         end
     end
     if not X.scan_busy then
@@ -242,7 +283,8 @@ local function download(s,files,kind,track)
         if kind=='Download first' and s.room then s.room.original_wait=track end
         s.config.jobs=jobs;send(s);show(s,'sharing-transfers')
     end
-    if options.folder and utils.file_info(options.folder) then start(options.folder) else destination(start) end
+    local info=options.folder and utils.file_info(options.folder)
+    if info and info.is_dir then start(options.folder) else destination(start) end
 end
 function X.share_offer(source,r)
     if not outgoing or outgoing.advertise~=r or not outgoing.data.invite then return end
@@ -272,9 +314,11 @@ local function transfers(rows)
                     local speed=job.speed or 0
                     local eta=speed>0 and '  ·  '..size(speed)..'/s  ·  '..clock((job.size-job.done)/speed)..' left' or ''
                     local percent=math.floor(job.done/job.size*100)
-                    row(rows,job.name,job.status..'  ·  '..size(job.done)..' / '..size(job.size)..eta,function()
+                    local item=row(rows,job.name,job.status..'  ·  '..size(job.done)..' / '..size(job.size)..eta,function()
                         view=s;s.focus=job.id;set_mode('sharing-job')
-                    end,percent..'%','transfer').progress=job.done/job.size
+                    end,percent..'%','transfer')
+                    item.progress=job.done/job.size
+                    item.job=job;item.session=s;item.index=s.indices and s.indices[job.id]
                 end
             end
         end
@@ -374,26 +418,42 @@ local function receive_rows(rows,s)
         row(rows,#files>0 and not next(s.config.jobs or {}) and 'Decline' or 'Disconnect','Disconnect and cancel unfinished downloads',function() stop(s);back() end,nil,'stop')
     end
     row(rows,'Transfers','Check progress, pause or cancel',function() show(s,'sharing-transfers') end,nil,'transfers')
-    row(rows,'Save to',options.folder or 'Choose folder',function() destination() end,'Change','folder')
+    row(rows,'Save to',options.folder or 'Choose folder',rows.choose,'Change','folder')
     if not r and #files>0 then
-        row(rows,#files==1 and 'Accept file' or 'Accept all','Download all shared media',function() download(s,files) end,#files..' files','primary')
+        local pending,requested=0,s.config.jobs or {}
+        for _,file in ipairs(files) do if not requested[file.id] then pending=pending+1 end end
+        if pending>0 then
+            local title=pending<#files and 'Save remaining' or #files==1 and 'Accept file' or 'Accept all'
+            row(rows,title,'Download all shared media',function() download(s,files) end,tostring(pending),'primary')
+        end
     end
     rows.first_file=#rows+1
     local jobs={}
     for _,job in ipairs(s.data.jobs or {}) do jobs[job.id]=job end
-    for _,file in ipairs(files) do
+    for index,file in ipairs(files) do
         local job=jobs[file.id]
-        row(rows,file.name,r and 'Save original file' or 'Accept and save this file',function()
+        local item=row(rows,file.name,r and 'Save original file' or 'Accept and save this file',function()
             if job then s.focus=file.id;show(s,'sharing-job') else download(s,{file}) end
-        end,size(file.size),'file').job=job
+        end,size(file.size),'file')
+        item.job=job;item.cover=file.cover;item.index=index;item.session=s
     end
 end
 function X.sharing_rows()
     local s=view
+    if mode=='sharing' then X.share_visible=nil end
     local cacheable=mode=='sharing-send' or mode=='sharing-transfers'
         or mode=='sharing-files' and s and not s.room and not s.host
     if cacheable and cached_rows and cached_rows.mode==mode and cached_rows.source==s then return cached_rows end
-    local rows={mode=mode,source=s}
+    local rows={mode=mode,source=s,folder=options.folder}
+    if mode=='sharing' or mode=='sharing-files' or mode=='sharing-transfers' then
+        rows.choose=function() destination() end
+        if options.folder then
+            rows.open=function()
+                local info=utils.file_info(options.folder)
+                if info and info.is_dir then X.open_folder(options.folder) else toast('Choose an available download folder');destination() end
+            end
+        end
+    end
     if mode=='sharing-files' and s and s.room and s.room.state then
         local code=s.room.state.original_offer
         if type(code)=='string' and #code<=100 and code:match('^KS1%-[%w_%-]+$') then
@@ -417,7 +477,7 @@ function X.sharing_rows()
                 end
             end
             if #paths>0 then
-                row(rows,'Start sharing','Anyone with the invite can save the selected originals',function()
+                row(rows,'Start sharing','Invite holders can see previews and save these originals',function()
                     standalone(paths,approved,nil,offered)
                 end,summary(#paths,total),'primary')
             else row(rows,s.error or 'Select files to share','Only supported audio and video can be shared') end
@@ -428,9 +488,10 @@ function X.sharing_rows()
             end,nil,'add')
             rows.first_file=#rows+1
             for _,file in ipairs(s.files) do
-                row(rows,X.basename(file.path),X.dirname(file.path),function()
+                local item=row(rows,X.basename(file.path),X.dirname(file.path),function()
                     file.skip=not file.skip;refresh()
-                end,size(file.size),'file').excluded=file.skip or false
+                end,size(file.size),'file')
+                item.excluded=file.skip or false;item.path=file.path
             end
         end
     elseif mode=='sharing-job' and s and sessions[s.stem] then
@@ -439,7 +500,9 @@ function X.sharing_rows()
             if req and job.id==s.focus then
                 local speed=job.speed or 0
                 local eta=speed>0 and '  ·  '..size(speed)..'/s  ·  '..clock((job.size-job.done)/speed)..' left' or ''
-                row(rows,job.name,job.status..eta,nil,size(job.done)..' / '..size(job.size),'transfer').progress=job.done/job.size
+                local item=row(rows,job.name,job.status..eta,nil,size(job.done)..' / '..size(job.size),'transfer')
+                item.progress=job.done/job.size
+                item.job=job;item.session=s;item.index=s.indices and s.indices[job.id]
                 if job.status=='Complete' then
                     if job.path then row(rows,'Show in folder',job.path,function() X.open_folder(job.path,true) end) end
                 elseif job.status=='Downloading' or job.status=='Queued' or job.status=='Paused' or job.status=='Reconnecting' then

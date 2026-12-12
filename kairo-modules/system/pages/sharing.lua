@@ -38,9 +38,57 @@ local function mast(x,y,w,title,detail,stat,badge)
     local inset=w>470 and 60 or 14
     if inset==60 then icon(x+31,y+27,badge,C.pearl,C.deep,34) end
     local room=stat and math.min(w*.44,270) or 0
-    label(x+inset,y+18,w-inset-room-14,title,18,C.pearl,false,true)
+    label(x+inset,y+18,w-inset-room-14,title,19,C.pearl)
     label(x+inset,y+37,w-inset-room-14,detail,12,C.mute)
-    if stat then label(x+w-room,y+27,room-13,stat,15,C.jade,true,true) end
+    if stat then label(x+w-room,y+27,room-13,stat,15,C.jade,true) end
+end
+
+local function destination(rows,x,y,w,i)
+    local open=rows.open
+    local change=rows.folder and 'Change' or 'Choose folder'
+    local id=i and 'row'..i or 'share-destination'
+    local btn=rows.folder and 81 or 116
+    local right=x+w-btn-3
+    rect(x,y,w,34,C.deep)
+    label(x+11,y+17,85,'Save to',13,C.jade)
+    if open then
+        button('share-open',right-103,y+3,99,28,'Open folder','Open folder',open)
+        right=right-103
+    end
+    local path=rows.folder or 'Choose before the first download'
+    local max=right-x-88
+    if rows.folder and #path*7>max then
+        local tail=path:match('([^/\\]+)[/\\]?$')
+        if tail and tail~=path and X.text_width(path,12,EN,false)>max then path='…  /  '..tail end
+    end
+    label(x+77,y+17,max,path,12,open and C.pearl or C.mute)
+    button(id,x+w-btn-3,y+3,btn,28,change,change,rows.choose,i and sel==i,i,nil,nil,open and 0 or .20)
+    hit(id,x,y,right-x,34,rows.choose,i)
+end
+X.share_destination=destination
+
+local function cover(r,x,y,side)
+    local job=r.job
+    local tile=r.cover or job and job.cover
+    local path=r.path or job and job.path
+    -- A quiet waveform stays in the well while artwork loads or is unavailable.
+    if not tile then
+        local step=math.floor(side/7)
+        for k,scale in ipairs({.22,.45,.68,.35,.19}) do
+            local height=math.floor(side*scale)
+            rect(x+math.floor(side/2)+(k-3)*step-1,y+math.floor((side-height)/2),2,height,C.mute)
+        end
+    end
+    if prefs.thumbnails~='yes' then return end
+    if tile then
+        X.thumbs[#X.thumbs+1]={path=tile,x=x,y=y+shift,w=side,h=side,nw=40,nh=40,direct=true}
+    elseif path then
+        X.thumb(X.share_preview_item(path),x,y,side,side)
+    elseif r.index and r.session and not r.session.room then
+        local visible=X.share_visible[r.session] or {}
+        if #visible<24 then visible[#visible+1]=r.index end
+        X.share_visible[r.session]=visible
+    end
 end
 
 local function file_row(r,i,x,y,w,h,send,host)
@@ -49,15 +97,18 @@ local function file_row(r,i,x,y,w,h,send,host)
     local fg=r.excluded and C.mute or C.pearl
     local mid=y+h/2
     local action=host and 0 or (w<490 and 75 or 100)
-    local type_width=w<390 and 0 or 57
+    local type_width=w<430 and 38 or 87
     if hot then
         rect(x,y,w,h,mix(C.deep,C.jade,.18))
         rect(x,y,3,h,C.jade)
     elseif i%2==0 then rect(x,y,w,h,mix(C.deep,C.chrome,.18)) end
-    if type_width>0 then
-        rect(x+10,mid-9,41,18,mix(C.chrome,C.deep,.40))
+    local edge_size=math.min(28,h-4)
+    rect(x+8,mid-edge_size/2,edge_size,edge_size,C.panel)
+    cover(r,x+8,mid-edge_size/2,edge_size)
+    if type_width>38 then
+        rect(x+42,mid-9,41,18,mix(C.chrome,C.deep,.40))
         local ext=r.title:match('%.([%w]+)$') or ''
-        X.label(x+30,mid,ext:upper(),10,C.jade,5,EN,{x+11,y,x+50,y+h},true,true)
+        X.label(x+62,mid,ext:upper(),10,C.jade,5,EN,{x+43,y,x+82,y+h},true,true)
     end
     local edge=x+w-action-12
     label(x+type_width+10,mid,edge-x-type_width-102,r.title,14,fg)
@@ -70,8 +121,9 @@ local function file_row(r,i,x,y,w,h,send,host)
         rect(x,y+h-2,math.floor(w*clamp(job.done/job.size,0,1)),2,C.jade)
     end
     local ink=X.button_face(id,x+w-action,y+3,action-4,h-6,sel==i,nil,send and not r.excluded and .46 or nil)
-    X.label(x+w-action/2-2,mid,text,12,ink,5,EN,{x+w-action+2,y,x+w-6,y+h},true,true)
-    hit(id,x,y,w,h,r.fn,i)
+    X.label(x+w-action/2-2,mid,text,12,ink,5,EN,{x+w-action+2,y,x+w-6,y+h},false,true)
+    if send or job then hit(id,x,y,w,h,r.fn,i)
+    else hit(id,x+w-action,y,action,h,r.fn,i) end
 end
 
 local function files(rows,x,y,w,foot)
@@ -88,20 +140,19 @@ local function files(rows,x,y,w,foot)
         title=data.message or title
         detail=rows.status
         stat=(data.recipients or 0)..' connected'
-    elseif n==0 then title=status.title;stat=nil
+    elseif n==0 or send and not controls.primary then title=status.title;stat=nil
     elseif data.message and data.message~='Connected' then title=data.message end
     mast(x,y,w,title,detail,stat,send and 'browser' or 'online')
     y=y+60
-    local folder=controls.folder or controls.action
-    if folder then
-        local r=rows[folder]
-        local hot=focused('row'..folder,sel==folder)
-        rect(x,y,w,32,hot and C.chrome or C.deep)
-        local split=controls.folder and 65 or w-96
-        label(x+10,y+16,split-10,r.title,11,C.jade,false,true)
-        if controls.folder then label(x+split,y+16,w-split-97,r.sub,12,C.pearl) end
-        button('row'..folder,x+w-87,y+2,85,28,r.value,r.value,r.fn,sel==folder,folder)
-        hit('row'..folder,x,y,w-87,32,r.fn,folder)
+    if controls.folder then
+        destination(rows,x,y,w,controls.folder)
+        y=y+40
+    elseif controls.action then
+        local i=controls.action
+        local r=rows[i]
+        rect(x,y,w,32,C.deep)
+        label(x+10,y+16,w-100,r.title,13,C.pearl)
+        button('row'..i,x+w-87,y+2,85,28,r.value,r.value,r.fn,sel==i,i)
         y=y+38
     end
     if n>0 then
@@ -116,7 +167,7 @@ local function files(rows,x,y,w,foot)
         end
         for k=1,count do
             local j=offset+k
-            local r=host and {title=X.basename(rows.offered[j].path),value=X.share_size(rows.offered[j].size)} or rows[base+j]
+            local r=host and {path=rows.offered[j].path,title=X.basename(rows.offered[j].path),value=X.share_size(rows.offered[j].size)} or rows[base+j]
             file_row(r,host and j or base+j,x,y+23+(k-1)*pitch,width,pitch,send,host)
         end
     else
@@ -142,16 +193,17 @@ local function activity(rows,x,y,w,foot)
     local detail=mode=='sharing-job'
     local room=mode=='sharing-files'
     local heading=settings and 'Download preferences' or detail and 'Transfer details' or room and 'Room sharing' or 'Transfer activity'
-    local note=settings and 'Choose where files go and how much bandwidth to use'
+    local note=rows[1] and rows[1].kind=='empty' and 'Send or receive media to get started' or settings and 'Choose where files go and how much bandwidth to use'
         or detail and 'Completed files stay on disk' or room and 'Only share originals with people you trust'
-        or 'Select a transfer to manage it'
+        or 'Select a transfer to pause, resume or find a saved file'
     mast(x,y,w,heading,note,nil,settings and 'settings' or 'online')
     y=y+62
+    if mode=='sharing-transfers' then destination(rows,x,y,w);y=y+42 end
     button('soft1',x,foot,math.min(130,w/3),36,'戻る','Back',back)
-    if rows[1] and rows[1].kind=='empty' then
+    if #rows==0 or rows[1].kind=='empty' then
         local mid=(y+foot)/2
         icon(x+w/2,mid-33,'browser',C.mute,C.deep,42)
-        X.label(x+w/2,mid+3,'No transfers',16,C.pearl,5,EN,nil,true,true)
+        X.label(x+w/2,mid+3,'No transfers',16,C.pearl,5,EN,nil,false,true)
         X.label(x+w/2,mid+25,'Sends and downloads will appear here',11,C.mute,5,EN,nil,false,true)
         return
     end
@@ -171,14 +223,20 @@ local function activity(rows,x,y,w,foot)
             rect(x,top,3,pitch,C.jade)
         end
         rect(x,top+pitch-1,width,1,C.line)
-        label(x+13,top+pitch/2-10,width-aside-30,r.title,15,C.pearl,false,true)
-        label(x+13,top+pitch/2+9,width-aside-30,r.sub,12,C.mute)
+        local inset=13
+        if r.job then
+            inset=61
+            rect(x+11,top+pitch/2-20,38,38,C.panel)
+            cover(r,x+11,top+pitch/2-20,38)
+        end
+        label(x+inset,top+pitch/2-10,width-aside-inset-18,r.title,15,C.pearl)
+        label(x+inset,top+pitch/2+9,width-aside-inset-18,r.sub,12,mix(C.mute,C.pearl,.20))
         if r.progress then
             rect(x+12,top+pitch-5,width-24,3,C.chrome)
             rect(x+12,top+pitch-5,math.floor((width-24)*clamp(r.progress,0,1)),3,C.jade)
         end
         if read_only or r.progress or r.kind=='upload' then
-            label(px,top+pitch/2,aside-7,value,12,C.jade,true,true)
+            label(px,top+pitch/2,aside-7,value,14,C.jade,true)
         else
             button(id,px,top+pitch/2-16,aside,32,value,value,r.fn,sel==i,i,nil,nil,value=='ON' and .72 or nil)
         end
@@ -187,6 +245,7 @@ local function activity(rows,x,y,w,foot)
 end
 
 function X.draw_shared_files()
+    X.share_visible={}
     local rows=X.sharing_rows()
     local w,h=X.menu_size(890,mode=='sharing-settings' and 406 or 510,660)
     local title=list_names[mode][2]
