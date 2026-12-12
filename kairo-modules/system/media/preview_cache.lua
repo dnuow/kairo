@@ -2,6 +2,14 @@ X.cache_index=read(path('~~/kairo-cache-index.json'))
 X.preview_seeks=read(path('~~/kairo-preview-seeks.json'))
 if type(X.preview_seeks)~='table' then X.preview_seeks={} end
 X.thumb_serial=0
+-- Only skip embedded extraction on a current, conclusive local scan.
+local function no_embedded(item,info)
+    if item.stream_art_key or item.still_image or item.server_art or not info or not info.size or not info.mtime then return false end
+    local tags=X.library and X.library.media and X.library.media[X.key(item.path)]
+    if not tags or tags.has_art~=false then return false end
+    local signature=table.concat({info.size,info.mtime,''},':')
+    return tags.fingerprint==signature..'flac-v1' or tags.fingerprint==signature..'demux-v1'
+end
 function X.thumb_path(item)
     if item.server_art then
         local key=table.concat({item.server_art.source,item.server_art.address or '',item.server_art.cover,item.preview_shape},':')
@@ -11,6 +19,8 @@ function X.thumb_path(item)
     local music=item.preview_shape=='music-cover'
     local media=music and item.path or artwork or item.path
     local info=X.cached_info(media)
+    local shared=music and artwork and no_embedded(item,info)
+    if shared then media=artwork;info=X.cached_info(media) end
     local nw,nh=X.thumb_dims(item);local version=item.preview_shape=='music-cover' and 'cover5-320x320' or nw==160 and nh==90 and 'fit2' or 'fit4-'..nw..'x'..nh
     local position=music and 0 or item.preview_time or prefs.thumbnail_position
     if not artwork and not music and item.art_key and item.art_key:match('^album:') then
@@ -19,17 +29,20 @@ function X.thumb_path(item)
         version=version..'-library-seek-v2';position=X.library_frame_percent(item)
     end
     local token=table.concat({version,media,tostring(info and info.size or ''),tostring(info and info.mtime or ''),tostring(position)},':')
-    if music and artwork then local artwork_info=X.cached_info(artwork);token=token..':'..artwork..':'..tostring(artwork_info and artwork_info.size or '')..':'..tostring(artwork_info and artwork_info.mtime or '') end
+    if shared then token='folder:'..token
+    elseif music and artwork then local artwork_info=X.cached_info(artwork);token=token..':'..artwork..':'..tostring(artwork_info and artwork_info.size or '')..':'..tostring(artwork_info and artwork_info.mtime or '') end
     if X.thumb_paths[token] then return X.thumb_paths[token] end
     local prefix=item.stream_art_key and ('stream-thumb-'..item.stream_art_key..'-') or 'thumb-'
     local p=utils.join_path(X.cache_dir,prefix..X.hash(token)..'.bgra')
-    X.thumb_path_count=(X.thumb_path_count or 0)+1;if X.thumb_path_count>512 then X.thumb_paths={};X.thumb_path_count=1 end
+    local slot=X.thumb_paths.slot or 1
+    if X.thumb_paths[slot] then X.thumb_paths[X.thumb_paths[slot]]=nil end
+    X.thumb_paths[slot]=token;X.thumb_paths.slot=slot%2048+1
     X.thumb_paths[token]=p;return p
 end
 function X.cache_touch(p,w,h,bytes)
     local key=X.basename(p);local now=os.time();local size=bytes or (w or 160)*(h or 90)*4;local previous=X.cache_index[key]
     if previous and previous.size==size and now-(tonumber(previous.access) or 0)<120 then return end
-    if not previous and X.cache_size then X.cache_size=X.cache_size+size end
+    if X.cache_size then X.cache_size=X.cache_size+size-(tonumber(previous and previous.size) or 0) end
     X.cache_index[key]={access=now,size=size};X.cache_index_dirty=true
 end
 local function stream_cache_key(name)
@@ -52,7 +65,7 @@ function X.cache_prune(force)
     local now=mp.get_time()
     if not force and now-(X.last_cache_check or -100)<60 then return end
     local limit=clamp(tonumber(prefs.cache_limit_mb) or 500,16,4096)*1024*1024
-    if not force and X.cache_size and X.cache_size<limit*.92 and now-(X.last_cache_check or -100)<1800 then
+    if not force and X.cache_size and X.cache_size<=limit and now-(X.last_cache_check or -100)<1800 then
         if X.cache_index_dirty and now-(X.last_index_flush or 0)>=180 then
             X.last_index_flush=now;write(path('~~/kairo-cache-index.json'),X.cache_index);X.cache_index_dirty=false
         end
@@ -99,6 +112,7 @@ function X.abort_thumbnail()
     if job.id then pcall(mp.abort_async_command,job.id) end
     os.remove(job.temp..'.tmp')
     if job.input then os.remove(job.input) end
+    if job.resume_batch then job.resume_batch() end
 end
 function X.make_thumb(item,p)
     if X.busy or X.failed[p] then return end
@@ -119,6 +133,7 @@ function X.make_thumb(item,p)
             if X.thumb_state[p] then X.info_cache[p]=nil;X.cache_touch(p,nw,nh);X.cache_prune() else mark_failed(p) end
         else mark_failed(p);os.remove(job.temp..'.tmp');if item.preview_shape=='music-cover' then X.cover_retry=X.cover_retry or {};if not X.cover_retry[p] then X.cover_retry[p]=mp.get_time()+30 end end end
         dirty=true;if X.wake then X.wake('background') end
+        if job.resume_batch then job.resume_batch() end
     end
     if item.server_art then
         local art=item.server_art
@@ -144,10 +159,12 @@ function X.make_thumb(item,p)
         local f=io.open(file,'rb');if not f then return false end
         local count,dark,bright=0,0,0
         local min_l,max_l=255,0
-        for yy=2,8 do for xx=2,8 do
-            local x=math.floor(nw*xx/10);local y=math.floor(nh*yy/10)
-            if f:seek('set',(y*nw+x)*4) then
-                local b,g,r=string.byte(f:read(3) or '',1,3)
+        for yy=2,8 do
+            local y=math.floor(nh*yy/10)
+            local row=f:seek('set',y*nw*4) and f:read(nw*4) or ''
+            for xx=2,8 do
+                local offset=math.floor(nw*xx/10)*4
+                local b,g,r=row:byte(offset+1,offset+3)
                 if r then
                     count=count+1
                     local peak=math.max(r,g,b)
@@ -158,7 +175,7 @@ function X.make_thumb(item,p)
                     if lum>max_l then max_l=lum end
                 end
             end
-        end end
+        end
         f:close()
         if count==0 then return false end
         if dark/count>.86 then return true end
@@ -218,7 +235,10 @@ function X.make_thumb(item,p)
             job.id=X.thumbnail_process(item,job.temp,done,job)
         end,job)
     end
-    if item.preview_shape=='music-cover' then
+    if (item.preview_shape=='music-cover' or album) and no_embedded(item,X.cached_info(item.path)) then
+        if not cover then return done(false) end
+        job.id=X.thumbnail_process({path=cover,still_image=true,preview_shape=item.preview_shape},job.temp,done,job)
+    elseif item.preview_shape=='music-cover' then
         job.id=X.thumbnail_process(item,job.temp,function(ok,res) if job.canceled or X.thumb_job~=job then return done(ok,res) end;if ok and res and res.status==0 and X.thumb_ok(job.temp..'.tmp',nw,nh) then return done(ok,res) end;folder_fallback() end,job)
     elseif cover then folder_fallback()
     else job.id=X.thumbnail_process(item,job.temp,finish_video,job) end
@@ -342,8 +362,12 @@ function X.toggle_cover_batch()
                         if X.cache_size==nil then X.cache_size=select(1,X.cache_measure()) end
                         if X.cache_size+w*h*4>(tonumber(prefs.cache_limit_mb) or 500)*1048576 then finish('Cover cache limit reached');return end
                         X.make_thumb(item,file)
-                        if X.thumb_job then X.thumb_job.bulk=true end
-                        mp.add_timeout(.12,step);return
+                        -- Yield to visible requests before starting another album.
+                        if X.thumb_job then
+                            X.thumb_job.bulk=true
+                            X.thumb_job.resume_batch=function() mp.add_timeout(.01,step) end
+                        else mp.add_timeout(.01,step) end
+                        return
                     end
                     job.seen[rec.album_key]=true
                 end
