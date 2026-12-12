@@ -283,6 +283,8 @@ def checked_state(data):
         state["direct_url"] = checked_direct_url(data["direct_url"])
     if data.get("media_kind") == "video":
         state["media_kind"] = "video"
+        if data.get("guest_videos") is True:
+            state["guest_videos"] = True
         if "watch" in data:
             state["watch"] = checked_watch(data["watch"])
         if "subtitles" in data:
@@ -625,7 +627,8 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         room.clear_audio()
                     room.commands = [item for item in room.commands if item["sequence"] > ack
-                                     and item["revision"] == state["revision"] and state["interactive"]]
+                                     and item["revision"] == state["revision"]
+                                     and (state.get("guest_videos") if item["action"] == "youtube" else state["interactive"])]
                     reply = {"commands": room.commands[:1], "guest_count": room.guest_count(now)}
                     if state.get('media_kind') == 'video':
                         reply['watch_feedback'] = room.watch_feedback(now)
@@ -717,6 +720,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def queue_change(self, room, data):
         state = room.state
+        if data.get("action") == "youtube":
+            if state.get("media_kind") != "video" or not state.get("guest_videos"):
+                raise RequestError(403)
+            video = data.get("video")
+            if not isinstance(video, str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}", video):
+                raise RequestError(400)
+            if data.get("revision") != state["revision"] or room.commands or len(state["queue"]) >= MAX_QUEUE:
+                raise RequestError(409)
+            return self.enqueue_command(room, {"action": "youtube", "video": video})
         if not state["interactive"]:
             raise RequestError(403)
         if data.get("revision") != state["revision"] or room.commands:
