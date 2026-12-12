@@ -15,7 +15,7 @@ env:
 
 jobs:
   build:
-    if: github.repository == 'dnuow/kairo'
+    if: github.repository == 'dnuow/kairo' || (github.repository == 'dnuow/kairo-dev-0618' && github.event.repository.private == true)
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     strategy:
@@ -38,6 +38,8 @@ jobs:
         with:
           python-version: '3.12'
           architecture: x64
+          cache: pip
+          cache-dependency-path: .github/workflows/build-jams-peer.yml
       - name: Build the platform helper
         shell: python {0}
         run: |
@@ -175,6 +177,7 @@ jobs:
 
           root = Path.cwd()
           assets = root / 'kairo-modules/system/assets'
+          assets.mkdir(parents=True, exist_ok=True)
           def digest(path):
               return hashlib.sha256(path.read_bytes()).hexdigest()
           for platform, binary in [('linux-x86_64', 'kairo-jams-peer'),

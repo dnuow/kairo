@@ -658,11 +658,29 @@ def register_proxy(request):
         return {"ok": False, "error": SAFE_ERROR}
 
 
+def open_lease(path):
+    if os.name != "nt":
+        return path.open("rb")
+    # Windows CRT readers normally prevent the player from revoking
+    # the lease by unlinking it, especially during shutdown.
+    import _winapi
+    import msvcrt
+    share_read_write_delete = 1 | 2 | 4
+    handle = _winapi.CreateFile(str(path), _winapi.GENERIC_READ,
+                                share_read_write_delete, 0, _winapi.OPEN_EXISTING, 0, 0)
+    try:
+        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+    except OSError:
+        _winapi.CloseHandle(handle)
+        raise
+    return os.fdopen(fd, "rb")
+
+
 def state_matches(path, contents):
     try:
         if path.is_symlink():
             return False
-        with path.open("rb") as stream:
+        with open_lease(path) as stream:
             return stream.read(len(contents) + 1) == contents
     except OSError:
         return False

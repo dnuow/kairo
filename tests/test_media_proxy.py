@@ -153,6 +153,15 @@ def manifest_urls(raw):
 
 
 class MediaProxyTests(unittest.TestCase):
+    def test_player_can_revoke_lease_while_proxy_is_reading(self):
+        with tempfile.TemporaryDirectory() as d:
+            lease = Path(d)/"lease.json"
+            lease.write_bytes(b"ready")
+            with proxy_module.open_lease(lease) as reader:
+                lease.unlink()
+                self.assertEqual(reader.read(), b"ready")
+            self.assertFalse(proxy_module.state_matches(lease, b"ready"))
+
     @classmethod
     def setUpClass(cls):
         cls.first, cls.second = Origin(), Origin()

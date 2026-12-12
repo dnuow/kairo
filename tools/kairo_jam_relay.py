@@ -447,9 +447,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Connection", "keep-alive" if keep_alive else "close")
         self.end_headers()
         self.close_connection = not keep_alive
-        if content_type in ("audio/mp4", "audio/x-matroska"):
-            for start in range(0, len(data), 64 * 1024):
-                self.wfile.write(data[start:start + 64 * 1024])
+        if content_type in ("audio/mp4", "audio/x-matroska", "application/octet-stream"):
+            # Bound each socket write on slow transports without copying
+            # the digest-prefixed media block into independent byte strings.
+            view = memoryview(data)
+            for start in range(0, len(view), 64 * 1024):
+                self.wfile.write(view[start:start + 64 * 1024])
         else:
             self.wfile.write(data)
 

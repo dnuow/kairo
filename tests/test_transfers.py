@@ -26,6 +26,31 @@ def wait_until(predicate, timeout=12):
 
 
 class RecoveryTest(unittest.TestCase):
+    def test_relay_pipeline_and_room_diagnostics(self):
+        from tools.kairo_transfers import Download
+        with tempfile.TemporaryDirectory() as d:
+            peer = Transfers(Path(d)/"guest.json", 0)
+            try:
+                peer.route = "Relayed"
+                wait_until(lambda: peer.route_file.exists() and peer.route_file.read_text() == "Relayed")
+                job = Download.__new__(Download)
+                job.service, job.fast = peer, True
+                peer.latency, peer.window = 160, 12
+                job.result = {"speed": 4*BLOCK}
+                self.assertEqual(job.relay_ceiling(8, .2), 4)
+                self.assertEqual(job.relay_ceiling(8, 6), 1)
+                self.assertEqual(job.relay_ceiling(8, 1), 2)
+                peer.latency = 3000
+                self.assertEqual(job.relay_ceiling(8, .2), 1)
+                peer.latency = 160
+                job.result["speed"] = 50*BLOCK
+                self.assertEqual(job.relay_ceiling(8, .2), 12)
+                job.result["retries"] = 1
+                self.assertEqual(job.relay_ceiling(8, .2), 8)
+            finally:
+                peer.close()
+            self.assertFalse(peer.route_file.exists())
+
     def test_selected_route(self):
         events = TransportEvents()
         events.observe("iroh::_events::path::open: network_path=Ip(test)")
@@ -34,6 +59,123 @@ class RecoveryTest(unittest.TestCase):
         self.assertEqual(events.route, "Relayed")
         events.observe("iroh::_events::path::selected: network_path=Ip(test) prev_network_path=Relay(test)")
         self.assertEqual(events.route, "Direct")
+
+    def test_existing_media_requires_full_hash_match(self):
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, LOCALAPPDATA=d):
+            original = b"fLaC" + bytes(BLOCK)
+            path = Path(d)/"file.flac"
+            for same in (True, False):
+                path.write_bytes(original if same else original[:-1]+b"x")
+                peer = Transfers(Path(d)/"test.json", 0)
+                try:
+                    peer.resume = True
+                    peer.files = {"a": dict(id="a"*24, size=len(original), name=path.name)}
+                    calls = []
+                    def fetch(ident, block, limit):
+                        if isinstance(block, str):
+                            return 200, b"".join(hashlib.sha256(data).digest()
+                                                 for data in (original[:BLOCK], original[BLOCK:]))
+                        calls.append(block)
+                        data = original[block*BLOCK:(block+1)*BLOCK]
+                        return 200, hashlib.sha256(data).digest()+data
+                    peer.get = fetch
+                    peer.update({"standalone": True, "destination": d, "jobs": {"a": {"folder": d}}})
+                    peer.jobs["a"].thread.result(5)
+                    snapshot = peer.snapshot()
+                    self.assertIsInstance(snapshot["free"], int)
+                    row = snapshot["jobs"][0]
+                    self.assertEqual(row["status"], "Complete")
+                    self.assertEqual(Path(row["path"]) == path, same)
+                    self.assertEqual(bool(calls), not same)
+                    self.assertEqual(Path(row["path"]).read_bytes(), original)
+                finally:
+                    peer.close()
+
+    def test_full_disk_only_verifies_existing_originals(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as d:
+            peer = Transfers(Path(d)/"guest.json", 0)
+            try:
+                peer.resume = True
+                data = b"fLaC"+bytes(1024)
+                for name in ("same", "different", "absent"):
+                    peer.files[name] = dict(id=name, name=name+".flac", size=len(data))
+                (Path(d)/"same.flac").write_bytes(data)
+                other = data[:-1]+b"x"
+                (Path(d)/"different.flac").write_bytes(other)
+                calls = []
+                def fetch(ident, block, limit):
+                    calls.append(block)
+                    return 200, hashlib.sha256(data).digest()
+                peer.get = fetch
+                with patch("tools.kairo_transfers.shutil.disk_usage", return_value=SimpleNamespace(free=0)):
+                    peer.update(dict(standalone=True, jobs={k:dict(folder=d) for k in peer.files}))
+                    for job in peer.jobs.values():
+                        job.thread.result(timeout=5)
+                self.assertTrue(peer.jobs["same"].result["duplicate"])
+                self.assertEqual(peer.jobs["different"].result["status"], "Not enough space")
+                self.assertEqual(peer.blocked["absent"]["status"], "Not enough space")
+                self.assertEqual((Path(d)/"different.flac").read_bytes(), other)
+                self.assertEqual(calls, ["h0-1", "h0-1"])
+                self.assertFalse(list(Path(d).glob("*.part")))
+            finally:
+                peer.close()
+
+    def test_snapshot_tracks_in_place_cover_changes(self):
+        with tempfile.TemporaryDirectory() as d:
+            peer = Transfers(Path(d)/"guest.json", 0)
+            try:
+                peer.files["a"] = dict(id="a", size=128, name="track.flac")
+                old = peer.snapshot()
+                self.assertEqual(old, peer.snapshot())
+                peer.files["a"]["cover"] = "cover.png"
+                self.assertNotEqual(old, peer.snapshot())
+            finally:
+                peer.close()
+
+    def test_retry_reuses_received_blocks(self):
+        from concurrent.futures import Future
+        from tools.kairo_transfers import Download
+        from unittest.mock import Mock
+        job = Download.__new__(Download)
+        job.mode, job.window, job.result = "Save", 4, {}
+        job.service = Mock(standalone=True)
+        job.service.stop.wait.return_value = False
+        saved, queued = Future(), Future()
+        saved.set_result((200, b"pending"))
+        job.pending = {4:saved, 5:queued}
+        job.retry()
+        self.assertTrue(queued.cancelled())
+        self.assertEqual(job.pending, {4:saved})
+        self.assertEqual(job.window, 2)
+
+    def test_seek_prefetch(self):
+        from tools.kairo_transfers import Download
+        from unittest.mock import Mock
+        job = Download.__new__(Download)
+        job.pending, job.blocks, job.window = {}, {0}, 4
+        job.service, job.file = Mock(), {"id": "a"}
+        job.request(50, 1, 100)
+        self.assertEqual(set(job.pending), {51, 52, 53})
+
+    def test_save_retry_after_destination_becomes_available(self):
+        with tempfile.TemporaryDirectory() as d:
+            peer = Transfers(Path(d)/"guest.json", 0)
+            try:
+                data = b"fLaC"+bytes(100)
+                peer.files = {"a": dict(id="a"*24, name="a.flac", size=len(data))}
+                peer.get = lambda *_: (200, hashlib.sha256(data).digest()+data)
+                request = {"jobs": {"a": {"folder": d}}}
+                with patch("tools.kairo_transfers.Download.open_part", side_effect=PermissionError):
+                    peer.update(request)
+                    peer.jobs["a"].thread.result(5)
+                self.assertEqual(peer.jobs["a"].result["status"], "Cannot save file")
+                request["jobs"]["a"]["retry"] = 1
+                peer.update(request)
+                peer.jobs["a"].thread.result(5)
+                self.assertEqual((Path(d)/"a.flac").read_bytes(), data)
+            finally:
+                peer.close()
 
     def test_preflight(self):
         with tempfile.TemporaryDirectory() as d:
