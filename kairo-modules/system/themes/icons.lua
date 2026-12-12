@@ -67,15 +67,37 @@ end
 local sharing_tiles={transfers=0,link=1,server=2,['send-media']=3,['receive-media']=4,jams=5,['watch-together']=6}
 local sharing_count=7
 local sharing_art=prefiltered_atlas('sharing-icons-v1.bgra',{16,24,36,56},sharing_count*13*2*6)
--- A separate accent bank keeps all existing palettes and silver tiles intact.
-local gold_control=prefiltered_atlas('control-gold-v1.bgra',compact_art.sizes,#tinted_names*2*6)
-local gold_nav=prefiltered_atlas('navigation-gold-v1.bgra',nav_art.sizes,nav_count*2*6)
-local gold_sharing=prefiltered_atlas('sharing-gold-v1.bgra',sharing_art.sizes,sharing_count*2*6)
 local icon_limit=20
 local utility_limit=icon_limit-8
 -- Reserve space before drawing a repeated column, never midway through it.
 function X.utility_icons_fit(count,reserved)
     return #X.icons+count<=(reserved and icon_limit-reserved or utility_limit)
+end
+-- Shared with the atlas builders. Match the actual painted hues, which
+-- are spaced more closely around warm metal and blue than around green.
+local inlay_swatches={'D28F9F','F3B398','EEC476','A9C47B','80B58B','A7DEC2',
+    '83CBB9','95C9D9','83ACEE','A9A2E9','C09ADB','E1A9C6'}
+local function hue_of(r,g,b)
+    local peak=math.max(r,g,b)
+    local span=peak-math.min(r,g,b)
+    if span<=14 then return nil end
+    if peak==r then return ((g-b)/span)%6 end
+    if peak==g then return 2+(b-r)/span end
+    return 4+(r-g)/span
+end
+local inlay_hues={}
+for i,s in ipairs(inlay_swatches) do
+    inlay_hues[i]=hue_of(tonumber(s:sub(1,2),16),tonumber(s:sub(3,4),16),tonumber(s:sub(5,6),16))
+end
+local function nearest_inlay(hue)
+    if not hue then return 12 end
+    local best,distance=12,7
+    for i,target in ipairs(inlay_hues) do
+        local d=math.abs(hue-target)
+        d=math.min(d,6-d)
+        if d<distance then best,distance=i-1,d end
+    end
+    return best
 end
 local last_color,last_mode,tone
 local function metal_icon(name,x,y,size,foreground,unlit,style)
@@ -95,29 +117,13 @@ local function metal_icon(name,x,y,size,foreground,unlit,style)
     local color=rgb(C.jade)
     if color~=last_color or prefs.icon_color~=last_mode then
         local red,green,blue=tonumber(color:sub(5,6),16),tonumber(color:sub(3,4),16),tonumber(color:sub(1,2),16)
-        local peak=math.max(red,green,blue)
-        local span=peak-math.min(red,green,blue)
-        tone=12
-        if prefs.icon_color~='Monochrome' and span>14 then
-            local hue
-            if peak==red then hue=(green-blue)/span
-            elseif peak==green then hue=2+(blue-red)/span
-            else hue=4+(red-green)/span end
-            tone=math.floor(hue*2+.5)%12
-        end
+        tone=prefs.icon_color=='Monochrome' and 12 or nearest_inlay(hue_of(red,green,blue))
         last_color,last_mode=color,prefs.icon_color
     end
     local dark=X.legible(foreground)=='000000' and 0 or 1
     local preferred_opacity=tonumber(prefs.icon_opacity) or 100
     local opacity=clamp(math.floor(preferred_opacity/10+.5)*10,50,100)
     local hue=unlit and 12 or tone
-    if prefs.color_theme=='Midnight Gold' and hue==1 and C.jade=='EEC476' then
-        local t=compact_tinted[name]
-        local state=dark*6+(opacity-50)/10
-        if sharing and prefiltered_icon(gold_sharing,sharing*12+state,x,y,size) then return true end
-        if nav and prefiltered_icon(gold_nav,state*nav_count+nav,x,y,size) then return true end
-        if stamp and t and prefiltered_icon(gold_control,t*12+state,x,y,size) then return true end
-    end
     if sharing then
         local choice=((hue*sharing_count+sharing)*2+dark)*6+(opacity-50)/10
         if prefiltered_icon(sharing_art,choice,x,y,size) then return true end

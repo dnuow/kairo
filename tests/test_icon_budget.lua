@@ -14,32 +14,25 @@ end
 local function draw(name)
     assert(X.ui_icon(name,50,60,16,false,C.pearl),name)
 end
+-- Dusk and Midnight Gold used to round to the same 30-degree slot.
 do
-    local saved_rgb=rgb
-    rgb=function(c) return c=='EEC476' and '76C4EE' or c end
-    C.jade='EEC476'
-    prefs.color_theme='Midnight Gold'
-    utils={file_info=function(path)
-        local f=assert(io.open(path:sub(4),'rb'))
-        local size=f:seek('end')
-        f:close()
-        return {size=size}
-    end}
-    for _,name in ipairs({'jams','play','music','trash','search','favorite-off'}) do
+    local function tile(bgr,name,mono)
+        C.jade=bgr
+        prefs.icon_color=mono and 'Monochrome' or 'Original'
         X.icons={}
         draw(name)
-        local icon=X.icons[1]
-        assert((icon.file:find('gold%-v1')~=nil)==(name=='jams' or name=='play' or name=='music'),name)
-        assert(icon.offset+icon.pixels^2*4<=utils.file_info(icon.file).size)
+        return X.icons[1].offset
     end
-    prefs.icon_color='Monochrome'
-    X.icons={}
-    draw('play')
-    assert(not X.icons[1].file:find('gold%-v1'))
-    prefs.icon_color=nil
-    prefs.color_theme=nil
+    for _,name in ipairs({'play','jams','music','info','sub','filter'}) do
+        assert(tile('98B3F3',name)~=tile('76C4EE',name),name)
+        assert(tile('98B3F3',name,true)==tile('76C4EE',name,true),name)
+        assert(tile('888888',name)==tile('76C4EE',name,true),name)
+    end
+    for _,name in ipairs({'trash','search','favorite-off','audio'}) do
+        assert(tile('98B3F3',name)==tile('76C4EE',name,true),name)
+    end
     C.jade='938ACA'
-    rgb=saved_rgb
+    prefs.icon_color=nil
 end
 mode='music'
 for _,guest in ipairs({true,false}) do

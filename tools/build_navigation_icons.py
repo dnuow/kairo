@@ -78,13 +78,12 @@ def extract_source(atlas):
     SOURCE.write_bytes(zlib.compress(result, 9))
 
 
-def build_navigation(*, gold=False):
+def build_navigation():
     data = zlib.decompress(SOURCE.read_bytes())
     offset = 0
     tables = [bytes(round(c * opacity / 100) for c in range(256))
               for opacity in range(50, 101, 10)]
-    output = OUTPUT.with_name("navigation-gold-v1.bgra") if gold else OUTPUT
-    with output.open("wb") as atlas:
+    with OUTPUT.open("wb") as atlas:
         for size in SIZES:
             count = size * size * len(SOURCE_TILES)
             stride = count * 4
@@ -102,11 +101,11 @@ def build_navigation(*, gold=False):
                 gray = (r + g + b) / (3 * a)
                 favorite = i // (size * size) == FAVORITES_TILE
                 # Soften the menu star's faceted highlights inside its inlay.
-                light = inlay_light(gray, "midnight-gold" if gold else None)
+                light = inlay_light(gray)
                 if favorite:
                     light += 0.15 * (0.70 - gray)
                 pixels.append((pos, strength / 255, light - gray, favorite))
-            for hue in (("midnight-gold",) if gold else range(12)):
+            for hue in range(12):
                 channels = inlay_color(hue)
                 star = inlay_color(hue, favorite=True)
                 for dark in range(2):
@@ -120,8 +119,6 @@ def build_navigation(*, gold=False):
                             base[pos+c] = max(0, min(alpha, round(base[pos+c] + change)))
                     for table in tables:
                         atlas.write(base.translate(table))
-            if gold:
-                continue
             for dark in range(2):
                 start = (5 + 6*dark) * stride
                 for table in tables:
@@ -140,7 +137,6 @@ def main():
     elif args.original_atlas:
         extract_source(args.original_atlas.read_bytes())
     build_navigation()
-    build_navigation(gold=True)
 
 
 if __name__ == "__main__":

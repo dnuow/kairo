@@ -1,5 +1,6 @@
 """Bake the Universal control artwork into the BGRA atlas used by mpv."""
 from pathlib import Path
+import re
 from struct import iter_unpack
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
@@ -137,34 +138,32 @@ def luma(rgb):
     return sum(channel * weight for channel, weight in zip(rgb, (0.2126, 0.7152, 0.0722)))
 
 
-# Match the twelve hue slots in themes/icons.lua. Softer swatches keep the
-# shadowed inlays close to KAIRO's theme accents, including gold and teal.
-PASTEL_INLAYS = (
-    "DC99A5", "F2C473", "E6D881", "B6D48A", "8CCD9A", "85D5A9",
-    "84D3C1", "9EBBDB", "A5A1E2", "C79EE3", "DB99DB", "E89BC1",
-)
+# The renderer and all three atlas builders use the same ordered swatches.
+_icon_source = (ROOT / "kairo-modules/system/themes/icons.lua").read_text(encoding="utf8")
+_swatches = _icon_source.split("local inlay_swatches={", 1)[1].split("}", 1)[0]
+PASTEL_INLAYS = tuple(re.findall(r"'([0-9A-F]{6})'", _swatches))
+if len(set(PASTEL_INLAYS)) != 12 or len(PASTEL_INLAYS) != 12:
+    raise ValueError("Universal icons require twelve distinct accent swatches")
 
 
 def inlay_color(hue, *, favorite=False):
     if hue is None:
         return (0, 0, 0)
-    gold = hue == "midnight-gold"
-    color = tuple(c / 255 for c in bytes.fromhex("EEC476" if gold else PASTEL_INLAYS[hue]))
+    color = tuple(c / 255 for c in bytes.fromhex(PASTEL_INLAYS[hue]))
     gray = luma(color)
     # Match the original Universal bank's equal hue strength. Preserve the
     # pearl lightness even when a source swatch is less saturated than gold.
     span = max(color) - min(color)
     if not span:
         return (0, 0, 0)
-    saturation = 0.18 if favorite else 0.13
-    if gold:
-        saturation = 0.28 if favorite else 0.23
+    warm = PASTEL_INLAYS[hue] in ("F3B398", "EEC476")
+    saturation = (0.23 if warm else 0.17) + (0.05 if favorite else 0)
     return tuple(saturation * (c - gray) / span for c in reversed(color))
 
 
-def inlay_light(gray, hue=None):
+def inlay_light(gray):
     # A pale inlay with enough shadow left to separate it from the bevel.
-    return min(3.5 * gray, (0.54 if hue == "midnight-gold" else 0.60) + 0.21 * gray)
+    return min(3.5 * gray, 0.55 + 0.21 * gray)
 
 
 def play_references(tiles, size):
@@ -202,7 +201,7 @@ def variant(tile, accents, hue, dark, brightness, stroke_lift=0.0, reference=Non
             gray = min(1, gray + strength * offset)
             strength *= scale
         coverage = strength / 255 if hue is not None else 0
-        gray += coverage * (inlay_light(gray, hue) + stroke_lift - gray)
+        gray += coverage * (inlay_light(gray) + stroke_lift - gray)
         tint = coverage * (0.75 if dark else 1.0)
         base = 0.03 + 0.65 * gray if dark else gray
         for channel in color:
@@ -213,12 +212,9 @@ def variant(tile, accents, hue, dark, brightness, stroke_lift=0.0, reference=Non
     return data
 
 
-def bake(output, sizes, icons, tinted, *, gold=False):
-    if gold:
-        variants = [("midnight-gold", name) for name in tinted]
-    else:
-        variants = [(hue, name) for hue in range(12) for name in tinted]
-        variants.extend((None, name) for name in icons)
+def bake(output, sizes, icons, tinted):
+    variants = [(hue, name) for hue in range(12) for name in tinted]
+    variants.extend((None, name) for name in icons)
     opacity_tables = [bytes(round(channel * opacity / 100) for channel in range(256))
                       for opacity in range(50, 101, 10)]
     with output.open("wb") as atlas:
@@ -237,22 +233,15 @@ def bake(output, sizes, icons, tinted, *, gold=False):
                         atlas.write(painted.translate(table))
 
 
-def build_sharing(*, gold=False):
+def build_sharing():
     # Keep the original control atlas and offsets stable. Match sharing_tiles in icons.lua.
     names = ("transfers", "link", "server", "send-media", "receive-media", "jams", "watch-together")
-    output = "sharing-gold-v1.bgra" if gold else "sharing-icons-v1.bgra"
-    bake(OUTPUT.with_name(output), (16, 24, 36, 56), names, names, gold=gold)
-
-
-def build_gold():
-    bake(OUTPUT.with_name("control-gold-v1.bgra"), TILE_SIZES, ICONS, TINTED, gold=True)
-    build_sharing(gold=True)
+    bake(OUTPUT.with_name("sharing-icons-v1.bgra"), (16, 24, 36, 56), names, names)
 
 
 def main():
     bake(OUTPUT, TILE_SIZES, ICONS, TINTED)
     build_sharing()
-    build_gold()
 
 
 if __name__ == "__main__":
