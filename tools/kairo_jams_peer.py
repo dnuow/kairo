@@ -24,8 +24,10 @@ import time
 
 if __package__:
     from .kairo_jam_relay import PEER_ROOM, Relay
+    from .kairo_transfers import Library, Transfers
 else:
     from kairo_jam_relay import PEER_ROOM, Relay
+    from kairo_transfers import Library, Transfers
 
 TICKET = re.compile(r"endpoint[a-z0-9]{25,2040}")
 INVITE = re.compile(r"KJ2-([A-Za-z0-9_-]{66,96})")
@@ -290,9 +292,19 @@ def marker(path, data):
 
 
 def supervise(args, cancelled, status, stop_file, owner_alive):
+    args.transfers = None
+    try:
+        run_transport(args, cancelled, status, stop_file, owner_alive)
+    finally:
+        if args.transfers:
+            args.transfers.close()
+
+
+def run_transport(args, cancelled, status, stop_file, owner_alive):
     initial_deadline = time.monotonic() + 20
     if args.role == "host":
         with Relay(("127.0.0.1", 0)) as owner, Relay(("127.0.0.1", 0), guest_of=owner) as guest:
+            owner.library = guest.library = Library()
             with run_server(owner) as port, run_server(guest) as forwarded:
                 serve_pipe(["listen-tcp", "--host", f"127.0.0.1:{forwarded}", "--verbose"], port, args,
                            stop_file, cancelled, status, owner_alive, initial_deadline, owner=owner)
@@ -324,12 +336,15 @@ def serve_pipe(command, port, args, stop_file, cancelled, status, owner_alive, i
                                 full_ticket = ticket
                             else:
                                 owner.peer_invite = lambda key, short=ticket: make_invite(short, key)
+                                code = owner.peer_invite(owner.library.key)
+                                args.transfers = Transfers(status, port, owner.library, invite=code)
                                 marker(status, {"port": port, "ticket": full_ticket})
                                 announced = True
                     elif local_ready(port):
                         data = {"port": port, "listener": secrets.token_hex(16)}
                         if guest:
                             data.update(room=PEER_ROOM, guest=guest)
+                        args.transfers = Transfers(status, port, token=guest)
                         marker(status, data)
                         announced = True
                     if not announced and time.monotonic() >= initial_deadline:

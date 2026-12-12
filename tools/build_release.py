@@ -63,7 +63,7 @@ def build_info(version: str) -> bytes:
 def validate_helpers() -> None:
     """Refuse to package native helpers from a different set of source inputs."""
     inputs = {".github/workflows/build-jams-peer.yml", "tools/build_jams_peer.py",
-              "tools/kairo_jams_peer.py", "tools/kairo_jam_relay.py",
+              "tools/kairo_jams_peer.py", "tools/kairo_jam_relay.py", "tools/kairo_transfers.py",
               "tools/kairo_media_servers.py", "tools/kairo_media_proxy.py",
               "tools/jams-worker/relay.mjs"}
     for binary in ("kairo-jams-peer", "kairo-jams-peer.exe"):

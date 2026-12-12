@@ -113,6 +113,8 @@ class Room:
                 and value['epoch'] == self.state['epoch']
                 and value['track_id'] == self.track_id()]
         return {'epoch': self.state['epoch'], 'track_id': self.track_id() or 0,
+                **({'original_only': True} if rows and len(rows) == len(self.guests)
+                   and all(row.get('original') for row in rows) else {}),
                 'count': len(rows), 'ready': sum(row['ready'] for row in rows),
                 'min_buffer_ms': min((row['buffer_ms'] for row in rows), default=0),
                 'min_position': min((row['position'] for row in rows), default=0),
@@ -164,11 +166,15 @@ WATCH_TRACKS = {"aid": "audio_tracks", "sid": "subtitle_tracks", "secondary_sid"
 
 def checked_feedback(data):
     fields = {'epoch', 'track_id', 'sequence', 'ready', 'buffer_ms', 'position', 'starved'}
+    original = isinstance(data, dict) and data.get('original') is True
+    if original:
+        fields.add('original')
     if (not isinstance(data, dict) or set(data) != fields
             or not isinstance(data['epoch'], str) or not EPOCH.fullmatch(data['epoch'])
             or type(data['ready']) is not bool or type(data['starved']) is not bool):
         raise RequestError(400)
-    return {'epoch': data['epoch'], 'track_id': integer(data['track_id'], 1, 2**53 - 1),
+    return {**({'original': True} if original else {}),
+            'epoch': data['epoch'], 'track_id': integer(data['track_id'], 1, 2**53 - 1),
             'sequence': integer(data['sequence'], 1, 2**31 - 1), 'ready': data['ready'],
             'buffer_ms': integer(data['buffer_ms'], 0, 60000),
             'position': integer(data['position'], 0, MAX_TRACK_TIME_MS), 'starved': data['starved']}
@@ -290,6 +296,9 @@ def checked_state(data):
             state['quality'] = checked_quality(data['quality'])
     if "media_kind" not in state and "audio_speed" in data:
         state["audio_speed"] = integer(data["audio_speed"], 250, 4000)
+    offer = data.get("original_offer")
+    if isinstance(offer, str) and re.fullmatch(r"KS1-[A-Za-z0-9_-]{66,96}", offer) and "media_kind" not in state:
+        state["original_offer"] = offer
     track = data.get("track")
     if track is not None:
         if not isinstance(track, dict):
@@ -493,6 +502,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def dispatch_request(self):
         parts = self.path.split("?")[0].split("/")
+        if (parts[:2] == ["", "share"] and self.server.guest_only and self.command == "GET"
+                and hasattr(self.server, "library")):
+            return self.server.library.serve(parts[2:])
         if parts[:3] != ["", "api", "jams"]:
             raise RequestError(404)
         route = parts[3:]
@@ -556,7 +568,7 @@ class Handler(BaseHTTPRequestHandler):
                     if room.tracks:
                         state["track_copies"] = {str(track): len(data) for track, data in room.tracks.items()}
                         state["seekable_copies"] = {str(track): shared_audio_type(data) for track, data in room.tracks.items()}
-                    if state["status"] == "playing" and not state.get("direct_url") and room.track_id() not in room.tracks and (not room.playlist or now - room.latest_segment > 5):
+                    if state["status"] == "playing" and not state.get("direct_url") and not (room.feedback.get(self.headers.get("X-Kairo-Jam-Listener")) or {}).get("original") and room.track_id() not in room.tracks and (not room.playlist or now - room.latest_segment > 5):
                         state["status"] = "buffering"
                     return 200, state
                 if self.command == "POST" and host:

@@ -1,0 +1,120 @@
+"""Exercise original media transfer with temporary synthetic files."""
+import http.client
+import json
+import os
+from pathlib import Path
+import secrets
+import tempfile
+import time
+import unittest
+
+from tools.kairo_jam_relay import Relay
+from tools.kairo_jams_peer import run_server
+from tools.kairo_transfers import BLOCK, Library, Transfers, publish, safe_name, manifest
+
+
+def wait_until(predicate, timeout=12):
+    start = time.monotonic()
+    while time.monotonic()-start < timeout:
+        result = predicate()
+        if result:
+            return result
+        time.sleep(.05)
+    raise AssertionError("Transfer timed out")
+
+
+class TransferTest(unittest.TestCase):
+    def test_manifest_and_authorization(self):
+        for name in ("../secret.mp3", "C:foo.mp4", "..\\file.ogg", "COM1.mp3", "a.exe",
+                     "music.mp3:exe", ".hidden.flac", "bad\nname.mp3"):
+            self.assertFalse(safe_name(name))
+        with self.assertRaises(ValueError):
+            manifest(b'{"files":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaa","name":"../song.mp3","size":12}]}')
+        lib = Library()
+        visitor = secrets.token_hex(12)
+        self.assertEqual(lib.serve(["wrong", visitor, "list", "0"])[0], 404)
+        with tempfile.TemporaryDirectory() as d:
+            song = Path(d)/"test.flac"
+            song.write_bytes(b"x"*10)
+            (Path(d)/"other.txt").write_bytes(b"private")
+            lib.sources = publish([d], True)
+            self.assertEqual(len(lib.sources), 1)
+            ident = next(iter(lib.sources))
+            self.assertNotIn(d, str(lib.serve([lib.key, visitor, "list", "0"])))
+            self.assertEqual(lib.serve([lib.key, visitor, ident, "1"])[0], 416)
+            song.write_bytes(b"different")
+            self.assertEqual(lib.serve([lib.key, visitor, ident, "0"])[0], 409)
+
+    def test_transfers(self):
+        with tempfile.TemporaryDirectory() as d, Relay(("127.0.0.1", 0)) as owner, \
+                Relay(("127.0.0.1", 0), guest_of=owner) as server, run_server(server) as port:
+            base = Path(d)
+            output = base/"downloads"
+            output.mkdir()
+            source = base/"日本語.mkv"
+            source.write_bytes(os.urandom(4*BLOCK+333))
+            original = output/source.name
+            original.write_bytes(b"untouched")
+            song = base/"album.flac"
+            song.write_bytes(os.urandom(65536))
+            lib = server.library = Library()
+            lib.sources = publish([str(source), str(song)])
+            k, second = lib.sources
+            guest = Transfers(base/"guest.json", port, token=lib.key)
+            try:
+                guest.refresh()
+                self.assertEqual(len(guest.files), 2)
+                fetch = guest.get
+                def corrupt(*args):
+                    status, data = fetch(*args)
+                    return status, b"!"*32+data[32:]
+                guest.get = corrupt
+                save = {"folder": str(output)}
+                guest.update({"jobs": {second: save}})
+                guest.jobs[second].thread.result(timeout=5)
+                self.assertEqual(guest.jobs[second].result["status"], "Integrity check failed")
+                self.assertFalse((output/song.name).exists())
+                guest.update({})
+                calls = []
+                def reconnect(ident, i, limit):
+                    if ident == k:
+                        calls.append(i)
+                        if len(calls)==2:
+                            raise ConnectionResetError()
+                    return fetch(ident, i, limit)
+                guest.get = reconnect
+                cfg = {"jobs": {k: dict(save, mode="Download first"), second: save}}
+                guest.update(cfg)
+                wait_until(lambda: len(calls)>=2)
+                cfg["jobs"][k]["paused"] = True
+                guest.update(cfg)
+                wait_until(lambda: guest.jobs[k].result["status"]=="Paused")
+                self.assertEqual(guest.jobs[k].result["done"], BLOCK)
+                cfg["jobs"][k]["paused"] = False
+                guest.update(cfg)
+                for job in guest.jobs.values():
+                    job.thread.result(timeout=8)
+                    self.assertEqual(job.result["status"], "Complete")
+                self.assertEqual(calls.count(0), 1)
+                self.assertEqual(original.read_bytes(), b"untouched")
+                self.assertEqual(Path(guest.jobs[k].result["path"]).read_bytes(), source.read_bytes())
+                self.assertEqual((output/song.name).read_bytes(), song.read_bytes())
+                guest.update({})
+                guest.update({"jobs": {k: dict(save, mode="Original quality")}, "limit": 2048})
+                job = guest.jobs[k]
+                conn = http.client.HTTPConnection("127.0.0.1", guest.player.server_port, timeout=6)
+                conn.request("GET", "/"+job.key+".mkv", headers={"Range": f"bytes={BLOCK*4}-"})
+                response = conn.getresponse()
+                self.assertEqual(response.status, 206)
+                self.assertEqual(response.read(), source.read_bytes()[BLOCK*4:])
+                self.assertNotIn(3, job.blocks)
+                conn.close()
+                guest.update({})
+                job.thread.result(timeout=5)
+                self.assertFalse(list(output.glob("*.part")))
+            finally:
+                guest.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
