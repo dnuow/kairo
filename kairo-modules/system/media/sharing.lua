@@ -124,7 +124,11 @@ local function register(s)
     return s
 end
 local function show(s,page)
-    view=s;set_mode(page or 'sharing-files');sel=1;offset=0;refresh()
+    local target=page or 'sharing-files'
+    -- Starting a send consumes its review. Replace that screen so Back
+    -- returns to the lobby or Library without reopening a spent selection.
+    local replace=mode=='sharing-send' and target=='sharing-files'
+    view=s;set_mode(target,replace);sel=1;offset=0;refresh()
 end
 local function standalone(files,approved,invite)
     local host=not invite
@@ -139,7 +143,10 @@ local function standalone(files,approved,invite)
     s.handle=mp.command_native_async({name='subprocess',args=args,playback_only=false,
         capture_stdout=true,capture_stderr=true},function()
         if sessions[s.stem] then
-            stop(s);toast('Media Sharing connection ended')
+            local visible=view==s and mode=='sharing-files'
+            stop(s)
+            if visible then back() end
+            toast('Media Sharing connection ended')
         end
         for _,suffix in ipairs({'.share','.progress','.json','.stop','.new'}) do os.remove(stem..suffix) end
     end)
@@ -362,7 +369,7 @@ function X.sharing_rows()
     end
     if mode=='sharing-settings' then preferences(rows)
     elseif mode=='sharing-transfers' then transfers(rows)
-    elseif mode=='sharing-send' and s then
+    elseif mode=='sharing-send' and s and s.files then
         if s.checking then
             row(rows,'Checking media','Review files before starting a connection')
         else
