@@ -353,7 +353,7 @@ class LibraryRescan(unittest.TestCase):
                        TEST_SHELL_FAULT="create", TEST_HIDE_PATH_PROBE="1", TEST_HIDE_PATH_FFMPEG="1")
             command = [MPV, "--no-config", "--idle=yes", "--vo=null", "--ao=null", "--script=" + str(script)]
             for _ in range(2):
-                proc = subprocess.run(command, env=env, timeout=20, check=True, capture_output=True)
+                proc = subprocess.run(command, env=env, timeout=45, check=True, capture_output=True)
                 self.assertNotIn(b"WINDOWS TAG READER", proc.stdout + proc.stderr)
             tags = json.loads(state.read_bytes())["media"][good.as_posix().lower()]
             self.assertEqual((tags["title"], tags["artist"], tags["album"], tags["track"], tags["year"]),

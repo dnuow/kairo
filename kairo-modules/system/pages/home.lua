@@ -118,10 +118,17 @@ local function draw_home_matrix()
     rect(rx,ry,rw,2,C.jade)
     rect(rx,ry+36,rw,1,C.line)
     local recent_filter=X.recent_filter=='Online' and 'All' or X.recent_filter or 'All'
-    local r_filtered=X.recent_entries(recent_filter)
-    pair(rx+12,ry+5,'再生履歴','RECENT MEDIA',13,C.pearl,C.mute)
-    if #r_filtered>0 then txt(rx+rw-12,ry+12,tostring(#r_filtered),11,C.jade,9,NUM,nil,false,true) end
     local fy=ry+41;local fh=22
+    local body_top=fy+fh+7
+    local avail=ry+rh-44-body_top
+    local card_step=66
+    local filtered=recent_filter~='All' and X.recent_entries(recent_filter)
+    local total=filtered and #filtered or #history
+    local max_cards=math.min(X.full_app_presentation() and total or 3,total,math.max(0,math.floor((avail+6)/card_step)))
+    X.recent_offset=clamp(X.recent_offset or 0,0,math.max(0,total-max_cards))
+    local entries=filtered or X.recent_entries('All',nil,X.recent_offset+1,X.recent_offset+max_cards)
+    pair(rx+12,ry+5,'再生履歴','RECENT MEDIA',13,C.pearl,C.mute)
+    if total>0 then txt(rx+rw-12,ry+12,tostring(total),11,C.jade,9,NUM,nil,false,true) end
     local ftabs={{'All','すべて','All'},{'Music','音楽','Music'},{'Videos','動画','Videos'}}
     local fgw=math.floor((rw-16-8)/3)
     for fi,ft in ipairs(ftabs) do
@@ -134,19 +141,14 @@ local function draw_home_matrix()
         X.label(fx+fgw/2,fy+fh/2,X.language_text(fjp,fen),9,fact and C.pearl or ffg,5,EN,{fx+4,fy,fx+fgw-4,fy+fh},false,true)
         hit('recent-tab-'..fk,fx,fy,fgw,fh,function() X.recent_filter=fk;X.recent_offset=0;dirty=true end)
     end
-    local body_top=fy+fh+7
-    local avail=ry+rh-44-body_top
-    local card_step=66
-    local max_cards=math.min(X.full_app_presentation() and #r_filtered or 3,#r_filtered,math.max(0,math.floor((avail+6)/card_step)))
-    if #r_filtered==0 then
+    if total==0 then
         X.empty_pane(rx+6,body_top,rw-12,avail,'history',#history==0 and X.language_text('履歴がありません','No recent media')
             or X.language_text('一致する履歴がありません','No matching recent media'))
     end
-    X.recent_panel={x=rx,y=ry,w=rw,h=rh,count=max_cards,total=#r_filtered}
-    X.recent_offset=clamp(X.recent_offset or 0,0,math.max(0,#r_filtered-max_cards))
+    X.recent_panel={x=rx,y=ry,w=rw,h=rh,count=max_cards,total=total}
     for slot=1,max_cards do
         local i=X.recent_offset+slot
-        local entry=r_filtered[i]
+        local entry=entries[filtered and i or slot]
         local item=entry.item
         local by=body_top+(slot-1)*card_step
         local ch=60

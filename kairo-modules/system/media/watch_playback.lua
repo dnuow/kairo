@@ -299,18 +299,24 @@ local function apply_state(s,force)
     local live=state.track and state.track.live==true
     local drift=not live and position and target-position or 0
     local resumed=s.applied_pause==true and not paused
+    if changed or paused or live then s.resume_settle_until=nil end
     if changed or paused or live or position and math.abs(drift)<=.1 then
         s.resume_correction=nil
     elseif resumed then s.resume_correction=true end
     s.applied_pause=paused
     s.applying=true
     local correction=not live and correction_target(s,target,position)
+    -- Let the resumed stream refill before another small correction.
     if not live and (force or changed or correction)
+        and (force or now>=(s.resume_settle_until or 0) or math.abs(drift)>2)
         and (force or changed or s.resume_correction and math.abs(drift)>.1 or paused and math.abs(drift)>.08 or math.abs(drift)>1.1)
         and (not s.last_correction or now-s.last_correction>(paused and .2 or 1)) then
         -- A resume correction may need a later refill to retain its reserve.
         -- Keep it pending only until that correction or normal playback aligns.
-        if seek_source(s,correction or target) then s.resume_correction=nil end
+        if seek_source(s,correction or target) then
+            if s.resume_correction and not s.direct then s.resume_settle_until=now+4 end
+            s.resume_correction=nil
+        end
     end
     put(s,'pause',paused)
     local speed=watch_speed(s)

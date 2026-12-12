@@ -555,13 +555,17 @@ function X.online_display(url,fallback,request)
     return title,art
 end
 
-function X.recent_entries(filter,query)
+function X.recent_entries(filter,query,first,last)
     filter=filter or 'All'
     query=tostring(query or ''):lower():match('^%s*(.-)%s*$')
     local rows,counts={},{All=0,Music=0,Videos=0,Online=0}
     local resolve=filter=='Music' or filter=='Videos'
     local now=os.time()
-    for _,item in ipairs(history) do
+    -- Home already knows the unfiltered count. Avoid looking up stream
+    -- metadata and progress for cards outside its preview.
+    local window=first and filter=='All' and query==''
+    for index=window and first or 1,window and math.min(last,#history) or #history do
+        local item=history[index]
         local p=item.path or ''
         local server=X.media_server_is_uri and X.media_server_is_uri(p)
         local web=server or item.web or p:match('^https?://')~=nil
@@ -800,8 +804,8 @@ local function search_results(q,checkpoint)
         if checkpoint and visited%64==0 then checkpoint() end
     end
     local reading=X.reading_query and X.reading_query(q)
-    local function matches(text)
-        for _,term in ipairs(terms) do if not text:find(term,1,true) then return reading and X.reading_matches(text,reading) end end
+    local function matches(text,record)
+        for _,term in ipairs(terms) do if not text:find(term,1,true) then return reading and X.reading_matches(text,reading,record) end end
         return true
     end
     local function better(a,b)
@@ -857,8 +861,8 @@ local function search_results(q,checkpoint)
         end
     end
     for ci,cat in ipairs(cats) do for ri,s in ipairs(cat.rows) do if not s.system_only then local c,n=ci,ri;put(X.language_text(s.j,s.e),X.language_text(cat.j,cat.e),function() set_mode('settings');X.settings_category(c,'rows');settings_row=n;rowpage(cats[c].rows);dirty=true end,'Setting','setting:'..ci..':'..ri,table.concat({s.e,cat.e,cat.j,s.j,X.ui_text(s.e),X.ui_text(cat.e),X.descriptions[s.e] or '',X.ui_text(X.descriptions[s.e] or '')},' ')) end end end
-    X.visit_search_records(function(p,key,title,kind,artist,album,hay)
-        if matches(hay) then
+    X.visit_search_records(function(p,key,title,kind,artist,album,hay,record)
+        if matches(hay,record) then
             put(title,kind=='Music' and (artist..' / '..album) or p,function() X.play(p) end,'Library','file:'..key,nil,true)
         end
     end,checkpoint)

@@ -160,7 +160,14 @@ local function track_row(job,file)
     end
     return row
 end
-function X.soulseek_rows()
+-- Count and scroll the source arrays directly. Only format rows that are
+-- visible or activated, so queue state and localization are always current.
+function X.soulseek_items()
+    if mode==folder_page and S.folder then return S.folder.files end
+    if mode==search_page and S.configured then return S.visible_results end
+end
+
+function X.soulseek_rows(first,last)
     local rows={}
     if mode==downloads_page then
         for _,job in ipairs(X.soulseek_downloads()) do rows[#rows+1]=transfer_row(job) end
@@ -169,14 +176,15 @@ function X.soulseek_rows()
         for _,file in ipairs(state and state.files or {}) do rows[#rows+1]=track_row(S.transfer,file) end
     elseif mode==folder_page and S.folder then
         local folder=S.folder
-        for _,file in ipairs(folder.files) do
-            local item=file
+        for i=first or 1,math.min(last or #folder.files,#folder.files) do
+            local item=folder.files[i]
             local queued=folder.queued and folder.queued[item.filename]
             local display=item.name:gsub('%.%w+$','')
             local track,rest=display:match('^(%d%d?%d?)[%s%.%-_]+(.+)$')
-            if track and tonumber(track)==#rows+1 and rest then display=rest end
-            rows[#rows+1]={title=item.name,display=display,sub=item.ext:upper()..'  ·  '..size(item.size),
-                format=item.ext:upper(),bytes=size(item.size),duration=item.duration,queued=queued,
+            if track and tonumber(track)==i and rest then display=rest end
+            local format,bytes=item.ext:upper(),size(item.size)
+            rows[i]={title=item.name,display=display,sub=format..'  ·  '..bytes,
+                format=format,bytes=bytes,duration=item.duration,queued=queued,
                 path=item.filename,key=queued and 'Queued' or S.sending==item.filename and 'Loading…' or 'Download',
                 fn=function()
                     if queued then X.soulseek_open_downloads()
@@ -184,17 +192,19 @@ function X.soulseek_rows()
                 end}
         end
     elseif mode==search_page and S.configured then
-        for _,group in ipairs(S.visible_results) do
-            local found=group
+        local results=S.visible_results
+        for i=first or 1,math.min(last or #results,#results) do
+            local found=results[i]
             local formats={}
             for format in pairs(found.formats) do formats[#formats+1]=format end
             table.sort(formats)
             local availability=found.free_slot and X.ui_text('Free slot')
                 or found.queue_length and (X.ui_text('Peer queue')..' '..found.queue_length)
-            rows[#rows+1]={title=found.title,sub=found.username..'  ·  '..#found.files..' '..X.ui_text(#found.files==1 and 'match' or 'matches')..'  ·  '..table.concat(formats,' / ')
+            local codec=table.concat(formats,' / ')
+            local matches=#found.files..' '..X.ui_text(#found.files==1 and 'match' or 'matches')
+            rows[i]={title=found.title,sub=found.username..'  ·  '..matches..'  ·  '..codec
                     ..(availability and ('  ·  '..availability) or ''),
-                peer=found.username,codec=table.concat(formats,' / '),free=found.free_slot,slot=availability,
-                matches=#found.files..' '..X.ui_text(#found.files==1 and 'match' or 'matches'),
+                peer=found.username,codec=codec,free=found.free_slot,slot=availability,matches=matches,
                 path=found.folder,key='View folder',fn=function() X.soulseek_open_folder(found) end}
         end
     end
@@ -437,9 +447,10 @@ local function draw_rows(rows,left,top,width,body)
                 downloads and X.language_text('ダウンロードはありません','No downloads yet') or X.language_text('検索','Search'),X.ui_text(msg))
         end
     end
+    local visible=X.soulseek_items() and X.soulseek_rows(offset+1,offset+count) or rows
     for j=1,math.min(count,#rows-offset) do
         local i=offset+j
-        local v=rows[i]
+        local v=visible[i]
         local id='soulseek-row'..i
         local rx,ry,rw=left+5,top+4+(j-1)*pitch,width-18
         local rh=math.min(pitch-3,body-8)
@@ -723,7 +734,7 @@ function X.draw_soulseek()
             end
         end
     else
-        local rows=X.soulseek_rows()
+        local rows=X.soulseek_items() or X.soulseek_rows()
         local heading_y=y+92
         local heading,status
         if mode==search_page then

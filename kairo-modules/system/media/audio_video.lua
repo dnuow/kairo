@@ -94,11 +94,25 @@ function X.shaders()
     end)
     X.shader_files=rows;return rows
 end
+local shader_cache
 function X.shader_rows()
-    local active={}
-    for _,p in ipairs(mp.get_property_native('glsl-shaders') or {}) do active[X.key(path(p))]=true end
+    local files=X.shaders()
+    local chain=mp.get_property_native('glsl-shaders') or {}
+    local signature=table.concat(chain,'\0')
+    local renderer=gp('current-vo','')
+    if renderer=='' then renderer=gp('vo','') end
+    if shader_cache and shader_cache.files==files and shader_cache.chain==signature
+        and shader_cache.renderer==renderer and shader_cache.language==prefs.language then
+        return shader_cache.rows
+    end
+    local active,descriptions={},{}
+    for _,p in ipairs(chain) do active[X.key(path(p))]=true end
+    for _,profile in ipairs(X.profile_defs or {}) do
+        local model=profile.pipeline and X.shader_models[profile.pipeline]
+        if model and #model==1 and not descriptions[model[1]] then descriptions[model[1]]=profile.description end
+    end
     local rows={}
-    for _,entry in ipairs(X.shaders()) do local item=entry
+    for _,entry in ipairs(files) do local item=entry
         local actual=X.shader_path and X.shader_path(item.path) or item.path
         local applied=active[X.key(actual)] or active[X.key(item.path)]
         local supported,reason=true,nil
@@ -106,7 +120,7 @@ function X.shader_rows()
         local family=item.name:match('^KAIRO_') and 'KAIRO' or item.name:match('^Anime4K') and 'Anime4K' or item.name:match('^ArtCNN') and 'ArtCNN'
         local purpose=family and item.name:gsub('%.glsl$',''):gsub('^'..family..'_?',''):gsub('_',' ')
         rows[#rows+1]={title=purpose and (family..'  ·  '..purpose) or item.name,
-            sub=not supported and reason or purpose and X.ui_text(applied and 'Active shader' or 'Enable shader') or item.path,value=applied and 'ON' or not supported and 'UNAVAILABLE' or 'OFF',fn=function()
+            sub=not supported and reason or descriptions[item.name] or purpose and X.ui_text(applied and 'Active shader' or 'Enable shader') or item.path,value=applied and 'ON' or not supported and 'UNAVAILABLE' or 'OFF',fn=function()
             local enabled=not applied
             if enabled and not supported then toast(reason);return end
             local ok=mp.commandv('change-list','glsl-shaders',enabled and 'append' or 'remove',actual)
@@ -125,9 +139,10 @@ function X.shader_rows()
         end
         prefs.kairo_shaders={};save_prefs();dirty=true
     end}
-    rows[#rows+1]={title='Refresh shader list',sub='Read files from kairo-shaders and shaders',value='↻',fn=function()
+    rows[#rows+1]={title='Refresh shader list',sub='Read files from kairo-shaders and shaders',value='',fn=function()
         X.shader_files=nil;if X.shader_paths_reset then X.shader_paths_reset() end;dirty=true
     end}
+    shader_cache={files=files,chain=signature,renderer=renderer,language=prefs.language,rows=rows}
     return rows
 end
 local function moving_video(track)

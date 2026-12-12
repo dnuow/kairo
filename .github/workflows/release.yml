@@ -80,7 +80,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          python -m pip install --disable-pip-version-check lupa==2.8
+          python -m pip install --disable-pip-version-check lupa==2.8 Pillow==11.3.0
           if ($LASTEXITCODE) { throw 'Lua test runtime installation failed' }
           choco install ffmpeg --yes --no-progress
           if ($LASTEXITCODE) { throw 'Metadata test tools installation failed' }

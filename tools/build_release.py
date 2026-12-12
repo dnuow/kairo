@@ -54,6 +54,7 @@ def build_info(version: str) -> bytes:
         "schema": 1,
         "version": version,
         "revision": git("rev-parse", "HEAD").decode("ascii").strip(),
+        "source_epoch": int(git("show", "-s", "--format=%ct", "HEAD")),
         "source_tree": git("rev-parse", "HEAD^{tree}").decode("ascii").strip(),
         "modified": bool(git("status", "--porcelain").strip()),
     }

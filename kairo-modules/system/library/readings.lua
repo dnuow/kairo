@@ -80,14 +80,18 @@ function X.reading_alias(text)
     local simple=fold(raw)
     return simple==raw and raw or raw..' '..simple
 end
+local last_query,last_reading
 function X.reading_query(q)
+    if last_query==q then return last_reading end
     local s=q:gsub('[\227-\233][\227-\233\128-\191]*',function(run)
         if run:find('[\228-\233]') or #run%3~=0 then return run end
         return reading(run)
     end)
-    return s:match('^%s*(.-)%s*$')
+    last_query,last_reading=q,s:match('^%s*(.-)%s*$')
+    return last_reading
 end
 
+local term_query,terms
 function X.reading_matches(text,q,record)
     if not q or #q<2 or not text:find('[\227-\233]') then return false end
     local aliases=record and record.readings
@@ -96,8 +100,14 @@ function X.reading_matches(text,q,record)
         if record then record.readings=aliases end
     end
     if aliases=='' then return false end
-    for term in q:gmatch('%S+') do
-        if not aliases:find(term,1,true) and not aliases:find(fold(term),1,true) and not text:find(term,1,true) then return false end
+    if term_query~=q then
+        term_query,terms=q,{}
+        for term in q:gmatch('%S+') do terms[#terms+1]={term,fold(term)} end
+    end
+    for _,pair in ipairs(terms) do
+        local term,simple=pair[1],pair[2]
+        if not aliases:find(term,1,true) and not text:find(term,1,true)
+            and (simple==term or not aliases:find(simple,1,true)) then return false end
     end
     return true
 end

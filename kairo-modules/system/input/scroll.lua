@@ -141,7 +141,7 @@ function X.wheel(direction)
         if mode=='file-browser' then local b=X.file_browser;if b.nav_x and py>=b.nav_y and py<b.nav_y+b.nav_h and px>=b.nav_x and px<=b.nav_x+b.nav_w+5 then b.nav_offset=clamp((b.nav_offset or 0)+direction,0,math.max(0,(b.nav_total or 0)-(b.nav_count or 0)));dirty=true;return end end
         local g=X.list_geometry;if not g or not contains(g,px,py) then return end
         if g.scroll then g.scroll(direction);dirty=true;return end
-        local total=#get_list()
+        local total=X.list_length()
         local count=X.list_capacity();offset=clamp(offset+direction,0,math.max(0,total-count))
         sel=clamp(sel,offset+1,math.max(offset+1,math.min(total,offset+count)))
         dirty=true

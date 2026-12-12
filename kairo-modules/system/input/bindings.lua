@@ -99,7 +99,7 @@ pad('START',pad_home)
 pad('MENU',pad_home)
 pad('LEFT_SHOULDER',function() X.wake();X.collection_tab(-1) end)
 pad('RIGHT_SHOULDER',function() X.wake();X.collection_tab(1) end)
-bind('end-key',function() input_mode='keyboard';hover_id=nil;if mode=='settings' then if settings_focus=='categories' then X.settings_category(#cats,'categories') else settings_row=#cats[category].rows;rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then sel=math.max(1,#get_list());X.scroll_selection(math.max(1,#get_list()),X.list_capacity(),X.list_step());dirty=true elseif mode=='home' then sel=#menu;dirty=true else local room,_,_,duration=X.watch_media();if room then X.watch_command('seek',duration or 0) else mp.commandv('seek','100','absolute-percent') end end end)
+bind('end-key',function() input_mode='keyboard';hover_id=nil;if mode=='settings' then if settings_focus=='categories' then X.settings_category(#cats,'categories') else settings_row=#cats[category].rows;rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then sel=math.max(1,X.list_length());X.scroll_selection(sel,X.list_capacity(),X.list_step());dirty=true elseif mode=='home' then sel=#menu;dirty=true else local room,_,_,duration=X.watch_media();if room then X.watch_command('seek',duration or 0) else mp.commandv('seek','100','absolute-percent') end end end)
 mp.add_key_binding(nil,'click',function(e)
     X.wake()
     e=e or {event='press'};last_input=mp.get_time()
@@ -197,15 +197,15 @@ mp.add_key_binding(nil,'double-click',function()
     end
     X.toggle_fullscreen()
 end)
-mp.add_key_binding('PGUP','page-up',function() input_mode='keyboard';hover_id=nil;if mode=='settings' then if settings_focus=='categories' then X.settings_category(category-X.settings_capacity(),'categories') else settings_row=math.max(1,settings_row-X.settings_capacity());rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then local count=X.list_capacity();sel=math.max(1,sel-count);X.scroll_selection(math.max(1,#get_list()),count,X.list_step());dirty=true else mp.commandv('add','chapter','-1') end end)
-mp.add_key_binding('PGDWN','page-down',function() input_mode='keyboard';hover_id=nil;if mode=='settings' then if settings_focus=='categories' then X.settings_category(category+X.settings_capacity(),'categories') else settings_row=math.min(#cats[category].rows,settings_row+X.settings_capacity());rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then local count=X.list_capacity();sel=math.min(math.max(1,#get_list()),sel+count);X.scroll_selection(math.max(1,#get_list()),count,X.list_step());dirty=true else mp.commandv('add','chapter','1') end end)
+mp.add_key_binding('PGUP','page-up',function() input_mode='keyboard';hover_id=nil;if mode=='settings' then if settings_focus=='categories' then X.settings_category(category-X.settings_capacity(),'categories') else settings_row=math.max(1,settings_row-X.settings_capacity());rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then local count=X.list_capacity();sel=math.max(1,sel-count);X.scroll_selection(math.max(1,X.list_length()),count,X.list_step());dirty=true else mp.commandv('add','chapter','-1') end end)
+mp.add_key_binding('PGDWN','page-down',function() input_mode='keyboard';hover_id=nil;if mode=='settings' then if settings_focus=='categories' then X.settings_category(category+X.settings_capacity(),'categories') else settings_row=math.min(#cats[category].rows,settings_row+X.settings_capacity());rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then local count=X.list_capacity();local total=math.max(1,X.list_length());sel=math.min(total,sel+count);X.scroll_selection(total,count,X.list_step());dirty=true else mp.commandv('add','chapter','1') end end)
 
 mp.add_key_binding("Ctrl+Shift+b","bookmarks",function() if not X.editing and not X.settings_search_edit then X.bookmark_open() end end)
 mp.add_key_binding("Ctrl+Alt+b","add-bookmark",function() if not X.editing and not X.settings_search_edit then X.bookmark_quick() end end)
 mp.add_key_binding('DEL','history-remove-item',function()
     if X.editing or X.settings_search_edit then return end
     if mode=='music' then X.music_queue_edit('remove');return end
-    local row=get_list()[sel]
+    local row=get_list(sel,sel)[sel]
     if mode=='online-media' and row then X.online_remove(row.url)
     elseif mode=='history' and row and row.history_item then X.history_remove(row.history_item)
     elseif mode=='playlist' and row and row.playlist_index~=nil then X.playlist_remove(row.playlist_index) end

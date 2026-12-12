@@ -162,13 +162,20 @@ local function event_text(event)
     local reason,code=event:match('^(.-)( %(HTTP %d%d%d%))$')
     return X.ui_text(reason or event)..(code or '')
 end
+local activity_filter
 local function filtered_activity()
     if query=='' then return activity end
+    local key=query:lower()
+    local language=prefs and prefs.language
+    if activity_filter and activity_filter.key==key and activity_filter.language==language then
+        return activity_filter.rows
+    end
     local rows={}
     for _,entry in ipairs(activity) do
         local text=entry.time..' '..entry.area..' '..entry.event..' '..X.ui_text(entry.area)..' '..event_text(entry.event)
-        if text:lower():find(query:lower(),1,true) then rows[#rows+1]=entry end
+        if text:lower():find(key,1,true) then rows[#rows+1]=entry end
     end
+    activity_filter={key=key,language=language,rows=rows}
     return rows
 end
 
@@ -258,6 +265,7 @@ local function safe_event(event)
     return text:gsub('[%c]',' ')
 end
 function X.activity_log(area,event)
+    activity_filter=nil
     local time=os.date('%H:%M:%S')
     local last=activity[1]
     if last and last.area==area and last.original==event then
@@ -312,15 +320,22 @@ local function watch_track_rows(view)
     if target then return X.jam_watch_rows(target) end
 end
 
-function get_list()
+function X.list_length()
+    if mode=='media-server-browser' then return #X.media_servers.items end
+    local source=mode:match('^soulseek') and X.soulseek_items()
+    if source then return #source end
+    return #get_list()
+end
+
+function get_list(first,last)
     if mode:match('^sharing') then return X.sharing_rows() end
     if mode=='activity-log' then return filtered_activity() end
     if mode=='watch-queue' then return X.watch_queue_rows() end
     local watch_tracks=watch_track_rows(mode)
     if watch_tracks then return watch_tracks end
     if mode=='jams' or mode=='watch-together' or mode=='jam-switch' then return X.jam_rows() end
-    if mode:match('^soulseek') then return X.soulseek_rows() end
-    if mode:match('^media%-server') then return X.media_server_rows() end
+    if mode:match('^soulseek') then return X.soulseek_rows(first,last) end
+    if mode:match('^media%-server') then return X.media_server_rows(first,last) end
     if mode=='watch-controls' or mode=='watch-speed' or mode=='watch-audio' or mode=='watch-subtitles' or mode=='watch-secondary' then return X.jam_watch_rows(mode) end
     if mode=='watch-source-confirm' then
         local r=X.jam_room()
@@ -971,6 +986,7 @@ function draw_list()
         h=math.min(h,150+math.max(2,math.min(#data,6))*38)
     elseif tracks then h=math.min(h,190+math.max(1,math.min(#data,6))*39) end
     local count=(details or mode=='setting-search') and X.list_capacity() or 6
+    if mode=='shaders' then count=clamp(math.floor((h-121)/(44*math.max(1,(tonumber(prefs.text_scale) or 100)/100))),4,10) end
     if search_view then h=math.min(h,156+math.max(1,math.min(#data,count))*34) end
     if mode=='music-media-options' then w=math.min(w,480) end
     if item_actions or playlist_actions then h=math.min(h,155+math.max(1,math.min(#data,count))*46) end
@@ -1043,7 +1059,7 @@ function draw_list()
         offset=math.min(offset,math.max(actions,#data-count))
         rh=math.min(58,(h-68-top)/count)
     end
-    X.list_geometry={x=x+10,y=y+top,w=w-20,h=h-68-top}
+    X.list_geometry={x=x+10,y=y+top,w=w-20,h=h-68-top,mode=mode,count=mode=='shaders' and count or nil}
     if toolbar then
         local bx,by,bw=x+12,y+52,w-24
         bevel(bx,by,bw,36,mix(C.panel,C.deep,.25),C.deep,1)

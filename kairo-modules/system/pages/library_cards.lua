@@ -208,7 +208,9 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
         local act_hot=hover_id==action_id
         if show_action then
             local dot_color=X.key_face(mx_btn,my_btn,20,20,tween(action_id,act_hot and .85 or .12))
-            X.action_glyph('dots',mx_btn+10,my_btn+10,12,dot_color)
+            -- A server grid can exceed the overlay budget mid-row.
+            if options then X.vector_glyph('dots',mx_btn+10,my_btn+10,12,dot_color)
+            else X.action_glyph('dots',mx_btn+10,my_btn+10,12,dot_color) end
             hit(action_id,mx_btn-2,my_btn-2,24,24,function(px,py)
                 sel=i
                 if options then v.actions(px or mx_btn,py or (my_btn+20))

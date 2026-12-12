@@ -155,7 +155,7 @@ function Enter-KairoUpdate([string]$Path, [ref]$Previous) {
                 [IO.FileShare]::None, 4096, [IO.FileOptions]::DeleteOnClose)
         } catch {
             $code = $_.Exception.GetBaseException().HResult -band 0xffff
-            if ($code -notin @(2, 5, 32, 33, 80, 183)) { throw }
+            if ($code -notin @(2, 5, 11, 32, 33, 80, 183)) { throw }
             if ($attempt -ge 3) {
                 if ($code -eq 5 -and -not [IO.File]::Exists($Path)) { throw }
                 throw '[UPDATE_LOCK] Another update is using this installation.'

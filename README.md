@@ -52,7 +52,7 @@ For a first install, choose **KAIRO-Setup.exe**. If you already have mpv or pref
 | :--- | :--- |
 | [`KAIRO-Setup.exe`](https://github.com/dnuow/kairo/releases/latest/download/KAIRO-Setup.exe) | KAIRO, mpv, FFmpeg, yt-dlp, Deno, shaders, icon banks, and fonts |
 | [`KAIRO-Setup-Lite.exe`](https://github.com/dnuow/kairo/releases/latest/download/KAIRO-Setup-Lite.exe) | KAIRO, mpv, shaders, icon banks, and fonts |
-| [`KAIRO-Setup-UI-Only.exe`](https://github.com/dnuow/kairo/releases/latest/download/KAIRO-Setup-UI-Only.exe) | KAIRO, shaders, icon banks, and fonts for an existing mpv installation |
+| [`KAIRO-Setup-UI-Only.exe`](https://github.com/dnuow/kairo/releases/latest/download/KAIRO-Setup-UI-Only.exe) | KAIRO, shaders, icon banks, and fonts for an existing mpv installation that reads `%APPDATA%\mpv`. You won’t be asked to locate `mpv.exe`. |
 
 All three packages include M PLUS 1p, Zen Kaku Gothic New, D-DIN and IBM Plex Sans.
 

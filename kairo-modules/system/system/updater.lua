@@ -134,7 +134,7 @@ local function clean_notes(body)
     local lines={}
     for raw in (tostring(body or '')..'\n'):gmatch('(.-)\n') do
         local s=raw:gsub('\r',''):gsub('^#+%s*',''):gsub('%*%*',''):gsub('`',''):match('^%s*(.-)%s*$')
-        if s~='' and not s:match('^|') and not s:match('^```') and not s:match('^tar %-xzf') and not s:match('^cd KAIRO') and not s:match('^%./install') then
+        if s~='' and not s:match('^<!%-%-') and not s:match('^|') and not s:match('^```') and not s:match('^tar %-xzf') and not s:match('^cd KAIRO') and not s:match('^%./install') then
             lines[#lines+1]=s
             if #lines>=12 then break end
         end
@@ -305,9 +305,12 @@ function X.update_check(manual)
         -- signed-off application files. Compare the shipped revision, not main.
         local source=type(data.body)=='string' and data.body:match('<!%-%-%s*kairo%-release%-source:([a-f0-9]+)%s*%-%->')
         local build=X.build_info
-        -- Don't offer the previous public build as a refresh during the 0.6.19 rollout.
-        local prior=KAIRO_VERSION=='0.6.19' and source=='a7d6784c5eaeea5bf0504cd6da01369f311a5ccb'
-        u.refresh=not prior and source and #source==40 and data.tag_name:gsub('^v','')==KAIRO_VERSION
+        -- Same-version packages can be older than a local install. Compare
+        -- commit times, never SHA order or the release's original tag date.
+        local installed=build and tonumber(build.source_epoch)
+        local published=type(data.body)=='string' and tonumber(data.body:match('<!%-%-%s*kairo%-release%-epoch:(%d+)%s*%-%->') or '')
+        local newer_build=not installed or (published and published>installed)
+        u.refresh=newer_build and source and #source==40 and data.tag_name:gsub('^v','')==KAIRO_VERSION
             and build and build.modified==false and build.revision~=source and patch_url~=nil and patch_digest~=nil or false
         if u.refresh or is_newer(data.tag_name,KAIRO_VERSION) then
             u.state='available'

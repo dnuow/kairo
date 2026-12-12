@@ -373,7 +373,7 @@ local function metadata(item)
     return table.concat(parts,'  ·  ')
 end
 
-function X.media_server_rows()
+function X.media_server_rows(first,last)
     local rows={}
     if mode=='media-servers' or mode=='library' and X.browser.view=='servers' then
         for _,source in ipairs(S.sources) do
@@ -389,10 +389,11 @@ function X.media_server_rows()
         end
     elseif mode=='media-server-browser' then
         local scope=X.hash(S.source and S.source.url or '')
-        for _,item in ipairs(S.items) do
+        for i=first or 1,math.min(last or #S.items,#S.items) do
+            local item=S.items[i]
             local container=item.kind=='folder' or item.kind=='playlist'
             local detail=metadata(item)
-            rows[#rows+1]={title=item.title or '',sub=detail,value=detail,item=item,
+            rows[i]={title=item.title or '',sub=detail,value=detail,item=item,
                 card_shape=item.kind=='video' and 'frame' or 'square',
                 card_icon=({audio='music',video='chapter',playlist='playlist'})[item.kind] or 'file',
                 thumb=X.media_server_art(S.source.id,item,scope),
@@ -418,9 +419,10 @@ local function draw_rows(rows,left,top,width,height,empty)
         if S.error or S.loading then title=tr(empty) end
         X.empty_pane(left,top,width,height,'server',title,not S.error and not S.loading and tr(empty) or nil)
     end
+    local visible=mode=='media-server-browser' and X.media_server_rows(offset+1,offset+count) or rows
     for j=1,math.min(count,#rows-offset) do
         local index=offset+j
-        local entry=rows[index]
+        local entry=visible[index]
         local rx,ry,rw,rh=left+5,top+4+(j-1)*pitch,width-18,pitch-3
         local id='media-row-'..index
         local selected=sel==index
@@ -495,7 +497,8 @@ local function draw_server_grid(rows,left,top,width,height,empty)
     set_offset(math.floor(offset/cols)*cols)
     X.list_geometry={mode=mode,x=left,y=top,w=width,h=height,columns=cols,step=cols,count=count,
         scroll=function(direction) set_offset(offset+direction*cols) end}
-    X.draw_cards(rows,left,top,grid_width,height,top,{columns=cols,rows=grid_rows,height=height})
+    local visible=X.media_server_rows(offset+1,offset+count)
+    X.draw_cards(visible,left,top,grid_width,height,top,{columns=cols,rows=grid_rows,height=height})
     X.scrollbar('media-scroll',left+width-6,top+3,height-6,math.ceil(#rows/cols),grid_rows,offset/cols,
         function(value) set_offset(value*cols) end)
 end
@@ -564,7 +567,7 @@ function X.draw_media_servers(embedded)
         left,width,footer_y=x+13,w-26,y+h-43
         frame_x,frame_w,frame_h=x,w,h
     end
-    local rows=X.media_server_rows()
+    local rows=browsing and S.items or X.media_server_rows()
     local top=y+99
     local actions={embedded and {'閉じる','Close',home} or {'戻る','Back',back}}
     local empty
@@ -606,12 +609,6 @@ function X.draw_media_servers(embedded)
         end
         draw_search(left,y+105,width,31)
         top=y+168
-        local showing=#rows>0 and ((S.page_offset or 0)+1)..'–'..((S.page_offset or 0)+#rows) or '0'
-        if S.total then showing=showing..' / '..S.total end
-        local scope=S.query~='' and ({page='Current page only',folder='Current folder only',playlist='This playlist only'})[S.search_scope]
-        local detail=protocol(S.source.type).label..(scope and ('  ·  '..tr(scope)) or '')
-        if S.query~='' and S.search_scope=='page' then showing=#rows..' '..tr('matches on this page') end
-        server_view_controls(left,y+141,width,math.max(26,footer_y-9-top-(S.error and 40 or 0)),showing,detail)
         empty=S.loading and 'Loading server library…'
             or S.query~='' and S.search_scope=='page' and 'No matching media on this page. Try another page or folder.'
             or S.query~='' and 'No matching media.' or 'This folder has no playable media.'
@@ -651,6 +648,17 @@ function X.draw_media_servers(embedded)
     local height=math.max(26,bottom-top)
     if browsing and prefs.media_server_layout~='List' then draw_server_grid(rows,left,top,width,height,empty)
     else draw_rows(rows,left,top,width,height,empty) end
+    if browsing and S.source then
+        local base=S.page_offset or 0
+        local count=X.list_geometry.count
+        local showing=#rows>0 and (base+offset+1)..'–'..(base+math.min(#rows,offset+count)) or '0'
+        local total=S.total or (not S.next_offset and base+#rows)
+        if total and total>0 then showing=showing..' / '..total end
+        local scope=S.query~='' and ({page='Current page only',folder='Current folder only',playlist='This playlist only'})[S.search_scope]
+        local detail=protocol(S.source.type).label..(scope and ('  ·  '..tr(scope)) or '')
+        if S.query~='' and S.search_scope=='page' then showing=#rows..' '..tr('matches on this page') end
+        server_view_controls(left,y+141,width,height,showing,detail)
+    end
     footer(left,footer_y,width,actions)
     if browsing then X.draw_choice_dropdown(frame_x,y,frame_w,frame_h) end
 end

@@ -212,8 +212,8 @@ activate=function()
         for _,target in ipairs(hits) do
             if target.id=='del'..sel then target.fn();break end
         end
-    elseif mode=='soulseek' and #get_list()==0 and X.soulseek.configured then X.soulseek_search_prompt()
-    elseif list_names[mode] then local r=get_list()[sel];if r and r.fn then r.fn() end
+    elseif mode=='soulseek' and X.list_length()==0 and X.soulseek.configured then X.soulseek_search_prompt()
+    elseif list_names[mode] then local r=get_list(sel,sel)[sel];if r and r.fn then r.fn() end
     elseif mode=='confirm' then if sel==2 then clear_history() else back() end
     elseif mode=='update-confirm' then if sel==3 then X.update_install() elseif sel==2 and X.open_release_page then X.open_release_page() else back() end
     else X.transport_command('cycle pause') end
@@ -295,13 +295,13 @@ function move(dir)
                 X.scroll_selection(rows,X.list_geometry and X.list_geometry.count or 1)
             end
         elseif X.coverflow_view() then
-            if dir=='up' then b.focus='nav' elseif dir=='down' then activate() else sel=clamp(sel+(dir=='left' and -1 or 1),1,math.max(1,#get_list()));X.scroll_selection(#get_list(),X.library_capacity(),1) end
+            if dir=='up' then b.focus='nav' elseif dir=='down' then activate() else local n=#X.library_rows();sel=clamp(sel+(dir=='left' and -1 or 1),1,math.max(1,n));X.scroll_selection(n,X.library_capacity(),1) end
         elseif X.card_view() then
             local count=#X.library_rows();local cols=X.library_step();local delta=({left=-1,right=1,up=-cols,down=cols})[dir]
-            if dir=='left' and (sel-1)%cols==0 then b.focus='nav' else sel=clamp(sel+delta,1,math.max(1,count));X.scroll_selection(math.max(1,#get_list()),X.list_capacity(),X.list_step()) end
+            if dir=='left' and (sel-1)%cols==0 then b.focus='nav' else sel=clamp(sel+delta,1,math.max(1,count));X.scroll_selection(math.max(1,count),X.list_capacity(),X.list_step()) end
         elseif dir=='left' then b.focus='nav'
         elseif dir=='right' then activate()
-        else local data=X.library_rows();sel=clamp(sel+(dir=='up' and -1 or 1),1,math.max(1,#data));X.scroll_selection(math.max(1,#get_list()),X.list_capacity(),X.list_step()) end
+        else local data=X.library_rows();sel=clamp(sel+(dir=='up' and -1 or 1),1,math.max(1,#data));X.scroll_selection(math.max(1,#data),X.list_capacity(),X.list_step()) end
     elseif mode=='confirm' or mode=='online-clear' then sel=3-sel
     elseif mode=='sync-confirm' and (dir=='left' or dir=='right') then sel=dir=='left' and 1 or 2
     elseif mode=='sync-resume' then sel=clamp(sel+((dir=='left' or dir=='up') and -1 or 1),1,3)
@@ -312,12 +312,17 @@ function move(dir)
         elseif dir=='up' and sel>2 then sel=sel-2
         elseif dir=='down' and sel<=2 then sel=sel+2 end
     elseif (mode=='favorites' or mode=='media-server-browser') and X.list_geometry and X.list_geometry.mode==mode and X.list_geometry.columns then
-        local data=get_list()
+        local total=X.list_length()
         local cols=X.list_geometry.columns
         local delta=({left=-1,right=1,up=-cols,down=cols})[dir]
-        sel=clamp(sel+delta,1,math.max(1,#data))
-        X.scroll_selection(#data,X.list_geometry.count,X.list_step())
-    elseif list_names[mode] then local a=get_list();local count=X.list_capacity();local d=({left=-count,right=count,up=-1,down=1})[dir];sel=clamp(sel+d,1,math.max(1,#a));X.scroll_selection(math.max(1,#get_list()),X.list_capacity(),X.list_step())
+        sel=clamp(sel+delta,1,math.max(1,total))
+        X.scroll_selection(total,X.list_geometry.count,X.list_step())
+    elseif list_names[mode] then
+        local total=math.max(1,X.list_length())
+        local count=X.list_capacity()
+        local delta=({left=-count,right=count,up=-1,down=1})[dir]
+        sel=clamp(sel+delta,1,total)
+        X.scroll_selection(total,count,X.list_step())
     elseif mode=='music' and X.music_geometry().tabs_y and X.music_pane=='lyrics' and (dir=='up' or dir=='down') then
         X.music_lyric_scroll(dir=='up' and -1 or 1)
     elseif mode=='music' and X.music_queue_focus and (dir=='up' or dir=='down') then X.music_queue_key(dir=='up' and -1 or 1)

@@ -140,6 +140,12 @@ def release_notes(version: str, source: str) -> str:
                 "On Windows, choose **KAIRO-Setup.exe** for the complete player. "
                 "On Linux, download **KAIRO-Linux.tar.gz**. If you already use KAIRO, "
                 "open **Settings → System → Sync from GitHub** to update.")
+    # Keep the original revision marker readable by older clients.
+    head, epoch = subprocess.check_output(
+        ["git", "show", "-s", "--format=%H %ct", "HEAD"], cwd=ROOT, text=True
+    ).split()
+    if head == source:
+        body += f"\n\n<!-- kairo-release-epoch:{int(epoch)} -->"
     return (f"{body}\n\n[Source revision](https://github.com/{REPOSITORY}/commit/{source})"
             f"\n\n{marker(source)}\n")
 

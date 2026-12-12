@@ -132,12 +132,13 @@ local function filter_results()
     for _,group in ipairs(S.results) do
         local format=S.format
         if not S.free_slot or group.free_slot then
-            local files,formats={},{}
+            local all=not format or format=='All formats'
+            local files,formats=all and group.files or {},{}
             for _,file in ipairs(group.files) do
-                if not format or format=='All formats' or (format=='Lossless' and lossless[file.ext])
-                    or format==file.ext:upper() then
-                    files[#files+1]=file
-                    formats[file.ext:upper()]=true
+                local ext=file.ext:upper()
+                if all or (format=='Lossless' and lossless[file.ext]) or format==ext then
+                    if not all then files[#files+1]=file end
+                    formats[ext]=true
                 end
             end
             if #files>0 then
@@ -174,10 +175,16 @@ local function folder_title(folder,fallback)
         or lossless[leaf:lower()] or leaf:lower()=='mp3') then return parent..'  ·  '..leaf end
     return leaf
 end
-local function sort_tracks(files)
+local function sort_tracks(files,tie)
+    if #files<2 then return end
+    tie=tie or 'filename'
+    -- Natural sorting normalizes every digit run. Compute each key once per
+    -- batch and release the scratch table before retaining transfer state.
+    local keys={}
+    for _,file in ipairs(files) do keys[file]=X.natural(file.name) end
     table.sort(files,function(a,b)
-        local l,r=X.natural(a.name),X.natural(b.name)
-        if l==r then return a.filename<b.filename end
+        local l,r=keys[a],keys[b]
+        if l==r then return a[tie]<b[tie] end
         return l<r
     end)
 end
@@ -798,10 +805,7 @@ local function transfer_state(job,batches)
     for _ in pairs(rejected) do original_rejected=original_rejected+1 end
     local untracked=math.max(0,(tonumber(job.failed) or 0)-original_rejected)
     state.failed=state.failed+rejected_total+math.min(math.max(0,job.requested-#state.files),untracked)
-    table.sort(state.files,function(a,b)
-        local ka,kb=X.natural(a.name),X.natural(b.name)
-        return ka==kb and a.remote<b.remote or ka<kb
-    end)
+    sort_tracks(state.files,'remote')
     return state
 end
 

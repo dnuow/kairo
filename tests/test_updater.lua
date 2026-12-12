@@ -81,6 +81,13 @@ do
     t.env.X.build_info.revision=rev
     t.release({patch},'v0.6.10',body)
     check(t.env.X.updater.state=='uptodate','No refresh loop after update')
+    for _,stamp in ipairs({0,99,100,101}) do
+        local dated=fixture(true)
+        dated.env.X.build_info={modified=false,revision=string.rep('c',40),source_epoch=100}
+        local extra=stamp==0 and '' or ('<!-- kairo-release-epoch:'..stamp..' -->')
+        dated.release({patch},'v0.6.10',body..extra)
+        check(dated.env.X.updater.state==(stamp>100 and 'available' or 'uptodate'),'Same-version ordering '..stamp)
+    end
 end
 
 do

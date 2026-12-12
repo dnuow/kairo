@@ -299,7 +299,7 @@ function X.visit_search_records(visit,checkpoint)
         for i,rec in ipairs(X.records) do
             if checkpoint and i%64==0 then checkpoint() end
             rec.global_search_hay=rec.global_search_hay or X.search_text_key(rec.hay)
-            visit(rec.path,rec.key,rec.title,rec.kind,rec.artist,rec.album,rec.global_search_hay)
+            visit(rec.path,rec.key,rec.title,rec.kind,rec.artist,rec.album,rec.global_search_hay,rec)
         end
         return
     end
@@ -307,7 +307,7 @@ function X.visit_search_records(visit,checkpoint)
     if cached and cached.source==files and cached.rev==rev and cached.count==#files then
         for i,entry in ipairs(cached.entries) do
             if checkpoint and i%64==0 then checkpoint() end
-            visit(entry[1],entry[2],entry[3],entry[4],entry[5],entry[6],entry[7])
+            visit(entry[1],entry[2],entry[3],entry[4],entry[5],entry[6],entry[7],entry)
         end
         return
     end
@@ -321,7 +321,7 @@ function X.visit_search_records(visit,checkpoint)
                 local title,kind,series,artist,album=record_fields(p,key)
                 local hay=X.search_text_key(title..' '..key..' '..series..' '..artist..' '..album)
                 entries[#entries+1]={p,key,title,kind,artist,album,hay}
-                visit(p,key,title,kind,artist,album,hay)
+                visit(p,key,title,kind,artist,album,hay,entries[#entries])
             end
         end
     end
