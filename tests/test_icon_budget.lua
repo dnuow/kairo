@@ -31,6 +31,16 @@ do
     for _,name in ipairs({'trash','search','favorite-off','audio'}) do
         assert(tile('98B3F3',name)==tile('76C4EE',name,true),name)
     end
+    -- Menu chapter is identical across hues. The following star must
+    -- still use its own tinted slot after compressing the atlas.
+    local function menu(color,name)
+        C.jade=color;X.icons={};prefs.icon_color='Original'
+        icon(50,60,name,C.pearl,nil,56)
+        return X.icons[1].offset
+    end
+    assert(menu('98B3F3','chapter')==menu('76C4EE','chapter'))
+    assert(menu('98B3F3','favorites')~=menu('76C4EE','favorites'))
+    assert(menu('98B3F3','favorites')~=menu('98B3F3','chapter'))
     C.jade='938ACA'
     prefs.icon_color=nil
 end

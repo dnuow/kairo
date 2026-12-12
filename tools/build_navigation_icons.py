@@ -117,6 +117,13 @@ def build_navigation():
                         for c, tint in enumerate(star if favorite else channels):
                             change = alpha * coverage * scale * (lift + tint)
                             base[pos+c] = max(0, min(alpha, round(base[pos+c] + change)))
+                    # The silver clapperboard is byte-identical across all
+                    # hues. Store it once in the neutral bank at every size.
+                    start = SOURCE_TILES.index(5) * size * size * 4
+                    end = start + size * size * 4
+                    if base[start:end] != original[(5+6*dark)*stride+start:(5+6*dark)*stride+end]:
+                        raise ValueError("Clapperboard now needs its own tint")
+                    del base[start:end]
                     for table in tables:
                         atlas.write(base.translate(table))
             for dark in range(2):

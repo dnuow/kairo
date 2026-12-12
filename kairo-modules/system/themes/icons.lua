@@ -47,7 +47,7 @@ local function prefiltered_atlas(name,sizes,tiles_per_size)
 end
 local compact_art=prefiltered_atlas('control-icons-v6.bgra',{12,16,20,24,32,44,64},
     (neutral_start+#compact_names)*2*6)
-local nav_art=prefiltered_atlas('navigation-icons-v2.bgra',{24,34,40,56,80},13*2*6*nav_count)
+local nav_art=prefiltered_atlas('navigation-icons-v2.bgra',{24,34,40,56,80},(12*(nav_count-1)+nav_count)*2*6)
 local function prefiltered_icon(atlas,choice,x,y,size)
     local target=size*(X.osd_w or W)/W
     local file=icon_path('~~/kairo-modules/system/assets/'..atlas.name)
@@ -133,7 +133,14 @@ local function metal_icon(name,x,y,size,foreground,unlit,style)
     end
     if nav then
         -- Retain the themed artwork above 88 px too. Legacy banks are optional.
-        local choice=((hue*2+dark)*6+(opacity-50)/10)*nav_count+nav
+        -- Only the neutral bank stores the unshaded clapperboard.
+        local variant=dark*6+(opacity-50)/10
+        local choice
+        if nav==nav_tiles.chapter or hue==12 then
+            choice=12*12*(nav_count-1)+variant*nav_count+nav
+        else
+            choice=(hue*12+variant)*(nav_count-1)+nav-(nav>nav_tiles.chapter and 1 or 0)
+        end
         if prefiltered_icon(nav_art,choice,x,y,size) then return true end
     end
     if stamp then
