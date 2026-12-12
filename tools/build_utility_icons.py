@@ -73,8 +73,6 @@ def sprite(name, size):
             for y, dy in ((12, 1), (102, -1)):
                 draw.line([(x + dx * 26, y), (x, y), (x, y + dy * 26)],
                           fill=190, width=8, joint="curve")
-    elif name == "refresh":
-        draw.rectangle((0, 0, 127, 127), fill=218)
     elif name == "filter":
         draw.polygon([(9, 9), (118, 9), (118, 21), (71, 76), (71, 100),
                       (56, 100), (56, 76), (9, 21)], fill=218)
@@ -187,6 +185,22 @@ def play_references(tiles, size):
         strength = mask.getpixel(face)
         lift = luma(play.getpixel(center)[:3]) - luma(tile.getpixel(face)[:3])
         references[name] = play_mask.getpixel(center) / strength, lift / (255 * strength)
+    if "refresh" in tiles and "filter" in tiles:
+        # The arrow has no flat face. Give its stroke the same paint as the
+        # funnel at each mip level. Preserve the arrow's alpha and bevel.
+        funnel, mask = tiles["filter"]
+        face = faces["filter"]
+        gray = luma(funnel.getpixel(face)[:3])
+        strength = mask.getpixel(face)
+        ring, _ = tiles["refresh"]
+        shaded = ring.copy()
+        for y in range(size):
+            for x in range(size):
+                pixel = ring.getpixel((x, y))
+                value = round(gray + (luma(pixel[:3]) - 190) * 0.20)
+                shaded.putpixel((x, y), (value, value, value, pixel[3]))
+        tiles["refresh-painted"] = shaded, Image.new("L", ring.size, strength)
+        references["refresh"] = references["filter"]
     return references
 
 
@@ -229,7 +243,8 @@ def bake(output, sizes, icons, tinted):
                 # Thin caption strokes need a small contrast lift on graphite.
                 stroke_lift = 0.07 if name == "sub" else 0.0
                 for dark in range(2):
-                    painted = variant(*tiles[name], hue, dark, brightness, stroke_lift,
+                    art = "refresh-painted" if name == "refresh" and hue is not None else name
+                    painted = variant(*tiles[art], hue, dark, brightness, stroke_lift,
                                       references.get(name))
                     for table in opacity_tables:
                         atlas.write(painted.translate(table))
