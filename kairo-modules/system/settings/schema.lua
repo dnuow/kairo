@@ -301,6 +301,9 @@ table.insert(cats,{j='共有',e='Sharing',rows={
     act('サイトの許可をリセット','Clear shared site approvals',function() X.watch_clear_site_approvals() end),
 }})
 local byname={};for _,cat in ipairs(cats) do byname[cat.e]=cat end
+if package.config:sub(1,1)=='\\' and X.menu_gpu_seek then
+    table.insert(byname.Interface.rows,ui('メニューのハードウェアアクセラレーション','Menu hardware acceleration','menu_gpu',yn,'no'))
+end
 local music=byname.Music.rows
 local function take(rows,name) for i,r in ipairs(rows) do if r.e==name then return table.remove(rows,i) end end end
 local function move_row(src,dst,name) local r=take(src,name);if r then dst[#dst+1]=r end end
@@ -318,7 +321,7 @@ arrange('Video',{'Video profiles','Shader manager','Hardware decoding','Upscalin
 arrange('Audio',{'Volume','Mute','Audio device','Channels','Audio language preference','Audio tracks','Load audio file','Audio delay (s)','Pitch correction','Volume normalization','EQ preamp (dB)','EQ automatic headroom'})
 arrange('Subtitles',{'Visible','Language preference','Subtitle tracks','Secondary subtitles','External subtitle autoload','Load subtitle file','Font','Font size','Subtitle scale','Outline','Shadow','ASS style override','Position (%)','Bottom margin','Subtitle delay (s)'})
 arrange('Playback',{'Speed','Seek step (s)','Volume step','Seek while dragging','Timeline previews','Preview interval (s)','Preview decoder threads','Chapter markers','Bookmark markers','Loop file','Loop playlist','Keep open','Save position','Resume from history','Close media destination','Queue on close media'})
-arrange('Interface',{'Interface language','App presentation','Pause video in menus','Interface refresh rate','Animation (ms)','Reduce idle UI work','Header clock','24-hour clock','Show clock seconds','Hover controls','Auto-hide controls','Hide delay (ms)','Panel placement','Panel opacity (%)','Panel height (%)','Navigation sounds','Sound style','UI sound volume (%)','Always on top','Window border','Fullscreen'})
+arrange('Interface',{'Interface language','App presentation','Pause video in menus','Interface refresh rate','Menu hardware acceleration','Animation (ms)','Reduce idle UI work','Header clock','24-hour clock','Show clock seconds','Hover controls','Auto-hide controls','Hide delay (ms)','Panel placement','Panel opacity (%)','Panel height (%)','Navigation sounds','Sound style','UI sound volume (%)','Always on top','Window border','Fullscreen'})
 arrange('Appearance',{'Color theme','Color presets','Surface material','Bevel intensity (%)','Gradient quality','Icon size','Icon coloration','Icon opacity (%)','Interface scale (%)','Density','Motion style','Timer visibility','Timer style','Live theme preview'})
 arrange('Library',{'Default view','Music browsing','Library layout','Preview size','Sort order','Media filter','Media library','Add library folder','Media servers','Media server layout','Server download location','Manage library','Rescan library','Track library progress','Resume library media','Completed at (%)','Include subfolders','Library file limit','Read music tags','Local cover art','Thumbnail engine','Preview cache limit (MB)','Preview maximum age (days)','Manage preview cache','Export library','Import library'})
 arrange('History',{'Record local history','History limit','Recent media','Clear history','Thumbnails','Thumbnail position (%)','Clear thumbnail cache'})

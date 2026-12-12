@@ -19,4 +19,19 @@ for i=1,100 do
 end
 X.sync_icons(true)
 assert(not next(X.icon_shown))
+env.prefs={menu_gpu='yes'}
+env.mode='home'
+local gpu_calls=0
+X.menu_gpu_icons=function(list,w,h)
+    gpu_calls=gpu_calls+1
+    assert(#list==3 and w==1920 and h==1080)
+    return gpu_calls==2
+end
+X.sync_icons(false)
+assert(X.icon_shown[0],'Device failure should still display the built-in icons')
+X.sync_icons(false)
+assert(not next(X.icon_shown),'GPU icons must replace the previous overlays')
+env.prefs.menu_gpu='no'
+X.sync_icons(false)
+assert(X.icon_shown[0] and gpu_calls==2,'Disabling acceleration restores overlays')
 print('Album hover keeps toolbar and footer overlays stable')

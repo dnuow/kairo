@@ -23,7 +23,7 @@ release_ui_defaults={
     -- Interface and appearance
     language='English only', matrix_presentation='Hanging panel', pause_video_in_menus='no',
     panel_height=18, panel_mode='Overlay', panel_opacity=80, auto_panel='yes', auto_hide='yes',
-    hide=2500, ui_refresh='Adaptive', idle_saving='yes', ui_clock='yes', clock_seconds='no',
+    hide=2500, ui_refresh='Adaptive', menu_gpu='no', idle_saving='yes', ui_clock='yes', clock_seconds='no',
     clock_24h='yes', timer_visible='yes', timer_style='Classic', material='Metallic', motion=140,
     motion_style='Fluid', density='Compact', color_theme='Obsidian', gradient_quality='Smooth',
     bevel_strength=75, icon_style='Universal', icon_size=40, icon_color='Original', icon_opacity=100,

@@ -19,9 +19,10 @@ ffi.cdef[[
     void *fopen(const char *, const char *);
     void *_wfopen(const unsigned short *, const unsigned short *);
     size_t fread(void *, size_t, size_t, void *);
+    int fseek(void *, long, int);
     int fclose(void *);
 ]]
-local function read_tile(path,n)
+local function read_tile(path,n,offset)
     local file
     if jit.os=='Windows' then
         local wide=ffi.new('unsigned short[?]',#path+1)
@@ -29,11 +30,144 @@ local function read_tile(path,n)
         file=crt._wfopen(wide,ffi.new('unsigned short[3]',114,98,0))
     else file=crt.fopen(path,'rb') end
     if file==nil then return end
-    local count=crt.fread(input,1,n+1,file)
+    if offset and crt.fseek(file,offset,0)~=0 then crt.fclose(file);return false end
+    local count=crt.fread(input,1,offset and n or n+1,file)
     crt.fclose(file)
     return count==n
 end
+-- Optional native layer. Keep the ASS and bitmap paths available for captures,
+-- unsupported devices, embedded players, and recoverable device loss.
+local native,failed,active,signature,declared
+local ids,sequence={},0
+local function stop()
+    if native and active then native.km_close() end
+    active,signature=nil,nil
+    ids,sequence={},0
+    X.menu_gpu_active=nil
+end
+function X.menu_gpu_reset(retry)
+    stop()
+    if retry then failed=nil end
+end
+local function disable(result)
+    stop()
+    failed=true
+    mp.msg.warn('Menu acceleration unavailable ('..tostring(result)..'). Using built-in renderer.')
+    return false
+end
+local function enabled()
+    if failed or jit.os~='Windows' or prefs.menu_gpu~='yes' or X.resize_until or X.fs_pending
+        or perf_report or gp('current-vo','')~='gpu-next' then return false end
+    if not native then
+        if not declared then ffi.cdef[[
+            int km_begin(int,int,int,int,int,int);
+            int km_tile(unsigned,int,int,int,int,int,int,const void*);
+            int km_gradient(float,float,float,float,unsigned,unsigned);
+            int km_end(void);
+            void km_close(void);
+        ]];declared=true end
+        local file=path('~~/kairo-modules/system/assets/kairo-menu.dll')
+        if not file or not file:match('^%a:[/\\]') then return disable('missing module path') end
+        local loaded,lib=pcall(function()
+            local dll=ffi.load(file)
+            return {km_begin=dll.km_begin,km_tile=dll.km_tile,km_gradient=dll.km_gradient,
+                km_end=dll.km_end,km_close=dll.km_close,library=dll}
+        end)
+        if not loaded then return disable(lib) end
+        native=lib
+    end
+    return true
+end
+local function begin(kind,x,y,w,h)
+    if active and active~=kind then stop() end
+    active=kind
+    local result=native.km_begin(X.osd_w,X.osd_h,x,y,w,h)
+    if result==1 then stop();return false end
+    if result~=0 then return disable(result) end
+    return true
+end
+local function finish(key)
+    local result=native.km_end()
+    if result~=0 then return disable(result) end
+    if not signature then mp.msg.info('Native menu layer: '..active) end
+    signature=key
+    X.menu_gpu_active=active
+    return true
+end
+local function gpu_grid(list,key,left,top,w,h,kind)
+    if not enabled() then return false end
+    if signature==key then return true end
+    if not begin(kind or 'covers',left,top,w,h) then return false end
+    local current={}
+    for _,t in ipairs(list) do
+        local source=t.source or t.path
+        local id=ids[source] or current[source]
+        if not id then sequence=sequence+1;id=sequence end
+        current[source]=id
+        local result=native.km_tile(id,t.x,t.y,t.dw,t.dh,t.w,t.h,nil)
+        if result==1 then
+            input=input or ffi.new('uint8_t[?]',512*512*4+1)
+            if not read_tile(t.path,t.w*t.h*4,t.offset) then stop();return false end
+            result=native.km_tile(id,t.x,t.y,t.dw,t.dh,t.w,t.h,input)
+        end
+        if result~=0 then return disable(result) end
+    end
+    ids=current
+    return finish(key)
+end
+function X.menu_gpu_icons(list,sw,sh)
+    if #list==0 or #list>21 or not enabled() then return false end
+    local keys={'icons',sw,sh}
+    local left,top,right,bottom=sw,sh,0,0
+    for i,p in ipairs(list) do
+        local t=p.icon
+        local n=t.pixels or 128
+        if n<1 or n>512 or n%1~=0 or p.x<0 or p.y<0 or p.x+p.w>sw or p.y+p.h>sh then return false end
+        keys[i+3]=p.key
+        left=math.min(left,p.x);top=math.min(top,p.y)
+        right=math.max(right,p.x+p.w);bottom=math.max(bottom,p.y+p.h)
+    end
+    local key=table.concat(keys,'\0')
+    if key~=signature then
+        if (right-left)*(bottom-top)>4194304 then return false end
+        local sprites={}
+        for i,p in ipairs(list) do
+            local t=p.icon
+            local n=t.pixels or 128
+            sprites[i]={path=t.file,offset=t.offset or 0,source=table.concat({t.file,t.offset or 0,n},':'),
+                x=p.x,y=p.y,dw=p.w,dh=p.h,w=n,h=n}
+        end
+        if not gpu_grid(sprites,key,left,top,right-left,bottom-top,'icons') then return false end
+    end
+    X.menu_gpu_used=true
+    return true
+end
+function X.menu_gpu_seek(x,y,w,h,at,knob,thumb)
+    if not enabled() or X.music_entering or X.music_cover_zoom or X.popup_image_bounds or X.drag
+        or not thumb then return false end
+    local sx,sy=X.osd_w/W,X.osd_h/H
+    local l,t=math.floor(x*sx),math.floor((y-1)*sy)
+    local width,height=math.ceil((x+w)*sx)-l,math.ceil((y+h+1)*sy)-t
+    local key=table.concat({'seek',x,y,w,h,at,sx,sy,C.deep,C.chrome,C.lcd,C.jade,C.pearl},':')
+    if key==signature then return true end
+    if not begin('seek',l,t,width,height) then return false end
+    local function gradient(a,b,c,d,top,bottom)
+        local result=native.km_gradient(a*sx,b*sy,c*sx,d*sy,tonumber(top,16),tonumber(bottom,16))
+        if result~=0 then return disable(result) end
+        return true
+    end
+    local center=y+math.floor(h/2)
+    if not gradient(x,center-2,w,5,C.deep,C.chrome) then return false end
+    if at>0 and not gradient(x,center-1,at+knob/2,3,C.lcd,C.jade) then return false end
+    if not gradient(x+at,y-1,knob,h+2,mix(C.lcd,C.pearl,.15),mix(C.jade,C.chrome,.62)) then return false end
+    return finish(key)
+end
+function X.menu_gpu_sync()
+    if active and not X.menu_gpu_used then stop() end
+end
+mp.register_event('shutdown',stop)
 function X.release_cover_grid()
+    stop()
     tiles,bytes,serial={},0,0
     plane,capacity,input=nil,0,nil
 end
@@ -88,10 +222,11 @@ function X.upload_cover_grid(list,wanted,sw,sh)
     end
     local key=table.concat(keys,'\0')
     local slot=63
-    if X.shown[slot]==key then wanted[slot]=key;return true end
     local w,h=right-left,bottom-top
     local size=w*h*4
     if size<=0 or size>12*1024*1024 then return false end
+    if gpu_grid(list,key,left,top,w,h) then X.menu_gpu_used=true;return true end
+    if X.shown[slot]==key then wanted[slot]=key;return true end
     if size>capacity then plane=ffi.new('uint8_t[?]',size);capacity=size
     else ffi.fill(plane,size) end
     serial=serial+1

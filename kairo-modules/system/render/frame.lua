@@ -75,6 +75,7 @@ render=function(now,sw,sh)
     local resizing=(X.fs_pending~=nil) or (X.resize_until~=nil and now<X.resize_until)
     if X.resize_until and now>=X.resize_until then X.resize_until=nil;X.resize_w,X.resize_h=nil,nil end
     local is_idle=idle()
+    X.menu_gpu_used=false
     X.popup_image_bounds=nil
     layers={};hits={};X.scrollbars={};X.thumbs={};X.prefetch_thumbs={};X.icons={};active_animation=false;X.anim_seen={}
     if (is_idle and mode~='clean') or X.full_app_presentation() then rect(0,0,W,H,X.theme_background(),nil,true) end
@@ -174,6 +175,7 @@ render=function(now,sw,sh)
     end
     X.sync_thumbs(perf_report~=nil or resizing)
     X.sync_icons(perf_report~=nil or resizing,sw,sh)
+    if X.menu_gpu_sync then X.menu_gpu_sync() end
     if X.release_measure_overlay then X.release_measure_overlay() end
     if p then
         local finished=mp.get_time()

@@ -4,6 +4,7 @@ function X.cancel_drag()
     dirty=true
 end
 function X.clear_images()
+    if X.menu_gpu_reset then X.menu_gpu_reset() end
     for _,images in ipairs({X.shown,X.icon_shown}) do
         for id in pairs(images) do mp.commandv('overlay-remove',tostring(id));images[id]=nil end
     end

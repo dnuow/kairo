@@ -362,10 +362,11 @@ local function icon_button(id,x,y,w,h,k,j,e,fn,selected)
     end
     if fn then hit(id,x,y,w,h,fn) end
 end
-local function music_slider(x,y,w,h,value,thumb)
+local function music_slider(x,y,w,h,value,thumb,seek)
     if w<12 then return end
     local knob=math.min(11,math.floor(w*.25))
     local at=math.floor((w-knob)*clamp(value,0,1)+.5)
+    if seek and X.menu_gpu_seek and X.menu_gpu_seek(x,y,w,h,at,knob,thumb) then X.menu_gpu_used=true;return end
     local center=math.floor(h/2)
     grad(x,y+center-2,w,5,C.deep,C.chrome)
     if at>0 then grad(x,y+center-1,at+knob/2,3,C.lcd,C.jade) end
@@ -749,7 +750,7 @@ function X.draw_music()
     local bottom=H-g.dock;rect(0,bottom,W,g.dock,C.deep);grad(0,bottom,W,30,C.panel,C.deep)
     local sx,sw=p+72,W-p*2-144;local sy=bottom+15;local shown=X.drag and X.seek_preview or pos
     X.timer_text(p,sy+1,clock(shown),13,C.pearl,4);X.timer_text(W-p,sy+1,clock(dur),13,C.pearl,6)
-    music_slider(sx,sy,sw,9,dur>0 and clamp(shown/dur,0,1) or 0,seekable)
+    music_slider(sx,sy,sw,9,dur>0 and clamp(shown/dur,0,1) or 0,seekable,true)
     X.seek_geometry=seekable and {x=sx,w=sw,y=sy,duration=dur,jam=guest} or nil
     if seekable then hit('seek',sx,sy-5,sw,19,function(px) X.seek_at(px,true) end) end
     local by=bottom+g.dock-27;local cy=bottom+34;local size=math.min(36,by-cy-7,(W-40)/12);local center=W/2;local gap=5
