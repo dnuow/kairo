@@ -128,9 +128,11 @@ local function file_row(r,i,x,y,w,h,send,host)
     label(edge-81,mid,81,r.value,12,C.mute,true)
     if host then return end
     local job=r.job
-    local text=send and (r.excluded and 'Excluded' or 'Included') or 'Save'
+    local text=send and (r.excluded and 'Excluded' or 'Included') or r.partial and 'Resume' or 'Save'
     if job then
-        text=job.status=='Downloading' and math.floor(100*job.done/job.size)..'%' or job.status
+        text=job.status=='Downloading' and math.floor(100*job.done/job.size)..'%'
+            or job.status=='Checking saved blocks' and 'Checking'
+            or job.status=='Not enough space' and 'No space' or job.status
         rect(x,y+h-2,math.floor(w*clamp(job.done/job.size,0,1)),2,C.jade)
     end
     local ink=X.button_face(id,x+w-action,y+3,action-4,h-6,sel==i,nil,send and not r.excluded and .46 or nil)

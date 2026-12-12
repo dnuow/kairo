@@ -227,9 +227,24 @@ def stop(process):
             process.wait(2)
 
 
+class TransportEvents(SimpleQueue):
+    route = None
+
+    def observe(self, line):
+        # Only selection events describe the active path. Ignore candidates,
+        # backups and previous paths. Do not persist tickets or raw traces.
+        if "iroh::_events::path::selected" in line:
+            clean = re.sub(r"\x1b\[[0-9;]*m", "", line)
+            match = re.search(r"\bnetwork_path=(Ip|Relay)\(", clean)
+            self.route = {"Ip": "Direct", "Relay": "Relayed"}[match[1]] if match else None
+        elif match := TICKET.search(line):
+            self.put(match[0])
+
+
 @contextmanager
 def pipe(args, key=None):
     env = os.environ.copy()
+    env["RUST_LOG"] = "iroh::_events::path::selected=debug"
     if key:
         env["IROH_SECRET"] = key
     else:
@@ -248,14 +263,12 @@ def pipe(args, key=None):
         )
         if job:
             job.add(proc.pid)
-        tickets = SimpleQueue()
+        tickets = TransportEvents()
 
         def drain():
             with proc.stderr:
                 for line in proc.stderr:
-                    match = TICKET.search(line)
-                    if match:
-                        tickets.put(match[0])
+                    tickets.observe(line)
 
         reader = threading.Thread(target=drain, daemon=True)
         reader.start()
@@ -349,6 +362,8 @@ def serve_pipe(command, port, args, stop_file, cancelled, status, owner_alive, i
                         announced = True
                     if not announced and time.monotonic() >= initial_deadline:
                         raise TimeoutError("Iroh did not start")
+                if args.transfers:
+                    args.transfers.route = getattr(tickets, "route", None)
                 cancelled.wait(.15)
             if (stopping() and owner and args.transfers and args.transfers.standalone
                     and owner.library.end_share() and proc.poll() is None):

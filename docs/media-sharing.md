@@ -6,7 +6,23 @@ Open **Main menu → Media Sharing**. Choose **Send media** to pick a file, then
 
 Choose **Receive media**, paste the code and review names and sizes. Choose the folder, then select individual files or **Accept all**. Choose **Decline** to disconnect without downloading. Existing files are preserved by adding a number to new copies. The destination is a flat folder. Up to three downloads run together. **Transfers** shows progress, rate and estimated time. Select an entry to pause, resume, cancel or reveal a saved file.
 
-Both peers check the filename and container header. The receiver checks the first block before allowing playback, even when seeking. These checks can reject unusual or mislabeled files and cannot guarantee a file is harmless. Each 1 MiB block is checked against its SHA-256 digest from the sender before use. This detects transfer errors. Only accept media from trusted senders. Network interruptions resume in the open session. Closing the connection cancels incomplete copies. A fresh invite starts a new session.
+Both peers check the filename and container header. The receiver checks the first block before allowing playback, even when seeking. These checks can reject unusual or mislabeled files and cannot guarantee a file is harmless. Each 1 MiB block is checked against its SHA-256 digest from the sender before use. This detects transfer errors. Only accept media from trusted senders.
+
+## Interrupted transfers
+
+KAIRO reconnects automatically during a short interruption. After 25 seconds without contact the receiver closes the standalone session. The sender can also end access immediately. Completed files stay in the selected folder.
+
+With updated standalone peers, closing KAIRO or disconnecting keeps whole blocks in a temporary `.kairo-*.part` file. To continue, rejoin the sender, choose the same download folder, then select **Resume** or accept the selection again. A new invite works too. KAIRO keeps a local index of temporary file identities and does not save an invite for automatic reconnection. A matching name and size only suggest a candidate. The receiver verifies the header and compares each saved block against fresh SHA-256 hashes from the sender, restarting at the first mismatch. **Cancel transfer** discards an active partial. Temporary Watch Together streams and room-only downloads are session scoped.
+
+KAIRO checks free space for the entire new selection on each drive, accounting for active downloads. If the selection will not fit, open its transfer details to retry or choose another folder. A second check during saving accounts for changed partial files.
+
+## Connection details
+
+**Direct** means Iroh selected a peer-to-peer path. **Relayed** means it selected a relay. The path can change during a transfer. The label stays hidden until Iroh reports a route. The sender omits a single route label when multiple receivers are active. The time in milliseconds measures an application heartbeat round trip, including the local helper and remote processing.
+
+Transfer details show the configured rate limit, request window, retries and reused bytes when available. The window counts 1 MiB requests per file. A shared worker limit caps all files together. Compatible standalone peers can use up to 12 workers on links with longer round trips. Room downloads use at most four workers. A slow relay can still limit throughput.
+
+## Download settings
 
 In **Media Sharing → Settings**, choose a download folder, set a limit in KiB/s per connection group (0 means unlimited), or enable automatic Library import. Import adds the download folder as a Library root, so use a dedicated folder.
 

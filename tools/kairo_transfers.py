@@ -1,5 +1,5 @@
 """Original media over an existing Iroh peer. Only local files control publication."""
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import CancelledError, ThreadPoolExecutor
 import hashlib
 import hmac
 import http.client
@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+import stat
 import tempfile
 import threading
 import time
@@ -19,6 +20,8 @@ MEDIA = frozenset(("mp3 flac wav m4a ogg opus aac wma aiff alac mka mp2 ac3 ape 
                    "mpg mpeg wmv flv ogv mts vob asf 3gp 3g2").split())
 BLOCK = 1024 * 1024
 SHARE_WINDOW = 8
+FAST_WINDOW = 12
+HASH_BATCH = 32
 MAX_FILES = 1000
 TILE = 40
 TILE_BYTES = TILE*TILE*4
@@ -190,7 +193,8 @@ class Library:
         self.sent = 0
         self.rate = Rate()
         self.guard = threading.Lock()
-        self.slots = threading.BoundedSemaphore(SHARE_WINDOW)
+        self.slots = threading.BoundedSemaphore(FAST_WINDOW)
+        self.proofs = threading.BoundedSemaphore(2)
 
     def end_share(self):
         # Keep the authenticated control path alive briefly after revoking data.
@@ -234,8 +238,33 @@ class Library:
                 return 200, {}
         sources = self.sources
         if ident == "list" and block == "0":
-            return 200, {"heartbeat": self.standalone, "tiles": self.standalone, "track": self.track, "current": self.current, "files": [
+            return 200, {"window": FAST_WINDOW, "resume": self.standalone, "heartbeat": self.standalone, "tiles": self.standalone, "track": self.track, "current": self.current, "files": [
                 {"id": k, "name": p.name, "size": st.st_size} for k, (p, st) in sources.items()]}
+        # Fixed-size digest pages avoid sending previously saved media again.
+        proof = re.fullmatch(r"h([0-9]{1,7})-([0-9]{1,2})", block)
+        if self.standalone and proof and ident in sources:
+            first, count = map(int, proof.groups())
+            path, st = sources[ident]
+            if not 1 <= count <= HASH_BATCH or (first+count-1)*BLOCK >= st.st_size:
+                return 416, {}
+            # Leave regular download slots available during large rechecks.
+            if not self.proofs.acquire(False):
+                return 429, {}
+            try:
+                hashes = bytearray()
+                with path.open("rb") as stream:
+                    stream.seek(first*BLOCK)
+                    for i in range(first, first+count):
+                        if self.sources is not sources or not unchanged(st, os.fstat(stream.fileno())):
+                            return 409, {}
+                        hashes.extend(hashlib.sha256(stream.read(BLOCK)).digest())
+                    if not unchanged(st, os.fstat(stream.fileno())) or self.sources is not sources:
+                        return 409, {}
+                return 200, bytes(hashes), "application/octet-stream"
+            except OSError:
+                return 409, {}
+            finally:
+                self.proofs.release()
         if ident not in sources or not re.fullmatch("[0-9]{1,7}", block):
             return 404, {}
         path, st = sources[ident]
@@ -283,18 +312,51 @@ def manifest(raw):
     return files, int(value.get("track", 0)), int(value.get("current", 1))
 
 
+# Save only a local file identity. Never persist the invite, peer or source path.
+def checkpoint(folder, file):
+    base = Path(os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_STATE_HOME") or Path.home()/".local/state")
+    identity = json.dumps([str(folder), file["name"], file["size"]])
+    return base/"KAIRO"/"partials"/(hashlib.sha256(identity.encode()).hexdigest()+".json")
+
+
+def previous_part(folder, record, total):
+    try:
+        name, dev, ino = json.loads(record.read_bytes())
+        if not re.fullmatch(r"\.kairo-[a-zA-Z0-9_-]+\.part", name):
+            return
+        path = folder/name
+        info = path.lstat()
+        if (stat.S_ISREG(info.st_mode) and not linked(path) and info.st_nlink == 1
+                and (info.st_dev, info.st_ino) == (dev, ino) and ino and info.st_size <= total):
+            return path, info
+    except (OSError, ValueError, TypeError, RecursionError):
+        return
+
+
+def lock_part(stream):
+    if os.name == "nt":
+        import msvcrt
+        msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
 class Download:
     def __init__(self, service, file, destination, mode):
         self.service = service
         self.file = file
         self.folder = Path(destination)
         self.mode = mode
+        self.keep = False
+        self.record = checkpoint(self.folder.resolve(), file) if service.resume and mode == "Save" else None
         self.cancelled = False
         self.paused = False
         self.priority = None
         self.blocks = set()
         self.pending = {}
         self.window = 1
+        self.fast = False
         self.result = dict(file, status="Queued", done=0, speed=0, mode=mode)
         self.temp = None
         self.lock = threading.Condition()
@@ -316,24 +378,113 @@ class Download:
             cursor += 1
         return self.pending.pop(i).result()
 
+    def open_part(self):
+        saved = self.record and previous_part(self.folder, self.record, self.file["size"])
+        if saved:
+            path, before = saved
+            stream = path.open("r+b", buffering=0)
+            try:
+                lock_part(stream)
+                current = os.fstat(stream.fileno())
+                if not os.path.samestat(before, current) or current.st_nlink != 1 or linked(path):
+                    raise OSError("Partial file changed")
+            except BaseException:
+                stream.close()
+                raise
+            self.temp = path
+            return stream
+        fd, tmp = tempfile.mkstemp(dir=self.folder, prefix=".kairo-", suffix=".part")
+        self.temp = Path(tmp)
+        stream = os.fdopen(fd, "w+b", buffering=0)
+        if self.record:
+            try:
+                lock_part(stream)
+                self.record.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                info = os.fstat(fd)
+                with tempfile.NamedTemporaryFile(dir=self.record.parent, delete=False) as stage:
+                    stage.write(json.dumps([self.temp.name, info.st_dev, info.st_ino]).encode())
+                os.replace(stage.name, self.record)
+            except OSError:
+                self.record = None  # Saving still works without a writable state folder.
+        return stream
+
+    def verify_partial(self, out, total):
+        # Only sequential downloads persist. Compare every full block against
+        # this offer, including after a new invite or an unclean shutdown.
+        length = os.fstat(out.fileno()).st_size
+        count = (length + (BLOCK-1 if length == total else 0)) // BLOCK
+        if not count:
+            return
+        self.result.update(status="Checking saved blocks", speed=0)
+        for first in range(0, count, HASH_BATCH):
+            n = min(HASH_BATCH, count-first)
+            while not self.cancelled:
+                try:
+                    status, hashes = self.service.get(self.file["id"], f"h{first}-{n}", n*32)
+                    if status == 200 and len(hashes) == n*32:
+                        break
+                    if status in (400, 404, 409, 410, 416) or status == 200:
+                        self.result.update(status="Share ended or changed")
+                        return False
+                except (OSError, http.client.HTTPException):
+                    pass
+                self.retry()
+            if self.wait_paused():
+                return False
+            for index in range(n):
+                if self.cancelled:
+                    return False
+                i = first+index
+                data = out.read(min(BLOCK, total-i*BLOCK))
+                if (len(data) != min(BLOCK, total-i*BLOCK)
+                        or not hmac.compare_digest(hashlib.sha256(data).digest(), hashes[index*32:index*32+32])
+                        or (not i and not media_header(self.file["name"], data[:4096], total))):
+                    return
+                self.blocks.add(i)
+                self.result.update(done=out.tell(), reused=out.tell(), status="Checking saved blocks")
+
+    def wait_paused(self):
+        while self.paused and not self.cancelled:
+            self.result.update(status="Paused", speed=0)
+            if self.service.stop.wait(.15):
+                return True
+        return self.cancelled
+
+    def retry(self):
+        self.fast = False
+        self.window = max(1, self.window//2)
+        self.result.update(status="Reconnecting", speed=0, retries=self.result.get("retries", 0)+1)
+        if self.service.stop.wait(1) and not self.cancelled:
+            self.cancel(keep=True)
+
+    def forget(self):
+        if self.record:
+            try:
+                if json.loads(self.record.read_bytes())[0] == self.temp.name:
+                    self.record.unlink()
+            except (OSError, ValueError, TypeError, IndexError, KeyError):
+                pass
+
     def work(self):
         total = self.file["size"]
         count = (total + BLOCK-1)//BLOCK
         pos = 0
-        start, previous = time.monotonic(), 0
         if not self.folder.is_dir():
             raise OSError
-        if shutil.disk_usage(self.folder).free < total:
-            self.result.update(status="Not enough space")
-            return
-        fd, tmp = tempfile.mkstemp(dir=self.folder, prefix=".kairo-", suffix=".part")
-        self.temp = Path(tmp)
-        with os.fdopen(fd, "wb", buffering=0) as out:
+        with self.open_part() as out:
+            if self.record and self.verify_partial(out, total) is False:
+                return
+            if self.cancelled:
+                return
+            previous = self.result["done"]
+            out.truncate(previous)
+            if shutil.disk_usage(self.folder).free < total-previous:
+                self.result.update(status="Not enough space")
+                return
+            start = time.monotonic()
             while not self.cancelled and len(self.blocks) < count:
-                if self.paused:
-                    self.result.update(status="Paused", speed=0)
-                    time.sleep(.15)
-                    continue
+                if self.wait_paused():
+                    return
                 while pos in self.blocks:
                     pos += 1
                 with self.lock:
@@ -343,7 +494,13 @@ class Download:
                         i = self.priority if self.priority is not None and self.priority not in self.blocks else pos
                         self.priority = None
                 try:
+                    began = time.monotonic()
                     status, payload = self.request(i, pos, count)
+                    if self.window == 1:
+                        # An empty pipeline gives an unbiased block round trip.
+                        # Avoid growing further on slow links or after errors.
+                        elapsed = time.monotonic()-began
+                        self.fast = .045 <= elapsed <= .5 and not self.result.get("retries")
                     if self.cancelled:
                         return
                     if status in (404, 409, 410, 416):
@@ -360,17 +517,16 @@ class Download:
                         self.result.update(status="Invalid media header", speed=0)
                         return
                 except (OSError, http.client.HTTPException):
-                    self.window = max(1, self.window//2)
-                    self.result.update(status="Reconnecting", speed=0)
-                    time.sleep(1)
+                    self.retry()
                     continue
                 # Validate block zero before allowing any other block onto the wire.
                 if self.service.standalone and self.mode == "Save" and not self.service.rate.limit:
-                    self.window = min(SHARE_WINDOW, self.window + 3)
+                    ceiling = self.service.window if self.fast else SHARE_WINDOW
+                    self.window = min(ceiling, self.window + 3)
                 else:
                     self.window = min(4, self.window + 1)
                 self.service.rate.charge(len(data), lambda: self.cancelled)
-                if self.cancelled:
+                if self.wait_paused():
                     return
                 out.seek(i*BLOCK)
                 if out.write(data) != len(data):
@@ -398,6 +554,7 @@ class Download:
                     else:
                         os.link(self.temp, dest)
                         self.temp.unlink()
+                    self.forget()
                     self.temp = None
                     self.result["path"] = str(dest)
                     break
@@ -411,23 +568,32 @@ class Download:
         try:
             if not self.cancelled:
                 self.work()
+        except CancelledError:
+            if not self.cancelled:
+                raise
         except OSError:
             self.result.update(status="Cannot save file", speed=0)
         finally:
             for future in self.pending.values():
                 future.cancel()
             self.pending.clear()
+            if not self.cancelled and self.result["status"] in ("Cannot save file", "Not enough space", "Share ended or changed"):
+                self.keep = True
             if self.cancelled or self.result["status"] != "Complete":
                 self.clean()
 
     def clean(self):
         if self.temp:
             try:
+                if self.record and self.keep and self.temp.stat().st_size >= BLOCK:
+                    return
+                self.forget()
                 self.temp.unlink(missing_ok=True)
             except OSError:
                 pass
 
-    def cancel(self):
+    def cancel(self, keep=False):
+        self.keep = keep
         self.cancelled = True
         with self.lock:
             self.lock.notify_all()
@@ -500,6 +666,13 @@ class Transfers:
         self.connection_lock = threading.Lock()
         self.standalone = False
         self.heartbeat = False
+        self.resume = False
+        self.window = SHARE_WINDOW
+        self.route = None
+        self.blocked = {}
+        self.latency = None
+        self.last_check = None
+        self.destination = None
         self.tile_support = False
         self.visible = []
         self.tile_cache = {}
@@ -529,6 +702,7 @@ class Transfers:
         with self.connection_lock:
             self.connections.discard(conn)
         try:
+            began = time.monotonic()
             conn.request("GET", f"/share/{self.token}/{self.listener}/{ident}/{block}")
             result = conn.getresponse()
             data = result.read(limit+1)
@@ -536,6 +710,8 @@ class Transfers:
                 raise OSError
             if result.status == 200:
                 self.last_contact = time.monotonic()
+                if ident == "ping":
+                    self.latency = round(1000*(self.last_contact-began))
                 if not control and not result.will_close:
                     with self.connection_lock:
                         if not self.stop.is_set():
@@ -552,7 +728,7 @@ class Transfers:
         self.ended = True
         for job in self.jobs.values():
             if job.result["status"] != "Complete":
-                job.cancel()
+                job.cancel(keep=True)
 
     def receive_tiles(self, data, indices):
         record = TILE_BYTES+2
@@ -604,12 +780,69 @@ class Transfers:
                     self.files, self.track, self.current = manifest(data)
                     flags = json.loads(data)
                     self.heartbeat = self.standalone and flags.get("heartbeat") is True
+                    self.resume = self.heartbeat and flags.get("resume") is True
+                    self.window = FAST_WINDOW if self.resume and flags.get("window") == FAST_WINDOW else SHARE_WINDOW
+                    self.mark_partials()
                     self.tile_support = self.heartbeat and flags.get("tiles") is True
                 self.message = "Connected" if self.files else "No originals shared"
         except (OSError, http.client.HTTPException, ValueError, TypeError, KeyError, RecursionError):
             if self.standalone and time.monotonic()-self.last_contact >= 25:
                 return self.disconnected("Sender unreachable")
             self.message = "Reconnecting"
+
+    def mark_partials(self):
+        if not self.resume:
+            return
+        # Check the local index once per offer or destination, never per poll.
+        folder = Path(self.destination) if self.destination else None
+        for item in self.files.values():
+            item.pop("partial", None)
+        if not folder or not self.files:
+            return
+        try:
+            root = folder.resolve()
+            directory = checkpoint(root, next(iter(self.files.values()))).parent
+            if not directory.is_dir():
+                return
+            records = {p.name for p in directory.glob("*.json")}
+            for item in self.files.values():
+                record = checkpoint(root, item)
+                if record.name in records:
+                    saved = previous_part(root, record, item["size"])
+                    if saved and saved[1].st_size >= BLOCK:
+                        item["partial"] = True
+        except (OSError, RuntimeError):
+            return
+
+    def check_space(self, requests):
+        # Check the entire new selection before scheduling any of its files.
+        # Include the outstanding writes of running jobs on the same volume.
+        volumes, devices = {}, {}
+        for ident, opts in requests.items():
+            if ident in self.jobs or ident in self.blocked or ident not in self.files:
+                continue
+            folder, file = Path(opts["folder"]), self.files[ident]
+            try:
+                if folder not in devices:
+                    devices[folder] = folder.stat().st_dev
+                device = devices[folder]
+                if device not in volumes:
+                    free = shutil.disk_usage(folder).free
+                    pending = sum(j.file["size"]-j.result["done"] for j in self.jobs.values()
+                                  if not j.thread.done() and j.folder.stat().st_dev == device)
+                    volumes[device] = [max(0, free-pending), 0, []]
+                group = volumes[device]
+                saved = self.resume and opts.get("mode", "Save") == "Save" and previous_part(
+                    folder, checkpoint(folder.resolve(), file), file["size"])
+                group[1] += file["size"] - (saved[1].st_size//BLOCK*BLOCK if saved else 0)
+                group[2].append(ident)
+            except OSError:
+                self.blocked[ident] = dict(file, status="Cannot save file", done=0, speed=0)
+        for free, required, ids in volumes.values():
+            if required > free:
+                for ident in ids:
+                    self.blocked[ident] = dict(self.files[ident], status="Not enough space",
+                                               free=free, required=required, done=0, speed=0)
 
     def update(self, config):
         self.standalone = config.get("standalone") is True
@@ -648,6 +881,9 @@ class Transfers:
             self.message = "Sharing" if self.library.sources else "No files shared"
             return
         self.rate.limit = limit
+        if config.get("destination") != self.destination:
+            self.destination = config.get("destination")
+            self.mark_partials()
         self.visible = [i for i in (config.get("visible") or [])[:MAX_TILES]
                         if type(i) is int and 1 <= i <= len(self.files)]
         if config.get("key"):
@@ -656,8 +892,18 @@ class Transfers:
         for ident, job in list(self.jobs.items()):
             if ident not in requests:
                 job.cancel()
+                job.file.pop("partial", None)
                 del self.jobs[ident]
+        if config.get("check") != self.last_check:
+            self.blocked.clear()
+            self.last_check = config.get("check")
+        for key in self.blocked.keys()-requests.keys():
+            del self.blocked[key]
+        if any(k not in self.jobs and k not in self.blocked for k in requests):
+            self.check_space(requests)
         for ident, opts in requests.items():
+            if ident in self.blocked:
+                continue
             if ident in self.files and ident not in self.jobs:
                 mode = opts.get("mode", "Save")
                 if mode != "Save" and not self.player:
@@ -666,7 +912,7 @@ class Transfers:
                     threading.Thread(target=self.player.serve_forever, daemon=True).start()
                 if self.fetchers is None:
                     # A single worker budget across all files in this session.
-                    self.fetchers = ThreadPoolExecutor(max_workers=SHARE_WINDOW if self.standalone else 4)
+                    self.fetchers = ThreadPoolExecutor(max_workers=self.window if self.standalone else 4)
                 self.jobs[ident] = Download(self, self.files[ident], opts["folder"], mode)
             if ident in self.jobs:
                 self.jobs[ident].paused = opts.get("paused", False)
@@ -686,11 +932,12 @@ class Transfers:
                 if now-self.sample_time >= 1:
                     self.speed = int((s.sent-self.last_sent)/(now-self.sample_time))
                     self.sample_time, self.last_sent = now, s.sent
-            return dict(message=self.message, invite=self.invite, recipients=active, wanted=sorted(wanted)[:MAX_TILES],
+            return dict(message=self.message, route=self.route if active == 1 else None, invite=self.invite, recipients=active, wanted=sorted(wanted)[:MAX_TILES],
                         sent=s.sent, count=len(s.sources), speed=self.speed, remaining=remaining)
-        results = []
+        results = list(self.blocked.values())
         for job in self.jobs.values():
             row = job.result.copy()
+            row["window"] = job.window
             if job.file.get("cover"):
                 row["cover"] = job.file["cover"]
             if self.player and (row["status"] == "Complete" or
@@ -698,7 +945,8 @@ class Transfers:
                 if job.mode in ("Original quality", "Download first"):
                     row["url"] = f"http://127.0.0.1:{self.player.server_port}/{job.key}"+Path(job.file["name"]).suffix
             results.append(row)
-        return dict(message=self.message, ended=self.ended, files=list(self.files.values()), track=self.track, current=self.current, jobs=results)
+        return dict(message=self.message, route=self.route, latency=self.latency, limit=self.rate.limit,
+                    resume=self.resume, ended=self.ended, files=list(self.files.values()), track=self.track, current=self.current, jobs=results)
 
     def run(self):
         self.selection = None
@@ -729,12 +977,14 @@ class Transfers:
                     pass
 
     def close(self):
+        for job in list(self.jobs.values()):
+            job.cancel(keep=True)
         self.stop.set()
         self.thread.join(timeout=.6)
         if self.library:
             self.library.sources = {}
         for job in list(self.jobs.values()):
-            job.cancel()
+            job.cancel(keep=True)
         self.pool.shutdown(wait=False, cancel_futures=True)
         if self.fetchers is not None:
             self.fetchers.shutdown(wait=False, cancel_futures=True)

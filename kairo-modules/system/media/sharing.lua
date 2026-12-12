@@ -25,6 +25,7 @@ end
 local function send(s)
     if not s or not s.stem then return end
     s.config.limit=options.limit or 0;s.config.current=s.current
+    if not s.host and not s.room then s.config.destination=options.folder end
     local p=s.stem..'.share'
     local f=io.open(p..'.new','wb')
     local data=utils.format_json(s.config)
@@ -74,12 +75,24 @@ local function load_status(s)
     local data=utils.parse_json(bytes)
     if type(data)~='table' then return end
     s.raw=bytes;s.data=data
+    if data.message=='Reconnecting' and not s.host and not s.room then
+        s.reconnecting=true
+    elseif s.reconnecting and data.message=='Connected' then
+        s.reconnecting=nil;toast('Reconnected to sender')
+    end
     if not s.host and not s.room then
         s.indices={}
         for i,file in ipairs(data.files or {}) do s.indices[file.id]=i end
     end
     for _,row in ipairs(data.jobs or {}) do
         local request=s.config.jobs and s.config.jobs[row.id]
+        if request and row.required and not request.warned then
+            request.warned=true
+            if not s.warned then
+                toast('Not enough space  ·  '..size(row.required)..' needed  ·  '..size(row.free)..' free')
+                s.warned=true
+            end
+        end
         if request and row.path and not s.saved[row.id] then
             s.saved[row.id]=true
             toast('Saved  ·  '..X.basename(row.path))
@@ -103,7 +116,14 @@ local function load_status(s)
         end
     end
     if not s.room and not s.host and data.ended then
-        close_remote(s,data.message=='Sender ended sharing' and 'Sender ended sharing' or 'Sender unreachable')
+        local reason=data.message=='Sender ended sharing' and 'Sender ended sharing' or 'Sender unreachable'
+        for _,job in ipairs(data.jobs or {}) do
+            if data.resume and job.status~='Complete' and (job.done or 0)>=1048576 then
+                reason=reason..'  ·  Rejoin and save to the same folder to resume'
+                break
+            end
+        end
+        close_remote(s,reason)
     elseif mode:match('^sharing') then refresh() else cached_rows=nil end
 end
 -- Visible rows queue cheap, fixed-size artwork over the same authenticated
@@ -263,6 +283,7 @@ local function destination(fn)
     X.folder_dialog('Save shared media',function(dir)
         if not dir or dir=='' then return end
         options.folder=dir;write(settings_path,options)
+        if incoming then send(incoming) end
         if fn then fn(dir) end
         refresh()
     end,options.folder)
@@ -270,6 +291,7 @@ end
 local function download(s,files,kind,track)
     local function start(dir)
         if not sessions[s.stem] then return end
+        s.warned=nil
         local jobs=s.config.jobs or {}
         for _,file in ipairs(files) do
             if not jobs[file.id] then
@@ -297,11 +319,18 @@ local function row(rows,title,sub,fn,value,kind)
         kind=kind or (fn and 'action' or 'info')}
     return rows[#rows]
 end
+local function connection(data)
+    local parts={}
+    if data.route=='Direct' or data.route=='Relayed' then parts[#parts+1]=data.route end
+    if data.latency then parts[#parts+1]=data.latency..' ms' end
+    if (data.limit or 0)>0 then parts[#parts+1]=size(data.limit)..'/s limit' end
+    return table.concat(parts,'  ·  ')
+end
 local function upload_status(data)
     local speed=tonumber(data.speed) or 0
     local remaining=tonumber(data.remaining) or 0
     local eta=speed>0 and remaining>0 and '  ·  '..clock(remaining/speed)..' left' or ''
-    return size(data.sent)..' sent  ·  '..size(speed)..'/s'..eta
+    return (data.route and data.route..'  ·  ' or '')..size(data.sent)..' sent  ·  '..size(speed)..'/s'..eta
 end
 local function transfers(rows)
     for _,s in pairs(sessions) do
@@ -314,7 +343,9 @@ local function transfers(rows)
                     local speed=job.speed or 0
                     local eta=speed>0 and '  ·  '..size(speed)..'/s  ·  '..clock((job.size-job.done)/speed)..' left' or ''
                     local percent=math.floor(job.done/job.size*100)
-                    local item=row(rows,job.name,job.status..'  ·  '..size(job.done)..' / '..size(job.size)..eta,function()
+                    local label=s.data.message=='Reconnecting' and job.status=='Downloading' and 'Reconnecting' or job.status
+                    if s.data.route then label=label..'  ·  '..s.data.route end
+                    local item=row(rows,job.name,label..'  ·  '..size(job.done)..' / '..size(job.size)..eta,function()
                         view=s;s.focus=job.id;set_mode('sharing-job')
                     end,percent..'%','transfer')
                     item.progress=job.done/job.size
@@ -413,9 +444,10 @@ local function receive_rows(rows,s)
         if #files>0 then
             local total=0
             for _,file in ipairs(files) do total=total+file.size end
-            row(rows,'Review shared media','Only save files from someone you trust',nil,summary(#files,total),'summary')
+            local link=connection(s.data)
+            row(rows,'Review shared media',(link~='' and link..'  ·  ' or '')..'Only save files from someone you trust',nil,summary(#files,total),'summary')
         end
-        row(rows,#files>0 and not next(s.config.jobs or {}) and 'Decline' or 'Disconnect','Disconnect and cancel unfinished downloads',function() stop(s);back() end,nil,'stop')
+        row(rows,#files>0 and not next(s.config.jobs or {}) and 'Decline' or 'Disconnect',s.data.resume and 'Keep partial files for next time' or 'Disconnect and cancel unfinished downloads',function() stop(s);back() end,nil,'stop')
     end
     row(rows,'Transfers','Check progress, pause or cancel',function() show(s,'sharing-transfers') end,nil,'transfers')
     row(rows,'Save to',options.folder or 'Choose folder',rows.choose,'Change','folder')
@@ -435,7 +467,7 @@ local function receive_rows(rows,s)
         local item=row(rows,file.name,r and 'Save original file' or 'Accept and save this file',function()
             if job then s.focus=file.id;show(s,'sharing-job') else download(s,{file}) end
         end,size(file.size),'file')
-        item.job=job;item.cover=file.cover;item.index=index;item.session=s
+        item.job=job;item.partial=file.partial;item.cover=file.cover;item.index=index;item.session=s
     end
 end
 function X.sharing_rows()
@@ -503,6 +535,31 @@ function X.sharing_rows()
                 local item=row(rows,job.name,job.status..eta,nil,size(job.done)..' / '..size(job.size),'transfer')
                 item.progress=job.done/job.size
                 item.job=job;item.session=s;item.index=s.indices and s.indices[job.id]
+                local link=connection(s.data)
+                if link~='' then
+                    local detail=link
+                    if job.window then detail=detail..'  ·  '..job.window..' block window' end
+                    if job.retries then detail=detail..'  ·  '..job.retries..' retries' end
+                    row(rows,'Connection',detail)
+                end
+                if job.required then
+                    row(rows,'Storage',size(job.required)..' needed  ·  '..size(job.free)..' free')
+                    local function retry(folder)
+                        if not sessions[s.stem] then return end
+                        for _,blocked in ipairs(s.data.jobs or {}) do
+                            local request=s.config.jobs[blocked.id]
+                            if request and blocked.required then
+                                if folder then request.folder=folder end
+                                request.warned=nil
+                            end
+                        end
+                        s.warned=nil;s.config.check=(s.config.check or 0)+1
+                        send(s);back()
+                    end
+                    row(rows,'Retry selection','Check free space again',function() retry() end)
+                    row(rows,'Choose another folder','Move the blocked selection to a different folder',function() destination(retry) end)
+                end
+                if job.reused then row(rows,'Resumed from disk',size(job.reused)..' verified') end
                 if job.status=='Complete' then
                     if job.path then row(rows,'Show in folder',job.path,function() X.open_folder(job.path,true) end) end
                 elseif job.status=='Downloading' or job.status=='Queued' or job.status=='Paused' or job.status=='Reconnecting' then

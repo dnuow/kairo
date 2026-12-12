@@ -8,10 +8,11 @@ import secrets
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 from tools.kairo_jam_relay import Relay
-from tools.kairo_jams_peer import run_server
-from tools.kairo_transfers import BLOCK, Library, Transfers, publish, safe_name, manifest, preview_selection, media_header
+from tools.kairo_jams_peer import TransportEvents, run_server
+from tools.kairo_transfers import BLOCK, Library, Transfers, checkpoint, publish, safe_name, manifest, preview_selection, media_header
 
 
 def wait_until(predicate, timeout=12):
@@ -22,6 +23,95 @@ def wait_until(predicate, timeout=12):
             return result
         time.sleep(.05)
     raise AssertionError("Transfer timed out")
+
+
+class RecoveryTest(unittest.TestCase):
+    def test_selected_route(self):
+        events = TransportEvents()
+        events.observe("iroh::_events::path::open: network_path=Ip(test)")
+        self.assertIsNone(events.route)
+        events.observe("iroh::_events::path::selected: network_path=Relay(test)")
+        self.assertEqual(events.route, "Relayed")
+        events.observe("iroh::_events::path::selected: network_path=Ip(test) prev_network_path=Relay(test)")
+        self.assertEqual(events.route, "Direct")
+
+    def test_preflight(self):
+        with tempfile.TemporaryDirectory() as d:
+            peer = Transfers(Path(d)/"test.json", 0)
+            try:
+                peer.files = {k: dict(id=k, size=BLOCK, name=k+".flac") for k in ("a", "b")}
+                with patch("tools.kairo_transfers.shutil.disk_usage") as usage:
+                    usage.return_value.free = BLOCK
+                    peer.update({"jobs": {k: {"folder": d} for k in peer.files}})
+                self.assertFalse(peer.jobs)
+                self.assertEqual(len(peer.blocked), 2)
+                self.assertEqual(peer.snapshot()["jobs"][0]["required"], 2*BLOCK)
+                peer.update({"jobs": {"a": {"folder": d}}})
+                self.assertFalse(peer.jobs, "removing another blocked file must not start a transfer")
+                peer.update({"jobs": {}})
+                self.assertFalse(peer.blocked)
+            finally:
+                peer.close()
+
+    def test_rejoin(self):
+        for change in ("none", "local", "sender", "cancel"):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as d, \
+                    patch.dict(os.environ, LOCALAPPDATA=d), Relay(("127.0.0.1", 0)) as owner, \
+                    Relay(("127.0.0.1", 0), guest_of=owner) as server, run_server(server) as port:
+                root = Path(d)
+                lib = server.library = Library()
+                lib.standalone = True
+                song = root/"song.flac"
+                target = root/"out"
+                target.mkdir()
+                song.write_bytes(b"fLaC"+bytes(4*BLOCK))
+                lib.sources = publish([song])
+                def start(first):
+                    peer = Transfers(root/"guest.json", port, token=lib.key)
+                    peer.update({"standalone": True, "destination": str(target)})
+                    peer.refresh()
+                    key = next(iter(peer.files))
+                    self.assertEqual(bool(peer.files[key].get("partial")), not first)
+                    real = peer.get
+                    calls = []
+                    def fetch(ident, block, limit):
+                        if ident == key and isinstance(block, int):
+                            calls.append(block)
+                            if first and block >= 2:
+                                raise ConnectionResetError
+                        return real(ident, block, limit)
+                    peer.get = fetch
+                    peer.update({"standalone": True, "jobs": {key: {"folder": str(target)}}})
+                    return peer, peer.jobs[key], calls
+                peer, job, calls = start(True)
+                try:
+                    wait_until(lambda: job.result["status"] == "Reconnecting")
+                    if change == "cancel":
+                        peer.update({})
+                finally:
+                    peer.close()
+                    job.thread.result(timeout=5)
+                if change == "cancel":
+                    self.assertFalse(list(target.iterdir()))
+                    continue
+                partial, = target.glob("*.part")
+                self.assertEqual(partial.stat().st_size, 2*BLOCK)
+                if change != "none":
+                    with (song if change == "sender" else partial).open("r+b") as stream:
+                        stream.seek(BLOCK+9)
+                        stream.write(b"changed")
+                lib.sources = publish([song])
+                peer, job, calls = start(False)
+                try:
+                    job.thread.result(timeout=8)
+                    self.assertEqual(job.result["status"], "Complete")
+                    expected = 2 if change == "none" else 1
+                    self.assertEqual(job.result["reused"], expected*BLOCK)
+                    self.assertEqual(min(calls), expected)
+                    self.assertEqual((target/song.name).read_bytes(), song.read_bytes())
+                    self.assertFalse(checkpoint(target, job.file).exists())
+                finally:
+                    peer.close()
 
 
 class TransferTest(unittest.TestCase):
@@ -43,6 +133,12 @@ class TransferTest(unittest.TestCase):
             ident = next(iter(lib.sources))
             self.assertNotIn(d, str(lib.serve([lib.key, visitor, "list", "0"])))
             self.assertEqual(lib.serve([lib.key, visitor, ident, "1"])[0], 416)
+            self.assertEqual(lib.serve([lib.key, visitor, ident, "h0-1"])[0], 404)
+            lib.standalone = True
+            for invalid in ("h0-0", "h0-33", "h1-1", "h0-2"):
+                self.assertEqual(lib.serve([lib.key, visitor, ident, invalid])[0], 416)
+            self.assertEqual(lib.serve([lib.key, visitor, ident, "h0-1"])[1],
+                             hashlib.sha256(song.read_bytes()).digest())
             song.write_bytes(b"different")
             self.assertEqual(lib.serve([lib.key, visitor, ident, "0"])[0], 409)
 
@@ -201,13 +297,13 @@ class TransferTest(unittest.TestCase):
                 def reconnect(ident, i, limit):
                     if ident == k:
                         calls.append(i)
-                        if len(calls)==2:
+                        if i == 1 and calls.count(1) == 1:
                             raise ConnectionResetError()
                     return fetch(ident, i, limit)
                 guest.get = reconnect
                 cfg = {"jobs": {k: dict(save, mode="Download first"), second: save}}
                 guest.update(cfg)
-                wait_until(lambda: len(calls)>=2)
+                wait_until(lambda: guest.jobs[k].result["status"] == "Reconnecting")
                 cfg["jobs"][k]["paused"] = True
                 guest.update(cfg)
                 wait_until(lambda: guest.jobs[k].result["status"]=="Paused")

@@ -366,6 +366,8 @@ def checked_subtitles(data):
 
 class Relay(ThreadingHTTPServer):
     daemon_threads = True
+    # A fresh transfer can open the full data window and a heartbeat at once.
+    request_queue_size = 16
 
     def __init__(self, address, guest_of=None):
         self.rooms = {} if guest_of is None else guest_of.rooms
