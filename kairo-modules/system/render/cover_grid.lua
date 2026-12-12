@@ -181,8 +181,9 @@ function X.menu_gpu_seek(x,y,w,h,at,knob,thumb)
 end
 function X.menu_gpu_meter(x,y,ink)
     if not enabled() or X.music_entering or X.music_cover_zoom or X.drag or X.resize_until then return false end
-    -- The first complete seek submission establishes the hardware layer.
-    if active~='seek' then return false end
+    -- The queue is drawn before the seek bar. Request one follow-up frame
+    -- when its native layer becomes available, including with instant menus.
+    if active~='seek' then X.meter_waiting=true;return false end
     local sx,sy=X.osd_w/W,X.osd_h/H
     local width,height=math.max(1,math.floor(2*sx+.5)),math.max(3,math.floor(13*sy+.5))
     local left,top=math.floor(x*sx+.5),math.floor(y*sy-height/2+.5)
@@ -197,6 +198,8 @@ function X.menu_gpu_meter(x,y,ink)
     return true
 end
 function X.menu_gpu_sync()
+    if X.meter_waiting and active=='seek' and X.menu_gpu_used then X.icon_retry=true end
+    X.meter_waiting=nil
     if active and not X.menu_gpu_used then hide()
     elseif meter and not X.meter_used then
         meter=nil

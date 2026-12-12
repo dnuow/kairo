@@ -711,7 +711,9 @@ function X.draw_music()
             if active then
                 local middle=y+height/2
                 local still=paused or X.buffering or (guest and guest.offline)
-                if still or not X.menu_gpu_meter or X.motion_ms()<=0 or not seekable
+                -- Playback feedback is independent of the menu transition duration.
+                if still or not X.menu_gpu_meter or not seekable
+                    or (X.osd_covers_meter and X.osd_covers_meter(track_x+9,middle))
                     or not X.menu_gpu_meter(track_x+9,middle,ink) then
                     for bar=1,3 do
                         local bh=still and 3 or (bar==2 and 13 or bar==1 and 8 or 6)

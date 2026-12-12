@@ -85,7 +85,7 @@ render=function(now,sw,sh)
     if mode=='music' and X.music_entering and not resizing then
         if t<1 then
             rect(0,0,W,H,C.bg,string.format('%02X',math.floor(50+205*(1-(1-t)^2))),true)
-        else X.music_entering=false end
+        else X.music_entering=false;X.icon_retry=true end
     end
     for id in pairs(anim) do if not X.anim_seen[id] then anim[id]=nil end end
     X.anim_seen=nil

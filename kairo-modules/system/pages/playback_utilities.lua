@@ -143,7 +143,7 @@ function X.notice_outline(x,y,w,h)
     ring(x-1,y-1,w+2,h+2,1,mix(C.deep,'101214',.42))
     ring(x,y,w,h,1,mix(C.edge,C.pearl,.26))
 end
-function X.osd_draw(now)
+local function osd_bounds(now)
     local n=X.osd_event;if not n or now>=n.expires or prefs.osd_enabled~='yes' or (mode~='clean' and mode~='panel' and mode~='music') or perf_report then return end
     local w=math.min(258,W-24);local h=n.progress and 64 or 50;local x=(W-w)/2;local y=mode=='panel' and X.playback_header_height()+12 or (mode=='music' and 66 or 14)
     if prefs.osd_position=='Top right' then x=W-w-12 elseif prefs.osd_position=='Bottom center' then y=H-h-14-(mode=='panel' and X.playback_dock_height() or 0) elseif prefs.osd_position=='Center' then y=(H-h)/2 end
@@ -155,6 +155,21 @@ function X.osd_draw(now)
             local right=ax+as+8
             if right+w<=W-12 then x=right else y=math.min(H-h-12,ay+as+8) end
         end
+    end
+    return x,y,w,h
+end
+-- Native visuals are composed above the ASS layer. Fall back to the inline
+-- bars beneath an intersecting OSD, including its one-pixel outline.
+function X.osd_covers_meter(left,middle)
+    if notice or not X.osd_event then return false end
+    local x,y,w,h=osd_bounds(mp.get_time())
+    return x and left<x+w+2 and left+10>x-2 and middle-7<y+h+2 and middle+7>y-2
+end
+function X.osd_draw(now)
+    local x,y,w,h=osd_bounds(now)
+    if not x then return end
+    local n=X.osd_event
+    if mode=='music' and X.music_geometry then
         for i=#X.thumbs,1,-1 do local t=X.thumbs[i];if t.x<x+w and t.x+t.w>x and t.y<y+h and t.y+t.h>y then table.remove(X.thumbs,i) end end
         for i=#X.icons,1,-1 do local t=X.icons[i];if t.x<x+w and t.x+t.size>x and t.y<y+h and t.y+t.size>y then table.remove(X.icons,i) end end
     end
