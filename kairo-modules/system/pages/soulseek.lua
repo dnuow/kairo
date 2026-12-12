@@ -169,7 +169,7 @@ function X.soulseek_rows()
         for _,file in ipairs(folder.files) do
             local item=file
             rows[#rows+1]={title=item.name,sub=item.ext:upper()..'  ·  '..size(item.size),
-                key='Download',fn=function() X.soulseek_download(folder,{item}) end}
+                path=item.filename,key='Download',fn=function() X.soulseek_download(folder,{item}) end}
         end
     elseif mode==search_page and S.configured then
         for _,group in ipairs(S.visible_results) do
@@ -179,9 +179,9 @@ function X.soulseek_rows()
             table.sort(formats)
             local availability=found.free_slot and X.ui_text('Free slot')
                 or found.queue_length and (X.ui_text('Peer queue')..' '..found.queue_length)
-            rows[#rows+1]={title=found.title,sub=found.username..'  ·  '..tracks(#found.files)..'  ·  '..table.concat(formats,' / ')
+            rows[#rows+1]={title=found.title,sub=found.username..'  ·  '..#found.files..' '..X.ui_text(#found.files==1 and 'match' or 'matches')..'  ·  '..table.concat(formats,' / ')
                     ..(availability and ('  ·  '..availability) or ''),
-                key='View folder',fn=function() X.soulseek_open_folder(found) end}
+                path=found.folder,key='View folder',fn=function() X.soulseek_open_folder(found) end}
         end
     end
     return rows
@@ -247,7 +247,7 @@ local function draw_tabs(x,y,w,h)
     local tabs={
         {search_page,'検索','Search',S.configured,'search'},
         {downloads_page,'ダウンロード','Downloads',S.config~=nil,'transfers'},
-        {connection_page,'接続','Connection',true,'link'},
+        {connection_page,'接続','Connection',true},
     }
     for i,tab in ipairs(tabs) do
         local left=math.floor(x+(i-1)*(w+6)/#tabs+.5)
@@ -350,9 +350,17 @@ local function draw_connection(left,top,width,bottom)
             open_sign_in,false,nil,1,nil,.40)
     end
 end
+local function view_mode()
+    return prefs.soulseek_view or 'List'
+end
+local function cycle_view()
+    prefs.soulseek_view=({List='Details',Details='Compact',Compact='List'})[view_mode()] or 'List'
+    save_prefs();offset=0;dirty=true
+end
 local function draw_rows(rows,left,top,width,body)
     bevel(left,top,width,body,mix(C.panel,C.deep,.28),C.deep,1)
-    local pitch=46
+    local view=(mode==search_page or mode==folder_page) and view_mode() or 'List'
+    local pitch=view=='Details' and 63 or view=='Compact' and 32 or 46
     local count=math.max(1,math.floor((body-8)/pitch))
     sel=clamp(sel,1,math.max(1,#rows))
     offset=clamp(offset,0,math.max(0,#rows-count))
@@ -381,8 +389,18 @@ local function draw_rows(rows,left,top,width,body)
         local separate=v.key and mode~=search_page and mode~=downloads_page
         local reserve=v.key and math.min(rw*.40,math.max(75,X.text_width(X.ui_text(v.key),10,EN,false)+25)) or 0
         local right=rx+rw-reserve-8
-        X.label(rx+10,ry+rh*.33,v.title,13,fg,4,'KAIRO_MEDIA_EN',{rx+8,ry,right,ry+rh},false,true)
-        X.label(rx+10,ry+rh*.73,v.sub,10,muted,4,EN,{rx+8,ry,right,ry+rh},false,true)
+        if view=='Compact' then
+            local split=rx+math.floor((right-rx)*.55)
+            X.label(rx+9,ry+rh/2,v.title,12,fg,4,'KAIRO_MEDIA_EN',{rx+6,ry,split-5,ry+rh},false,true)
+            X.label(split,ry+rh/2,v.sub,11,muted,4,EN,{split,ry,right,ry+rh},false,true)
+        else
+            local detail=view=='Details'
+            X.label(rx+10,ry+(detail and 13 or rh*.33),v.title,14,fg,4,'KAIRO_MEDIA_EN',{rx+8,ry,right,ry+rh},false,true)
+            X.label(rx+10,ry+(detail and 31 or rh*.73),v.sub,11,muted,4,EN,{rx+8,ry,right,ry+rh},false,true)
+            if detail then
+                X.label(rx+10,ry+47,v.path or '',11,muted,4,'KAIRO_MEDIA_EN',{rx+8,ry+35,right,ry+rh},false,true)
+            end
+        end
         if v.progress then
             rect(rx+4,ry+rh-3,rw-8,2,C.deep)
             rect(rx+4,ry+rh-3,(rw-8)*v.progress,2,C.jade)
@@ -413,8 +431,9 @@ local function draw_rows(rows,left,top,width,body)
 end
 local function draw_filters(x,y,w)
     local selected=S.format or 'All formats'
-    local fw=math.min(167,math.floor(w*.47))
-    local aw=math.min(167,w-fw-6)
+    local vw=math.min(155,math.floor(w*.29))
+    local fw=math.min(167,math.floor((w-vw-12)*.5))
+    local aw=math.min(167,w-vw-fw-12)
     local h=25
     local id='soulseek-action-format'
     local open=X.dropdown and X.dropdown.row==format_picker
@@ -440,6 +459,7 @@ local function draw_filters(x,y,w)
     button('soulseek-action-availability',x+fw+6,y,aw,h,'空きスロットのみ','Free slots only',function()
         X.soulseek_filter(selected,not S.free_slot)
     end,false,nil,1,nil,S.free_slot and .60 or .18)
+    button('soulseek-action-view',x+w-vw,y,vw,h,'表示 · '..X.ui_text(view_mode()),'View · '..X.ui_text(view_mode()),cycle_view)
     if X.dropdown and X.dropdown.row==format_picker then
         X.dropdown.x,X.dropdown.y,X.dropdown.w,X.dropdown.h=x,y,fw,h
     end
@@ -625,11 +645,20 @@ function X.draw_soulseek()
             end
         elseif S.folder then
             heading=S.folder.title
+            actions[#actions+1]={'表示 · '..X.ui_text(view_mode()),'View · '..X.ui_text(view_mode()),cycle_view,false,'mode','soulseek-action-view'}
             status=S.queueing and 'Sending download request…' or S.folder.status
+            if not S.queueing and not S.folder.loading and S.folder.group then
+                actions[#actions+1]={'再読込','Refresh',function() X.soulseek_open_folder(S.folder.group) end}
+            end
             if S.folder.complete then
+                status=status or S.folder.username..'  ·  '..tracks(#S.folder.files)..'  ·  '..(S.folder.remote or '')
                 actions[#actions+1]={'フォルダーをダウンロード','Download folder',function()
-                    X.soulseek_download(S.folder,S.folder.files)
+                    if not S.queueing then X.soulseek_download(S.folder,S.folder.files) end
                 end,false,'primary'}
+            elseif not S.folder.loading and #S.folder.files>0 then
+                actions[#actions+1]={'一致した曲を保存','Save matches',function()
+                    if not S.queueing then X.soulseek_download(S.folder,S.folder.files) end
+                end}
             end
         end
         X.deck_heading(left,heading_y,width,heading or '',heading or '',#rows)

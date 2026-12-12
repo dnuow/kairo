@@ -62,11 +62,13 @@ end
 local function report_failure(result,sync)
     -- Only display stable categories. PowerShell stderr can include private paths.
     local detail=result and result.stderr or ''
-    local reason=result and result.blocked and 'SESSION' or detail:match('KAIRO update failed: %[(%u[%u_]+)%]')
+    local reason=result and result.blocked and 'SESSION' or (detail:match('KAIRO update failed: %[(%u[%u_]+)%]') or detail:match('KAIRO update: %[(%u[%u_]+)%]'))
     local messages={
         SESSION=blocked_message,
         FILES_BUSY='Files in use or access denied. Close KAIRO and run Setup',
-        UPDATE_LOCK='Update locked. Finish the other update or run Setup',
+        UPDATE_LOCK='Another update is running. Wait for it to finish, then retry',
+        LOCK_INVALID='Unexpected update lock. Close KAIRO and reinstall without uninstalling',
+        BAD_RUNTIME='Cannot read kairo-runtime.json. Close KAIRO and run Setup',
         BAD_ARCHIVE='Cannot extract update. Retry or run Setup',
         MISSING_FILE='Update files missing. Check protection history and run Setup',
         RESTORE_FAILED='Restore failed. Keep kairo-update-backups and run Setup',
@@ -74,6 +76,8 @@ local function report_failure(result,sync)
         ACCESS_DENIED='Cannot write to the KAIRO folder. Check permissions',
     }
     local message=messages[reason]
+    if not is_win and reason=='MISSING_FILE' then message='Install flock (util-linux) to update' end
+    if not is_win and reason=='RESTORE_FAILED' then message='Keep kairo-update-backups and run install.sh' end
     if not message and X.activity_log then X.activity_log(sync and 'Sync' or 'Update','Patch install failed') end
     if not message and is_win and detail~='' then
         message='Windows could not apply the update. Close KAIRO and run Setup'
@@ -81,6 +85,7 @@ local function report_failure(result,sync)
     if message then
         if X.activity_log then X.activity_log(sync and 'Sync' or 'Update',message) end
         toast(message)
+        return reason
     elseif sync then
         X.activity_log('Sync','Could not apply GitHub sync')
         toast(label('ファイルの展開に失敗しました','Could not apply GitHub sync'))
@@ -101,7 +106,12 @@ local function apply_archive(archive,expected_version,callback)
         args={'bash',helper,'--archive',archive,'--config-dir',cfg}
         if expected_version then args[#args+1]='--expected-version';args[#args+1]=expected_version end
     end
-    mp.command_native_async({name='subprocess',args=args,capture_stdout=true,capture_stderr=true,playback_only=false},callback)
+    mp.command_native_async({name='subprocess',args=args,capture_stdout=true,capture_stderr=true,playback_only=false},function(ok,res,...)
+        if res and (res.stdout or ''):find('KAIRO restored an interrupted update.',1,true) and X.activity_log then
+            X.activity_log('Update','Recovered the previous installation after an interrupted update')
+        end
+        return callback(ok,res,...)
+    end)
 end
 
 local function fmt_size(bytes)
@@ -221,6 +231,7 @@ function X.update_status_text()
         return label('ダウンロード中…','Downloading…')
     end
     if u.state=='installing' then return label('更新を適用中…','Installing…') end
+    if u.state=='available' and u.refresh then return label('更新版を確認','Review refresh') end
     if u.state=='available' and u.latest then return label(u.latest..' へ更新','Update to '..u.latest) end
     if u.state=='updated' and u.latest then return label('再起動して適用','Restart to finish ('..u.latest..')') end
     if u.state=='uptodate' then return label('最新 ('..KAIRO_VERSION..')','Up to date') end
@@ -290,12 +301,23 @@ function X.update_check(manual)
         else
             u.is_patch=false;u.asset_name=want;u.asset_url=nil;u.asset_size=0
         end
-        if is_newer(data.tag_name,KAIRO_VERSION) then
+        -- The release tag can stay fixed when a maintainer refreshes the
+        -- signed-off application files. Compare the shipped revision, not main.
+        local source=type(data.body)=='string' and data.body:match('<!%-%-%s*kairo%-release%-source:([a-f0-9]+)%s*%-%->')
+        local build=X.build_info
+        -- Don't offer the previous public build as a refresh during the 0.6.19 rollout.
+        local prior=KAIRO_VERSION=='0.6.19' and source=='a7d6784c5eaeea5bf0504cd6da01369f311a5ccb'
+        u.refresh=not prior and source and #source==40 and data.tag_name:gsub('^v','')==KAIRO_VERSION
+            and build and build.modified==false and build.revision~=source and patch_url~=nil and patch_digest~=nil or false
+        if u.refresh or is_newer(data.tag_name,KAIRO_VERSION) then
             u.state='available'
             u.latest=data.tag_name
             u.title=type(data.name)=='string' and data.name~='' and data.name or ('KAIRO '..data.tag_name)
             u.notes=clean_notes(data.body)
-            toast(label('新しいバージョンがあります: '..data.tag_name,'Update available: '..data.tag_name))
+            if u.refresh then
+                u.title=u.title..'  ·  '..source:sub(1,8)
+                toast(label('同じバージョンの更新があります','A refreshed build is available')..'  ·  '..source:sub(1,8))
+            else toast(label('新しいバージョンがあります: '..data.tag_name,'Update available: '..data.tag_name)) end
         else
             u.state='uptodate'
             u.latest=data.tag_name
@@ -313,11 +335,11 @@ local function apply_patch(tar_path,tag,automatic)
         os.remove(tar_path)
         if not ok or not res or res.status~=0 then
             u.state='available'
-            report_failure(res,false)
+            local reason=report_failure(res,false)
             -- Offer the same edition on the next explicit press. Background
             -- checks must never silently launch an installer or close players.
             if u.installer and not automatic and not (res and res.blocked)
-                and not (res and (res.stderr or ''):find('RESTORE_FAILED',1,true)) then
+                and reason~='RESTORE_FAILED' and reason~='UPDATE_LOCK' then
                 u.is_patch=false;u.setup_fallback=true
                 u.asset_url=u.installer.url;u.asset_name=u.installer.name;u.asset_size=u.installer.size
                 X.activity_log('Update','Setup available')
@@ -401,7 +423,7 @@ function X.update_install(automatic)
     if not automatic and update_blocked() then toast(blocked_message);return end
     local digest=u.patch_digest
     if automatic then
-        if not u.is_patch or not digest or not auto_install_ready()
+        if u.refresh or not u.is_patch or not digest or not auto_install_ready()
             or u.auto_attempt==u.latest and mp.get_time()<(u.auto_retry_at or 0) then return end
         u.auto_attempt=u.latest
         u.auto_retry_at=mp.get_time()+15*60
@@ -652,7 +674,7 @@ local function automatic_updates()
     if prefs and prefs.auto_update_check~='no' then
         if mp.get_time()>=next_auto_check then X.update_check(false) end
         if auto_install_ready() then
-            if X.updater.state=='available' then X.update_install(true)
+            if X.updater.state=='available' and not X.updater.refresh then X.update_install(true)
             elseif X.updater.state=='updated' and X.updater.auto_restart then relaunch_kairo() end
         end
     end

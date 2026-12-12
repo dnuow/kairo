@@ -29,7 +29,7 @@ local compact_names={'stop','trash','search','queue','copy','refresh','dots',
     'audio','sub','chapter','fullscreen','windowed','info','bookmark-add','filter'}
 local tinted_names={'stop','queue','copy','favorite-on',
     'play','pause','prev','next','ff','rew','repeat','repeat-one','shuffle','sub',
-    'info','bookmark-add','filter','fullscreen'}
+    'info','bookmark-add','filter','fullscreen','refresh'}
 local compact_tiles,compact_tinted={},{}
 for i,name in ipairs(compact_names) do compact_tiles[name]=i-1 end
 for i,name in ipairs(tinted_names) do compact_tinted[name]=i-1 end

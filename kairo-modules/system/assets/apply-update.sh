@@ -46,7 +46,6 @@ for relative in scripts kairo-modules kairo-modules/system kairo-modules/r6.5-sy
     if [ -e "$config/$relative" ] && [ ! -d "$config/$relative" ]; then fail "Expected a directory: $relative"; fi
 done
 if [ -e "$config/scripts/kairo.lua" ] && [ ! -f "$config/scripts/kairo.lua" ]; then fail 'Existing loader is not a regular file'; fi
-if [ "$require_closed" -eq 1 ] && [ ! -f "$config/scripts/kairo.lua" ]; then fail 'This PC payload updates an existing KAIRO installation'; fi
 
 # Set incoming, loader and version only after validating the payload tree.
 validate_payload() {
@@ -80,7 +79,23 @@ validate_payload() {
 
 lock="$config/.kairo-update.lock"
 owner="bash-$$-$RANDOM-$RANDOM"
-if ! (set -o noclobber; printf '%s\n' "$owner" > "$lock") 2>/dev/null; then fail 'Another update or a leftover update lock exists; inspect it before retrying'; fi
+# Lock the directory inode. A killed updater cannot leave this lock held.
+# Keep the token file for older helpers that use noclobber without flock.
+exec 9< "$config"
+command -v flock >/dev/null || fail '[MISSING_FILE] Install flock (util-linux) to update'
+flock -w 1 9 || fail '[UPDATE_LOCK] Another updater is active'
+if [ -e "$lock" ] || [ -L "$lock" ]; then
+    [ -f "$lock" ] && [ ! -L "$lock" ] || fail '[LOCK_INVALID] Unexpected lock path'
+    old="$(head -c 128 "$lock")"
+    if [[ "$old" =~ ^bash-([0-9]+)-[0-9]+-[0-9]+$ ]]; then
+        pid="${BASH_REMATCH[1]}"
+        if kill -0 "$pid" 2>/dev/null || [ -d "/proc/$pid" ]; then fail '[UPDATE_LOCK] An updater may still be active'; fi
+    else
+        fail '[LOCK_INVALID] Unknown update lock'
+    fi
+    rm -- "$lock"
+fi
+if ! (set -o noclobber; printf '%s\n' "$owner" > "$lock") 2>/dev/null; then fail '[UPDATE_LOCK] Another updater is active'; fi
 stage=''
 backup=''
 transaction=0
@@ -96,8 +111,8 @@ cleanup() {
             if [ "${installed[$i]}" -eq 1 ]; then rm -rf -- "${lives[$i]}" || restored=0; fi
             if [ -e "$backup/${names[$i]}" ]; then mv -T -- "$backup/${names[$i]}" "${lives[$i]}" || restored=0; fi
         done
-        if [ "$restored" -eq 1 ]; then printf 'KAIRO update: previous application files restored.\n' >&2
-        else printf 'KAIRO update: restoration blocked; preserve backup %s and staging %s\n' "$backup" "$stage" >&2; status=1; fi
+        if [ "$restored" -eq 1 ]; then rm -f -- "$backup/.pending"; printf 'KAIRO update: previous application files restored.\n' >&2
+        else printf 'KAIRO update: [RESTORE_FAILED] restoration blocked; preserve backup %s and staging %s\n' "$backup" "$stage" >&2; status=1; fi
     fi
     if [ -n "$stage" ] && [ "$restored" -eq 1 ]; then rm -rf -- "$stage" || status=1; fi
     if [ -f "$lock" ] && [ ! -L "$lock" ] && [ "$(cat "$lock" 2>/dev/null)" = "$owner" ]; then rm -f -- "$lock" || status=1; fi
@@ -107,6 +122,31 @@ trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
+# Replay only our own unfinished transaction. Do not guess among backups.
+pending=()
+for dir in "$config"/kairo-update-backups/update-*; do
+    [[ "${dir##*/}" =~ ^update-[0-9]+\.[0-9]+\.[0-9]+\.[a-zA-Z0-9]{8}$ ]] || continue
+    [ ! -L "$dir" ] && [ -f "$dir/.pending" ] && pending+=("$dir")
+done
+[ "${#pending[@]}" -le 1 ] || fail '[RESTORE_FAILED] Multiple interrupted updates'
+if [ "${#pending[@]}" -eq 1 ]; then
+    dir="${pending[0]}"
+    if [ ! -s "${lives[0]}/core/bootstrap.lua" ] || [ ! -s "${lives[2]}" ]; then
+        for i in 0 1 2; do
+            saved="$dir/${names[$i]}"
+            [ ! -L "$saved" ] || fail '[RESTORE_FAILED] Linked backup'
+            [ -e "$saved" ] || continue
+            if [ -e "${lives[$i]}" ]; then
+                dest="$dir/interrupted-${names[$i]}"
+                [ ! -e "$dest" ] && [ ! -L "$dest" ] && mv -T -- "${lives[$i]}" "$dest" || fail '[RESTORE_FAILED] Cannot save partial update'
+            fi
+            mv -T -- "$saved" "${lives[$i]}" || fail '[RESTORE_FAILED] Cannot recover backup'
+        done
+        echo 'KAIRO restored an interrupted update.'
+    fi
+    rm -- "$dir/.pending"
+fi
+if [ "$require_closed" -eq 1 ] && [ ! -f "$config/scripts/kairo.lua" ]; then fail 'This PC payload updates an existing KAIRO installation'; fi
 stage="$(mktemp -d "$config/.kairo-update.XXXXXXXX")"
 mkdir -p "$stage/payload"
 if [ -n "$archive" ]; then
@@ -146,6 +186,7 @@ rm -f -- "$incoming/.kairo-system-bridge"
 closed_check
 mkdir -p "$config/scripts" "$config/kairo-modules" "$config/kairo-update-backups"
 backup="$(mktemp -d "$config/kairo-update-backups/update-$version.XXXXXXXX")"
+: > "$backup/.pending"
 transaction=1
 for i in 0 1 2; do
     if [ -e "${lives[$i]}" ]; then mv -T -- "${lives[$i]}" "$backup/${names[$i]}"; fi
@@ -155,5 +196,6 @@ installed[0]=1
 mv -T -- "$loader" "${lives[2]}"
 installed[2]=1
 committed=1
+rm -- "$backup/.pending"
 printf 'KAIRO %s application installed in %s. Previous application files: %s\n' "$version" "$config" "$backup"
 # The calling mpv updater/full Linux installer owns its runtime JSON marker.

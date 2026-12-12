@@ -8,11 +8,16 @@ function rowpage(rows)
 end
 
 local search_keys={}
+local restore_ime=false
 function X.settings_search_finish()
     if not X.settings_search_edit then return end
     if mode=='online-input' and X.url_entry and X.inline_setting then X.url_entry.text=X.inline_setting.text end
     X.settings_search_edit=false;X.inline_setting=nil;X.settings_clear_text=nil;X.search_geometry=nil
     for _,id in ipairs(search_keys) do mp.remove_key_binding(id) end
+    if restore_ime then
+        mp.set_property_native('input-ime',false)
+        restore_ime=false
+    end
     search_keys={};dirty=true
 end
 function X.settings_search_update(text,cursor)
@@ -27,6 +32,10 @@ end
 function X.settings_search_focus(inline)
     if X.settings_search_edit or X.editing or X.dialog then return end
     X.settings_search_session=(X.settings_search_session or 0)+1;X.settings_search_edit=true;X.settings_search_cursor=#(X.settings_query or "");X.settings_search_anchor=nil;X.inline_setting=inline;dirty=true;X.wake()
+    -- mpv disconnects the Windows IME by default. Restore the user's setting on blur.
+    if mp.get_property_native and mp.set_property_native and mp.get_property_native('input-ime')==false then
+        restore_ime=mp.set_property_native('input-ime',true)
+    end
     local function bind(key,id,fn,flags)
         id='settings-search-'..id;search_keys[#search_keys+1]=id
         mp.add_forced_key_binding(key,id,function(...) X.wake();return fn(...) end,flags or {repeatable=true})

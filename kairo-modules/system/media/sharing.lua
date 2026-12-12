@@ -2,7 +2,7 @@
 -- exposes opaque IDs, basenames and verified media blocks, never these paths.
 local win=package.config:sub(1,1)=='\\'
 local settings_path=path('~~/kairo-sharing.json')
-local options=read(settings_path)
+local options=read(settings_path) or {}
 local outgoing,incoming,view,serial,poll,reconnect
 local sessions={}
 local pending_imports={}
@@ -72,8 +72,15 @@ function X.transfer_diagnostics()
             if job.status=='Downloading' then speed=speed+(job.speed or 0) end
         end
         local latency=tonumber(data.latency)
-        lines[#lines+1]=table.concat({ui(s.host and 'Upload' or 'Download'),
-            ui(data.route or 'Route unknown'),latency and latency..' ms' or ui('RTT unavailable'),size(speed)..'/s'},'  ·  ')
+        if not s.room or (data.count or 0)>0 or speed>0 or next(data.jobs or {}) then
+            local parts={ui(s.host and 'Upload' or 'Download')}
+            local route=data.route or (s.room and s.room.selected_route)
+            if route then parts[#parts+1]=ui(route) end
+            if latency then parts[#parts+1]=latency..' ms' end
+            parts[#parts+1]=size(speed)..'/s'
+            if s.host then parts[#parts+1]=metric('%s sent',size(data.sent)) end
+            lines[#lines+1]=table.concat(parts,'  ·  ')
+        end
     end
     return lines
 end
@@ -95,6 +102,7 @@ local function send(s)
     end
     if not ok then toast('Could not update sharing controls') end
     refresh()
+    return ok
 end
 local function stop(s)
     if not s then return end
@@ -133,7 +141,56 @@ local video_types={mp4=true,mkv=true,webm=true,mov=true,avi=true,m4v=true,ts=tru
 local function video_file(name)
     return type(name)=='string' and video_types[name:lower():match('%.(%w+)$')]
 end
+local function notify(message)
+    toast(ui(message))
+    if X.activity_log then X.activity_log('Media Sharing',message) end
+end
+local function publish_room(s,paths,track,automatic)
+    local old=s.config
+    local current=s.current
+    s.config={key=old.key,paths=paths,track=track or 0}
+    s.current=paths and 1 or 0
+    if not send(s) then s.config=old;s.current=current;return end
+    s.automatic=automatic
+    s.pending=paths and mp.get_time()+5 or nil
+    s.raw=nil
+    if not automatic then notify(paths and 'Preparing originals…' or 'Sharing stopped') end
+    return true
+end
+local function local_original(r)
+    local file=r.path
+    if not file or not r.state or not r.state.track or file:match('^%a[%w+.-]*://')
+        or (r.stem and file:find(r.stem,1,true)) or (X.jam_shared_title and X.jam_shared_title(file)) then return end
+    return file,r.state.track.id
+end
+local function policy(r)
+    if r.role=='guest' then return 'guest_music' end
+    return r.watch and 'host_video' or 'host_music'
+end
+local function follow(s)
+    local r=s.room
+    local file,id=local_original(r)
+    local enabled=options[policy(r)]==true and not r.downloads_paused
+    if s.watch~=r.watch then
+        s.watch=r.watch
+        if s.config.paths then publish_room(s,nil,nil,true) end
+    end
+    if not enabled then return end
+    if not file or not id then
+        if s.config.paths then publish_room(s,nil,nil,true) end
+        return
+    end
+    for _,path in ipairs(s.config.paths or {}) do if path==file then return end end
+    if s.skipped~=id then publish_room(s,{file},id,true) end
+end
 local function load_status(s)
+    if s.pending and mp.get_time()>s.pending then
+        s.pending=nil
+        if (s.data.count or 0)==0 then
+            s.config.paths=nil;s.skipped=s.config.track
+            send(s);notify('Could not share this file')
+        end
+    end
     local file=io.open(s.stem..'.progress','rb')
     if not file then return end
     local bytes=file:read('*a');file:close()
@@ -141,6 +198,13 @@ local function load_status(s)
     local data=utils.parse_json(bytes)
     if type(data)~='table' then return end
     s.raw=bytes;s.data=data
+    if X.activity_log and (data.route=='Direct' or data.route=='Relayed') and data.route~=s.logged_route then
+        s.logged_route=data.route
+        X.activity_log('Media Sharing',(s.host and 'Upload' or 'Download')..' ('..data.route..')')
+    end
+    if s.pending and (data.count or 0)>0 then
+        s.pending=nil;notify('Originals available')
+    end
     if s.video_sender and not s.sent_video and data.invite and data.count==1 then
         s.sent_video=true
         X.jam_offer_video(s.video_sender,(data.invite:gsub('^KJ2%-','KS1-')))
@@ -162,6 +226,18 @@ local function load_status(s)
     local saved_count,saved_message=0,nil
     for _,row in ipairs(data.jobs or {}) do
         local request=s.config.jobs and s.config.jobs[row.id]
+        if request and X.activity_log then
+            s.job_states=s.job_states or {}
+            local previous=s.job_states[row.id]
+            if previous~=row.status then
+                s.job_states[row.id]=row.status
+                if row.status=='Complete' then
+                    X.activity_log('Media Sharing','Download complete ('..size(row.size or row.done)..')')
+                elseif row.status=='Paused' or row.status=='Reconnecting' or row.status=='Downloading' then
+                    X.activity_log('Media Sharing',row.status)
+                end
+            end
+        end
         if request and request.last_error~=row.status and (row.status=='Not enough space' or row.status=='Cannot save file'
             or row.status=='Invalid media header' or row.status=='Integrity check failed' or row.status=='Share ended or changed') then
             request.last_error=row.status
@@ -254,7 +330,9 @@ local function update_covers(s)
 end
 local function tick()
     for _,s in pairs(sessions) do
-        if s.room and s.room~=X.jam_room() then
+        if s.auto_room and (s.auto_room~=X.jam_room() or s.auto_room.watch) then
+            stop(s)
+        elseif s.room and s.room~=X.jam_room() then
             sessions[s.stem]=nil
             cached_rows=nil
             if view==s then view=nil end
@@ -263,8 +341,9 @@ local function tick()
                 local active=not not (X.jam_room() and not gb('pause',false))
                 if active~=s.config.playback_active then s.config.playback_active=active;send(s) end
             end
+            if s.host and s.room then follow(s) end
             if s.host and s.room and s.config.paths and s.room.state then
-                local current=gp('path')
+                local current=s.room.path
                 local track=s.room.state.track
                 local selected=0
                 for index,p in ipairs(s.config.paths) do
@@ -329,7 +408,7 @@ local function helper_failure(exe,res)
     end
     if not res or (res.status or -1)<0 then return 'Cannot start media helper. Check file permissions.' end
 end
-local function standalone(files,approved,invite,offered)
+local function standalone(files,approved,invite,offered,auto_room)
     local host=not invite
     if host and outgoing or invite and incoming then toast('End the existing share first');return end
     local exe=path('~~/kairo-modules/system/assets/kairo-jams-peer'..(win and '.exe' or ''))
@@ -346,8 +425,37 @@ local function standalone(files,approved,invite,offered)
         end
         for _,suffix in ipairs({'.share','.progress','.json','.stop','.new','.route'}) do os.remove(stem..suffix) end
     end)
-    show(s)
+    if auto_room then s.auto_room=auto_room;s.advertise=auto_room else show(s) end
     return s
+end
+-- Original files use a separate, revocable offer. Never expose the temporary
+-- playback copy or unrelated files from a standalone sender.
+function X.prepare_jam_original(source,r,ready)
+    if not options.guest_music or r.watch or not r.transport then ready();return end
+    if outgoing and outgoing.auto_room~=r then
+        if not X.share_offer(source,r) then notify('End the existing share first') end
+        ready();return
+    end
+    local s=outgoing or standalone({source},nil,nil,{{path=source}},r)
+    if not s then ready();return end
+    local paths=s.config.paths
+    local known=false
+    for _,file in ipairs(paths) do if X.key(file)==X.key(source) then known=true;break end end
+    if not known then
+        if #paths>=1000 then notify('Too many files');ready();return end
+        paths[#paths+1]=source
+        s.offered[#s.offered+1]={path=source}
+        if not send(s) then table.remove(paths);table.remove(s.offered);ready();return end
+    end
+    local deadline=mp.get_time()+8
+    local function wait()
+        if r~=X.jam_room() then return end
+        if r.watch or s~=outgoing or not options.guest_music then ready();return end
+        if s.data.invite and (s.data.count or 0)>=#paths then ready();return end
+        if mp.get_time()>=deadline then notify('Original unavailable');ready();return end
+        mp.add_timeout(.15,wait)
+    end
+    wait()
 end
 function X.review_guest_video(r)
     if X.jam_room()~=r or not r.watch or not r.guest_videos or not r.video_invite then return end
@@ -360,9 +468,12 @@ local function room_session(r)
     if not r.sharing then
         local key=r.share_key or r.url:match('/([%w_%-]+)$')
         if not key or r.role=='host' and not r.share_key then return end
-        r.sharing=register({stem=r.transport.stem,host=r.role=='host',room=r,config={key=key}})
+        r.sharing=register({stem=r.transport.stem,host=r.role=='host',room=r,watch=r.watch,config={key=key}})
     end
     return r.sharing
+end
+function X.share_room_started(r)
+    if r.transport and r.role=='host' and options[policy(r)] then room_session(r) end
 end
 function X.share_room(r,search)
     local s=room_session(r)
@@ -427,7 +538,12 @@ local function download(s,files,kind,track)
     local function start(dir)
         if not sessions[s.stem] then return end
         s.warned=nil
-        local jobs=s.config.jobs or {}
+        local jobs={}
+        for id,job in pairs(s.config.jobs or {}) do
+            local copy={}
+            for k,v in pairs(job) do copy[k]=v end
+            jobs[id]=copy
+        end
         for _,file in ipairs(files) do
             if not jobs[file.id] then
                 jobs[file.id]={folder=dir,mode=kind or 'Save',import=options.import==true,track=track}
@@ -437,9 +553,12 @@ local function download(s,files,kind,track)
                 toast('Remove the current transfer before switching modes');return
             end
         end
+        local previous=s.config.jobs
+        s.config.jobs=jobs
+        if not send(s) then s.config.jobs=previous;return end
         if kind=='Download first' and s.room then s.room.original_wait=track end
         if X.activity_log then X.activity_log('Media Sharing','Download requested') end
-        s.config.jobs=jobs;send(s);show(s,'sharing-transfers')
+        show(s,'sharing-transfers')
     end
     local info=options.folder and utils.file_info(options.folder)
     if info and info.is_dir then start(options.folder) else destination(start) end
@@ -517,7 +636,31 @@ local function transfers(rows)
     end
     if #rows==0 then row(rows,'No transfers','Select media to download',X.share_open,'','empty') end
 end
+local function permission(rows,key,s)
+    local title=key=='guest_music' and 'Share songs I add' or key=='host_video' and 'Always allow video downloads' or 'Always allow track downloads'
+    local detail=key=='guest_music' and 'Everyone in the Jam can save originals of songs you add'
+        or 'Share the current local file in this and future rooms'
+    row(rows,title,detail,function()
+        local on=not options[key]
+        options[key]=on
+        if write(settings_path,options)==false then options[key]=not on;toast('Could not update sharing controls');return end
+        local r=X.jam_room()
+        if r and policy(r)==key then
+            r.downloads_paused=nil
+            if r.role=='host' then
+                local session=r.sharing or (on and room_session(r))
+                if session then
+                    session.skipped=nil
+                    if on then follow(session) elseif session.config.paths then publish_room(session,nil) end
+                end
+            elseif not on and outgoing and outgoing.auto_room==r then stop(outgoing) end
+        end
+        notify(on and 'Automatic sharing enabled' or 'Automatic sharing disabled')
+        refresh()
+    end,options[key] and 'ON' or 'OFF')
+end
 local function preferences(rows)
+    for _,key in ipairs({'host_music','host_video','guest_music'}) do permission(rows,key) end
     row(rows,'Download folder',options.folder or 'Choose before the first download',function() destination() end,'Change')
     row(rows,'Add downloads to Library','Index completed files automatically',function()
         options.import=not options.import;write(settings_path,options);refresh()
@@ -535,26 +678,44 @@ local function host_rows(rows,s)
     local r=s.room
     if not r then rows.kind='host';rows.offered=s.offered or {};rows.session=s.data;rows.status=upload_status(s.data) end
     if r then
-        local file=gp('path')
-        local id=r.state and r.state.track and r.state.track.id
-        if file and id and not file:match('^%a[%w+.-]*://') and not file:find(r.stem,1,true) then
+        local file,id=local_original(r)
+        if file and id then
             local function allow(paths)
-                if gp('path')~=file or r~=X.jam_room() then return end
-                s.config.paths=paths;s.config.track=id;s.current=1;send(s)
+                if r.path~=file or r~=X.jam_room() or not r.state.track or r.state.track.id~=id then
+                    toast('Queue changed, try again');return
+                end
+                r.downloads_paused=nil;s.skipped=nil
+                publish_room(s,paths,id)
             end
-            row(rows,r.watch and 'Share original video' or 'Share this track',X.basename(file),function() allow({file}) end,'Allow')
+            local selected=s.config.paths and s.current and s.current>0 and s.config.paths[s.current]==file
+            row(rows,r.watch and 'Share original video' or 'Share this track',X.basename(file),function()
+                if selected then
+                    s.skipped=id
+                    publish_room(s,nil)
+                else allow({file}) end
+            end,selected and 'Revoke' or 'Allow')
             if not r.watch then
                 row(rows,'Share this album','Allow everyone in this Jam to save the original tracks',function()
+                    if s.indexing then return end
+                    s.indexing=true;refresh()
                     X.index_records(function()
+                        s.indexing=nil;refresh()
+                        if r~=X.jam_room() or s~=r.sharing then return end
                         local album=X.library_album_for_track(file)
-                        if not album or not album.members then toast('Album unavailable');return end
+                        if not album or not album.members then notify('Album unavailable');return end
                         local files={file}
-                        for _,p in ipairs(album.members) do if p~=file then files[#files+1]=p end end
+                        for _,p in ipairs(album.members) do
+                            if X.key(p)~=X.key(file) and not p:match('^%a[%w+.-]*://') then files[#files+1]=p end
+                        end
+                        if #files==1 then notify('No other tracks in this album');return end
                         allow(files)
                     end)
-                end)
+                end,s.indexing and 'Loading…' or 'Allow album')
             end
-        else row(rows,'Original unavailable','Only the owner can share a local file') end
+        elseif not (r.state and r.state.original_offer) then
+            row(rows,'Original unavailable','Only the owner can share a local file')
+        end
+        permission(rows,policy(r),s)
     elseif s.data.invite and (s.data.count or 0)>0 then
         row(rows,'Copy invite','Anyone with this code can save the selected files',function()
             X.copy_share_invite((s.data.invite:gsub('^KJ2%-','KS1-')))
@@ -567,12 +728,21 @@ local function host_rows(rows,s)
             refresh()
         end,s.advertise==jam and 'ON' or 'OFF')
     end
-    row(rows,s.data.message,metric('%s files',s.data.count or 0)..'  ·  '..metric('%s connected',s.data.recipients or 0),nil,metric('%s sent',size(s.data.sent)))
-    row(rows,'Stop sharing','Revoke access to all selected originals',function() stop(s);back() end,nil,'stop')
+    row(rows,s.pending and 'Preparing originals…' or s.data.message,metric('%s files',s.data.count or 0)..'  ·  '..metric('%s connected',s.data.recipients or 0),nil,size(s.data.speed)..'/s  ·  '..size(s.data.sent))
+    if not r or s.config.paths or (s.data.count or 0)>0 then
+        row(rows,'Stop sharing','Revoke access to all selected originals',function()
+            if r then
+                r.downloads_paused=true
+                if options[policy(r)] then options[policy(r)]=false;write(settings_path,options) end
+                publish_room(s,nil)
+            else stop(s);back() end
+        end,'Stop','stop')
+    end
 end
 local function receive_rows(rows,s)
     local r=s.room
     local files=s.data.files or {}
+    if r and not r.watch then permission(rows,'guest_music',s) end
     if not r then rows.kind='receive';rows.session=s.data end
     local first=files[1]
     local track=r and r.state and r.state.track
@@ -658,8 +828,8 @@ function X.sharing_rows()
         local code=s.room.state.original_offer
         if type(code)=='string' and #code<=100 and code:match('^KS1%-[%w_%-]+$') then
             row(rows,'Originals from guest','Connect to the sender to review files before saving',function()
-                standalone(nil,nil,code)
-            end,'Preview')
+                if incoming and incoming.invite==code then show(incoming) else standalone(nil,nil,code) end
+            end,'Get files')
         end
     end
     if mode=='sharing-settings' then preferences(rows)

@@ -188,6 +188,14 @@ local function diagnostics()
             r.selected_route=(route=='Direct' or route=='Relayed') and route or nil
         end
         if r.selected_route and (r.role=='guest' or r.guest_count==1) then parts[#parts+1]=X.ui_text(r.selected_route) end
+        if not r.watch then
+            local state=r.state or {}
+            if r.role=='host' then meter('Guests',tostring(r.guest_count or 0)) end
+            meter('Queue',tostring(#(state.queue or {})))
+            meter('Playback',r.offline and 'Reconnecting' or state.status=='paused' and 'Paused'
+                or state.status=='playing' and 'Playing' or 'Waiting')
+            meter('Interactive',(r.interactive or state.interactive) and 'ON' or 'OFF')
+        end
         local feedback=r.watch_sync and r.watch_sync.feedback
         local q=r.watch_quality
         local plan=q and q.applied or r.state and r.state.quality
@@ -250,12 +258,25 @@ local function safe_event(event)
     return text:gsub('[%c]',' ')
 end
 function X.activity_log(area,event)
-    table.insert(activity,1,{time=os.date('%H:%M:%S'),area=area,event=event})
+    local time=os.date('%H:%M:%S')
+    local last=activity[1]
+    if last and last.area==area and last.original==event then
+        last.count=last.count+1
+        last.event=event..' (x'..last.count..')'
+        last.time=time
+        if mode=='activity-log' then dirty=true;X.wake('background') end
+        return
+    end
+    table.insert(activity,1,{time=time,area=area,event=event,original=event,count=1})
     if #activity>80 then activity[#activity]=nil end
-    if mode=='activity-log' then dirty=true;X.wake('background') end
+    if mode=='activity-log' then
+        if offset>0 then offset=offset+1;sel=sel+1 end
+        dirty=true;X.wake('background')
+    end
 end
 X.activity_log('KAIRO','Session started')
 
+local copy_result,copy_until
 local function copy_activity()
     local lines={'KAIRO '..(X.build_version and X.build_version() or KAIRO_VERSION)}
     for _,line in ipairs(diagnostics()) do lines[#lines+1]=line end
@@ -266,7 +287,12 @@ local function copy_activity()
     end
     local value=table.concat(lines,'\n')
     local function done(ok)
-        toast(X.ui_text(ok and 'Activity log copied' or 'Clipboard unavailable'))
+        copy_result=ok and 'Activity log copied' or 'Clipboard unavailable'
+        if mp.get_time then
+            copy_until=mp.get_time()+3
+            if mp.add_timeout then mp.add_timeout(3,function() if mode=='activity-log' then dirty=true;X.wake() end end) end
+        end
+        toast(X.ui_text(copy_result));dirty=true
     end
     local ok,result=pcall(mp.set_property_native,'clipboard/text',value)
     if ok and result then done(true)
@@ -826,6 +852,7 @@ local function draw_activity()
     local w,h=X.menu_size(800,410,470)
     local x,y=frame(w,h,'操作ログ','Activity log')
     local left,top,width,height=x+13,y+75,w-26,h-125
+    local total=#activity
     local activity=filtered_activity()
     local stats,meters,room=diagnostics()
     local start=1
@@ -859,7 +886,11 @@ local function draw_activity()
     sel=clamp(sel,1,math.max(1,#activity))
     offset=clamp(offset,0,max_offset)
     if input_mode=='keyboard' and #activity>0 then X.scroll_selection(#activity,count) end
-    X.label(left+2,y+59,query=='' and X.ui_text('This session · newest first') or (#activity..'  ·  '..query),11,C.mute,4,EN,{left,y+48,left+width,y+71},false,true)
+    local caption=query=='' and X.ui_text('This session · newest first') or X.ui_text('Search')..'  ·  '..query
+    local feedback=copy_until and mp.get_time()<copy_until and X.ui_text(copy_result)
+    X.label(left+2,y+59,caption,12,C.mute,4,EN,{left,y+48,left+width*.64,y+71},false,true)
+    X.label(left+width-2,y+59,feedback or tostring(#activity)..' / '..tostring(total),12,C.jade,6,EN,
+        {left+width*.64,y+48,left+width,y+71},false,true)
     bevel(left,top,width,height,C.deep,C.line,1)
     if #activity==0 then
         X.label(left+12,top+20,'No matching events',13,C.mute,4,EN,{left,top,left+width,top+40},false,true)
@@ -886,6 +917,9 @@ local function draw_activity()
         buttons[4]={'絞り込み解除','Clear filter',function()
             query='';sel=1;offset=0;X.collection_focus=nil;dirty=true
         end}
+    end
+    if query=='' and room and room.transport and X.share_room then
+        buttons[4]={'ルーム共有','Room sharing',function() X.share_room(room) end}
     end
     X.role_soft(left,y+h-42,width,buttons,34)
 end

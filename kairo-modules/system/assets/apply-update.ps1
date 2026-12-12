@@ -131,6 +131,82 @@ function Get-KairoPayload([string]$Root, [string]$Expected) {
     return @{ Module = $moduleRoot; Loader = $loaderPath; Version = $version }
 }
 
+function Enter-KairoUpdate([string]$Path, [ref]$Previous) {
+    # Never steal a live legacy lock. Old helpers hold their file open for writing.
+    # CreateNew decides the winner even if an older helper races our retry.
+    for ($attempt = 0; ; $attempt++) {
+        try {
+            Assert-KairoPlainPath $Path
+            if ([IO.File]::Exists($Path)) {
+                $reader = [IO.File]::Open($Path, 'Open', 'Read', 'None')
+                try {
+                    if ($reader.Length -gt 32) { throw '[LOCK_INVALID] Unrecognized update lock.' }
+                    $data = New-Object byte[] $reader.Length
+                    $count = $reader.Read($data, 0, $data.Length)
+                    $owner = [Text.Encoding]::ASCII.GetString($data, 0, $count)
+                    if ($count -ne $data.Length -or $owner -notmatch '^[0-9a-f]{0,32}$') {
+                        throw '[LOCK_INVALID] Unrecognized update lock.'
+                    }
+                    $Previous.Value = $owner
+                } finally { $reader.Dispose() }
+                [IO.File]::Delete($Path)
+            }
+            return [IO.FileStream]::new($Path, [IO.FileMode]::CreateNew, [IO.FileAccess]::ReadWrite,
+                [IO.FileShare]::None, 4096, [IO.FileOptions]::DeleteOnClose)
+        } catch {
+            $code = $_.Exception.GetBaseException().HResult -band 0xffff
+            if ($code -notin @(2, 5, 32, 33, 80, 183)) { throw }
+            if ($attempt -ge 3) {
+                if ($code -eq 5 -and -not [IO.File]::Exists($Path)) { throw }
+                throw '[UPDATE_LOCK] Another update is using this installation.'
+            }
+            Start-Sleep -Milliseconds (100 * ($attempt + 1))
+        }
+    }
+}
+
+function Repair-KairoUpdate([string]$Config, [string]$Previous) {
+    $root = Join-Path $Config 'kairo-update-backups'
+    if (-not [IO.Directory]::Exists($root)) { return }
+    $pending = @()
+    foreach ($dir in [IO.Directory]::EnumerateDirectories($root, 'update-*')) {
+        if ([IO.Path]::GetFileName($dir) -notmatch '^update-\d+\.\d+\.\d+-([a-f0-9]{32})$') { continue }
+        $id = $Matches[1]
+        $marker = Join-Path $dir '.pending'
+        if ([IO.File]::Exists($marker) -or ($id -ceq $Previous -and
+            [IO.Directory]::Exists((Join-Path $Config ('.kairo-update.' + $id))))) {
+            Assert-KairoPlainPath $dir
+            Assert-KairoPlainPath $marker
+            $pending += $dir
+        }
+    }
+    if ($pending.Count -gt 1) { throw '[RESTORE_FAILED] Multiple interrupted backups need inspection.' }
+    if (-not $pending.Count) { return }
+    $dir = $pending[0]
+    $marker = Join-Path $dir '.pending'
+    $targets = [ordered]@{system='kairo-modules/system'; 'r6.5-system'='kairo-modules/r6.5-system';
+        'kairo.lua'='scripts/kairo.lua'; 'kairo-runtime.json'='kairo-runtime.json'}
+    # A complete replacement may have finished just before the process exited.
+    # Never roll back a subsequent complete installation over a leftover marker.
+    if (-not ([IO.File]::Exists((Join-Path $Config 'scripts/kairo.lua')) -and
+              [IO.File]::Exists((Join-Path $Config 'kairo-modules/system/core/bootstrap.lua')) -and
+              [IO.File]::Exists((Join-Path $Config 'kairo-runtime.json')))) {
+        if (-not [IO.File]::Exists($marker)) { [IO.File]::WriteAllText($marker, 'rollback') }
+        foreach ($name in $targets.Keys) {
+            $saved = Join-Path $dir $name
+            if (-not (Test-Path -LiteralPath $saved)) { continue }
+            Assert-KairoPlainPath $saved
+            $live = Join-Path $Config $targets[$name]
+            if (Test-Path -LiteralPath $live) {
+                Move-KairoPath $live (Join-Path $dir ('interrupted-' + $name))
+            }
+            Move-KairoPath $saved $live
+        }
+        [Console]::Out.WriteLine('KAIRO restored an interrupted update.')
+    }
+    [IO.File]::Delete($marker)
+}
+
 function Invoke-KairoUpdate([string]$Payload, [string]$TarArchive, [string]$Config, [string]$Expected, [bool]$Closed) {
     $config = [IO.Path]::GetFullPath($Config)
     if (-not [IO.Directory]::Exists($config)) { throw 'The mpv configuration directory does not exist. Supply its actual path with -ConfigDir.' }
@@ -138,21 +214,19 @@ function Invoke-KairoUpdate([string]$Payload, [string]$TarArchive, [string]$Conf
     foreach ($relative in @('', 'scripts', 'scripts/kairo.lua', 'kairo-modules', 'kairo-modules/system', 'kairo-modules/r6.5-system', 'kairo-update-backups', 'kairo-runtime.json')) {
         Assert-KairoPlainPath (Join-Path $config $relative)
     }
-    if ($Closed -and -not [IO.File]::Exists((Join-Path $config 'scripts/kairo.lua'))) { throw 'No existing KAIRO loader was found at this config path; this PC package is an update, not a full first installation.' }
     $token = [Guid]::NewGuid().ToString('N')
     $lock = $null
     $stage = $null
+    $pending = $null
     $keepStage = $false
     $components = @()
     try {
         $lockPath = Join-Path $config '.kairo-update.lock'
-        try { $lock = [IO.File]::Open($lockPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::ReadWrite, [IO.FileShare]::Read) }
-        catch {
-            if (($_.Exception.GetBaseException().HResult -band 0xffff) -in @(80, 183)) {
-                throw '[UPDATE_LOCK] Another update is running, or a previous update lock remains. Inspect it before retrying.'
-            }
-            throw
-        }
+        $previous = ''
+        $lock = Enter-KairoUpdate $lockPath ([ref]$previous)
+        try { Repair-KairoUpdate $config $previous }
+        catch { throw ('[RESTORE_FAILED] ' + $_.Exception.Message) }
+        if ($Closed -and -not [IO.File]::Exists((Join-Path $config 'scripts/kairo.lua'))) { throw 'No existing KAIRO loader was found at this config path; this PC package is an update, not a full first installation.' }
         $bytes = [Text.Encoding]::ASCII.GetBytes($token)
         $lock.Write($bytes, 0, $bytes.Length); $lock.Flush()
         $stage = Join-Path $config ('.kairo-update.' + $token)
@@ -189,8 +263,8 @@ function Invoke-KairoUpdate([string]$Payload, [string]$TarArchive, [string]$Conf
         [void][IO.Directory]::CreateDirectory((Join-Path $config 'scripts'))
         [void][IO.Directory]::CreateDirectory((Join-Path $config 'kairo-modules'))
         $runtimePath = Join-Path $config 'kairo-runtime.json'
-        $runtime = if ([IO.File]::Exists($runtimePath)) { ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($runtimePath)) } else { [pscustomobject]@{ variant = 'ui' } }
-        if ($null -eq $runtime -or $runtime -is [Array] -or $runtime -is [string] -or $runtime -is [ValueType]) { throw 'Existing kairo-runtime.json is not an object; it was left unchanged.' }
+        $runtime = if ([IO.File]::Exists($runtimePath)) { try { ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($runtimePath)) } catch { throw '[BAD_RUNTIME] Cannot read kairo-runtime.json.' } } else { [pscustomobject]@{ variant = 'ui' } }
+        if ($null -eq $runtime -or $runtime -is [Array] -or $runtime -is [string] -or $runtime -is [ValueType]) { throw '[BAD_RUNTIME] Existing kairo-runtime.json is not an object; it was left unchanged.' }
         $runtime | Add-Member -NotePropertyName 'version' -NotePropertyValue $incoming.Version -Force
         $runtimeStage = Join-Path $stage 'kairo-runtime.json'
         [IO.File]::WriteAllText($runtimeStage, ($runtime | ConvertTo-Json -Depth 32), (New-Object Text.UTF8Encoding($false)))
@@ -200,6 +274,9 @@ function Invoke-KairoUpdate([string]$Payload, [string]$TarArchive, [string]$Conf
             @{ Name = 'loader'; Live = (Join-Path $config 'scripts/kairo.lua'); Backup = (Join-Path $backup 'kairo.lua'); New = $incoming.Loader; Backed = $false; Installed = $false },
             @{ Name = 'runtime'; Live = $runtimePath; Backup = (Join-Path $backup 'kairo-runtime.json'); New = $runtimeStage; Backed = $false; Installed = $false }
         )
+        # Publish a durable intent before the first change to live files.
+        $pending = Join-Path $backup '.pending'
+        [IO.File]::WriteAllText($pending, 'rollback')
         foreach ($component in $components) {
             if (Test-Path -LiteralPath $component.Live) {
                 Move-KairoPath $component.Live $component.Backup
@@ -212,6 +289,8 @@ function Invoke-KairoUpdate([string]$Payload, [string]$TarArchive, [string]$Conf
                 $component.Installed = $true
             }
         }
+        [IO.File]::Delete($pending)
+        $pending = $null
         [Console]::Out.WriteLine('KAIRO ' + $incoming.Version + ' installed in ' + $config + '. Previous application files: ' + $backup)
     } catch {
         $failure = $_.Exception.Message
@@ -234,14 +313,10 @@ function Invoke-KairoUpdate([string]$Payload, [string]$TarArchive, [string]$Conf
         if ($stage -and -not $keepStage -and [IO.Directory]::Exists($stage)) {
             try { Remove-Item -LiteralPath $stage -Recurse -Force } catch { }
         }
-        if ($lock) {
-            # Dispose before reopening: Windows rejects a second reader whose
-            # sharing flags do not permit this handle's original write access.
-            $lock.Dispose()
-            $owned = $false
-            try { $owned = [IO.File]::ReadAllText($lockPath) -ceq $token } catch { }
-            if ($owned) { try { [IO.File]::Delete($lockPath) } catch { } }
+        if ($pending -and -not $keepStage) {
+            try { [IO.File]::Delete($pending) } catch { }
         }
+        if ($lock) { $lock.Dispose() }
     }
 }
 

@@ -136,7 +136,11 @@ function X.open_library(restore_server,initial_view)
     elseif X.browser.saved then X.restore(X.browser.saved) end
     if X.browser.view=='servers' then X.media_servers_reload() end
 end
-function X.match(v) return X.query=='' or tostring(v):lower():find(X.query:lower(),1,true)~=nil end
+function X.match(v)
+    if X.query=='' then return true end
+    local text,q=tostring(v):lower(),X.query:lower()
+    return text:find(q,1,true)~=nil or (X.reading_query and X.reading_matches(text,X.reading_query(q))) or false
+end
 function X.play(p,force_reload)
     if X.jam_music_media and X.jam_music_media() then X.jam_queue_tracks({p},true);return end
     if not force_reload and X.return_if_current(p) then return end

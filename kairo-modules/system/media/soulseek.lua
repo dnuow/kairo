@@ -141,7 +141,7 @@ local function filter_results()
             end
             if #files>0 then
                 visible[#visible+1]={key=group.key,title=group.title,username=group.username,folder=group.folder,
-                    files=files,formats=formats,free_slot=group.free_slot,queue_length=group.queue_length}
+                    files=files,all_files=group.files,formats=formats,free_slot=group.free_slot,queue_length=group.queue_length}
             end
         end
     end
@@ -163,26 +163,53 @@ function X.soulseek_filter(format,free_slot)
     repaint()
 end
 
+local function folder_key(name)
+    return (name:gsub('\\','/'):gsub('/+','/'):gsub('/+$',''):lower())
+end
+local function folder_title(folder,fallback)
+    local parent,leaf=folder:match('([^/]+)/([^/]+)$')
+    leaf=leaf or folder:match('([^/]+)$') or fallback
+    if parent and (leaf:lower():match('^cd[%s._%-]*%d+') or leaf:lower():match('^dis[ck][%s._%-]*%d+')
+        or lossless[leaf:lower()] or leaf:lower()=='mp3') then return parent..'  ·  '..leaf end
+    return leaf
+end
+local function sort_tracks(files)
+    table.sort(files,function(a,b)
+        local l,r=X.natural(a.name),X.natural(b.name)
+        if l==r then return a.filename<b.filename end
+        return l<r
+    end)
+end
 local function group_results(responses)
     local rows,groups={},{}
     for _,peer in ipairs(responses) do
         if type(peer)=='table' and type(peer.username)=='string' and #peer.username<=255 then
             for _,file in ipairs(audio_files(peer.files)) do
                 local folder=remote_parts(file.filename)
-                local key=peer.username..'\n'..folder
+                local key=peer.username..'\n'..folder_key(folder)
                 local group=groups[key]
                 if not group then
-                    local title=folder:match('([^/]+)$') or file.name
+                    local title=folder_title(folder,file.name)
                     local remote_folder=file.filename:match('^(.*)[/\\][^/\\]+$')
-                    group={key=key,title=title,username=peer.username,folder=remote_folder,files={},
+                    group={seen={},key=key,title=title,username=peer.username,folder=remote_folder,files={},
                         free_slot=peer.hasFreeUploadSlot==true,queue_length=tonumber(peer.queueLength)}
                     groups[key]=group
                     rows[#rows+1]=group
                 end
-                group.files[#group.files+1]=file
+                local name=folder_key(file.filename)
+                if not group.seen[name] then
+                    group.seen[name]=true
+                    group.files[#group.files+1]=file
+                end
             end
         end
     end
+    for _,group in ipairs(rows) do group.seen=nil;sort_tracks(group.files) end
+    table.sort(rows,function(a,b)
+        if a.free_slot~=b.free_slot then return a.free_slot end
+        if #a.files~=#b.files then return #a.files>#b.files end
+        return a.key<b.key
+    end)
     return rows
 end
 local function search_failed(message)
@@ -499,24 +526,48 @@ function X.soulseek_open_folder(group)
         repaint()
         return
     end
+    view.loading=true;view.group=group
     view.status='Reading peer folder…'
     request(c,'POST','/users/'..escape_segment(group.username)..'/directory',{directory=group.folder},function(data,err)
         if view~=S.folder then return end
         local rows,seen={},{}
-        for _,dir in ipairs(type(data)=='table' and data or {}) do
-            if type(dir)=='table' and type(dir.name)=='string'
-                and dir.name:gsub('\\','/'):gsub('/+$','')==group.folder:gsub('\\','/'):gsub('/+$','') then
-                for _,file in ipairs(audio_files(dir.files,group.folder)) do
-                    if not seen[file.filename] then rows[#rows+1]=file;seen[file.filename]=true end
+        local target=folder_key(group.folder)
+        local dirs=type(data)=='table' and (data.directories or (data.files and {data}) or data) or {}
+        local function merge(files)
+            for _,file in ipairs(files) do
+                local key=folder_key(file.filename)
+                if folder_key(remote_parts(file.filename))==target and not seen[key] then
+                    seen[key]=true;rows[#rows+1]=file
                 end
             end
         end
-        if #rows>0 then
-            table.sort(rows,function(a,b) return X.natural(a.name)<X.natural(b.name) end)
-            view.files=rows
-            view.complete=true
-            view.status=nil
-        else view.status=err or 'Only search matches are available' end
+        if type(dirs)=='table' then
+            for _,dir in ipairs(dirs) do
+                if type(dir)=='table' then
+                    local name=dir.name or dir.directory or (dir==data and group.folder)
+                    if type(name)=='string' and folder_key(name)==target then
+                        merge(audio_files(dir.files,group.folder:gsub('[/\\]+$','')))
+                    end
+                end
+            end
+        end
+        local selected=mode=='soulseek-folder' and view.files[sel] and view.files[sel].filename
+        local listed=#rows
+        merge(group.all_files or group.files)
+        sort_tracks(rows)
+        view.files=rows
+        view.loading=false
+        view.complete=listed>0 and listed==#rows
+        if X.activity_log then
+            X.activity_log('Soulseek',(view.complete and 'Folder loaded' or 'Partial folder')..' ('..#rows..')')
+        end
+        if view.complete then view.status=nil else view.status=err or 'Only search matches are available' end
+        if mode=='soulseek-folder' then
+            if selected then
+                for i,file in ipairs(rows) do if file.filename==selected then sel=i;break end end
+            end
+            offset=0
+        end
         repaint()
     end)
 end

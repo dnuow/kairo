@@ -963,7 +963,7 @@ end
 function X.jam_offer_track(file,play)
     local r=room
     if r and r.watch then return end
-    if not r or r.role~='guest' or r.offline or r.offer_job or not r.state.interactive or not r.state.can_offer then return end
+    if not r or r.role~='guest' or r.offline or r.offer_job or r.preparing_original or not r.state.interactive or not r.state.can_offer then return end
     local source=local_audio(file,true)
     if not source then toast(X.language_text('ローカルの音声ファイルを選択','Choose a local audio file'));return end
     local staged=r.stem..'-offer.mka'
@@ -1014,11 +1014,18 @@ function X.jam_offer_track(file,play)
             callback(ok and utils.file_info(cover)~=nil)
         end)
     end
-    extract_cover(source,'0:v:disp:attached_pic',function(embedded)
+    local function prepare_audio()
+        if room~=r or r.watch then done(false);return end
+        extract_cover(source,'0:v:disp:attached_pic',function(embedded)
         local sidecar=not embedded and X.cover_source({path=source,named_only=true})
         if sidecar then extract_cover(sidecar,'0:v:0',package_audio)
         else package_audio(embedded) end
-    end)
+        end)
+    end
+    if X.prepare_jam_original then
+        r.preparing_original=true
+        X.prepare_jam_original(source,r,function() r.preparing_original=nil;prepare_audio() end)
+    else prepare_audio() end
     repaint()
 end
 
@@ -1051,7 +1058,7 @@ function X.jam_queue_tracks(files,play_first)
     r.pending_offers=queue
     if #queue==previous then
         toast(X.language_text('ローカルの音声ファイルを選択','Choose a local audio file'))
-    elseif not r.offer_job and not r.state.offer_busy then
+    elseif not r.offer_job and not r.preparing_original and not r.state.offer_busy then
         local item=table.remove(queue,1)
         X.jam_offer_track(item.source,item.play)
     else toast(X.language_text('楽曲の送信を待っています','Waiting to send the track')) end
@@ -1245,8 +1252,12 @@ local function host_tick(r)
         if room~=r then return end
         r.polling=false
         if code==404 then finish(r);toast(room_text(r,'ジャムが終了しました','Jam ended','ルームが終了しました','Room ended'));return end
+        local was_offline=r.offline
         r.offline=code~=200
         r.guest_count=not r.offline and result and result.guest_count or nil
+        if X.activity_log and (r.offline or was_offline) and r.offline~=was_offline then
+            X.activity_log(r.watch and 'Watch Together' or 'Jams',r.offline and 'Reconnecting' or 'Connected')
+        end
         r.next_poll=mp.get_time()+((not r.interactive and r.guest_count==0) and 1.4 or r.watch and .35 or .65)
         if r.offline then
             if r.encoder then stop_encoder(r) end
@@ -1502,7 +1513,11 @@ local function guest_tick(r)
         -- Relay response time also consumes the video clock's prediction window.
         r.next_poll=mp.get_time()+(r.watch and .35 or .65)
         if code==404 then finish(r);toast(room_text(r,'ジャムが終了しました','Jam ended','ルームが終了しました','Room ended'));return end
+        local was_offline=r.offline
         r.offline=code~=200 or type(state)~='table' or type(state.queue)~='table'
+        if X.activity_log and (r.offline or was_offline) and r.offline~=was_offline then
+            X.activity_log(r.watch and 'Watch Together' or 'Jams',r.offline and 'Reconnecting' or 'Connected')
+        end
         if r.offline then
             r.offline_since=r.offline_since or mp.get_time()
             if r.watch then X.watch_playback_update(r,false)
@@ -1538,7 +1553,7 @@ local function guest_tick(r)
                     end
                 end
             end
-            if r.pending_offers and #r.pending_offers>0 and not r.offer_job then
+            if r.pending_offers and #r.pending_offers>0 and not r.offer_job and not r.preparing_original then
                 if not state.interactive or not state.can_offer then
                     r.pending_offers=nil
                     toast(X.language_text('ジャムの楽曲追加は利用できません','Adding tracks to this Jam is unavailable'))
@@ -1618,6 +1633,7 @@ local function join(r)
     local dir=os.getenv(win and 'TEMP' or 'TMPDIR') or (win and path('~~/') or '/tmp')
     r.stem=utils.join_path(dir,'kairo-jam-'..utils.getpid()..'-'..os.time()..'-room-'..room_serial)
     room=r
+    if X.share_room_started then X.share_room_started(r) end
     if r.watch and r.role=='host' then X.watch_sync_start(r) end
     if r.watch and r.role=='guest' and X.watch_playback_enter then X.watch_playback_enter(r) end
     if r.role=='guest' and X.update_window_title then X.update_window_title() end
@@ -1730,6 +1746,7 @@ function X.jam_switch_media()
     r.watch=not r.watch
     r.guest_videos=false;r.interactive=false;r.original_only=nil;r.queue_signature=nil
     r.track=nil;r.path=nil;r.source=nil;r.direct_url=nil;r.stream_item=nil
+    if X.share_room_started then X.share_room_started(r) end
     r.next_poll=0;r.seek=true;r.seek_ready_at=nil;r.playback=nil;r.live_paused=nil
     if r.watch then X.watch_sync_start(r) end
     X.jam_open(r.watch)

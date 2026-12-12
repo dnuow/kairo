@@ -34,4 +34,7 @@ assert(captured:find('Original layout',1,true) and captured:find('Buffer empty',
 assert(captured:find('5000 kbps ceiling',1,true))
 actions[4][3]()
 assert(#env.get_list()==5 and env.offset==0 and env.sel==1)
+X.activity_log('Jams','Reconnecting')
+X.activity_log('Jams','Reconnecting')
+assert(#env.get_list()==6 and env.get_list()[1].event=='Reconnecting (x2)')
 print('Activity log search, clear, readings and copy checks passed')

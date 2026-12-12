@@ -158,7 +158,13 @@ do
     for _,name in ipairs({'Cleanup','Ink'}) do
         f.files['/config/kairo-modules/system/assets/video/KAIRO_'..name..'.glsl']='//!DESC KAIRO '..name..'\n'
     end
-    check(#f.X.profile_groups==4,'Four preset categories')
+    check(#f.X.profile_groups==2,'General and Anime')
+    for i,list in ipairs(f.X.profile_groups) do
+        for _,def in ipairs(list) do
+            if def.name:match('^ArtCNN') or def.name:match('^Anime') then check(i==2,'Animation group') end
+            if def.name=='Cinema' or def.name=='Film grain' then check(i==1,'Live action group') end
+        end
+    end
     check(f.X.profile('Cel cleanup') and tonumber(f.props['deband-threshold'])==32,'Cel cleanup enables its debanding')
     check(#f.props['glsl-shaders']==3,'Both cleanup passes coexist with user shaders')
     check(f.X.profile('Smooth motion') and f.props.interpolation=='yes','Motion interpolation enabled')

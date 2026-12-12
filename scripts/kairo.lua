@@ -161,6 +161,7 @@ local modules = {
     'system/subprocess',
     'library/indexer',
     'library/navigation',
+    'library/readings',
     'library/catalog',
     'library/organization',
     'media/preview',

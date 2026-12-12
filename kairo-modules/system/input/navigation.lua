@@ -239,6 +239,11 @@ function move(dir)
         end
         return
     end
+    if mode=='sharing-settings' and X.sharing_grid and not X.collection_focus then
+        if (dir=='left' and sel>3) or (dir=='right' and sel<=3) then
+            sel=sel+(dir=='left' and -3 or 3);last_input=mp.get_time();dirty=true;X.sound();return
+        end
+    end
     -- The wide lobby cards are side by side. Portrait still uses up/down.
     if not X.collection_focus and mode=='sharing' and not X.portrait_layout
         and ((dir=='right' and sel==1) or (dir=='left' and sel==2)) then

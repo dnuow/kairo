@@ -797,8 +797,9 @@ local function search_results(q,checkpoint)
         visited=visited+1
         if checkpoint and visited%64==0 then checkpoint() end
     end
+    local reading=X.reading_query and X.reading_query(q)
     local function matches(text)
-        for _,term in ipairs(terms) do if not text:find(term,1,true) then return false end end
+        for _,term in ipairs(terms) do if not text:find(term,1,true) then return reading and X.reading_matches(text,reading) end end
         return true
     end
     local function better(a,b)

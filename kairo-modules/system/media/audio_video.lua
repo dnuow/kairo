@@ -76,7 +76,7 @@ end
 function X.shaders()
     if X.shader_files then return X.shader_files end
     local rows={}
-    for _,dir in ipairs({path('~~/kairo-shaders'),path('~~/shaders')}) do
+    for _,dir in ipairs({path('~~/kairo-modules/system/assets/video'),path('~~/kairo-shaders'),path('~~/shaders')}) do
         for _,name in ipairs(utils.readdir(dir,'files') or {}) do if name:lower():match('%.glsl$') or name:lower():match('%.hook$') then
             rows[#rows+1]={name=name,path=utils.join_path(dir,name)}
         end end
@@ -87,7 +87,11 @@ function X.shaders()
             rows[#rows+1]={name=name,path=file}
         end
     end
-    table.sort(rows,function(a,b) return a.name:lower()<b.name:lower() end)
+    table.sort(rows,function(a,b)
+        local ka,kb=a.name:match('^KAIRO_')~=nil,b.name:match('^KAIRO_')~=nil
+        if ka~=kb then return ka end
+        return a.name:lower()<b.name:lower()
+    end)
     X.shader_files=rows;return rows
 end
 function X.shader_rows()
@@ -99,7 +103,10 @@ function X.shader_rows()
         local applied=active[X.key(actual)] or active[X.key(item.path)]
         local supported,reason=true,nil
         if X.shader_supported then supported,reason=X.shader_supported(actual) end
-        rows[#rows+1]={title=item.name,sub=item.path,value=applied and 'ON' or not supported and 'UNAVAILABLE' or 'OFF',fn=function()
+        local family=item.name:match('^KAIRO_') and 'KAIRO' or item.name:match('^Anime4K') and 'Anime4K' or item.name:match('^ArtCNN') and 'ArtCNN'
+        local purpose=family and item.name:gsub('%.glsl$',''):gsub('^'..family..'_?',''):gsub('_',' ')
+        rows[#rows+1]={title=purpose and (family..'  ·  '..purpose) or item.name,
+            sub=not supported and reason or purpose and X.ui_text(applied and 'Active shader' or 'Enable shader') or item.path,value=applied and 'ON' or not supported and 'UNAVAILABLE' or 'OFF',fn=function()
             local enabled=not applied
             if enabled and not supported then toast(reason);return end
             local ok=mp.commandv('change-list','glsl-shaders',enabled and 'append' or 'remove',actual)

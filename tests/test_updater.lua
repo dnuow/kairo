@@ -46,8 +46,8 @@ local function fixture(windows,variant,config)
     else chunk=assert(loadfile(source,'t',env)) end
     chunk()
     local f={env=env,commands=commands,timers=timers,toasts=toasts,opened=opened,cfg=cfg,runtime=runtime,file_info=file_info}
-    function f.release(assets,tag)
-        response={tag_name=tag or 'v0.6.11',name='KAIRO',body='Release notes',assets=assets,html_url='https://github.com/dnuow/kairo/releases/test'}
+    function f.release(assets,tag,body)
+        response={tag_name=tag or 'v0.6.11',name='KAIRO',body=body or 'Release notes',assets=assets,html_url='https://github.com/dnuow/kairo/releases/test'}
         env.X.update_check(true)
         commands[#commands].callback(true,{status=0,stdout='release fixture'})
     end
@@ -56,6 +56,31 @@ end
 
 local function asset(name)
     return {name=name,size=100,browser_download_url='https://github.com/dnuow/kairo/releases/download/test/'..name}
+end
+
+do
+    local f=fixture(true)
+    local x=f.env.X
+    f.timers[1].callback()
+    check(#f.commands==0,'Startup opt-out sends no network request')
+    f.env.prefs.auto_update_check=nil
+    f.timers[1].callback()
+    check(#f.commands==1,'Startup checks by default')
+    local patch=asset('KAIRO-Patch.tar.gz')
+    patch.digest='sha256:'..string.rep('a',64)
+    local rev=string.rep('b',40)
+    local body='<!-- kairo-release-source:'..rev..' -->'
+    local t=fixture(true)
+    t.env.X.build_info={modified=false,revision=string.rep('c',40)}
+    t.release({patch},'v0.6.10',body)
+    check(t.env.X.updater.state=='available' and t.env.X.updater.refresh,'Same-version refresh detected')
+    t.env.prefs.auto_update_check='yes';t.env.prefs.auto_update_install='yes'
+    local before=#t.commands
+    t.env.X.update_install(true)
+    check(#t.commands==before,'Refresh waits for confirmation')
+    t.env.X.build_info.revision=rev
+    t.release({patch},'v0.6.10',body)
+    check(t.env.X.updater.state=='uptodate','No refresh loop after update')
 end
 
 do

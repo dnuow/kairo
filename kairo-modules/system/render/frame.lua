@@ -199,7 +199,7 @@ render=function(now,sw,sh)
             end
         end
         local pct=tonumber(X.buffer_pct)
-        local lbl=X.buffering and (X.language_text('繝舌ャ繝輔ぃ荳ｭ','Buffering')..(pct and pct>=0 and pct<100 and ('  '..math.floor(pct)..'%') or '窶ｦ')) or X.language_text('隱ｭ霎ｼ荳ｭ窶ｦ','Loading窶ｦ')
+        local lbl=X.buffering and (X.language_text('バッファリング中','Buffering')..(pct and pct>=0 and pct<100 and ('  '..math.floor(pct)..'%') or '…')) or X.language_text('読み込み中…','Loading…')
         txt(lx+36,ly+15,lbl,11,C.pearl,4,EN,{lx+34,ly+2,lx+lw-10,ly+26},false,true,nil,true,nil,C.black)
         local track_x,track_y,track_w=lx+14,ly+29,lw-28
         rect(track_x,track_y,track_w,2,mix(C.deep,C.line,.55),nil,true)

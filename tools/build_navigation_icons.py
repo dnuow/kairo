@@ -91,6 +91,19 @@ def build_navigation():
             offset += count
             original = data[offset:offset + 12 * stride]
             offset += 12 * stride
+            # Neutral graphite plate and silver rim. Remove the olive cast
+            # before tinting so the shared monochrome and focused banks agree.
+            original = bytearray(original)
+            for bank in (5, 11):
+                tile = bank * stride + SOURCE_TILES.index(8) * size * size * 4
+                for pos in range(tile, tile + size * size * 4, 4):
+                    blue, green, red, alpha = original[pos:pos+4]
+                    if not alpha:
+                        continue
+                    level = (red + 2 * green + blue) / 4
+                    shade = max(0, min(1, (0.58 - level / alpha) / 0.30))
+                    value = round(level * (1 - 0.31 * shade))
+                    original[pos:pos+3] = bytes([value]) * 3
             # Reconstruct the three slider inlays from the neutral master.
             # The old difference mask also picked up the brushed black panel.
             mask = bytearray(mask)
@@ -116,8 +129,8 @@ def build_navigation():
                 pos = i * 4
                 b, g, r, a = original[5*stride+pos:5*stride+pos+4]
                 gray = (r + g + b) / (3 * a)
-                favorite = i // (size * size) == FAVORITES_TILE
-                # Soften the menu star's faceted highlights inside its inlay.
+                favorite = i // (size * size) in (FAVORITES_TILE, SOURCE_TILES.index(8))
+                # Use the same pearl finish for the star and slider inlays.
                 light = inlay_light(gray)
                 if favorite:
                     light += 0.15 * (0.70 - gray)

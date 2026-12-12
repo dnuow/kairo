@@ -195,6 +195,46 @@ class HelperCases:
                 self.assert_rejected(self.run_helper())
         self.assertFalse((self.root / "escaped.txt").exists())
 
+    def test_abandoned_lock_recovers(self):
+        lock = self.config / ".kairo-update.lock"
+        lock.write_text("a" * 32 if self.windows else "bash-99999999-12-34\n")
+        archive(self.archive, fixture_payload())
+        result = self.run_helper()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(lock.exists())
+        self.assert_preserved(self.windows)
+
+    def test_interrupted_commit_recovers_before_invalid_download(self):
+        suffix = "-" + "b"*32 if self.windows else ".abc12345"
+        saved = self.config / "kairo-update-backups" / ("update-" + VERSION + suffix)
+        saved.mkdir(parents=True)
+        (saved / ".pending").touch()
+        (self.config / MODULE).rename(saved / "system")
+        (self.config / "scripts/kairo.lua").rename(saved / "kairo.lua")
+        write_files(self.config, {MODULE + "core/bootstrap.lua": b"incomplete install"})
+        self.archive.write_bytes(b"bad archive")
+        result = self.run_helper()
+        self.assert_rejected(result)
+        self.assertFalse((saved / ".pending").exists())
+        self.assertEqual((saved / "interrupted-system/core/bootstrap.lua").read_bytes(), b"incomplete install")
+
+    def test_active_lock_is_preserved(self):
+        archive(self.archive, fixture_payload())
+        lock = self.config / ".kairo-update.lock"
+        if self.windows:
+            lock.write_text("d"*32)
+        else:
+            lock.write_text(f"bash-{os.getpid()}-1-2\n")
+        with lock.open("rb") as handle:
+            if self.windows and os.name != "nt":
+                import fcntl
+                fcntl.flock(handle, fcntl.LOCK_EX)
+            result = self.run_helper()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("UPDATE_LOCK", result.stderr)
+        self.assertTrue(lock.exists())
+        self.assertEqual(self.live_files(), self.before)
+
     def test_existing_lock_is_preserved(self):
         lock = self.config / ".kairo-update.lock"
         lock.write_text("another owner")
@@ -264,6 +304,34 @@ exec "$KAIRO_TEST_MV" "$@"
 class PowerShellHelpers(HelperCases, Fixture):
     windows = True
     commit_moves = 7
+
+    @unittest.skipUnless(os.name == "nt", "Windows file sharing semantics")
+    def test_process_death_releases_lock(self):
+        script = self.root / "interruption.ps1"
+        script.write_text(r'''param($Helper, $Config)
+. $Helper -PayloadRoot $Config -ConfigDir $Config
+$previous = ''
+$handle = Enter-KairoUpdate (Join-Path $Config '.kairo-update.lock') ([ref]$previous)
+[Console]::Out.WriteLine('owned')
+[Console]::Out.Flush()
+Start-Sleep -Seconds 30
+''', encoding='ascii')
+        archive(self.archive, fixture_payload())
+        with subprocess.Popen([PS, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+                               str(script), str(ROOT / MODULE / 'assets/apply-update.ps1'),
+                               str(self.config)], stdout=subprocess.PIPE, text=True) as proc:
+            try:
+                self.assertEqual(proc.stdout.readline().strip(), 'owned')
+                result = self.run_helper()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('UPDATE_LOCK', result.stderr)
+            finally:
+                proc.kill()
+                proc.wait(timeout=10)
+        self.assertFalse((self.config / '.kairo-update.lock').exists())
+        result = self.run_helper()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_preserved(True)
 
     @unittest.skipUnless(os.name == "nt", "Windows file sharing semantics")
     def test_locked_module_retries_and_reports_busy(self):

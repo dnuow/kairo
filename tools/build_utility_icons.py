@@ -15,7 +15,7 @@ ICONS = ("stop", "trash", "search", "queue", "copy", "refresh", "dots",
          "audio", "sub", "chapter", "fullscreen", "windowed", "info", "bookmark-add", "filter")
 TINTED = ("stop", "queue", "copy", "favorite-on",
           "play", "pause", "prev", "next", "ff", "rew", "repeat", "repeat-one", "shuffle", "sub",
-          "info", "bookmark-add", "filter", "fullscreen")
+          "info", "bookmark-add", "filter", "fullscreen", "refresh")
 TILE_SIZES = (12, 16, 20, 24, 32, 44, 64)
 
 
@@ -73,6 +73,8 @@ def sprite(name, size):
             for y, dy in ((12, 1), (102, -1)):
                 draw.line([(x + dx * 26, y), (x, y), (x, y + dy * 26)],
                           fill=190, width=8, joint="curve")
+    elif name == "refresh":
+        draw.rectangle((0, 0, 127, 127), fill=218)
     elif name == "filter":
         draw.polygon([(9, 9), (118, 9), (118, 21), (71, 76), (71, 100),
                       (56, 100), (56, 76), (9, 21)], fill=218)

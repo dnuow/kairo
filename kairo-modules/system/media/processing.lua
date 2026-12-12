@@ -46,9 +46,16 @@ add(2,'Night scenes','Reduce banding and noise in dark compressed scenes.',{'Cle
 add(3,'Ink','Deepen fine dark lines without outlining flat fills.',{'Ink'},'ewa_lanczossharp')
 add(3,'Cel cleanup','Smooth noisy fills before reinforcing line work.',{'Cleanup','Ink'},'ewa_lanczossharp',32)
 add(3,'Anime glow','Soften bright effects while keeping dark lines defined.',{'Glow','Ink'},'ewa_lanczos')
-X.profile_groups={{},{},{},{}}
+add(1,'Shadow detail','Lift dark midtones while keeping black and white points fixed.',{'Shadows'},'ewa_lanczos')
+add(1,'Monochrome','Remove color while preserving picture brightness.',{'Mono'},'ewa_lanczos')
+X.shader_models['Anime4K Lite']={'Anime4K_Clamp_Highlights.glsl','Anime4K_Upscale_CNN_x2_M.glsl'}
+X.profile_defs[#X.profile_defs+1]={name='Anime4K Lite',pipeline='Anime4K Lite',values=anime_values,
+    description='Enlarge clean animation with a shorter Anime4K chain.'}
+X.profile_groups={{},{}}
 for _,def in ipairs(X.profile_defs) do
-    local group=def.group or (def.name=='Cinema' and 2) or (def.name:match('^Anime[ %a]*$') and 3) or (def.pipeline and 4) or 1
+    local anime=def.group==3 or def.name:match('^Anime') or def.name:match('^ArtCNN')
+    local group=anime and 2 or 1
+    def.group=group
     local list=X.profile_groups[group]
     list[#list+1]=def
     if def.name=='Anime HD' or def.name=='Anime SD' then
@@ -347,9 +354,9 @@ function X.compare_toggle()
 end
 function X.profile_rows()
     local rows={{title='Compare A/B',sub='Toggle original settings and selected processing without restarting playback',value=X.ab_saved and 'ORIGINAL' or 'SELECTED',fn=X.compare_toggle}}
-    for _,def in ipairs(X.profile_defs) do local p=def
+    for _,list in ipairs(X.profile_groups) do for _,def in ipairs(list) do local p=def
         rows[#rows+1]={title=p.name,sub=p.description,value=prefs.av_profile==p.name and X.processing_status_label() or '',fn=function() X.profile(p.name) end}
-    end
+    end end
     rows[#rows+1]={title='Shader manager',sub='Manage individual bundled and user shaders',value='>',fn=function() set_mode('shaders') end}
     rows[#rows+1]={title='Equalizer',sub='Ten audio bands and normalization settings',value='>',fn=function() set_mode('equalizer') end}
     return rows

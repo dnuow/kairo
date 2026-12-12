@@ -584,6 +584,7 @@ local function make_rows(records,checkpoint)
         local fav_map=X.library.favorites
         local filter=X.library_active_filter()
         local query=(X.query or ''):lower():match('^%s*(.-)%s*$')
+        local reading=query~='' and X.reading_query and X.reading_query(query)
         local sort=prefs.library_sort
         local completed_pct=tonumber(prefs.library_completed) or 95
         local track_label=X.ui_text('Track')
@@ -609,7 +610,7 @@ local function make_rows(records,checkpoint)
             elseif folder_key and rec.key~=folder_key and rec.key:sub(1,#folder_prefix)~=folder_prefix then ok=false end
 
             if ok and query~='' then
-                if not rec.hay:find(query,1,true) then ok=false end
+                if not rec.hay:find(query,1,true) and not (reading and X.reading_matches(rec.hay,reading,rec)) then ok=false end
             end
 
             if ok then

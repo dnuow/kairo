@@ -208,11 +208,49 @@ local function files(rows,x,y,w,foot)
     if controls.stop then key(rows,controls.stop,right-unit,foot,unit,36) end
 end
 
+local function preferences_grid(rows,x,y,w,foot)
+    local gap=12
+    local col=(w-gap)/2
+    local pitch=(foot-y-54)/3
+    offset=0
+    for side=0,1 do
+        local left=x+side*(col+gap)
+        grad(left,y,col,40,C.chrome,C.deep)
+        rect(left,y,3,40,C.jade)
+        label(left+14,y+20,col-28,ui(side==0 and 'Room permissions' or 'Downloads'),17,C.pearl)
+        for k=1,3 do
+            local i=side*3+k
+            local r=rows[i]
+            local top=y+45+(k-1)*pitch
+            local id='row'..i
+            local hot=focused(id,sel==i)
+            local bg=hot and mix(C.deep,C.jade,.16) or C.deep
+            local on=r.value=='ON'
+            rect(left,top,col,pitch-5,bg)
+            rect(left,top,col,1,C.line)
+            if hot or on then rect(left,top,3,pitch-5,C.jade) end
+            local bw=math.min(col*.36,119)
+            local bx=left+col-bw-12
+            local mid=top+(pitch-5)/2
+            label(left+13,mid-16,col-bw-36,ui(r.title),15,C.pearl,false,true)
+            local text=r.title=='Download folder' and rows.folder and r.sub or ui(r.sub)
+            local lines=X.wrap_readable and X.wrap_readable(text,col-26,12,EN,false) or {text}
+            for j=1,math.min(2,#lines) do label(left+13,mid+10+(j-1)*14,col-26,lines[j],12,C.mute) end
+            button(id,bx,mid-31,bw,30,jp(r.value),r.value,r.fn,sel==i,i,nil,nil,on and .72 or nil)
+            hit(id,left,top,col,pitch-5,r.fn,i)
+        end
+    end
+    button('soft1',x,foot,130,36,'戻る','Back',back)
+    label(x+144,foot+18,w-144,ui('Only share originals with people you trust'),12,C.mute,true)
+end
+
 local function activity(rows,x,y,w,foot)
     local settings=mode=='sharing-settings'
+    X.sharing_grid=settings and w>=746 and foot-y>=335 and #rows==6
+    if X.sharing_grid then preferences_grid(rows,x,y,w,foot);return end
     local detail=mode=='sharing-job'
     local room=mode=='sharing-files'
-    local heading=settings and 'Download preferences' or detail and 'Transfer details' or room and 'Room sharing' or 'Transfer activity'
+    local heading=settings and 'Sharing settings' or detail and 'Transfer details' or room and 'Room sharing' or 'Transfer activity'
     local note=rows[1] and rows[1].kind=='empty' and 'Send or receive media to get started' or settings and 'Choose where files go and how much bandwidth to use'
         or detail and 'Completed files stay on disk' or room and 'Only share originals with people you trust'
         or 'Select a transfer to pause, resume or find a saved file'
@@ -224,7 +262,12 @@ local function activity(rows,x,y,w,foot)
     end
     y=y+62
     if mode=='sharing-transfers' then destination(rows,x,y,w);y=y+42 end
-    button('soft1',x,foot,math.min(130,w/3),36,'戻る','Back',back)
+    local unit=math.min(158,(w-12)/3)
+    button('soft1',x,foot,unit,36,'戻る','Back',back)
+    if room or mode=='sharing-transfers' then
+        button('soft2',x+w-unit*2-6,foot,unit,36,'操作ログ','Activity log',function() set_mode('activity-log') end)
+        button('soft3',x+w-unit,foot,unit,36,'共有設定','Sharing settings',function() set_mode('sharing-settings') end)
+    end
     if #rows==0 or rows[1].kind=='empty' then
         local mid=(y+foot)/2
         icon(x+w/2,mid-33,'transfers',C.mute,C.deep,42)
@@ -232,7 +275,7 @@ local function activity(rows,x,y,w,foot)
         X.label(x+w/2,mid+25,ui('Sends and downloads will appear here'),11,C.mute,5,EN,nil,false,true)
         return
     end
-    local count,width,pitch=viewport(x,y,w,foot-y-8,#rows,settings and 66 or 54,0)
+    local count,width,pitch=viewport(x,y,w,foot-y-8,#rows,settings and 51 or 54,0)
     for k=1,count do
         local i=offset+k
         local r=rows[i]
@@ -240,14 +283,15 @@ local function activity(rows,x,y,w,foot)
         local id='row'..i
         local hot=focused(id,sel==i)
         local read_only=r.kind=='info' or detail and r.kind=='transfer'
-        local aside=r.progress and not detail and 75 or math.min(w*.3,165)
+        local aside=r.progress and not detail and 75 or math.min(w*.36,read_only and 225 or 172)
         local px=x+width-aside-6
         local value=r.value~='' and r.value or (read_only and '' or detail and r.title or 'Open')
-        if hot then
+        if hot and not read_only then
             rect(x,top,width,pitch,mix(C.deep,C.jade,.20))
             rect(x,top,3,pitch,C.jade)
         end
         rect(x,top+pitch-1,width,1,C.line)
+        if r.value=='ON' or r.value=='Revoke' then rect(x,top+6,3,pitch-12,C.jade) end
         local inset=13
         if r.job then
             inset=61
@@ -272,7 +316,7 @@ end
 function X.draw_shared_files()
     X.share_visible={}
     local rows=X.sharing_rows()
-    local w,h=X.menu_size(890,mode=='sharing-settings' and 406 or 510,660)
+    local w,h=X.menu_size(890,510,660)
     local title=list_names[mode][2]
     local x,y=frame(w,h,X.translations and X.translations[title] or title,title)
     sel=clamp(sel,1,math.max(1,#rows))

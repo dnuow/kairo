@@ -128,7 +128,10 @@ $fonts.Dispose()
     end)
 end
 local valid_by_role={}
-function X.font_face(face,bold)
+function X.font_face(face)
+    -- All UI text and text measurement share the user's explicit weight.
+    -- Page-level emphasis must not silently enable synthetic bold.
+    local bold=prefs.font_weight=='Bold'
     local original=face or JP;local key
     if original=='KAIRO_TIMER' then key='font_timer';original='Segoe UI'
     elseif original=='KAIRO_MEDIA' then key='font_media';original=JP
@@ -141,10 +144,8 @@ function X.font_face(face,bold)
     if selected and selected~='Original' and (valid_by_role[key]==selected or X.valid_font(selected)) then
         valid_by_role[key]=selected
         original=selected
-        if key=='font_ui' then if prefs.font_weight=='Bold' then bold=true elseif prefs.font_weight=='Regular' then bold=false end end
     elseif key=='font_ui' and prefs.font_weight~='Original' then
         original=prefs.font_weight=='Thin' and 'M PLUS 1p Thin' or prefs.font_weight=='Light' and 'M PLUS 1p Light' or 'M PLUS 1p'
-        if prefs.font_weight=='Bold' then bold=true end
     end
     return original,bold
 end
