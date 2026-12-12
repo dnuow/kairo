@@ -229,7 +229,10 @@ function X.watch_quality_sample(r,sample)
         channel.bad_since=nil;channel.bad_count=0;channel.good_since=nil;channel.good_count=0
     end
     if t-q.changed<cooldown then return false end
-    local downgrade=sample.kind=='guest' and pressure or sample.kind~='guest' and result=='bad'
+    -- Pressure describes the previous interval. Do not discard a newly
+    -- filled, ready guest buffer by restarting the encoder on that report.
+    -- Keep the history so a renewed stall can still lower quality promptly.
+    local downgrade=sample.kind=='guest' and pressure and result~='good' or sample.kind~='guest' and result=='bad'
         and channel.bad_count>=4 and t-channel.bad_since>=4
     if downgrade then
         local index=math.min(#profiles,q.index+1)

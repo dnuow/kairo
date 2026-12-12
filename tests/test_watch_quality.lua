@@ -205,6 +205,13 @@ do
 end
 
 do
+    local f=fixture();f:plan();f:guest(1)
+    for t=9,12 do check(not f:guest(t,{ready=0,min_buffer_ms=0,starved=true}),'Collect delivery pressure') end
+    check(not f:guest(13,{ready=1,min_buffer_ms=1875,starved=false}),'Do not restart on a healthy refill')
+    check(f:guest(14,{ready=0,min_buffer_ms=0,starved=true}),'A new stall should retain the earlier pressure')
+end
+
+do
     -- Retained numeric observations from a slow delivery path alternate
     -- starvation and refill; no individual bad streak reaches four seconds.
     local observations={{67.294,0,167,true},{67.744,1,1042,false},{68.195,1,1042,false},
