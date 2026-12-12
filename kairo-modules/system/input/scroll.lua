@@ -10,6 +10,13 @@ function X.settings_capacity()
     return math.max(3,math.floor(height/pitch))
 end
 function X.scroll_selection(total,count,step)
+    -- A pinned toolbar participates in keyboard navigation but never scrolls with the files.
+    local g=X.list_geometry
+    if g and g.mode==mode and g.fixed and g.fixed>0 then
+        if sel<=g.fixed then return end
+        offset=clamp(offset,math.max(0,sel-g.fixed-count),sel-g.fixed-1)
+        return
+    end
     step=step or 1
     if sel<=offset then offset=math.floor((sel-1)/step)*step end
     if sel>offset+count then offset=math.ceil((sel-count)/step)*step end

@@ -189,7 +189,7 @@ local modules = {
     'pages/decks',
     'pages/soulseek',
     'pages/servers',
-    'pages/jams','media/sharing',
+    'pages/jams','media/sharing','pages/sharing',
     'pages/playback_utilities',
     'ui/navigation',
     'input/scroll',

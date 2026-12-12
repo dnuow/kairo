@@ -728,6 +728,7 @@ end
 
 function draw_list()
     if mode=='sharing' then X.draw_sharing();return end
+    if mode:match('^sharing%-') then X.draw_shared_files();return end
     if mode=='activity-log' then draw_activity();return end
     if mode=='music-queue-clear' then X.draw_music_queue_clear();return end
     if mode=='watch-source-confirm' then X.draw_shared_site_prompt();return end

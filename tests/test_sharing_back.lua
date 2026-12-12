@@ -10,7 +10,11 @@ local function run(origin,action)
             return {write=function() return true end,close=function() return true end}
         end},os={time=function() return 1 end,remove=noop,rename=function() return true end},
         utils={getpid=function() return 5 end,format_json=function() return '{}' end,parse_json=function()
-            return {files={{path='/music/song.flac',size=1024,stamp='ok'}}}
+            local files={}
+            for i=1,action=='large' and 1000 or 1 do
+                files[i]={path='/music/song'..i..'.flac',size=1024,stamp='ok'}
+            end
+            return {files=files}
         end},
         mp={register_script_message=noop,get_time=function() return 1 end,
             set_property_bool=noop,set_property=noop,add_periodic_timer=function() return {kill=noop} end,
@@ -36,9 +40,20 @@ local function run(origin,action)
     else X.share_selection({'/music/song.flac'}) end
     assert(env.mode=='sharing-send')
     if action~='checking' then preview(true,{status=0,stdout='ok'}) end
-    if action=='start' or action=='stop' or action=='ended' then
+    if action=='large' then
+        local rows=X.sharing_rows()
+        assert(rows==X.sharing_rows() and rows.kind=='send' and #rows==1002)
+        assert(rows[1].value=='1000 files  ·  1000 KiB')
+        rows[rows.first_file+45].fn()
+        local updated=X.sharing_rows()
+        assert(updated~=rows and updated[1].value=='999 files  ·  999 KiB')
+        assert(updated[updated.first_file+45].excluded and not updated[updated.first_file+44].excluded)
+        env.X.mouse_back()
+    elseif action=='start' or action=='stop' or action=='ended' then
         choose('Start sharing')
         assert(env.mode=='sharing-files')
+        local host=X.sharing_rows()
+        assert(host.kind=='host' and #host.offered==1 and host[#host].kind=='stop')
         if action=='stop' then choose('Stop sharing');assert(stopped)
         elseif action=='ended' then closed()
         else env.back();assert(not stopped,'Back must keep sharing active') end
@@ -58,6 +73,6 @@ local function run(origin,action)
     assert(env.mode==origin and env.sel==3 and env.offset==2,'Lost previous page or selection')
 end
 for _,origin in ipairs({'home','library'}) do
-    for _,action in ipairs({'start','checking','review','stop','ended'}) do run(origin,action) end
+    for _,action in ipairs({'start','checking','review','stop','ended','large'}) do run(origin,action) end
 end
 print('Send media Back restores the lobby or library and preserves active sends')

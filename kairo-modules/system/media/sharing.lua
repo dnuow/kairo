@@ -6,7 +6,9 @@ local options=read(settings_path)
 local outgoing,incoming,view,serial,poll
 local sessions={}
 local pending_imports={}
+local cached_rows
 local function refresh()
+    cached_rows=nil
     dirty=true
     if X.wake then X.wake('background') end
 end
@@ -16,6 +18,7 @@ local function size(n)
     if n>=1048576 then return string.format('%.1f MiB',n/1048576) end
     return string.format('%.0f KiB',n/1024)
 end
+X.share_size=size
 local function summary(count,total)
     return count..(count==1 and ' file' or ' files')..'  ·  '..size(total)
 end
@@ -51,6 +54,17 @@ local function stop(s)
     if view==s then view=nil end
     refresh()
 end
+local function close_remote(s,message)
+    local active=view==s and mode:match('^sharing%-') and mode~='sharing-settings'
+    stop(s)
+    if active then
+        while #X.ui_stack>0 and X.ui_stack[#X.ui_stack].mode:match('^sharing%-') do
+            table.remove(X.ui_stack)
+        end
+        if #X.ui_stack>0 then back() else X.share_open() end
+    end
+    toast(message)
+end
 local function load_status(s)
     local file=io.open(s.stem..'.progress','rb')
     if not file then return end
@@ -83,12 +97,15 @@ local function load_status(s)
             end
         end
     end
-    if mode:match('^sharing') then refresh() end
+    if not s.room and not s.host and data.ended then
+        close_remote(s,data.message=='Sender ended sharing' and 'Sender ended sharing' or 'Sender unreachable')
+    elseif mode:match('^sharing') then refresh() else cached_rows=nil end
 end
 local function tick()
     for _,s in pairs(sessions) do
         if s.room and s.room~=X.jam_room() then
             sessions[s.stem]=nil
+            cached_rows=nil
             if view==s then view=nil end
         else
             if s.host and s.room and s.config.paths and s.room.state then
@@ -130,23 +147,20 @@ local function show(s,page)
     local replace=mode=='sharing-send' and target=='sharing-files'
     view=s;set_mode(target,replace);sel=1;offset=0;refresh()
 end
-local function standalone(files,approved,invite)
+local function standalone(files,approved,invite,offered)
     local host=not invite
     if host and outgoing or invite and incoming then toast('End the existing share first');return end
     local exe=path('~~/kairo-modules/system/assets/kairo-jams-peer'..(win and '.exe' or ''))
     serial=(serial or 0)+1
     local stem=path('~~/.kairo-transfer-'..utils.getpid()..'-'..os.time()..'-'..serial)
-    local s=register({stem=stem,host=host,config={paths=files,approved=approved}})
+    local s=register({stem=stem,host=host,offered=offered,config={standalone=true,paths=files,approved=approved}})
     if host then outgoing=s else incoming=s end
     local args={exe,host and 'host' or 'guest','--owner',tostring(utils.getpid()),'--status',stem..'.json'}
     if invite then args[#args+1]='--ticket';args[#args+1]=invite:gsub('^KS1%-','KJ2-') end
     s.handle=mp.command_native_async({name='subprocess',args=args,playback_only=false,
         capture_stdout=true,capture_stderr=true},function()
         if sessions[s.stem] then
-            local visible=view==s and mode=='sharing-files'
-            stop(s)
-            if visible then back() end
-            toast('Media Sharing connection ended')
+            close_remote(s,'Media Sharing connection ended')
         end
         for _,suffix in ipairs({'.share','.progress','.json','.stop','.new'}) do os.remove(stem..suffix) end
     end)
@@ -236,13 +250,21 @@ function X.share_offer(source,r)
         if X.key(file)==X.key(source) then return (outgoing.data.invite:gsub('^KJ2%-','KS1-')) end
     end
 end
-local function row(rows,title,sub,fn,value)
-    rows[#rows+1]={title=title,sub=sub or '',value=value or '',raw_title=true,fn=fn or function() end}
+local function row(rows,title,sub,fn,value,kind)
+    rows[#rows+1]={title=title,sub=sub or '',value=value or '',raw_title=true,fn=fn or function() end,
+        kind=kind or (fn and 'action' or 'info')}
+    return rows[#rows]
+end
+local function upload_status(data)
+    local speed=tonumber(data.speed) or 0
+    local remaining=tonumber(data.remaining) or 0
+    local eta=speed>0 and remaining>0 and '  ·  '..clock(remaining/speed)..' left' or ''
+    return size(data.sent)..' sent  ·  '..size(speed)..'/s'..eta
 end
 local function transfers(rows)
     for _,s in pairs(sessions) do
         if s.host then
-            row(rows,s.room and 'Room sharing' or 'Sending media',s.data.message,function() show(s) end,size(s.data.sent))
+            row(rows,s.room and 'Room sharing' or 'Sending media',upload_status(s.data),function() show(s) end,s.data.message,'upload')
         else
             for _,job in ipairs(s.data.jobs or {}) do
                 local request=s.config.jobs and s.config.jobs[job.id]
@@ -252,12 +274,12 @@ local function transfers(rows)
                     local percent=math.floor(job.done/job.size*100)
                     row(rows,job.name,job.status..'  ·  '..size(job.done)..' / '..size(job.size)..eta,function()
                         view=s;s.focus=job.id;set_mode('sharing-job')
-                    end,percent..'%')
+                    end,percent..'%','transfer').progress=job.done/job.size
                 end
             end
         end
     end
-    if #rows==0 then row(rows,'No transfers','Select media to download',X.share_open) end
+    if #rows==0 then row(rows,'No transfers','Select media to download',X.share_open,'','empty') end
 end
 local function preferences(rows)
     row(rows,'Download folder',options.folder or 'Choose before the first download',function() destination() end,'Change')
@@ -275,6 +297,7 @@ local function preferences(rows)
 end
 local function host_rows(rows,s)
     local r=s.room
+    if not r then rows.kind='host';rows.offered=s.offered or {};rows.session=s.data;rows.status=upload_status(s.data) end
     if r then
         local file=gp('path')
         local id=r.state and r.state.track and r.state.track.id
@@ -299,7 +322,7 @@ local function host_rows(rows,s)
     elseif s.data.invite and (s.data.count or 0)>0 then
         row(rows,'Copy invite','Anyone with this code can save the selected files',function()
             X.copy_share_invite((s.data.invite:gsub('^KJ2%-','KS1-')))
-        end,'Copy')
+        end,'Copy','primary')
     end
     local jam=X.jam_room()
     if s==outgoing and jam and jam.role=='guest' and not jam.watch then
@@ -309,11 +332,12 @@ local function host_rows(rows,s)
         end,s.advertise==jam and 'ON' or 'OFF')
     end
     row(rows,s.data.message,(s.data.count or 0)..' files  ·  '..(s.data.recipients or 0)..' connected',nil,size(s.data.sent)..' sent')
-    row(rows,'Stop sharing','Revoke access to all selected originals',function() stop(s);back() end)
+    row(rows,'Stop sharing','Revoke access to all selected originals',function() stop(s);back() end,nil,'stop')
 end
 local function receive_rows(rows,s)
     local r=s.room
     local files=s.data.files or {}
+    if not r then rows.kind='receive';rows.session=s.data end
     local first=files[1]
     local track=r and r.state and r.state.track
     if r and r.watch then
@@ -345,20 +369,31 @@ local function receive_rows(rows,s)
         if #files>0 then
             local total=0
             for _,file in ipairs(files) do total=total+file.size end
-            row(rows,'Review shared media','Only save files from someone you trust',nil,summary(#files,total))
+            row(rows,'Review shared media','Only save files from someone you trust',nil,summary(#files,total),'summary')
         end
-        row(rows,#files>0 and not next(s.config.jobs or {}) and 'Decline' or 'Disconnect','Disconnect and cancel unfinished downloads',function() stop(s);back() end)
+        row(rows,#files>0 and not next(s.config.jobs or {}) and 'Decline' or 'Disconnect','Disconnect and cancel unfinished downloads',function() stop(s);back() end,nil,'stop')
     end
-    row(rows,'Transfers','Check progress, pause or cancel',function() show(s,'sharing-transfers') end)
-    row(rows,'Save to',options.folder or 'Choose folder',function() destination() end,'Change')
-    if not r and #files>1 then row(rows,'Accept all','Download all shared media',function() download(s,files) end,#files..' files') end
+    row(rows,'Transfers','Check progress, pause or cancel',function() show(s,'sharing-transfers') end,nil,'transfers')
+    row(rows,'Save to',options.folder or 'Choose folder',function() destination() end,'Change','folder')
+    if not r and #files>0 then
+        row(rows,#files==1 and 'Accept file' or 'Accept all','Download all shared media',function() download(s,files) end,#files..' files','primary')
+    end
+    rows.first_file=#rows+1
+    local jobs={}
+    for _,job in ipairs(s.data.jobs or {}) do jobs[job.id]=job end
     for _,file in ipairs(files) do
-        row(rows,file.name,r and 'Save original file' or 'Accept and save this file',function() download(s,{file}) end,size(file.size))
+        local job=jobs[file.id]
+        row(rows,file.name,r and 'Save original file' or 'Accept and save this file',function()
+            if job then s.focus=file.id;show(s,'sharing-job') else download(s,{file}) end
+        end,size(file.size),'file').job=job
     end
 end
 function X.sharing_rows()
-    local rows={}
     local s=view
+    local cacheable=mode=='sharing-send' or mode=='sharing-transfers'
+        or mode=='sharing-files' and s and not s.room and not s.host
+    if cacheable and cached_rows and cached_rows.mode==mode and cached_rows.source==s then return cached_rows end
+    local rows={mode=mode,source=s}
     if mode=='sharing-files' and s and s.room and s.room.state then
         local code=s.room.state.original_offer
         if type(code)=='string' and #code<=100 and code:match('^KS1%-[%w_%-]+$') then
@@ -370,49 +405,55 @@ function X.sharing_rows()
     if mode=='sharing-settings' then preferences(rows)
     elseif mode=='sharing-transfers' then transfers(rows)
     elseif mode=='sharing-send' and s and s.files then
+        rows.kind='send'
         if s.checking then
             row(rows,'Checking media','Review files before starting a connection')
         else
-            local paths,approved,total={},{},0
+            local paths,approved,offered,total={},{},{},0
             for _,file in ipairs(s.files) do
                 if not file.skip then
                     paths[#paths+1]=file.path;approved[#approved+1]=file.stamp
-                    total=total+file.size
+                    total=total+file.size;offered[#offered+1]=file
                 end
             end
             if #paths>0 then
                 row(rows,'Start sharing','Anyone with the invite can save the selected originals',function()
-                    standalone(paths,approved)
-                end,summary(#paths,total))
+                    standalone(paths,approved,nil,offered)
+                end,summary(#paths,total),'primary')
             else row(rows,s.error or 'Select files to share','Only supported audio and video can be shared') end
             row(rows,'Add another file','Select a file below to include or exclude it',function()
                 X.file_dialog('Add media','Media|*.*',false,function(file)
                     if file and file~='' and view==s then paths[#paths+1]=file;review(paths,false) end
                 end)
-            end)
+            end,nil,'add')
+            rows.first_file=#rows+1
             for _,file in ipairs(s.files) do
                 row(rows,X.basename(file.path),X.dirname(file.path),function()
                     file.skip=not file.skip;refresh()
-                end,file.skip and 'Excluded' or '✓  '..size(file.size))
+                end,size(file.size),'file').excluded=file.skip or false
             end
         end
     elseif mode=='sharing-job' and s and sessions[s.stem] then
         for _,job in ipairs(s.data.jobs or {}) do
             local req=s.config.jobs and s.config.jobs[job.id]
             if req and job.id==s.focus then
-                row(rows,job.name,job.status,nil,size(job.done)..' / '..size(job.size))
+                local speed=job.speed or 0
+                local eta=speed>0 and '  ·  '..size(speed)..'/s  ·  '..clock((job.size-job.done)/speed)..' left' or ''
+                row(rows,job.name,job.status..eta,nil,size(job.done)..' / '..size(job.size),'transfer').progress=job.done/job.size
                 if job.status=='Complete' then
                     if job.path then row(rows,'Show in folder',job.path,function() X.open_folder(job.path,true) end) end
-                else
+                elseif job.status=='Downloading' or job.status=='Queued' or job.status=='Paused' or job.status=='Reconnecting' then
                     row(rows,req.paused and 'Resume' or 'Pause','Keep verified blocks',function()
                         req.paused=not req.paused;send(s)
                     end)
                 end
-                row(rows,job.status=='Complete' and 'Remove from transfers' or 'Cancel transfer','Completed files are kept',function()
+                local finished=job.status=='Complete' or job.status=='Not enough space' or job.status=='Integrity check failed'
+                    or job.status=='Cannot save file' or job.status=='Invalid media header' or job.status=='Share ended or changed'
+                row(rows,finished and 'Remove from transfers' or 'Cancel transfer','Completed files are kept',function()
                     if s.room and s.room.original and s.room.original.id==job.id then s.room.original=nil end
                     if s.room and s.room.original_wait==req.track then s.room.original_wait=nil end
                     s.config.jobs[job.id]=nil;s.saved[job.id]=nil;send(s);back()
-                end)
+                end,finished and 'Remove' or 'Cancel')
             end
         end
     elseif mode=='sharing-files' and s and s.stem and sessions[s.stem] then
@@ -440,6 +481,7 @@ function X.sharing_rows()
         if r then row(rows,'Room sharing','Manage original media in this room',function() X.share_room(r) end) end
         row(rows,'Settings','Download folder, Library and speed',function() set_mode('sharing-settings') end)
     end
+    if cacheable then cached_rows=rows end
     return rows
 end
 for key,label in pairs({sharing='Media Sharing',['sharing-send']='Send media',['sharing-files']='Shared media',
