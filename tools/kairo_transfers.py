@@ -32,27 +32,104 @@ def safe_name(name):
     return name.rpartition(".")[1] and name.rpartition(".")[2].lower() in MEDIA
 
 
-def publish(paths, folder=False):
+def media_header(name, data, size=None):
+    """Small, bounded container sanity check, independent of the sender's digest."""
+    ext = name.rpartition(".")[2].lower()
+    if len(data) < 12 or data.startswith((b"MZ", b"\x7fELF", b"PK\x03\x04")):
+        return False
+    if ext in {"mkv", "mka", "webm"}:
+        return data.startswith(b"\x1aE\xdf\xa3") and (b"matroska" in data[:4096] or b"webm" in data[:4096])
+    if ext in {"mp4", "m4a", "m4b", "alac", "mov", "m4v", "3gp", "3g2"}:
+        return data[4:8] in (b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip") or (
+            ext == "m4v" and data.startswith(b"\x00\x00\x01"))
+    if ext in {"ogg", "oga", "ogv", "opus"}:
+        return data.startswith(b"OggS\x00")
+    if ext in {"wma", "wmv", "asf"}:
+        return data.startswith(bytes.fromhex("3026b2758e66cf11a6d900aa0062ce6c"))
+    if ext in {"ts", "mts", "m2ts"}:
+        return any(data[offset:offset+step*3:step] == b"GGG" for offset, step in ((0, 188), (4, 192), (0, 204)))
+    if ext in {"mpg", "mpeg", "vob"}:
+        return data.startswith((b"\0\0\x01\xba", b"\0\0\x01\xb3"))
+    if ext in {"aif", "aiff", "aifc"}:
+        return data.startswith(b"FORM") and data[8:12] in (b"AIFF", b"AIFC")
+    if ext == "wav":
+        return data[:4] in (b"RIFF", b"RF64", b"RIFX", b"BW64") and data[8:12] == b"WAVE"
+    if ext == "avi":
+        return data.startswith(b"RIFF") and data[8:12] == b"AVI "
+    if ext == "flv":
+        return data.startswith(b"FLV\x01")
+    if data.startswith(b"ID3"):
+        if data[3] not in (2, 3, 4) or max(data[6:10]) > 127:
+            return False
+        skip = 10 + sum(b << shift for b, shift in zip(data[6:10], (21, 14, 7, 0)))
+        if data[3] == 4 and data[5] & 16:
+            skip += 10
+        # A large embedded picture may span multiple blocks.
+        if skip+12 > len(data):
+            return ext in {"mp3", "mp2", "flac", "aac", "tta", "ape", "wv"} and skip+12 <= (size or len(data))
+        data = data[skip:]
+    if ext in {"mp3", "mp2", "aac"}:
+        return (data[0] == 255 and data[1] & 224 == 224 and data[1] & 24 != 8) or (
+            ext == "aac" and data.startswith(b"ADIF"))
+    if ext in {"ac3", "eac3"}:
+        return data.startswith(b"\x0bw")
+    if ext == "dts":
+        return data.startswith((b"\x7f\xfe\x80\x01", b"\xfe\x7f\x01\x80", b"\x1f\xff\xe8\x00", b"\xff\x1f\x00\xe8", b"DTSHDHDR"))
+    signatures = {"flac": b"fLaC", "ape": b"MAC ", "tta": b"TTA1", "wv": b"wvpk",
+                  "dsf": b"DSD ", "amr": b"#!AMR"}
+    return ext in signatures and data.startswith(signatures[ext])
+
+
+def linked(file):
+    return file.is_symlink() or (os.name == "nt" and file.lstat().st_file_attributes & 0x400)
+
+
+def folder_files(path):
+    if linked(path):
+        return
+    for root, dirs, names in os.walk(path):
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not linked(Path(root)/d))
+        for name in sorted(names):
+            yield Path(root)/name
+
+
+def stamp(file, info):
+    # Local only. Bind approval to the reviewed path and file identity.
+    return hashlib.sha256(os.fsencode(file) + repr((info.st_dev, info.st_ino, info.st_size,
+                                                   info.st_mtime_ns)).encode()).hexdigest()
+
+
+def publish(paths, folder=False, approved=None):
     sources = {}
+    seen = set()
     for item in paths:
         path = Path(item)
-        if folder and path.is_dir():
-            candidates = (Path(root) / name for root, dirs, names in os.walk(path)
-                          for name in sorted(names))
-        else:
-            candidates = [path]
+        candidates = folder_files(path) if folder else [path]
         for file in candidates:
-            if not safe_name(file.name) or file.is_symlink() or not file.is_file():
+            if not safe_name(file.name) or linked(file) or not file.is_file():
                 continue
-            if folder and not file.resolve().is_relative_to(path.resolve()):
+            file = file.resolve(strict=True)
+            if file in seen or (folder and not file.is_relative_to(path.resolve())):
                 continue
-            info = file.stat()
-            if not 0 < info.st_size <= MAX_SIZE:
-                continue
+            with file.open("rb") as stream:
+                info = os.fstat(stream.fileno())
+                if not 0 < info.st_size <= MAX_SIZE or not media_header(file.name, stream.read(4096), info.st_size):
+                    continue
+            if approved is not None and stamp(file, info) not in approved:
+                raise ValueError("Selection changed")
             if len(sources) >= MAX_FILES:
                 raise ValueError("Too many files")
-            sources[secrets.token_hex(12)] = (file.resolve(), info)
+            seen.add(file)
+            sources[secrets.token_hex(12)] = (file, info)
+    if approved is not None and len(sources) != len(approved):
+        raise ValueError("Selection changed")
     return sources
+
+
+def preview_selection(request):
+    sources = publish(request["paths"], request.get("folder"))
+    return [{"path": str(path), "size": st.st_size, "stamp": stamp(path, st)}
+            for path, st in sources.values()]
 
 
 def unchanged(info, current):
@@ -142,6 +219,8 @@ def manifest(raw):
         k, size, name = item["id"], item["size"], item["name"]
         if not re.fullmatch("[a-f0-9]{24}", k) or type(size) is not int or not 0 < size <= MAX_SIZE or not safe_name(name):
             raise ValueError
+        if k in files:
+            raise ValueError("Duplicate file ID")
         files[k] = dict(id=k, name=name, size=size)
     return files, int(value.get("track", 0)), int(value.get("current", 1))
 
@@ -183,8 +262,11 @@ class Download:
                 while pos in self.blocks:
                     pos += 1
                 with self.lock:
-                    i = self.priority if self.priority is not None and self.priority not in self.blocks else pos
-                    self.priority = None
+                    # Even a seek to the end must wait for the container header.
+                    i = 0
+                    if self.blocks:
+                        i = self.priority if self.priority is not None and self.priority not in self.blocks else pos
+                        self.priority = None
                 try:
                     status, payload = self.service.get(self.file["id"], i, BLOCK+32)
                     if status in (404, 409, 416):
@@ -196,6 +278,9 @@ class Download:
                     if len(data) != min(BLOCK, total-i*BLOCK) or not hmac.compare_digest(
                             hashlib.sha256(data).digest(), payload[:32]):
                         self.result.update(status="Integrity check failed", speed=0)
+                        return
+                    if i == 0 and not media_header(self.file["name"], data[:4096], total):
+                        self.result.update(status="Invalid media header", speed=0)
                         return
                 except (OSError, http.client.HTTPException):
                     self.result.update(status="Reconnecting", speed=0)
@@ -369,7 +454,9 @@ class Transfers:
             self.library.current = config.get("current", 1)
             if self.selection != paths:
                 self.library.sources = {}
-                self.library.sources = publish(paths, config.get("folder"))
+                self.selection = None
+                approved = set(config["approved"]) if "approved" in config else None
+                self.library.sources = publish(paths, config.get("folder"), approved)
                 self.selection = paths
             self.message = "Sharing" if self.library.sources else "No files shared"
             return

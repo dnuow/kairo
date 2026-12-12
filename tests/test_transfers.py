@@ -1,4 +1,5 @@
 """Exercise original media transfer with temporary synthetic files."""
+import hashlib
 import http.client
 import json
 import os
@@ -10,7 +11,7 @@ import unittest
 
 from tools.kairo_jam_relay import Relay
 from tools.kairo_jams_peer import run_server
-from tools.kairo_transfers import BLOCK, Library, Transfers, publish, safe_name, manifest
+from tools.kairo_transfers import BLOCK, Library, Transfers, publish, safe_name, manifest, preview_selection, media_header
 
 
 def wait_until(predicate, timeout=12):
@@ -35,7 +36,7 @@ class TransferTest(unittest.TestCase):
         self.assertEqual(lib.serve(["wrong", visitor, "list", "0"])[0], 404)
         with tempfile.TemporaryDirectory() as d:
             song = Path(d)/"test.flac"
-            song.write_bytes(b"x"*10)
+            song.write_bytes(b"fLaC"+b"x"*10)
             (Path(d)/"other.txt").write_bytes(b"private")
             lib.sources = publish([d], True)
             self.assertEqual(len(lib.sources), 1)
@@ -45,6 +46,30 @@ class TransferTest(unittest.TestCase):
             song.write_bytes(b"different")
             self.assertEqual(lib.serve([lib.key, visitor, ident, "0"])[0], 409)
 
+    def test_review_and_header_checks(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root/"disc").mkdir()
+            good = root/"disc"/"song.flac"
+            good.write_bytes(b"fLaC" + bytes(20))
+            (root/"bad.mp3").write_bytes(b"MZ" + bytes(64))
+            (root/"wrong.mp4").write_bytes(good.read_bytes())
+            (root/".private").mkdir()
+            (root/".private"/"song.flac").write_bytes(good.read_bytes())
+            reviewed = preview_selection({"paths": [d], "folder": True})
+            self.assertEqual([row["path"] for row in reviewed], [str(good.resolve())])
+            stamps = {row["stamp"] for row in reviewed}
+            (root/"late.flac").write_bytes(good.read_bytes())
+            self.assertEqual(len(publish([good], approved=stamps)), 1)
+            good.write_bytes(b"fLaC" + bytes(32))
+            with self.assertRaises(ValueError):
+                publish([good], approved=stamps)
+            self.assertFalse(media_header("bad.mp3", b"ID3\x04\0\0\0\0\0\x20" + bytes(10)))
+            self.assertFalse(media_header("bad.mkv", b"MZ" + bytes(128)))
+            duplicate = dict(id="f"*24, name="x.flac", size=16)
+            with self.assertRaises(ValueError):
+                manifest(json.dumps({"files": [duplicate, duplicate]}))
+
     def test_transfers(self):
         with tempfile.TemporaryDirectory() as d, Relay(("127.0.0.1", 0)) as owner, \
                 Relay(("127.0.0.1", 0), guest_of=owner) as server, run_server(server) as port:
@@ -52,11 +77,11 @@ class TransferTest(unittest.TestCase):
             output = base/"downloads"
             output.mkdir()
             source = base/"日本語.mkv"
-            source.write_bytes(os.urandom(4*BLOCK+333))
+            source.write_bytes(b"\x1aE\xdf\xa3matroska"+os.urandom(4*BLOCK+321))
             original = output/source.name
             original.write_bytes(b"untouched")
             song = base/"album.flac"
-            song.write_bytes(os.urandom(65536))
+            song.write_bytes(b"fLaC"+os.urandom(65536))
             lib = server.library = Library()
             lib.sources = publish([str(source), str(song)])
             k, second = lib.sources
@@ -74,6 +99,17 @@ class TransferTest(unittest.TestCase):
                 guest.jobs[second].thread.result(timeout=5)
                 self.assertEqual(guest.jobs[second].result["status"], "Integrity check failed")
                 self.assertFalse((output/song.name).exists())
+                guest.update({})
+                def disguised(*args):
+                    status, data = fetch(*args)
+                    fake = b"MZ" + data[34:]
+                    return status, hashlib.sha256(fake).digest() + fake
+                guest.get = disguised
+                guest.update({"jobs": {second: dict(save, mode="Original quality")}})
+                guest.jobs[second].thread.result(timeout=5)
+                self.assertEqual(guest.jobs[second].result["status"], "Invalid media header")
+                self.assertFalse(guest.jobs[second].blocks)
+                self.assertFalse(list(output.glob("*.part")))
                 guest.update({})
                 calls = []
                 def reconnect(ident, i, limit):

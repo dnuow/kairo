@@ -357,6 +357,18 @@ def serve_pipe(command, port, args, stop_file, cancelled, status, owner_alive, i
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--share-preview":
+        if __package__:
+            from .kairo_transfers import preview_selection
+        else:
+            from kairo_transfers import preview_selection
+        try:
+            with open(sys.argv[2], "rb") as file:
+                response = {"files": preview_selection(json.load(file))}
+        except (OSError, ValueError, KeyError, TypeError) as problem:
+            response = {"error": "Too many files" if str(problem) == "Too many files" else "Check selected files or folder"}
+        sys.stdout.buffer.write(json.dumps(response).encode("ascii"))
+        return
     if sys.argv[1:] == ["--media-request"]:
         if __package__:
             from .kairo_media_servers import handle_request
