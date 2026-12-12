@@ -70,7 +70,7 @@ prefs.music_layout=nil
 prefs.library_limit_revision=2
 prefs.gradient_revision=2
 icon_themes={'Universal'}
-theme_names={'Emerald','Silver','Amber','Sakura','Marine','Graphite','Cobalt','Indigo','Amethyst','Burgundy','Copper','Sepia','Olive','Glacier','Teal','Obsidian','Pearl','Rosewood','Aubergine','Midnight Gold','Petrol','Ochre','Custom'}
+theme_names={'Emerald','Silver','Amber','Sakura','Marine','Graphite','Cobalt','Indigo','Amethyst','Burgundy','Copper','Sepia','Olive','Glacier','Teal','Obsidian','Pearl','Rosewood','Aubergine','Midnight Gold','Petrol','Ochre','Dusk','Sea Glass','Custom'}
 prefs._builtin_palettes={
     Cobalt={bg='090F1C',deep='111C2D',panel='1A2A41',edge='466387',line='2E4562',jade='83ACEE',pearl='E7EFFB',mute='A4B6CF',lcd='C4D9FA',ink='13243D',amber='E8C88E',chrome='3F5E87',black='050913'},
     Indigo={bg='100E20',deep='1C1930',panel='292442',edge='615982',line='403957',jade='A9A2E9',pearl='EFECFC',mute='B8B1D1',lcd='DED9FA',ink='24203B',amber='E9C488',chrome='514976',black='0A0815'},
@@ -87,6 +87,8 @@ prefs._builtin_palettes={
     ['Midnight Gold']={bg='090E1C',deep='11192D',panel='1E2840',edge='6E7791',line='3A4867',jade='EEC476',pearl='FFF4DF',mute='BFC9DF',lcd='F2D898',ink='272232',amber='F2A374',chrome='394969',black='050814'},
     Aubergine={bg='180F19',deep='29192A',panel='382439',edge='755871',line='563A54',jade='E1A9C6',pearl='FFF2F6',mute='D6B9CA',lcd='F8DBE6',ink='371D2A',amber='EEC694',chrome='67435B',black='100910'},
     Petrol={bg='08151B',deep='11232C',panel='19333E',edge='446B79',line='2E505F',jade='86CBE2',pearl='EFFAFF',mute='ABC7D5',lcd='C8E5EF',ink='122F40',amber='EDB87D',chrome='325B6A',black='040A10'},
+    Dusk={bg='10111E',deep='1C1E32',panel='2C2D47',edge='787996',line='484B6B',jade='F3B398',pearl='FFF3EB',mute='CBC6DC',lcd='FFD8BD',ink='38232B',amber='F3CB87',chrome='535779',black='090A13'},
+    ['Sea Glass']={bg='091717',deep='102625',panel='1D3937',edge='54847E',line='345753',jade='A7DEC2',pearl='F1FFF7',mute='B3D2C8',lcd='CDFADE',ink='13342B',amber='F3CA8C',chrome='406963',black='04100F'},
     Ochre={bg='17130C',deep='2C2418',panel='3D3221',edge='86734A',line='5B4A2B',jade='EAC779',pearl='FFF7E6',mute='D0BFA2',lcd='F4E4B9',ink='392D17',amber='EEBF75',chrome='6B5534',black='0F0C05'},
 }
 prefs._builtin_theme_names={};for _,name in ipairs(theme_names) do prefs._builtin_theme_names[name]=true end

@@ -143,7 +143,7 @@ def release_notes(version: str, source: str) -> str:
 
 - KAIRO reads FLAC tags directly and batches metadata reads for common audio and video formats. It reuses cached covers and avoids redundant Library writes.
 - On Windows, folder pickers accept pasted paths. Press **Ctrl+L** in File Browser to focus the path.
-- New Universal icons follow the active theme. Sharing controls use centered labels and separate folder actions.
+- Choose Dusk or Sea Glass under **Settings → Appearance → Color theme**. New Universal icons follow the active theme. Sharing controls use centered labels and separate folder actions.
 - Media server covers can retry after a temporary failure in Jams and Discord.
 
 ## Updating

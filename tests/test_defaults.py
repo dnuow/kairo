@@ -64,7 +64,7 @@ local function run()
         end
     elseif phase=='gallery' then
         local theme=X.setting_specs.color_theme
-        for _,entry in ipairs({{'Aubergine','E1A9C6'},{'Petrol','86CBE2'},{'Ochre','EAC779'},{'Midnight Gold','EEC476'}}) do
+        for _,entry in ipairs({{'Aubergine','E1A9C6'},{'Petrol','86CBE2'},{'Ochre','EAC779'},{'Dusk','F3B398'},{'Sea Glass','A7DEC2'},{'Midnight Gold','EEC476'}}) do
             local name=entry[1]
             assert(X.builtin_theme_names[name] and not c.prefs.palette_presets[name])
             assert(X.setting_apply(theme,name))
