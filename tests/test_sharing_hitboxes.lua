@@ -27,6 +27,15 @@ end
 
 -- Footer labels must not reserve bitmap space. The visible Save rectangle
 -- and pointer target match, including in portrait and pressed states.
+-- A bilingual caption must leave room before the folder, even at 120%.
+local bounds={}
+env.X.ui_text=function(s) return s=='Save to' and '保存先 / Save to' or s end
+env.X.text_width=function() return 102 end
+env.X.label=function(_,_,s,_,_,_,_,clip) bounds[s]=clip end
+env.X.share_destination({folder='Music',open=open,choose=choose},0,0,508,3)
+assert(bounds['保存先 / Save to'][3]<bounds.Music[1])
+env.X.ui_text=nil
+env.X.text_width=function() return 42 end
 for _,width in ipairs({460,536,890}) do
     local face,caption,target
     local footer={}

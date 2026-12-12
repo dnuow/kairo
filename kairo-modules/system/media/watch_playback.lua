@@ -404,6 +404,8 @@ function X.watch_playback_update(r,received)
         -- Estimate one-way transit without comparing clocks across machines.
         -- Smooth jitter and cap the effect of isolated slow requests.
         local sample=clamp(finite(r.state_roundtrip,0)*.5,0,.55)
+        local deviation=math.abs(sample-(s.transit or sample))
+        s.jitter=(s.jitter or 0)*.8+deviation*.2
         s.transit=s.transit and s.transit*.7+sample*.3 or sample
     end
     local state=r.state or {}
@@ -458,6 +460,7 @@ function X.watch_playback_update(r,received)
     if epoch and (reload or (not direct and s.epoch~=epoch) or s.retry_at and mp.get_time()>=s.retry_at
         and (not s.loaded or state.status~='paused')) then
         s.video_seen=nil
+        s.delivery=nil;s.samples=nil
         s.epoch=epoch;s.url=url;s.direct=direct;s.original=original;s.item=item;s.loading=true;s.loaded=false;s.retry_at=nil
         s.roles={};s.expected={pause=true};s.ignore_seek=mp.get_time()+1;s.pending_seek=nil
         r.listen_epoch=epoch;r.listener=true
@@ -579,12 +582,20 @@ function X.watch_playback_feedback(r)
     if r.state.status=='buffering' and not s.direct then
         s.refill_start=s.refill_start or mp.get_time()
         if mp.get_time()-s.refill_start<3 then
-            reserve=math.max(.6,math.min(2.2,5*(s.transit or 0)))
+            reserve=math.max(.6,math.min(2.2,5*(s.transit or 0)+math.min(.45,3*(s.jitter or 0))))
         end
     else s.refill_start=nil end
     local ready=s.loaded and not s.loading and not s.pending_seek and position~=nil and aligned and not starved and not gb('seeking',false)
         and (buffer>=reserve or duration>0 and remaining<=buffer+.15 or gb('eof-reached',false))
-    r.watch_health={buffer=buffer,drift=position and (position-target_position(s)) or nil,
+    -- Sample the normal pre-roll. Never send a separate bandwidth probe.
+    local rate=gn('cache-speed',0)
+    if not s.direct and not s.original and rate>0 and not starved then
+        s.delivery=s.delivery and .75*s.delivery+.25*rate or rate
+        s.samples=(s.samples or 0)+1
+    end
+    local measured=(s.samples or 0)>=3 and s.delivery or nil
+    r.watch_health={speed=rate,suggest=measured and X.watch_recommend and X.watch_recommend(measured),
+        buffer=buffer,drift=position and (position-target_position(s)) or nil,
         starved=starved,ready=ready,epoch=s.epoch}
     return {epoch=s.epoch,track_id=r.state.track.id,original=s.original and s.loaded and true or nil,ready=ready,buffer_ms=math.floor(math.min(buffer,60)*1000+.5),
         position=math.floor(math.max(0,position or target_position(s))*1000+.5),starved=starved}

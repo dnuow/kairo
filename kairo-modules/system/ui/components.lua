@@ -16,13 +16,15 @@ function X.row_text(x,y,v,fg,muted,right,bottom,plain)
     local j=not plain and (v.j or X.translations[v.title])
     if j and (prefs.language=='EN / JP' or prefs.language=='JP / EN') then
         local scale=clamp(tonumber(prefs.text_scale) or 100,80,120)/100
-        local subtitle_y=y+math.floor(13*scale+.5)+math.floor(9*scale+.5)+7
-        pair(x,y+2,j,v.title,13,fg,muted,7,{x,y,right,math.min(bottom,subtitle_y)})
+        local title_size=bottom-y<45 and scale>1 and 12 or 13
+        local subtitle_y=math.min(bottom-math.ceil(10*scale),y+math.floor(title_size*scale+.5)+math.floor(9*scale+.5)+5)
+        pair(x,y+1,j,v.title,title_size,fg,muted,7,{x,y,right,math.min(bottom,subtitle_y)})
         X.label(x,subtitle_y,v.sub,9,muted,7,EN,{x,subtitle_y,right,bottom},false,false)
     else
         local title=j and prefs.language=='Japanese only' and j or v.title
         X.label(x,y+5,title,14,fg,7,plain and 'KAIRO_MEDIA_EN' or EN,{x,y,right,y+26},false,plain)
-        X.label(x,y+28,v.sub,9,muted,7,EN,{x,y+26,right,bottom},false,plain)
+        local detail_size=bottom-y>=42 and 11 or 9
+        X.label(x,y+26,v.sub,detail_size,muted,7,EN,{x,y+25,right,bottom},false,plain)
     end
 end
 function X.legible(background)

@@ -29,9 +29,26 @@ local function state(r)
     if not q or q.key~=key or q.mode~=mode then
         q={key=key,mode=mode,index=modes[mode],reason=mode=='Auto' and 'initial' or 'manual',
             channels={},started=now(),changed=now()-cooldown,recovery_delay=45}
+        -- Carry a short-lived recommendation only. Different content must
+        -- always get a fresh measurement at the requested ceiling.
+        local previous=r.watch_quality
+        if mode=='Auto' and previous and previous.mode=='Auto' and previous.index>1
+            and previous.reason~='encoding' and now()-previous.changed<90 then
+            q.suggest=profiles[previous.index].name;q.suggest_until=previous.changed+90
+        end
         r.watch_quality=q
     end
     return q
+end
+
+function X.watch_recommend(speed)
+    -- Reserve 25% for bursts and control traffic. This is advice only.
+    if not speed or speed<=0 then return end
+    local budget=speed*.006
+    for _,profile in ipairs(profiles) do
+        if budget>=profile.video+profile.audio+mux_reserve then return profile.name end
+    end
+    return 'Economy'
 end
 
 local function dimensions(width,height,limit)

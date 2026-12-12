@@ -86,7 +86,14 @@ render=function(now,sw,sh)
     local leaving=mode=='clean' and X.exit_draw(now)
     local scene_count=(mode~='clean' and not resizing and not perf_report) and #layers or nil
     X.opening=t<1;shift=0
-    if notice and now<notice_until then local width=math.min(440,W-12);local x=(W-width)/2;X.notice_outline(x,15,width,30);rect(x+1,16,width-2,28,C.deep,'10',true);txt(W/2,30,notice,13,C.pearl,5,EN) end
+    if notice and now<notice_until then
+        local message=X.ui_text(notice)
+        local width=math.min(W-12,math.max(440,math.ceil(X.text_width(message,13,EN,false))+30))
+        local x=(W-width)/2
+        X.notice_outline(x,15,width,30)
+        rect(x+1,16,width-2,28,C.deep,'10',true)
+        X.label(W/2,30,message,13,C.pearl,5,EN,{x+10,15,x+width-10,45},false,true)
+    end
     if not notice then X.osd_draw(now) end
     if X.draw_recording_badge then X.draw_recording_badge(now) end
     local show_load=(X.buffering==true) or (X.online_pending~=nil) or (X.loading_media and (now-X.loading_media)>=.15)

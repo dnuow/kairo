@@ -209,7 +209,7 @@ local function open_transport(attempt,role,ticket,ready)
     t.job=start_job(args,function(_,_,result)
         t.job=nil
         if t.watch then t.watch:kill();t.watch=nil end
-        os.remove(status);os.remove(stem..'.stop')
+        os.remove(status);os.remove(stem..'.stop');os.remove(stem..'.route')
         if opening==attempt then
             -- Never put raw helper output or invitation data in the activity log.
             local err=result and result.stderr or ''

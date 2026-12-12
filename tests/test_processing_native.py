@@ -250,11 +250,9 @@ class ProcessingNative(unittest.TestCase):
                                    KAIRO_GPU_WEB=f"http://127.0.0.1:{server.server_port}/fixture.mp4")
                         if os.name == "nt":
                             gpu = ["--gpu-api=d3d11", "--gpu-context=d3d11", "--d3d11-warp=yes"]
-                            # A cold WARP runner compiled the display and
-                            # screenshot variants successfully in about 45s.
-                            # Keep the full assertion set inside a bounded
-                            # software-renderer allowance.
-                            gpu_timeout = 90
+                            # A cold WARP ArtCNN pass can spend 13 seconds
+                            # per DXBC variant before the first comparison.
+                            gpu_timeout = 240 if profile.startswith("ArtCNN") else 90
                         else:
                             gpu = ["--gpu-api=opengl", "--gpu-context=x11egl"] if env.get("DISPLAY") else ["--gpu-api=opengl"]
                             gpu_timeout = 40
@@ -263,7 +261,20 @@ class ProcessingNative(unittest.TestCase):
                                    "--script=" + str(driver), "--vo=gpu-next", "--gpu-sw=yes", *gpu, "--ao=null", "--hwdec=no",
                                    "--geometry=256x144", "--force-window=yes", "--idle=yes", "--pause=yes", "--keep-open=yes",
                                    "--log-file=" + str(root / "player.log"), str(source)]
-                        run = subprocess.run(command, env=env, capture_output=True, text=True, timeout=gpu_timeout + 8)
+                        started = time.monotonic()
+                        with subprocess.Popen(command, env=env, stdout=subprocess.DEVNULL,
+                                              stderr=subprocess.PIPE, text=True, errors="replace") as proc:
+                            while True:
+                                remaining = started + gpu_timeout + 8 - time.monotonic()
+                                if remaining <= 0:
+                                    proc.kill()
+                                try:
+                                    _, errors = proc.communicate(timeout=max(1, min(15, remaining)))
+                                    break
+                                except subprocess.TimeoutExpired:
+                                    elapsed = int(time.monotonic() - started)
+                                    print(f"{profile} GPU check: {elapsed}s elapsed", flush=True)
+                            run = subprocess.CompletedProcess(command, proc.returncode, stderr=errors)
                     log = (root / "player.log").read_text(errors="replace") if (root / "player.log").exists() else ""
                     evidence = json.loads(result.read_text()) if result.exists() else None
                     if evidence and evidence["ok"]:

@@ -157,7 +157,79 @@ function X.playlist_clear()
     toast(X.language_text('再生一覧を消去しました','Queue cleared'))
     dirty=true
 end
-local activity={}
+local activity,query={},''
+local function event_text(event)
+    local reason,code=event:match('^(.-)( %(HTTP %d%d%d%))$')
+    return X.ui_text(reason or event)..(code or '')
+end
+local function filtered_activity()
+    if query=='' then return activity end
+    local rows={}
+    for _,entry in ipairs(activity) do
+        local text=entry.time..' '..entry.area..' '..entry.event..' '..X.ui_text(entry.area)..' '..event_text(entry.event)
+        if text:lower():find(query:lower(),1,true) then rows[#rows+1]=entry end
+    end
+    return rows
+end
+
+local function diagnostics()
+    local meters={}
+    local function meter(label,value) meters[#meters+1]={label,value} end
+    local rows=X.transfer_diagnostics and X.transfer_diagnostics() or {}
+    local r=X.jam_room and X.jam_room()
+    if r then
+        local h=r.watch_health or {}
+        local parts={X.ui_text(r.watch and 'Watch Together' or 'Jams'),X.ui_text(r.role)}
+        if r.transport and r.transport.stem and mp.get_time()>=(r.route_check or 0) then
+            r.route_check=mp.get_time()+1
+            local f=io.open(r.transport.stem..'.route','rb')
+            local route=f and f:read(12)
+            if f then f:close() end
+            r.selected_route=(route=='Direct' or route=='Relayed') and route or nil
+        end
+        if r.selected_route and (r.role=='guest' or r.guest_count==1) then parts[#parts+1]=X.ui_text(r.selected_route) end
+        local feedback=r.watch_sync and r.watch_sync.feedback
+        local q=r.watch_quality
+        local plan=q and q.applied
+        local suggested=h.suggest or (q and q.index==1 and q.suggest and mp.get_time()<(q.suggest_until or 0) and q.suggest)
+        if r.state_roundtrip then meter('Round trip',string.format('%.0f ms',r.state_roundtrip*1000)) end
+        if h.speed and h.speed>0 then meter('Receiving',string.format('%.1f Mbit/s',h.speed*.000008)) end
+        if h.buffer then meter('Buffer',string.format('%.1f s',h.buffer))
+        elseif feedback and feedback.min_buffer_ms and (r.guest_count or 0)>0 then
+            meter('Guest buffer',string.format('%.1f s',feedback.min_buffer_ms/1000))
+        end
+        if h.drift then meter('Sync',string.format('%+.0f ms',h.drift*1000)) end
+        if suggested then meter('Suggested',suggested)
+        elseif plan then meter('Quality',plan.profile) end
+        -- Use the same readings in the compact view and copied report.
+        for _,item in ipairs(meters) do
+            parts[#parts+1]=X.ui_text(item[1])..' '..X.ui_text(item[2])
+        end
+        if plan and plan.video_kbps then parts[#parts+1]=X.ui_text(plan.profile)..' · '..plan.video_kbps..' '..X.ui_text('kbps ceiling') end
+        if #parts>4 then table.insert(rows,1,table.concat(parts,'  ·  ',5)) end
+        table.insert(rows,1,table.concat(parts,'  ·  ',1,math.min(#parts,4)))
+        rows.room_lines=#parts>4 and 2 or 1
+    end
+    return rows,meters,r
+end
+
+local function search_activity()
+    X.text_input('Search activity',query,function(text)
+        query=text:match('^%s*(.-)%s*$')
+        sel=1;offset=0;dirty=true
+    end)
+end
+
+-- Never copy a diagnostic line containing a path, URL, invite or credentials.
+local function safe_event(event)
+    local text=tostring(event)
+    if text:find('[/\\]') or text:find('K%u%d%-') or text:find('@') or text:find(' · ',1,true)
+        or text:find('%d+%.%d+%.%d+%.%d+') or text:find('[%w_%-]+=') or text:find(string.rep('[%w_%-]',24))
+        or text:lower():find('bearer ',1,true) or text:find('%.%w%w%w%w?%f[%W]') then
+        return '[private details omitted]'
+    end
+    return text:gsub('[%c]',' ')
+end
 function X.activity_log(area,event)
     table.insert(activity,1,{time=os.date('%H:%M:%S'),area=area,event=event})
     if #activity>80 then activity[#activity]=nil end
@@ -167,9 +239,11 @@ X.activity_log('KAIRO','Session started')
 
 local function copy_activity()
     local lines={'KAIRO '..(X.build_version and X.build_version() or KAIRO_VERSION)}
+    for _,line in ipairs(diagnostics()) do lines[#lines+1]=line end
+    local activity=filtered_activity()
     for i=#activity,1,-1 do
         local entry=activity[i]
-        lines[#lines+1]=entry.time..'  ['..entry.area..']  '..entry.event
+        lines[#lines+1]=entry.time..'  ['..safe_event(entry.area)..']  '..safe_event(entry.event)
     end
     local value=table.concat(lines,'\n')
     local function done(ok)
@@ -195,7 +269,7 @@ end
 
 function get_list()
     if mode:match('^sharing') then return X.sharing_rows() end
-    if mode=='activity-log' then return activity end
+    if mode=='activity-log' then return filtered_activity() end
     if mode=='watch-queue' then return X.watch_queue_rows() end
     local watch_tracks=watch_track_rows(mode)
     if watch_tracks then return watch_tracks end
@@ -360,7 +434,23 @@ function X.draw_browser()
     end
 
     if b.view=='manage' or b.view=='remove' or b.view=='root' then
-        if b.group=='Artwork' and not X.cover_batch and X.cover_result then
+        if b.group=='Library health' then
+            local report=X.health_check or X.health_report
+            local label='Check local files, tags and artwork'
+            if X.health_check then
+                local ratio=report.count/math.max(1,report.total)
+                label=report.count..' / '..report.total
+                local start=rx+math.min(150,rw*.45)
+                rect(start,y+93,rx+rw-start,3,C.line)
+                rect(start,y+93,math.floor((rx+rw-start)*ratio),3,C.jade)
+            elseif report then
+                label=report.count..' '..X.ui_text('checked')
+                if #report.missing+#report.metadata+#report.duplicates+#report.art==0 then
+                    label=label..'   ·   '..X.ui_text('No issues found')
+                end
+            end
+            X.label(rx+2,y+94,X.ui_text(label),12,C.pearl,4,EN,{rx,y+77,rx+rw,y+106})
+        elseif b.group=='Artwork' and not X.cover_batch and X.cover_result then
             txt(rx+2,y+84,X.ui_text(X.cover_result.message),11,C.mute,7,EN)
         end
     elseif X.mark_count>0 then
@@ -471,11 +561,20 @@ function X.draw_browser()
             local a=tween('librow'..i,(sel_here or hot) and 1 or 0)
             X.shadow(rx,by,rw,ch,.45)
             grad(rx,by,rw,ch,C.panel,C.deep)
-            if a>.01 then X.hover_coat(rx,by,rw,ch,mix(C.chrome,C.lcd,.54),mix(C.panel,C.jade,.26),a*.86,C.jade) end
-            rect(rx,by,3,ch,sel_here and C.pearl or (hot and C.lcd or C.jade))
+            local managing=b.view=='manage' or b.view=='remove' or b.view=='root'
             local mid=mix(C.panel,C.lcd,a*.48)
+            if managing and (sel_here or hot) then
+                -- The second line sits on the darker end of the gradient.
+                -- Keep both stops light enough for the same foreground.
+                mid=mix(C.lcd,C.jade,.52)
+                grad(rx,by,rw,ch,C.lcd,mid)
+            elseif a>.01 and not managing then
+                X.hover_coat(rx,by,rw,ch,mix(C.chrome,C.lcd,.54),mix(C.panel,C.jade,.26),a*.86,C.jade)
+            elseif managing then mid=C.panel end
+            rect(rx,by,3,ch,sel_here and C.pearl or (hot and C.lcd or C.jade))
             local fg=X.legible(mid)
             local muted=fg=='000000' and mix(C.ink,'000000',.35) or C.mute
+            if managing then muted=mix(muted,fg,.55) end
             local tx=rx+12
             if prefs.library_layout~='Details' and v.thumb and prefs.thumbnails=='yes' then
                 local is_sq=v.kind=='Music' or (v.art_key and (v.art_key:match('^album:') or v.art_key:match('^artist:'))) or (v.thumb.path and X.media_kind(v.thumb.path)=='Music')
@@ -695,27 +794,57 @@ local function draw_sync_resume()
 end
 
 local function draw_activity()
-    local w,h=X.menu_size(760,380,450)
+    local w,h=X.menu_size(800,410,470)
     local x,y=frame(w,h,'操作ログ','Activity log')
     local left,top,width,height=x+13,y+75,w-26,h-125
-    local pitch=26
+    local activity=filtered_activity()
+    local stats,meters,room=diagnostics()
+    local start=1
+    if room and #meters>0 and width>=#meters*87 and height>=172 then
+        local header=room.watch and 'Watch Together' or 'Jams'
+        local route=(room.role=='guest' or room.guest_count==1) and room.selected_route
+        grad(left,top,width,27,C.chrome,C.deep)
+        rect(left,top,3,27,C.jade)
+        X.label(left+12,top+13,X.ui_text(header)..'   ·   '..X.ui_text(room.role or ''),14,C.pearl,4,EN,{left,top,left+width*.68,top+27},false,true)
+        if route then X.label(left+width-12,top+13,X.ui_text(route),13,C.jade,6,EN,{left+width*.68,top,left+width,top+27}) end
+        rect(left,top+27,width,50,C.deep)
+        local span=width/#meters
+        for i,item in ipairs(meters) do
+            local edge=math.floor(left+(i-1)*span)
+            local clip={edge+3,top+27,edge+span-3,top+77}
+            if i>1 then rect(edge,top+32,1,39,C.line) end
+            X.label(edge+span/2,top+40,X.ui_text(item[1]),12,C.mute,5,EN,clip)
+            X.label(edge+span/2,top+61,X.ui_text(item[2]),16,C.pearl,5,EN,clip,false,true)
+        end
+        top=top+82;height=height-82
+        start=stats.room_lines+1
+    end
+    for i=start,math.min(#stats,start+2,start+math.floor((height-45)/24)-1) do
+        rect(left,top,width,23,C.deep)
+        X.label(left+10,top+11,stats[i],13,C.pearl,4,EN,{left,top,left+width-6,top+23},false,true)
+        top=top+24;height=height-24
+    end
+    local pitch=28
     local count=math.max(1,math.floor((height-8)/pitch))
     local max_offset=math.max(0,#activity-count)
-    sel=clamp(sel,1,#activity)
+    sel=clamp(sel,1,math.max(1,#activity))
     offset=clamp(offset,0,max_offset)
-    if input_mode=='keyboard' then X.scroll_selection(#activity,count) end
-    X.label(left+2,y+59,X.ui_text('This session · newest first'),11,C.mute,4,EN,{left,y+48,left+width,y+71},false,true)
+    if input_mode=='keyboard' and #activity>0 then X.scroll_selection(#activity,count) end
+    X.label(left+2,y+59,query=='' and X.ui_text('This session · newest first') or (#activity..'  ·  '..query),11,C.mute,4,EN,{left,y+48,left+width,y+71},false,true)
     bevel(left,top,width,height,C.deep,C.line,1)
-    local message_x=left+math.min(161,math.floor(width*.47))
+    if #activity==0 then
+        X.label(left+12,top+20,'No matching events',13,C.mute,4,EN,{left,top,left+width,top+40},false,true)
+    end
+    local message_x=left+math.min(194,math.floor(width*.47))
     for i=1,math.min(count,#activity-offset) do
         local entry=activity[i+offset]
         local ry=top+4+(i-1)*pitch
         local current=input_mode=='keyboard' and not X.collection_focus and i+offset==sel
         if current then rect(left+4,ry,width-12,pitch,C.line) end
         if i>1 then rect(left+7,ry,width-18,1,C.line) end
-        txt(left+11,ry+pitch/2,entry.time,10,C.mute,4,NUM)
-        X.label(left+70,ry+pitch/2,X.ui_text(entry.area),10,C.jade,4,EN,{left+68,ry,message_x-7,ry+pitch},false,true)
-        X.label(message_x,ry+pitch/2,X.ui_text(entry.event),11,C.pearl,4,EN,{message_x,ry,left+width-16,ry+pitch},false,true)
+        txt(left+11,ry+pitch/2,entry.time,12,C.mute,4,NUM,{left+6,ry,left+78,ry+pitch})
+        X.label(left+82,ry+pitch/2,X.ui_text(entry.area),12,C.jade,4,EN,{left+80,ry,message_x-7,ry+pitch},false,true)
+        X.label(message_x,ry+pitch/2,event_text(entry.event),13,C.pearl,4,EN,{message_x,ry,left+width-16,ry+pitch},false,true)
     end
     X.list_geometry={mode=mode,count=count,x=left,y=top,w=width,h=height,scroll=function(direction)
         offset=clamp(offset+direction,0,max_offset);dirty=true
@@ -723,7 +852,13 @@ local function draw_activity()
     X.scrollbar('activity-scroll',left+width-10,top+4,height-8,#activity,count,offset,function(value)
         offset=value;dirty=true
     end,6)
-    X.role_soft(left,y+h-42,width,{{'戻る','Back',back},{'ログをコピー','Copy log',copy_activity}},34)
+    local buttons={{'戻る','Back',back},{'検索','Search',search_activity},{'ログをコピー','Copy log',copy_activity}}
+    if query~='' then
+        buttons[4]={'絞り込み解除','Clear filter',function()
+            query='';sel=1;offset=0;X.collection_focus=nil;dirty=true
+        end}
+    end
+    X.role_soft(left,y+h-42,width,buttons,34)
 end
 
 function draw_list()

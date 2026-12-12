@@ -1,19 +1,24 @@
 local media_exts,audio_exts=X.media_extensions,X.audio_extensions
+local unread_tags={}
 
 function X.library_audio_extension(file)
     local ext=file:lower():match('%.([^%.\\/]+)$')
     return ext and audio_exts[ext] and ext or nil
 end
 
-function X.library_add_downloads(folder,files)
+function X.library_add_downloads(folder,files,source_message,known)
     if X.scan_busy then toast('Indexing already in progress');return false end
     X.ensure_library()
     local library=X.library
     local seen,new_files={},{}
-    for _,p in ipairs(library.files) do seen[X.key(p)]=true end
+    -- A watcher already owns a revision-checked index. Do not rebuild
+    -- it for every new album or mutate it before a successful save.
+    if not known then
+        for _,p in ipairs(library.files) do seen[X.key(p)]=true end
+    end
     for _,p in ipairs(files) do
         local key=X.key(p)
-        if not seen[key] then seen[key]=true;new_files[#new_files+1]=p end
+        if not seen[key] and not (known and known[key]) then seen[key]=true;new_files[#new_files+1]=p end
     end
     if #new_files==0 then return true end
     local limit=clamp(tonumber(prefs.library_limit) or 50000,100,100000)
@@ -37,7 +42,7 @@ function X.library_add_downloads(folder,files)
         for _,key in ipairs(added) do library.added[key]=nil end
         return false
     end
-    local message='Soulseek files added to Library'
+    local message=source_message or 'Soulseek files added to Library'
     X.bump_index();X.invalidate()
     X.scan_busy=true
     if not X.scan_tags(new_files,#new_files,message,false,true) then
@@ -587,10 +592,12 @@ function X.scan_tags(files,cap,summary,upgrade_album_order,check_changes,force)
                 if (tonumber(data.errors) or 0)>0 then
                     failed=true
                     first_failed=first_failed or (data.unread and data.unread[1])
+                    for _,file in ipairs(data.unread or {}) do unread_tags[X.key(file)]=true end
                 end
                 for file,tags in pairs(data.media) do
                     local key=X.key(file)
                     local record=media_table[key] or {}
+                    if not tags.partial then unread_tags[key]=nil end
                     if tags.partial then
                         record.fingerprint=nil;record.fast_sig=nil
                     else
@@ -753,4 +760,157 @@ end
 
 function X.rescan_all()
     X.scan()
+end
+
+-- These checks never remove entries. A disconnected drive can look empty.
+function X.check_library_health()
+    if X.health_check then
+        X.health_check=nil
+        X.invalidate()
+        toast('Library check stopped')
+        return
+    end
+    if X.scan_busy then toast('Indexing already in progress');return end
+    local files=X.library.files
+    local report={missing={},metadata={},duplicates={},art={},count=0}
+    local seen,index={},1
+    X.health_check=report
+    report.total=#files
+    X.invalidate()
+    local redraw=mp.get_time()+.25
+    local function step()
+        if X.quitting or X.health_check~=report then return end
+        if files~=X.library.files then X.health_check=nil;X.invalidate();return end
+        local start=mp.get_time()
+        while index<=#files do
+            local file=files[index]
+            local info=utils.file_info(file)
+            if not info or not info.is_file then
+                table.insert(report.missing,file)
+            else
+                local key=X.key(file)
+                local tags=X.library.media[key]
+                if unread_tags[key] or (prefs.library_read_tags~='no' and X.library_audio_extension(file)
+                    and (not tags or not tags.title or tags.title=='')) then
+                    table.insert(report.metadata,file)
+                end
+                if X.failed and X.failed[file] then table.insert(report.art,file) end
+                local id=X.basename(file):lower()..'\0'..tostring(info.size)
+                if seen[id] then
+                    if seen[id]~=true then table.insert(report.duplicates,seen[id]);seen[id]=true end
+                    table.insert(report.duplicates,file)
+                else seen[id]=file end
+            end
+            report.count=index;index=index+1
+            if index%128==0 or mp.get_time()-start>=.004 then
+                if mp.get_time()>=redraw then
+                    redraw=mp.get_time()+.25
+                    if X.browser and X.browser.group=='Library health' then X.invalidate() end
+                end
+                mp.add_timeout(.01,step);return
+            end
+        end
+        X.health_check=nil;X.health_report=report
+        X.invalidate();dirty=true
+        toast('Library check complete')
+    end
+    mp.add_timeout(0,step)
+end
+
+-- Session-only, opt-in discovery. Poll directory timestamps, never every
+-- track, and yield to foreground scans. Edits and removals use Rescan.
+function X.toggle_folder_monitor()
+    if X.folder_monitor then
+        X.folder_monitor=nil;X.invalidate();return
+    end
+    if #X.library.roots==0 then toast('Add a library folder first');return end
+    local stamps,queue,cursor,scan={},nil,1,nil
+    local known,revision,index={},nil,1
+    X.folder_monitor=stamps
+    X.invalidate()
+    local function poll()
+        if X.quitting or X.folder_monitor~=stamps then return end
+        if X.scan_busy then mp.add_timeout(2,poll);return end
+        -- One incremental lookup table per catalog revision, never one
+        -- traversal of the entire library per album directory.
+        if revision~=X.index_rev then
+            known,revision,index,scan={},X.index_rev,1,nil
+        end
+        local catalog=X.library.files
+        if index<=#catalog then
+            for i=index,math.min(index+511,#catalog) do known[X.key(catalog[i])]=true end
+            index=index+512
+            mp.add_timeout(.01,poll);return
+        end
+        if not queue then
+            queue={};cursor=1
+            for _,root in ipairs(X.library.roots) do queue[#queue+1]={root,root,0} end
+        end
+        local item=queue[cursor]
+        if not item then queue=nil;mp.add_timeout(30,poll);return end
+        cursor=cursor+1
+        local dir,root,depth=item[1],item[2],item[3]
+        local configured=false
+        for _,path in ipairs(X.library.roots) do if path==root then configured=true;break end end
+        local recursive=prefs.library_recursive=='yes'
+        if configured and (depth==0 or recursive) then
+            local info=utils.file_info(dir)
+            local entry=stamps[dir]
+            if info and info.is_dir then
+                if not entry or entry.time~=info.mtime or entry.recursive~=recursive then
+                    if not scan or scan.dir~=dir or scan.time~=info.mtime or scan.recursive~=recursive then
+                        local names=utils.readdir(dir,'files')
+                        local dirs=recursive and utils.readdir(dir,'dirs') or {}
+                        if names then
+                            scan={dir=dir,time=info.mtime,recursive=recursive,names=names,dirs=dirs,files={},next=1}
+                        else scan=nil end
+                    end
+                    if scan then
+                        -- A flat music folder can have tens of thousands of
+                        -- names. Yield during filtering, not just between folders.
+                        local last=math.min(#scan.names,scan.next+511)
+                        for i=scan.next,last do
+                            local name=scan.names[i]
+                            if media_exts[name:lower():match('%.([^%.]+)$')] then
+                                local file=utils.join_path(dir,name)
+                                if not known[X.key(file)] then scan.files[#scan.files+1]=file end
+                            end
+                        end
+                        if last<#scan.names then
+                            scan.next=last+1
+                            cursor=cursor-1
+                            mp.add_timeout(.01,poll);return
+                        end
+                        local files=scan.files
+                        entry={time=info.mtime,children=scan.dirs,recursive=recursive}
+                        stamps[dir]=entry
+                        if #files>0 then
+                            if X.library_add_downloads(root,files,'New media added to Library',known) then
+                                for _,file in ipairs(files) do known[X.key(file)]=true end
+                                revision,index=X.index_rev,#catalog+1
+                            else
+                                stamps[dir]=nil
+                            end
+                        end
+                    end
+                end
+                if recursive and entry and depth<32 then
+                    local first=item[4] or 1
+                    local last=math.min(#entry.children,first+511)
+                    for i=first,last do
+                        local child=entry.children[i]
+                        if child~='.' and child~='..' and #queue<50000 then
+                            queue[#queue+1]={utils.join_path(dir,child),root,depth+1}
+                        end
+                    end
+                    if last<#entry.children and #queue<50000 then
+                        item[4]=last+1;cursor=cursor-1
+                    end
+                end
+            else stamps[dir]=nil end
+        end
+        scan=nil
+        mp.add_timeout(.025,poll)
+    end
+    mp.add_timeout(0,poll)
 end

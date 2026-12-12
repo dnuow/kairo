@@ -23,7 +23,10 @@ function X.integration_status(k)
     local now=mp.get_time();local cache=X.integration_ready_cache or {};X.integration_ready_cache=cache
     if not cache[k] or now-cache[k].time>2 then cache[k]={time=now,ready=discord_id()~=nil} end
     if not cache[k].ready then return X.ui_text('Application identity unavailable') end
-    local state=(X.integration_states or {})[k] or 'Waiting for playback';return X.ui_text(state)
+    local state=(X.integration_states or {})[k] or 'Waiting for playback'
+    local reply=state:match('^Error: Discord rejected request: (.*)$')
+    if reply then return X.ui_text('Error: Discord rejected request')..': '..reply end
+    return X.ui_text(state)
 end
 
 local function invoke(action,data,cb)

@@ -246,6 +246,7 @@ do
         'A source seek retains the chosen budget while clearing its measurement window')
     f.room.track='different';f.room.path='/different.mkv'
     check(f:plan().video_kbps==48000,'A different source must start from its normal High ceiling')
+    check(f.room.watch_quality.suggest~=nil,'Retain a recent recommendation without applying a cap')
 end
 
 do
@@ -379,3 +380,12 @@ do
     check(f.room.watch_quality.channels.encoder==nil,'An epoch change discards the previous encoder cadence')
 end
 print('Watch quality checks passed: '..checks)
+
+do
+    local api=fixture().X
+    assert(api.watch_recommend(0)==nil)
+    assert(api.watch_recommend(500000)=='Economy')
+    assert(api.watch_recommend(2000000)=='Low')
+    assert(api.watch_recommend(4000000)=='Balanced')
+    assert(api.watch_recommend(10000000)=='High')
+end

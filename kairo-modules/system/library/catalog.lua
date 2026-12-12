@@ -486,7 +486,46 @@ local function make_rows(records,checkpoint)
                 local name=group
                 action(name,'',function() X.route('manage',nil,name) end,'›')
             end
+            action('Library health','Check local files, tags and artwork',function() X.route('manage',nil,'Library health') end,'>')
+        elseif b.group=='Library health' then
+            local running=X.health_check
+            local report=running or X.health_report
+            action(running and 'Stop check' or 'Check local files',
+                running and 'Checking files, tags and artwork' or 'Review potential issues without changing files',
+                X.check_library_health, running and string.format('%d%%',math.floor(100*running.count/math.max(1,running.total)))
+                or (report and 'Check again' or 'Scan'))
+            if report then
+                for _,group in ipairs({{'missing','Unavailable files','Review before cleaning the index'},
+                    {'metadata','Unreadable tags or missing titles','Retry reading metadata for these files'},
+                    {'duplicates','Possible duplicates','Same filename and size · review only'},
+                    {'art','Failed previews','Retry artwork generation'}}) do
+                    local key=group[1]
+                    local files=report[key]
+                    local hint=group[3]
+                    if running or #files==0 then
+                        hint=({missing='Local files that cannot be opened', metadata='Music files without readable title tags',
+                            duplicates='Same filename and size · review only', art='Artwork that could not be generated'})[key]
+                    end
+                    action(group[2],hint,function()
+                        if running then toast('Library check in progress')
+                        elseif #files==0 then toast('No issues found')
+                        elseif key=='missing' then X.cleanup_review()
+                        elseif key=='metadata' then X.reload_files(files,true)
+                        elseif key=='art' then
+                            if X.cover_batch then toast('Cover caching in progress');return end
+                            for _,file in ipairs(files) do X.failed[file]=nil end
+                            X.toggle_cover_batch()
+                        else X.route('manage',nil,'Possible duplicates') end
+                    end,tostring(#files))
+                end
+            end
+        elseif b.group=='Possible duplicates' and X.health_report then
+            for i,file in ipairs(X.health_report.duplicates) do
+                if checkpoint and i%64==0 then checkpoint() end
+                action(X.basename(file),file,function() X.reveal_in_folder(file) end,'Locate')
+            end
         elseif b.group=='Folders and indexing' then
+            action('Watch folders','Find new media during this session',X.toggle_folder_monitor,X.folder_monitor and 'ON' or 'OFF')
             action('Add folder','Choose a media root',X.add_folder,'+')
             action('Rescan all roots',X.scan_busy and 'Indexing in background...' or 'Refresh files and music tags',X.rescan_all,X.scan_busy and 'BUSY' or #records..' files')
             action('Library options','Filtering, recursion, resume and organization',function() X.open_settings('Library') end,'>')

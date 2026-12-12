@@ -212,7 +212,10 @@ def assert_watch_pause_resume(test, host, guest, url):
 
     paused = wait_until(paused_on_shared_frame, "guest paused on the shared source frame")
     time.sleep(.8)
-    held = read_json(guest / "subtitle-state-1") or {}
+    # The probe rewrites this file in place. Retry only an unreadable
+    # snapshot. A decoded pause=False must fail on the first observation.
+    held = wait_until(lambda: read_json(guest / "subtitle-state-1"),
+                      "readable held-frame snapshot", 1)
     test.assertIs(held.get("pause"), True, "The native guest did not remain paused")
     test.assertIsNotNone(held.get("time-pos"), "The paused decoder position is unavailable")
     test.assertLess(abs(held["time-pos"] - paused["time-pos"]), .15, "Decoded video advanced while paused")

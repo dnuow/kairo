@@ -203,6 +203,32 @@ for _, cat in ipairs(cats) do
     end
 end
 
+-- Status strings are presentation only. Never translate song titles or filenames.
+for lang, expected in pairs({
+    ['English only']='Checking saved blocks',
+    ['Português']='Verificando blocos salvos',
+    ['Japanese only']='保存済みのブロックを確認中',
+    ['EN / JP']='Checking saved blocks / 保存済みのブロックを確認中',
+    ['JP / EN']='保存済みのブロックを確認中 / Checking saved blocks',
+}) do
+    prefs.language=lang
+    equal(X.ui_text('Checking saved blocks'),expected,lang)
+    equal(X.ui_text('\1Paused'),'Paused','literal')
+    if lang=='Português' or lang=='Japanese only' then
+        for _,key in ipairs({'Transfer activity','Sender unreachable','Not enough space',
+            'Error: IPC write failed','Could not play the shared link','Checking backup artwork',
+            'Update verification failed','No server cover available','Playback source','RTT unavailable',
+            'Cannot save file','Site denied access (403)','Sender ended sharing  ·  Rejoin and save to the same folder to resume'}) do
+            assert(X.ui_text(key)~=key,lang..': '..key)
+            checks=checks+1
+        end
+        for _,key in ipairs({'Now playing: ','Scrobbled: ','Bookmark saved / '}) do
+            equal(X.ui_text(key..'Paused'):sub(-6),'Paused',lang..' literal title')
+        end
+    end
+end
+prefs.language='English only'
+
 -- The sync reference describes the release-asset path used by the updater.
 local updater_file = assert(io.open("kairo-modules/system/system/updater.lua", "rb"))
 local updater_source = updater_file:read("*a")

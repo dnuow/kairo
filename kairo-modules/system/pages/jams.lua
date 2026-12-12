@@ -169,7 +169,7 @@ local function lobby_card(row,i,x,y,w,h,stacked,watch)
     local j=i==1 and (watch and '再生中の動画を共有' or '友達と音楽を聴く') or '招待を貼り付けて参加'
     local e=i==1 and (watch and 'Share the video playing now' or 'Listen to music together') or 'Paste an invite to join'
     if i==1 and watch and not X.jam_video_available() then j,e='動画を開いて視聴を開始','Open a video to host' end
-    if row.explanation then j,e=row.explanation,row.explanation end
+    if row.explanation then j,e=X.translations[row.explanation] or row.explanation,row.explanation end
     local explanation,_,font_name=names(j,e)
     X.label(tx,ty+(alternate and 43 or 25),explanation,13,sub,align,font_name,clip,false,false)
     hit(id,x,y-sink,w,h,row.fn,i)
@@ -202,7 +202,7 @@ function X.draw_sharing()
     for i=3,#rows do
         local item=rows[i]
         local glyph=glyphs[item.title]
-        button('row'..i,x+12+(i-2)*pitch,foot,pitch-6,36,item.title,item.title,item.fn,sel==i,i,nil,nil,nil,glyph)
+        button('row'..i,x+12+(i-2)*pitch,foot,pitch-6,36,X.translations[item.title] or item.title,item.title,item.fn,sel==i,i,nil,nil,nil,glyph)
     end
 end
 
@@ -509,6 +509,9 @@ function X.draw_jams()
         button('jam-originals',left,top,math.min(178,width*.34),29,'共有',watch and 'Playback source' or 'Share originals',
             function() X.share_room(r) end,false,nil,nil,nil,nil,
             r.role=='host' and 'send-media' or 'receive-media')
+        local details_w=math.min(140,width*.32)
+        button('jam-diagnostics',left+width-details_w,top,details_w,29,'接続情報','Connection details',
+            function() set_mode('activity-log') end)
         top=top+34
     end
     sel=clamp(sel,1,math.max(1,#rows))

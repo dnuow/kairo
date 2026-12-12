@@ -1,4 +1,8 @@
-local function bind(k,f) mp.add_key_binding(nil,k,function(...) X.wake();return f(...) end) end
+local actions={}
+local function bind(k,f)
+    actions[k]=function(...) X.wake();return f(...) end
+    mp.add_key_binding(nil,k,actions[k])
+end
 mp.add_key_binding("F9","ui-performance",perf_toggle)
 mp.add_key_binding('Ctrl+l','library',function()
     if mode=='file-browser' then X.file_browser_go() else X.open_library() end
@@ -56,6 +60,42 @@ function X.open_matrix()
     dirty=true
 end
 bind('home-key',X.open_matrix)
+
+-- Use the same navigation, room permissions and focus handling as the keyboard.
+-- Ordinary bindings leave explicit input.conf overrides in control.
+local function pad(key,action,edit_key,repeatable)
+    mp.add_key_binding('GAMEPAD_'..key,'gamepad-'..key,function()
+        if X.dialog or X.editing then return end
+        if X.settings_search_edit or X.inline_setting then
+            -- Inline fields own temporary forced bindings, including Esc cleanup.
+            if edit_key then mp.commandv('keypress',edit_key) end
+            return
+        end
+        if (X.dropdown or X.library_popup or perf_report) and not edit_key then return end
+        input_mode='keyboard';hover_id=nil;last_input=mp.get_time()
+        action()
+    end,repeatable and {repeatable=true} or nil)
+end
+for _,dir in ipairs({'up','down','left','right'}) do
+    pad('DPAD_'..dir:upper(),actions[dir],dir:upper(),true)
+    pad('LEFT_STICK_'..dir:upper(),actions[dir],dir:upper(),true)
+end
+pad('ACTION_DOWN',actions.enter,'ENTER')
+pad('ACTION_RIGHT',actions.back,'ESC')
+pad('BACK',actions.back,'ESC')
+pad('ACTION_UP',actions.panel)
+pad('ACTION_LEFT',function()
+    if mode=='library' then actions.menu()
+    elseif mode=='home' then X.wake();X.share_open()
+    elseif mode=='clean' or mode=='panel' or mode=='music' then actions.fullscreen() end
+end)
+local function pad_home()
+    if mode=='home' then actions.back() else actions['home-key']() end
+end
+pad('START',pad_home)
+pad('MENU',pad_home)
+pad('LEFT_SHOULDER',function() X.wake();X.collection_tab(-1) end)
+pad('RIGHT_SHOULDER',function() X.wake();X.collection_tab(1) end)
 bind('end-key',function() input_mode='keyboard';hover_id=nil;if mode=='settings' then if settings_focus=='categories' then X.settings_category(#cats,'categories') else settings_row=#cats[category].rows;rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then sel=math.max(1,#get_list());X.scroll_selection(math.max(1,#get_list()),X.list_capacity(),X.list_step());dirty=true elseif mode=='home' then sel=#menu;dirty=true else local room,_,_,duration=X.watch_media();if room then X.watch_command('seek',duration or 0) else mp.commandv('seek','100','absolute-percent') end end end)
 mp.add_key_binding(nil,'click',function(e)
     X.wake()

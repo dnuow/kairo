@@ -128,13 +128,14 @@ set_mode=function(m,restoring,forward)
     mp.set_property('cursor-autohide',(m=='clean') and '1500' or 'no')
     if X.exit_scene and X.wake then X.wake() end
 end
-local collection_modes={playlist=true,['saved-playlists']=true,bookmarks=true,['online-media']=true,jams=true,['watch-together']=true,['watch-controls']=true,['watch-queue']=true,['watch-speed']=true,['watch-audio']=true,['watch-subtitles']=true,['watch-secondary']=true,['jam-switch']=true,['activity-log']=true,
+local collection_modes={home=true,playlist=true,['saved-playlists']=true,bookmarks=true,['online-media']=true,jams=true,['watch-together']=true,['watch-controls']=true,['watch-queue']=true,['watch-speed']=true,['watch-audio']=true,['watch-subtitles']=true,['watch-secondary']=true,['jam-switch']=true,['activity-log']=true,
     soulseek=true,['soulseek-folder']=true,['soulseek-downloads']=true,['soulseek-transfer']=true,
     ['soulseek-cancel-download']=true,['soulseek-share']=true,['soulseek-connection']=true,['soulseek-sign-out']=true}
 function X.collection_tab(step)
     if mode=='soulseek-sign-in' then X.soulseek_sign_in_tab(step);return true end
     if mode=='media-server-edit' then X.media_server_editor_tab(step);return true end
-    if not collection_modes[mode] and not mode:match('^media%-server')
+    local sharing=mode:match('^sharing')
+    if not collection_modes[mode] and not sharing and not mode:match('^media%-server')
         and not (mode=='library' and X.browser.view=='servers') then return false end
     if X.editing or X.dialog or X.inline_setting then return true end
     local actions={}
@@ -142,7 +143,8 @@ function X.collection_tab(step)
         local id=target.id
         local online_action=mode=='online-media' and id:match('^online%-')
             and (not id:match('^online%-item%-') or id=='online-item-q-'..sel or id=='online-item-remove-'..sel)
-        if id:match('^media%-action%-') or id==('media-row-edit-'..sel) or id==('media-row-queue-'..sel)
+        local folder_action=sharing and (id=='share-open' or id=='share-destination')
+        if folder_action or id:match('^media%-action%-') or id==('media-row-edit-'..sel) or id==('media-row-queue-'..sel)
             or online_action or id:match('^soft%d+$') or id:match('^pl%-') or id:match('^saved%-action%d+$')
             or id:match('^bm%-') or id:match('^soulseek%-action%-') or id==('soulseek-row-action'..sel)
             or id=='bmren'..sel or id=='bmdel'..sel or (mode=='jams' or mode=='watch-together') and id:match('^jam%-') then
@@ -225,6 +227,15 @@ function move(dir)
             X.library_popup=nil;X.dropdown=nil;X.history_remove_mode=nil;X.playlist_remove_mode=nil;X.music_cover_zoom=nil;X.inline_search_open=nil;dirty=true
         end
         return
+    end
+    -- The wide lobby cards are side by side. Portrait still uses up/down.
+    if not X.collection_focus and mode=='sharing' and not X.portrait_layout
+        and ((dir=='right' and sel==1) or (dir=='left' and sel==2)) then
+        sel=3-sel;last_input=mp.get_time();dirty=true;X.sound();return
+    end
+    if not X.collection_focus and (mode=='activity-log' or mode:match('^sharing'))
+        and (dir=='left' or dir=='right') then
+        X.collection_tab(dir=='left' and -1 or 1);return
     end
     if X.collection_focus then
         if dir=='left' or dir=='right' then X.collection_tab(dir=='left' and -1 or 1);return end

@@ -10,6 +10,7 @@ X.audio_extensions={
 for ext in pairs(X.audio_extensions) do X.media_extensions[ext]=true end
 
 function X.bump_index()
+    X.health_report=nil;X.health_check=nil
     if X.release_search_projection then X.release_search_projection() end
     X.index_rev=(X.index_rev or 0)+1
     X.row_job=nil;X.cache=nil

@@ -910,6 +910,11 @@ local guide={
  {'music','Music System & Audio/Video Processing','音楽システムと映像・音声処理',{{'Dedicated Music System','専用音楽プレーヤー','Audio files open in KAIRO’s dedicated Music System featuring high-resolution album cover art, synchronized LRC / LRCLIB lyrics, interactive playback queue, and optional Spectrum / Waveform / Spectrogram visualizers.','音楽ファイルは専用の音楽システム画面で開き、高解像度カバー、同期歌詞（LRC / LRCLIB）、キュー操作、スペクトラム等のビジュアライザーを利用できます。'},{'Equalizer & Video Comparison','イコライザーと映像比較','Audio settings include ReplayGain / dynamic normalization and a 10-band studio Equalizer with automatic anti-clipping headroom (Ctrl+E). While tuning video profiles or shaders, press Ctrl+B to A/B compare processed vs. original output live.','音声設定には音量正規化と自動ヘッドルーム付き10バンド・イコライザー（Ctrl+E）を搭載しています。映像処理やシェーダー調整中は Ctrl+B で処理前後の映像を即座に比較できます。'}}}
 }
 
+table.insert(guide[1][4],{
+    'Windows controller','Windows コントローラー',
+    'Move with the D-pad or left stick. A selects or pauses, B goes back, Y switches panels and Start opens the main menu. Use the shoulder buttons for actions. X opens Media Sharing from Home, item actions in Library or fullscreen during playback. Use a keyboard to type.',
+    '方向パッドまたは左スティックで移動します。A で決定・一時停止、B で戻る、Y でパネル切り替え、Start でメインメニューを開きます。左右のショルダーボタンで操作を選べます。X はホームでメディア共有、ライブラリで項目の操作、再生中は全画面表示を開きます。文字入力にはキーボードを使用してください。'
+})
 function X.guide_open(id)
     if id then X.guide_topic=id;sel=1;offset=0;set_mode('guide-detail') else set_mode('guide') end
 end

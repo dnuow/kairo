@@ -132,23 +132,17 @@ def release_for_tag(tag: str) -> dict | None:
 
 
 def release_notes(version: str, source: str) -> str:
-    return f"""## Media Sharing
+    return f"""## Playback and sharing
 
-- Send a file or folder directly from KAIRO. Review the selection, copy an invite and keep KAIRO open while your friend downloads. Stop sharing to close the session. Pause and resume work within a session. Active standalone downloads retry for up to 90 seconds after losing contact. After a longer interruption, rejoin and choose **Resume** in the same folder. KAIRO checks saved blocks against the sender before continuing. Room transfers and temporary playback remain session-only.
-- Recipients can preview covers, choose a download folder, save individual files or accept the full selection. Transfers shows progress, speed and time remaining. Sharing settings include a bandwidth limit and automatic Library import.
-- Music Jams and Watch Together can share original media with the host’s permission. Both players should update before using these features.
-- Downloads check media headers and verify each block before writing it. Parallel requests help keep large files moving on higher-latency connections. Only accept files from people you trust.
+- Standalone transfers adapt to congestion and check existing files before downloading again. To resume after a long disconnect, rejoin the sender and select the same folder.
+- Watch Together prioritizes video data around seeks. Connection details show the route, latency, buffer and suggested quality when available.
+- Library health checks help identify missing files and metadata. Library monitoring does less work while idle.
 
+## Controls and languages
 
-- Watch Together can render the primary embedded ASS subtitle with the host’s fonts on local MKV streams. Enable **Render embedded ASS on host** if you need matching sign typography. Guests cannot hide that layer. Guest rendering remains the default.
-- **Discord fallback uploads to tmpfiles.org** is off by default. If enabled and Litterbox fails, KAIRO can send a resized JPEG to a second public service for up to 24 hours. Existing music and video upload controls still apply.
-
-## Library and interface
-
-- KAIRO reads FLAC tags directly and batches metadata reads for common audio and video formats. It reuses cached covers and avoids redundant Library writes.
-- On Windows, folder pickers accept pasted paths. Press **Ctrl+L** in File Browser to focus the path.
-- Choose Dusk or Sea Glass under **Settings → Appearance → Color theme**. New Universal icons follow the active theme. Sharing controls use centered labels and separate folder actions.
-- Media server covers can retry after a temporary failure in Jams and Discord.
+- Windows gamepads can navigate menus, control playback and open Media Sharing. See the controller section in the first chapter of the in-app guide.
+- Portuguese and Japanese now cover more transfer, playback, artwork and recovery messages. Activity search recognizes localized events. File names and song titles stay as written.
+- Existing Windows profiles can enable gamepads by adding `input-gamepad=yes` to `mpv.conf` and restarting KAIRO. Fresh Windows profiles enable it automatically.
 
 ## Updating
 
@@ -158,7 +152,7 @@ Existing installations can use **Settings → System → Sync from GitHub**, or 
 
 **Settings → System → KAIRO version** shows the version and exact source revision of this package. Each native helper is checked against its recorded source inputs before packaging.
 
-The release gates cover Windows and Linux installers, real renderer processing, and upgrading from 0.6.16. Public relay capacity and each participant's connection still determine sustainable video quality.
+The release gates cover Windows and Linux installers, real renderer processing, and upgrading from 0.6.17. Public relay capacity and each participant's connection still determine sustainable video quality.
 
 All six downloads are listed in **SHA256SUMS.txt**. Source: [{source[:12]}](https://github.com/{REPOSITORY}/commit/{source}).
 

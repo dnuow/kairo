@@ -145,7 +145,13 @@ mp.observe_property('display-fps','number',function(_,fps)
         ui_timer.timeout=X.ui_interval(mp.get_time());ui_timer:kill();ui_timer:resume()
     end
 end)
-mp.add_periodic_timer(.5,function() X.refresh_clock();if mode=='media-info' or (mode=='settings' and cats[category].e=='System') then dirty=true;X.wake('background') end end)
+mp.add_periodic_timer(.5,function()
+    X.refresh_clock()
+    if mode=='media-info' or (mode=='settings' and cats[category].e=='System')
+        or (mode=='activity-log' and X.jam_room and X.jam_room()) then
+        dirty=true;X.wake('background')
+    end
+end)
 X.refresh_clock()
 mp.add_periodic_timer(15,function() update_current();if current then save_history() end;if X.progress_dirty then X.save_progress() end end)
 set_mode(idle() and 'home' or 'clean')

@@ -396,10 +396,45 @@ begin
   RegWriteExpandStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', NewPath);
 end;
 
+procedure RetireAtlas(Name, Digest: String);
+var
+  FileName: String;
+begin
+  FileName := ExpandConstant('{userappdata}\mpv\kairo-modules\system\assets\') + Name;
+  try
+    if FileExists(FileName) and (CompareText(GetSHA256OfFile(FileName), Digest) = 0) then
+      DeleteFile(FileName);
+  except
+    Log('Skipped obsolete atlas cleanup: ' + Name);
+  end;
+end;
+
+procedure RetireLegacyEntry;
+var
+  Key, Title, Version, Location: String;
+begin
+  Key := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\KAIROMediaPlayer';
+  if RegQueryStringValue(HKCU, Key, 'DisplayName', Title) and
+     RegQueryStringValue(HKCU, Key, 'DisplayVersion', Version) and
+     RegQueryStringValue(HKCU, Key, 'InstallLocation', Location) and
+     (Title = 'KAIRO Media Player') and (Version = '0.6.5 (R6.5 Studio)') and
+     (CompareText(AddBackslash(Location), AddBackslash(ExpandConstant('{app}'))) = 0) then
+    RegDeleteKeyIncludingSubkeys(HKCU, Key);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   RuntimePath, MpvExe, FfmpegExe, Json: String;
 begin
+  if CurStep = ssDone then
+  begin
+#if Variant != "ui"
+    RetireLegacyEntry;
+#endif
+    RetireAtlas('control-gold-v1.bgra', '462c443cefa0e73863b5eeb493f039161225074ae4651c7b8e04921d62b4011f');
+    RetireAtlas('navigation-gold-v1.bgra', 'eb98362f1855a422b14b258226b7f0d77a78125da0d0a86d28a5017b6b27fb31');
+    RetireAtlas('sharing-gold-v1.bgra', '093ae8eef6868e96b5df5b90b5d50ec3ed782e819595b06eedeae5262652271b');
+  end;
   if CurStep = ssPostInstall then
   begin
     RuntimePath := ExpandConstant('{userappdata}\mpv\kairo-runtime.json');

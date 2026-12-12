@@ -1,5 +1,11 @@
 -- Transfer screens share the same actions and indices as keyboard navigation.
 -- Only visible rows own surfaces, labels and hit targets.
+local function ui(text)
+    return X.ui_text and X.ui_text(text) or text
+end
+local function jp(text)
+    return X.translations and X.translations[text] or text
+end
 local function label(x,y,w,text,sz,color,right,bold)
     if w<=1 then return end
     X.label(right and x+w or x,y,text,sz,color,right and 6 or 4,EN,
@@ -12,7 +18,7 @@ function X.sharing_room_icon()
 end
 local function key(rows,i,x,y,w,h,primary)
     local r=rows[i]
-    button('row'..i,x,y,w,h,r.title,r.title,r.fn,sel==i,i,nil,nil,primary and .74 or nil)
+    button('row'..i,x,y,w,h,jp(r.title),r.title,r.fn,sel==i,i,nil,nil,primary and .74 or nil)
 end
 
 local function viewport(x,y,w,h,total,pitch,base,passive)
@@ -42,8 +48,8 @@ local function mast(x,y,w,title,detail,stat,badge)
     local inset=w>470 and 60 or 14
     if inset==60 then icon(x+31,y+27,badge,C.pearl,C.deep,34) end
     local room=stat and math.min(w*.44,270) or 0
-    label(x+inset,y+18,w-inset-room-14,title,19,C.pearl)
-    label(x+inset,y+37,w-inset-room-14,detail,12,C.mute)
+    label(x+inset,y+18,w-inset-room-14,ui(title),19,C.pearl)
+    label(x+inset,y+37,w-inset-room-14,ui(detail),12,C.mute)
     if stat then label(x+w-room,y+27,room-13,stat,15,C.jade,true) end
 end
 
@@ -54,19 +60,26 @@ local function destination(rows,x,y,w,i)
     local btn=rows.folder and 81 or 116
     local right=x+w-btn-3
     rect(x,y,w,34,C.deep)
-    label(x+11,y+17,85,'Save to',13,C.jade)
+    local caption=ui('Save to')
+    local inset=math.min(math.floor(w*.32),math.max(77,math.ceil(X.text_width(caption,13,EN,false))+26))
+    label(x+11,y+17,inset-21,caption,13,C.jade)
     if open then
-        button('share-open',right-103,y+3,99,28,'Open folder','Open folder',open,false)
+        button('share-open',right-103,y+3,99,28,jp('Open folder'),'Open folder',open,false)
         right=right-103
     end
-    local path=rows.folder or 'Choose before the first download'
-    local max=right-x-88
+    local path=rows.folder or ui('Choose before the first download')
+    local max=right-x-inset-11
+    if rows.space and max>265 then
+        local reserve=X.text_width(rows.space,12,EN,false)+14
+        max=max-reserve-6
+        label(right-reserve-8,y+17,reserve,rows.space,12,C.mute,true)
+    end
     if rows.folder and #path*7>max then
         local tail=path:match('([^/\\]+)[/\\]?$')
         if tail and tail~=path and X.text_width(path,12,EN,false)>max then path='…  /  '..tail end
     end
-    label(x+77,y+17,max,path,12,open and C.pearl or C.mute)
-    button(id,x+w-btn-3,y+3,btn,28,change,change,rows.choose,i and sel==i,i,nil,nil,open and 0 or .20)
+    label(x+inset,y+17,max,path,12,open and C.pearl or C.mute)
+    button(id,x+w-btn-3,y+3,btn,28,jp(change),change,rows.choose,i and sel==i,i,nil,nil,open and 0 or .20)
 end
 X.share_destination=destination
 
@@ -127,7 +140,7 @@ local function file_row(r,i,x,y,w,h,send,host)
     end
     local bx,by,bw,bh=x+w-action,y+3,action-4,h-6
     local ink,_,sink=X.button_face(id,bx,by,bw,bh,sel==i,nil,send and not r.excluded and .46 or nil)
-    X.label(bx+bw/2,by+bh/2+sink,text,12,ink,5,EN,{bx+2,by,bx+bw-2,by+bh+sink},false,true)
+    X.label(bx+bw/2,by+bh/2+sink,ui(text),12,ink,5,EN,{bx+2,by,bx+bw-2,by+bh+sink},false,true)
     if send or job then hit(id,x,y,w,h,r.fn,i)
     else hit(id,bx,by,bw,bh,r.fn,i) end
 end
@@ -145,7 +158,7 @@ local function files(rows,x,y,w,foot)
     if host then
         title=data.message or title
         detail=rows.status
-        stat=(data.recipients or 0)..' connected'
+        stat=ui('%s connected'):gsub('%%s',tostring(data.recipients or 0))
     elseif n==0 or send and not controls.primary then title=status.title;stat=nil
     elseif data.message and data.message~='Connected' then title=data.message end
     mast(x,y,w,title,detail,stat,(send or host) and 'send-media' or 'receive-media')
@@ -157,8 +170,8 @@ local function files(rows,x,y,w,foot)
         local i=controls.action
         local r=rows[i]
         rect(x,y,w,32,C.deep)
-        label(x+10,y+16,w-100,r.title,13,C.pearl)
-        button('row'..i,x+w-87,y+2,85,28,r.value,r.value,r.fn,sel==i,i)
+        label(x+10,y+16,w-100,ui(r.title),13,C.pearl)
+        button('row'..i,x+w-87,y+2,85,28,jp(r.value),r.value,r.fn,sel==i,i)
         y=y+38
     end
     if n>0 then
@@ -166,10 +179,10 @@ local function files(rows,x,y,w,foot)
         local count,width,pitch=viewport(x,y+23,w,h,n,30,base,host)
         grad(x,y,w,23,C.chrome,C.panel)
         local action=host and 0 or (width<490 and 75 or 100)
-        label(x+10,y+12,width-action-120,host and ('ORIGINAL FILES   /   '..n) or 'FILE NAME',10,C.jade,false,true)
-        label(x+width-action-95,y+12,83,'SIZE',10,C.mute,true,true)
+        label(x+10,y+12,width-action-120,host and (ui('ORIGINAL FILES')..'   /   '..n) or ui('FILE NAME'),10,C.jade,false,true)
+        label(x+width-action-95,y+12,83,ui('SIZE'),10,C.mute,true,true)
         if action>0 then
-            X.label(x+width-action/2-2,y+12,send and 'SELECTION' or 'DOWNLOAD',9,C.mute,5,EN,nil,true,true)
+            X.label(x+width-action/2-2,y+12,ui(send and 'SELECTION' or 'DOWNLOAD'),9,C.mute,5,EN,nil,true,true)
         end
         for k=1,count do
             local j=offset+k
@@ -203,15 +216,20 @@ local function activity(rows,x,y,w,foot)
     local note=rows[1] and rows[1].kind=='empty' and 'Send or receive media to get started' or settings and 'Choose where files go and how much bandwidth to use'
         or detail and 'Completed files stay on disk' or room and 'Only share originals with people you trust'
         or 'Select a transfer to pause, resume or find a saved file'
-    mast(x,y,w,heading,note,nil,settings and 'settings' or room and X.sharing_room_icon() or 'transfers')
+    mast(x,y,w,heading,rows.transfer_status or note,rows.transfer_count,
+        settings and 'settings' or room and X.sharing_room_icon() or 'transfers')
+    if rows.transfer_ratio then
+        rect(x,y+52,w,2,C.line)
+        rect(x,y+52,math.floor(w*rows.transfer_ratio),2,C.jade)
+    end
     y=y+62
     if mode=='sharing-transfers' then destination(rows,x,y,w);y=y+42 end
     button('soft1',x,foot,math.min(130,w/3),36,'戻る','Back',back)
     if #rows==0 or rows[1].kind=='empty' then
         local mid=(y+foot)/2
         icon(x+w/2,mid-33,'transfers',C.mute,C.deep,42)
-        X.label(x+w/2,mid+3,'No transfers',16,C.pearl,5,EN,nil,false,true)
-        X.label(x+w/2,mid+25,'Sends and downloads will appear here',11,C.mute,5,EN,nil,false,true)
+        X.label(x+w/2,mid+3,ui('No transfers'),16,C.pearl,5,EN,nil,false,true)
+        X.label(x+w/2,mid+25,ui('Sends and downloads will appear here'),11,C.mute,5,EN,nil,false,true)
         return
     end
     local count,width,pitch=viewport(x,y,w,foot-y-8,#rows,settings and 66 or 54,0)
@@ -222,7 +240,7 @@ local function activity(rows,x,y,w,foot)
         local id='row'..i
         local hot=focused(id,sel==i)
         local read_only=r.kind=='info' or detail and r.kind=='transfer'
-        local aside=math.min(w*.3,165)
+        local aside=r.progress and not detail and 75 or math.min(w*.3,165)
         local px=x+width-aside-6
         local value=r.value~='' and r.value or (read_only and '' or detail and r.title or 'Open')
         if hot then
@@ -236,16 +254,16 @@ local function activity(rows,x,y,w,foot)
             rect(x+11,top+pitch/2-20,38,38,C.panel)
             cover(r,x+11,top+pitch/2-20,38)
         end
-        label(x+inset,top+pitch/2-10,width-aside-inset-18,r.title,15,C.pearl)
-        label(x+inset,top+pitch/2+9,width-aside-inset-18,r.sub,12,mix(C.mute,C.pearl,.20))
+        label(x+inset,top+pitch/2-10,width-aside-inset-18,r.job and r.title or ui(r.title),15,C.pearl)
+        label(x+inset,top+pitch/2+9,width-aside-inset-18,(r.title=='Show in folder' or r.title=='Download folder' and rows.folder) and r.sub or ui(r.sub),12,mix(C.mute,C.pearl,.20))
         if r.progress then
             rect(x+12,top+pitch-5,width-24,3,C.chrome)
             rect(x+12,top+pitch-5,math.floor((width-24)*clamp(r.progress,0,1)),3,C.jade)
         end
         if read_only or r.progress or r.kind=='upload' then
-            label(px,top+pitch/2,aside-7,value,14,C.jade,true)
+            label(px,top+pitch/2,aside-7,ui(value),14,C.jade,true)
         else
-            button(id,px,top+pitch/2-16,aside,32,value,value,r.fn,sel==i,i,nil,nil,value=='ON' and .72 or nil)
+            button(id,px,top+pitch/2-16,aside,32,jp(value),value,r.fn,sel==i,i,nil,nil,value=='ON' and .72 or nil)
         end
         if not read_only and r.title~='Download folder' then hit(id,x,top,width,pitch,r.fn,i) end
     end
@@ -256,7 +274,7 @@ function X.draw_shared_files()
     local rows=X.sharing_rows()
     local w,h=X.menu_size(890,mode=='sharing-settings' and 406 or 510,660)
     local title=list_names[mode][2]
-    local x,y=frame(w,h,title,title)
+    local x,y=frame(w,h,X.translations and X.translations[title] or title,title)
     sel=clamp(sel,1,math.max(1,#rows))
     X.list_geometry=nil
     local draw=rows.kind and files or activity

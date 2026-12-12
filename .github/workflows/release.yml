@@ -1,10 +1,10 @@
-name: Build and publish KAIRO 0.6.17
+name: Build and publish KAIRO 0.6.18
 
 on:
   workflow_dispatch:
     inputs:
       replace_source:
-        description: Published v0.6.17 source revision to archive before publishing the refresh
+        description: Published v0.6.18 source revision to archive before publishing the refresh
         required: false
         type: string
 
@@ -14,7 +14,7 @@ permissions:
 # Do not interrupt a draft upload. Each publication step also checks that this
 # commit is still the release branch head before changing a tag or release.
 concurrency:
-  group: kairo-release-0.6.17
+  group: kairo-release-0.6.18
   cancel-in-progress: false
 
 env:
@@ -51,6 +51,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: .github/workflows/release.yml
       - name: Recover the pinned public resource and runtime bundle
         shell: pwsh
         env:
@@ -95,9 +97,8 @@ jobs:
           & $env:KAIRO_JAMS_TEST_PEER --help | Out-Null
           if ($LASTEXITCODE) { throw 'The candidate Jams helper cannot run' }
           $log = Join-Path $env:RUNNER_TEMP 'evidence/python-windows.log'
-          python -m unittest discover -s tests -v *> $log
+          python -u -m unittest discover -s tests -v 2>&1 | Tee-Object -FilePath $log
           $status = $LASTEXITCODE
-          Get-Content -LiteralPath $log
           if ($status) { throw "Windows regressions failed ($status)" }
           $luaLog = Join-Path $env:RUNNER_TEMP 'evidence/lua-windows.log'
           @'
@@ -191,7 +192,7 @@ jobs:
           path: |
             ${{ runner.temp }}/packages/KAIRO-Linux.tar.gz
             ${{ runner.temp }}/packages/KAIRO-Patch.tar.gz
-            ${{ runner.temp }}/packages/KAIRO-0.6.17-GitHub-Update.zip
+            ${{ runner.temp }}/packages/KAIRO-0.6.18-GitHub-Update.zip
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -204,7 +205,7 @@ jobs:
           retention-days: 14
 
   release:
-    if: github.ref == 'refs/heads/release/0.6.17'
+    if: github.ref == 'refs/heads/release/0.6.18'
     needs: [windows, linux, network]
     runs-on: ubuntu-latest
     timeout-minutes: 50
