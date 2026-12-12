@@ -265,6 +265,32 @@ class PowerShellHelpers(HelperCases, Fixture):
     windows = True
     commit_moves = 7
 
+    @unittest.skipUnless(os.name == "nt", "Windows file sharing semantics")
+    def test_locked_module_retries_and_reports_busy(self):
+        script = self.root / "lock-test.ps1"
+        script.write_text(r'''param($Helper, $Config)
+. $Helper -PayloadRoot $Config -ConfigDir $Config
+$source = Join-Path $Config 'kairo-modules/system'
+$target = Join-Path $Config 'moved'
+$file = [IO.File]::OpenRead((Join-Path $source 'core/bootstrap.lua'))
+function Start-Sleep($Milliseconds) {
+    $script:attempts++
+    if ($script:release) { $file.Dispose() }
+}
+try {
+    $script:release = $false
+    $script:attempts = 0
+    try { Move-KairoPath $source $target; throw 'unexpected success' }
+    catch { if ($_.Exception.Message -notmatch 'FILES_BUSY') { throw } }
+    if ($script:attempts -ne 6) { throw 'retry limit' }
+    $script:release = $true
+    Move-KairoPath $source $target
+    if (-not [IO.Directory]::Exists($target)) { throw 'retry failed' }
+} finally { $file.Dispose() }
+''', encoding="ascii")
+        subprocess.run([PS, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script,
+                        ROOT / MODULE / "assets/apply-update.ps1", self.config], check=True, timeout=20)
+
     def run_helper(self, payload=False, expected=VERSION, fail_moves="", running=False):
         helper = ROOT / MODULE / "assets/apply-update.ps1"
         args = [PS, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]

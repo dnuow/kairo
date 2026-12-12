@@ -2405,3 +2405,16 @@ for e,t in pairs({
     ["Watching"]="Assistindo",
     ["kbps ceiling"]="kbps no máximo",
 }) do X.translations_pt[e]=t;X.translations_pt_caps[e:upper()]=t end
+
+-- Additional interface and status messages.
+for e,t in pairs({
+    ["End rooms, sharing and server playback before updating"]="Encerre salas, compartilhamentos e reprodução do servidor antes de atualizar",
+    ["Files in use or access denied. Close KAIRO and run Setup"]="Arquivos em uso ou acesso negado. Feche o KAIRO e abra o instalador",
+    ["Update locked. Finish the other update or run Setup"]="Atualização bloqueada. Conclua a outra atualização ou abra o instalador",
+    ["Cannot extract update. Retry or run Setup"]="Não foi possível extrair a atualização. Tente de novo ou abra o instalador",
+    ["Update files missing. Check protection history and run Setup"]="Faltam arquivos. Confira o histórico de proteção e abra o instalador",
+    ["Restore failed. Keep kairo-update-backups and run Setup"]="Falha ao restaurar. Mantenha a pasta kairo-update-backups e abra o instalador",
+    ["Free up disk space and retry the update"]="Libere espaço em disco e tente atualizar novamente",
+    ["Cannot write to the KAIRO folder. Check permissions"]="Não foi possível gravar na pasta do KAIRO. Confira as permissões",
+    ["Windows could not apply the update. Close KAIRO and run Setup"]="O Windows não aplicou a atualização. Feche o KAIRO e abra o instalador",
+}) do X.translations_pt[e]=t;X.translations_pt_caps[e:upper()]=t end

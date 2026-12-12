@@ -159,6 +159,25 @@ for _,windows in ipairs({false,true}) do
 end
 
 do
+    local f=fixture(true,'ui')
+    f.release({asset('KAIRO-Patch.tar.gz')})
+    local before=#f.commands
+    f.env.X.sharing_active=function() return true end
+    f.env.X.github_sync();f.env.X.update_install()
+    check(#f.commands==before and f.toasts[#f.toasts]:find('sharing'),'Active sharing defers both Windows update paths')
+    f.env.X.sharing_active=nil
+    f.env.X.github_sync()
+    f.env.X.server_proxy_active=function() return true end
+    f.commands[#f.commands].callback(true,{status=0})
+    check(#f.commands==before+1 and f.toasts[#f.toasts]:find('server playback'),'Recheck before replacing a busy helper')
+    f.env.X.server_proxy_active=nil
+    f.env.X.update_install()
+    f.commands[#f.commands].callback(true,{status=0})
+    f.commands[#f.commands].callback(true,{status=1,stderr='KAIRO update failed: [FILES_BUSY] private-path'})
+    check(f.toasts[#f.toasts]=='Files in use or access denied. Close KAIRO and run Setup','Show actionable errors without private paths')
+end
+
+do
     local f=fixture(true,'lite');f.release({asset('KAIRO-Setup-Lite.exe')})
     f.env.X.update_install();f.file_info.size=99
     local command_count=#f.commands;f.commands[#f.commands].callback(true,{status=0})

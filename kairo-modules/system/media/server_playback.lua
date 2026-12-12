@@ -1,6 +1,9 @@
 -- Keep portable queue entries separate from authenticated playback addresses.
 local metadata, order = {}, {}
 local active, loading
+function X.server_proxy_active()
+    return active and active.proxy_job~=nil or loading and loading.proxy_job~=nil
+end
 local MAX_METADATA = 256
 local proxy_serial=0
 

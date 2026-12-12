@@ -2042,3 +2042,16 @@ for e,t in pairs({
     ["Your queue from before Sync is available."]="同期前のキューを復元できます",
     ["kbps ceiling"]="kbps 上限",
 }) do X.translations[e]=t;X.translation_caps[e:upper()]={e,t} end
+
+-- Additional interface and status messages.
+for e,t in pairs({
+    ["End rooms, sharing and server playback before updating"]="更新前にルーム、共有、サーバー再生を終了してください",
+    ["Files in use or access denied. Close KAIRO and run Setup"]="ファイルが使用中かアクセスできません。KAIRO を閉じてインストーラーを実行してください",
+    ["Update locked. Finish the other update or run Setup"]="更新はロック中です。他の更新を完了するかインストーラーを実行してください",
+    ["Cannot extract update. Retry or run Setup"]="更新を展開できません。再試行するかインストーラーを実行してください",
+    ["Update files missing. Check protection history and run Setup"]="更新ファイルが不足しています。保護の履歴を確認してインストーラーを実行してください",
+    ["Restore failed. Keep kairo-update-backups and run Setup"]="復元に失敗しました。kairo-update-backups を残してインストーラーを実行してください",
+    ["Free up disk space and retry the update"]="ディスクの空き容量を増やして更新を再試行してください",
+    ["Cannot write to the KAIRO folder. Check permissions"]="KAIRO フォルダーに書き込めません。権限を確認してください",
+    ["Windows could not apply the update. Close KAIRO and run Setup"]="Windows で更新できませんでした。KAIRO を閉じてインストーラーを実行してください",
+}) do X.translations[e]=t;X.translation_caps[e:upper()]={e,t} end

@@ -23,7 +23,7 @@ function Assert-KairoPlainPath([string]$Path) {
 function Assert-KairoFile([string]$Path) {
     Assert-KairoPlainPath $Path
     if (-not [IO.File]::Exists($Path) -or (Get-Item -LiteralPath $Path -Force).Length -eq 0) {
-        throw ('Required update file is missing or empty: ' + $Path)
+        throw ('[MISSING_FILE] Required update file is missing or empty: ' + $Path)
     }
 }
 
@@ -35,8 +35,20 @@ function Assert-KairoClosed {
 }
 
 function Move-KairoPath([string]$Source, [string]$Destination) {
-    if ([IO.Directory]::Exists($Source)) { [IO.Directory]::Move($Source, $Destination) }
-    else { [IO.File]::Move($Source, $Destination) }
+    # A helper or a file scan may still be releasing a handle. Retry only
+    # the failed rename so the transaction can still roll back earlier moves.
+    for ($attempt = 0; ; $attempt++) {
+        try {
+            if ([IO.Directory]::Exists($Source)) { [IO.Directory]::Move($Source, $Destination) }
+            else { [IO.File]::Move($Source, $Destination) }
+            return
+        } catch {
+            $code = $_.Exception.GetBaseException().HResult -band 0xffff
+            if ($code -notin @(5, 32, 33)) { throw }
+            if ($attempt -ge 6) { throw ('[FILES_BUSY] ' + $_.Exception.Message) }
+            Start-Sleep -Milliseconds (100 * ($attempt + 1))
+        }
+    }
 }
 
 function Invoke-KairoTar([string]$Executable, [string[]]$Arguments) {
@@ -46,7 +58,7 @@ function Invoke-KairoTar([string]$Executable, [string[]]$Arguments) {
         $output = @(& $Executable @Arguments 2>&1)
         $status = $LASTEXITCODE
     } finally { $ErrorActionPreference = $oldPolicy }
-    if ($status -ne 0) { throw 'The update archive could not be read or extracted.' }
+    if ($status -ne 0) { throw '[BAD_ARCHIVE] The update archive could not be read or extracted.' }
     return @($output | ForEach-Object { [string]$_ })
 }
 
@@ -135,7 +147,12 @@ function Invoke-KairoUpdate([string]$Payload, [string]$TarArchive, [string]$Conf
     try {
         $lockPath = Join-Path $config '.kairo-update.lock'
         try { $lock = [IO.File]::Open($lockPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::ReadWrite, [IO.FileShare]::Read) }
-        catch { throw 'Another update is running, or a previous update lock remains. Inspect it before retrying.' }
+        catch {
+            if (($_.Exception.GetBaseException().HResult -band 0xffff) -in @(80, 183)) {
+                throw '[UPDATE_LOCK] Another update is running, or a previous update lock remains. Inspect it before retrying.'
+            }
+            throw
+        }
         $bytes = [Text.Encoding]::ASCII.GetBytes($token)
         $lock.Write($bytes, 0, $bytes.Length); $lock.Flush()
         $stage = Join-Path $config ('.kairo-update.' + $token)
@@ -198,6 +215,9 @@ function Invoke-KairoUpdate([string]$Payload, [string]$TarArchive, [string]$Conf
         [Console]::Out.WriteLine('KAIRO ' + $incoming.Version + ' installed in ' + $config + '. Previous application files: ' + $backup)
     } catch {
         $failure = $_.Exception.Message
+        $code = $_.Exception.GetBaseException().HResult -band 0xffff
+        if ($code -in @(39, 112)) { $failure = '[DISK_FULL] ' + $failure }
+        elseif ($code -eq 5) { $failure = '[ACCESS_DENIED] ' + $failure }
         $restoreFailures = New-Object 'Collections.Generic.List[string]'
         foreach ($component in $components) {
             try {
@@ -207,7 +227,7 @@ function Invoke-KairoUpdate([string]$Payload, [string]$TarArchive, [string]$Conf
         }
         if ($restoreFailures.Count) {
             $keepStage = $true
-            throw ($failure + ' Restoration was blocked for ' + ($restoreFailures -join ', ') + '; preserve the backup and staging directory: ' + $backup + '; ' + $stage)
+            throw ('[RESTORE_FAILED] ' + $failure + ' Restoration was blocked for ' + ($restoreFailures -join ', ') + '; preserve the backup and staging directory: ' + $backup + '; ' + $stage)
         }
         throw $failure
     } finally {

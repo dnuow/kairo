@@ -60,6 +60,9 @@ local function folder_space(folder)
             end)
     end
 end
+function X.sharing_active()
+    return next(sessions)~=nil
+end
 function X.transfer_diagnostics()
     local lines={}
     for _,s in pairs(sessions) do

@@ -50,7 +50,46 @@ local function download_complete(file_path,expected_size)
     return size and size>0 and (not expected_size or expected_size<=0 or size==expected_size)
 end
 
+local blocked_message='End rooms, sharing and server playback before updating'
+local function update_blocked()
+    if not is_win then return false end
+    local room,opening
+    if X.jam_room then room,opening=X.jam_room() end
+    return room or opening or X.sharing_active and X.sharing_active()
+        or X.server_proxy_active and X.server_proxy_active()
+end
+
+local function report_failure(result,sync)
+    -- Only display stable categories. PowerShell stderr can include private paths.
+    local detail=result and result.stderr or ''
+    local reason=result and result.blocked and 'SESSION' or detail:match('KAIRO update failed: %[(%u[%u_]+)%]')
+    local messages={
+        SESSION=blocked_message,
+        FILES_BUSY='Files in use or access denied. Close KAIRO and run Setup',
+        UPDATE_LOCK='Update locked. Finish the other update or run Setup',
+        BAD_ARCHIVE='Cannot extract update. Retry or run Setup',
+        MISSING_FILE='Update files missing. Check protection history and run Setup',
+        RESTORE_FAILED='Restore failed. Keep kairo-update-backups and run Setup',
+        DISK_FULL='Free up disk space and retry the update',
+        ACCESS_DENIED='Cannot write to the KAIRO folder. Check permissions',
+    }
+    local message=messages[reason]
+    if not message and is_win and detail~='' then
+        message='Windows could not apply the update. Close KAIRO and run Setup'
+    end
+    if message then
+        if X.activity_log then X.activity_log(sync and 'Sync' or 'Update',message) end
+        toast(message)
+    elseif sync then
+        X.activity_log('Sync','Could not apply GitHub sync')
+        toast(label('ファイルの展開に失敗しました','Could not apply GitHub sync'))
+    else
+        toast(label('パッチの適用に失敗しました','Patch install failed'))
+    end
+end
+
 local function apply_archive(archive,expected_version,callback)
+    if update_blocked() then callback(false,{status=1,blocked=true});return end
     local cfg=path('~~/'):gsub('[\\/]+$','')
     local helper=path('~~/kairo-modules/system/assets/apply-update.'..(is_win and 'ps1' or 'sh'))
     local args
@@ -103,7 +142,7 @@ local prog_timer=nil
 local sync_busy=false
 local next_auto_check=0
 local function auto_install_ready()
-    if prefs.auto_update_check=='no' or prefs.auto_update_install~='yes' or X.quitting or has_session()
+    if update_blocked() or prefs.auto_update_check=='no' or prefs.auto_update_install~='yes' or X.quitting or has_session()
         or X.editing or X.dialog or X.inline_setting or mode=='sync-resume' or mode=='soulseek-sign-in' then return false end
     if X.jam_room then
         local room,opening=X.jam_room()
@@ -266,7 +305,7 @@ local function apply_patch(tar_path,tag,automatic)
         os.remove(tar_path)
         if not ok or not res or res.status~=0 then
             u.state='available'
-            toast(label('パッチの適用に失敗しました','Patch install failed'))
+            report_failure(res,false)
             dirty=true;return
         end
         local rt=read(path('~~/kairo-runtime.json'))
@@ -301,6 +340,7 @@ function X.update_install(automatic)
     if sync_busy then return end
     if u.state=='updated' then relaunch_kairo();return end
     if u.state=='downloading' or u.state=='installing' then return end
+    if not automatic and update_blocked() then toast(blocked_message);return end
     local digest=u.patch_digest
     if automatic then
         if not u.is_patch or not digest or not auto_install_ready()
@@ -448,13 +488,14 @@ end
 
 local function start_github_sync()
     if sync_busy or X.updater.state=='downloading' or X.updater.state=='installing' then return end
+    if update_blocked() then toast(blocked_message);return end
     sync_busy=true;dirty=true
     X.activity_log('Sync','Download started')
     toast(label('GitHub から最新を取得しています…','Syncing latest from GitHub…'))
     local patch_url='https://github.com/'..repo..'/releases/latest/download/KAIRO-Patch.tar.gz'
     local dst=temp_path('kairo-github-sync','.tar.gz')
     os.remove(dst)
-    mp.command_native_async({name='subprocess',args={curl_bin(),'-fsSL','--retry','2','--max-time','30','-o',dst,patch_url},capture_stderr=true,playback_only=false},function(ok,res)
+    mp.command_native_async({name='subprocess',args={curl_bin(),'-fsSL','--retry','2','--connect-timeout','20','--speed-limit','1024','--speed-time','60','--max-time','1800','-o',dst,patch_url},capture_stderr=true,playback_only=false},function(ok,res)
         if not ok or not res or res.status~=0 or not download_complete(dst) then
             os.remove(dst);sync_busy=false;dirty=true
             X.activity_log('Sync','GitHub sync failed')
@@ -466,8 +507,7 @@ local function start_github_sync()
             dirty=true
             if not ok2 or not res2 or res2.status~=0 then
                 sync_busy=false
-                X.activity_log('Sync','Could not apply GitHub sync')
-                toast(label('ファイルの展開に失敗しました','Could not apply GitHub sync'))
+                report_failure(res2,true)
                 return
             end
             X.activity_log('Sync','Update applied')
