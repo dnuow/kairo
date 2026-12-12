@@ -129,6 +129,33 @@ class TransferTest(unittest.TestCase):
             finally:
                 guest.close()
 
+    def test_save_window_and_header_gate(self):
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d)
+            for standalone, limit, valid, expected in (
+                    (True, 0, False, 1), (True, 0, True, 8),
+                    (True, 1048576, True, 4), (False, 0, True, 4)):
+                with self.subTest(standalone=standalone, limit=limit, valid=valid):
+                    guest = Transfers(base/"guest.json", 0)
+                    calls = []
+                    def fetch(ident, block, maximum):
+                        calls.append(block)
+                        head = b"fLaC" if valid else b"MZ!!"
+                        data = head + bytes(BLOCK-len(head))
+                        return 200, hashlib.sha256(data).digest()+data
+                    try:
+                        guest.get = fetch
+                        guest.files["track"] = dict(id="track", name="test.flac", size=10*BLOCK)
+                        guest.update(dict(standalone=standalone, limit=limit,
+                                          jobs={"track": {"folder": d}}))
+                        job = guest.jobs["track"]
+                        job.thread.result(timeout=10)
+                        self.assertEqual(job.window, expected)
+                        self.assertEqual(job.result["status"], "Complete" if valid else "Invalid media header")
+                        self.assertEqual(sorted(calls), list(range(10)) if valid else [0])
+                    finally:
+                        guest.close()
+
     def test_transfers(self):
         with tempfile.TemporaryDirectory() as d, Relay(("127.0.0.1", 0)) as owner, \
                 Relay(("127.0.0.1", 0), guest_of=owner) as server, run_server(server) as port:

@@ -18,6 +18,7 @@ MEDIA = frozenset(("mp3 flac wav m4a ogg opus aac wma aiff alac mka mp2 ac3 ape 
                    "aifc oga m4b eac3 dts tta dsf amr mkv mp4 avi webm mov m4v ts m2ts "
                    "mpg mpeg wmv flv ogv mts vob asf 3gp 3g2").split())
 BLOCK = 1024 * 1024
+SHARE_WINDOW = 8
 MAX_FILES = 1000
 TILE = 40
 TILE_BYTES = TILE*TILE*4
@@ -189,7 +190,7 @@ class Library:
         self.sent = 0
         self.rate = Rate()
         self.guard = threading.Lock()
-        self.slots = threading.BoundedSemaphore(6)
+        self.slots = threading.BoundedSemaphore(SHARE_WINDOW)
 
     def end_share(self):
         # Keep the authenticated control path alive briefly after revoking data.
@@ -248,15 +249,18 @@ class Library:
                 if not unchanged(st, os.fstat(file.fileno())):
                     return 409, {}
                 file.seek(offset)
-                data = file.read(BLOCK)
-                if not unchanged(st, os.fstat(file.fileno())) or len(data) != min(BLOCK, st.st_size-offset):
+                # Reserve the digest prefix so sending a block needs no second full-size copy.
+                payload = bytearray(32 + min(BLOCK, st.st_size-offset))
+                data = memoryview(payload)[32:]
+                if file.readinto(data) != len(data) or not unchanged(st, os.fstat(file.fileno())):
                     return 409, {}
             self.rate.charge(len(data), lambda: sources is not self.sources)
             if self.sources is not sources:
                 return 404, {}
             with self.guard:
                 self.sent += len(data)
-            return 200, hashlib.sha256(data).digest()+data, "application/octet-stream"
+            payload[:32] = hashlib.sha256(data).digest()
+            return 200, payload, "application/octet-stream"
         except OSError:
             return 409, {}
         finally:
@@ -347,12 +351,12 @@ class Download:
                         return
                     if status != 200:
                         raise OSError
-                    data = payload[32:]
+                    data = memoryview(payload)[32:]
                     if len(data) != min(BLOCK, total-i*BLOCK) or not hmac.compare_digest(
                             hashlib.sha256(data).digest(), payload[:32]):
                         self.result.update(status="Integrity check failed", speed=0)
                         return
-                    if i == 0 and not media_header(self.file["name"], data[:4096], total):
+                    if i == 0 and not media_header(self.file["name"], payload[32:32+4096], total):
                         self.result.update(status="Invalid media header", speed=0)
                         return
                 except (OSError, http.client.HTTPException):
@@ -361,7 +365,10 @@ class Download:
                     time.sleep(1)
                     continue
                 # Validate block zero before allowing any other block onto the wire.
-                self.window = min(4, self.window + 1)
+                if self.service.standalone and self.mode == "Save" and not self.service.rate.limit:
+                    self.window = min(SHARE_WINDOW, self.window + 3)
+                else:
+                    self.window = min(4, self.window + 1)
                 self.service.rate.charge(len(data), lambda: self.cancelled)
                 if self.cancelled:
                     return
@@ -487,7 +494,7 @@ class Transfers:
         self.invite = invite
         self.jobs = {}
         self.pool = ThreadPoolExecutor(max_workers=3)
-        self.fetchers = ThreadPoolExecutor(max_workers=4)
+        self.fetchers = None
         self.local = threading.local()
         self.connections = set()
         self.connection_lock = threading.Lock()
@@ -657,6 +664,9 @@ class Transfers:
                     self.player = ThreadingHTTPServer(("127.0.0.1", 0), LocalPlayer)
                     self.player.service = self
                     threading.Thread(target=self.player.serve_forever, daemon=True).start()
+                if self.fetchers is None:
+                    # A single worker budget across all files in this session.
+                    self.fetchers = ThreadPoolExecutor(max_workers=SHARE_WINDOW if self.standalone else 4)
                 self.jobs[ident] = Download(self, self.files[ident], opts["folder"], mode)
             if ident in self.jobs:
                 self.jobs[ident].paused = opts.get("paused", False)
@@ -726,7 +736,8 @@ class Transfers:
         for job in list(self.jobs.values()):
             job.cancel()
         self.pool.shutdown(wait=False, cancel_futures=True)
-        self.fetchers.shutdown(wait=False, cancel_futures=True)
+        if self.fetchers is not None:
+            self.fetchers.shutdown(wait=False, cancel_futures=True)
         with self.connection_lock:
             for conn in self.connections:
                 conn.close()
