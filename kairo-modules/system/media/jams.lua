@@ -882,7 +882,9 @@ local function take_offer(r,id)
             local title=tags.title or tags.description
             if not title or title=='' then title=X.language_text('共有された楽曲','Shared track') end
             local key=X.key(file)
-            shared_files[key]={path=file,title=title,owner=r}
+            local invite=tags.kairo_original
+            shared_files[key]={path=file,title=title,owner=r,
+                original=invite and #invite<=100 and invite:match('^KS1%-[%w_%-]+$')}
             local play=tags.kairo_jam_play=='1'
             local slot=gn('playlist-count',0)
             local current=gn('playlist-pos',-1)
@@ -926,6 +928,8 @@ function X.jam_offer_track(file,play)
             '-i',source,'-map','0:a:0','-vn','-sn','-dn','-map_metadata','0',
             '-metadata','description='..X.basename(source):gsub('%.[^.]+$',''),
             '-metadata','kairo_jam_play='..(play and '1' or '0'),'-c:a','copy'}
+        local invite=X.share_offer and X.share_offer(source,r)
+        args[#args+1]='-metadata';args[#args+1]='kairo_original='..(invite or '')
         if has_cover then
             for _,arg in ipairs({'-attach',cover,'-metadata:s:t:0','filename=cover.jpg',
                 '-metadata:s:t:0','mimetype=image/jpeg'}) do args[#args+1]=arg end
@@ -1159,6 +1163,7 @@ local function host_tick(r)
         watch=r.watch and X.jam_watch_state() or nil,
         clock=r.watch and X.watch_sync_clock(r,r.source_start) or nil,
         quality=r.watch and not direct and X.watch_quality_state(r) or nil,
+        original_offer=p and shared_files[X.key(p)] and shared_files[X.key(p)].original or nil,
         direct_url=direct or nil,
         subtitles=r.watch and X.jam_subtitle_snapshot and X.jam_subtitle_snapshot(r) or nil}
     r.polling=true
@@ -1177,14 +1182,18 @@ local function host_tick(r)
             if epoch==r.epoch and r.watch then
                 if p and not X.watch_source_identity(p) and X.jam_send_layouts then X.jam_send_layouts(r,p,ffmpeg) end
                 local feedback=result and result.watch_feedback
+                local original_only=feedback and feedback.original_only==true
+                if original_only and r.encoder then stop_encoder(r) end
+                if r.original_only and not original_only and r.original_only==id then r.seek=true end
+                r.original_only=original_only and id or nil
                 X.watch_sync_feedback(r,feedback)
-                if not direct and type(feedback)=='table' and X.watch_quality_sample(r,{kind='guest',epoch=tostring(r.epoch),
+                if not direct and not original_only and type(feedback)=='table' and X.watch_quality_sample(r,{kind='guest',epoch=tostring(r.epoch),
                     at=mp.get_time(),count=feedback.count,ready=feedback.ready,min_buffer_ms=feedback.min_buffer_ms,
                     starved=feedback.starved,held=r.watch_sync and r.watch_sync.held==true,
                     paused=X.watch_sync_paused(r)}) then r.seek=true end
             end
             if not direct and epoch==r.epoch and (status=='playing' or r.watch and status=='paused' and not (source and source.live))
-                and not r.encoder and not r.encoder_error and not r.seek then begin_encoder(r,p) end
+                and not r.original_only and not r.encoder and not r.encoder_error and not r.seek then begin_encoder(r,p) end
             if epoch==r.epoch and not r.watch then
                 share_cover(r,r.state.track,p)
                 if not direct then share_track_copy(r,id,upcoming_track(queue),paths) end
@@ -1556,7 +1565,7 @@ function X.jam_start(relay,watch)
             local long=peer and (invite_prefix..peer.ticket..'.'..data.room..'.'..data.guest) or url..data.guest
             local invite=type(data.invite)=='string' and data.invite:match('^KJ2%-[%w_-]+$') and data.invite or long
             opening=nil
-            join({id=data.room,role='host',url=url..data.host,invite=invite,transport=attempt.transport,
+            join({id=data.room,role='host',url=url..data.host,share_key=data.guest,invite=invite,transport=attempt.transport,
                 interactive=false,revision=0,epoch=0,ack=0,watch=watch,allow_direct=peer~=nil})
         end)
     end

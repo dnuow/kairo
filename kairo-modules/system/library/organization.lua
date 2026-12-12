@@ -131,6 +131,11 @@ function X.context_rows(popup_mode)
         action(is_album and 'Play album' or 'Play collection','',function() X.collection_queue(r,true) end)
         action(is_album and 'Queue album' or 'Queue collection','',function() X.collection_queue(r,false) end)
     end
+    if not remote and (r.path or r.members) and X.share_selection then
+        action(r.members and 'Share collection' or 'Share file','Send original media by private invite',function()
+            X.share_selection(r.members or {r.path})
+        end)
+    end
     if r.path or r.members then
         action('Add to playlist…','',function() X.pick_playlist(r.members or {r.path}) end)
     end

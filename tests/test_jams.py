@@ -568,6 +568,13 @@ local function consume()
             c.hits={};X.draw_music()
             query=nil
             for _,control in ipairs(c.hits) do if control.id=='music-jam-soulseek' then control.fn() end end
+            if room.transport then
+                assert(c.mode=='sharing-files' and query==nil,'Originals and search must be separate choices')
+                for _,row in ipairs(X.sharing_rows()) do
+                    if row.title=='Find on Soulseek' then row.fn() end
+                end
+                c.back()
+            end
             assert(query==expected and X.jam_room()==room,'Guest Soulseek search uses the current release')
             song.album=nil
         end

@@ -163,6 +163,16 @@ end
 
 local function subtitles_apply(s)
     if not s.loaded then return end
+    if s.original then
+        local watch=s.room.state.watch or {}
+        put(s,'sub-delay',(watch.sub_delay or 0)/1000)
+        put(s,'secondary-sub-delay',(watch.secondary_sub_delay or 0)/1000)
+        for _,key in ipairs({'aid','sid','secondary-sid'}) do
+            local id=watch[key=='secondary-sid' and 'secondary_sid' or key]
+            if id and id~=s.roles[key] then put(s,key,id==0 and 'no' or id);s.roles[key]=id end
+        end
+        return
+    end
     local start=s.direct and 0 or mp.get_property_number('demuxer-start-time')
     if not start then return end
     local state=s.room.state
@@ -308,7 +318,7 @@ local function apply_state(s,force)
     end
     put(s,'speed',speed)
     local watch=state.watch or {}
-    if watch.aid~=nil then
+    if watch.aid~=nil and not s.original then
         local choice='no'
         if watch.aid~=0 then
             for _,track in ipairs(mp.get_property_native('track-list') or {}) do
@@ -407,8 +417,14 @@ function X.watch_playback_update(r,received)
         s.pending_site=nil
         if mode=='watch-source-confirm' then set_mode('panel',true) end
     end
-    local url=direct and state.direct_url or epoch and s.prefix..epoch..'/live.m3u8'
     local item=state.track and state.track.id
+    if item and r.original_wait==item and not direct then
+        put(s,'pause',true)
+        return
+    end
+    local original=not direct and r.original and r.original.track==item and r.original.url
+    local url=original or direct and state.direct_url or epoch and s.prefix..epoch..'/live.m3u8'
+    direct=direct or not not original
     local reload=s.url~=url or s.direct~=direct or (direct and s.item~=item)
     if r.link_failed and reload then s.presented=false end
     if reload then
@@ -436,7 +452,7 @@ function X.watch_playback_update(r,received)
     if epoch and (reload or (not direct and s.epoch~=epoch) or s.retry_at and mp.get_time()>=s.retry_at
         and (not s.loaded or state.status~='paused')) then
         s.video_seen=nil
-        s.epoch=epoch;s.url=url;s.direct=direct;s.item=item;s.loading=true;s.loaded=false;s.retry_at=nil
+        s.epoch=epoch;s.url=url;s.direct=direct;s.original=original;s.item=item;s.loading=true;s.loaded=false;s.retry_at=nil
         s.roles={};s.expected={pause=true};s.ignore_seek=mp.get_time()+1;s.pending_seek=nil
         r.listen_epoch=epoch;r.listener=true
         local title=state.track and state.track.title or 'Watch Together'
@@ -457,7 +473,14 @@ function X.watch_playback_update(r,received)
             ['cache-pause-initial']='yes',['cache-pause-wait']='0.6',['demuxer-lavf-format']='hls',
             ['demuxer-lavf-o']='live_start_index='..start_index..',seg_max_retry=3,max_reload=120'}
         options.vid='auto'
-        if direct then
+        if original then
+            options.ytdl='no'
+            options['access-references']='no'
+            options['demuxer-lavf-o']='protocol_whitelist=http,tcp'
+            options['network-timeout']='30'
+            options.cache='yes'
+            options['cache-secs']='20'
+        elseif direct then
             -- A guest may have previously used an audio-only online format.
             if site=='youtu.be' or site=='youtube.com' or site:match('%.youtube%.com$') or gp('ytdl-format',''):match('^bestaudio') then
                 options['ytdl-format']='bestvideo+bestaudio/best'
@@ -541,7 +564,7 @@ function X.watch_playback_feedback(r)
     local aligned=position and (r.state.clock and r.state.clock.paused~=true or math.abs(position-target_position(s))<.45)
     local ready=s.loaded and not s.loading and not s.pending_seek and position~=nil and aligned and not starved and not gb('seeking',false)
         and (buffer>=.6 or duration>0 and remaining<=buffer+.15 or gb('eof-reached',false))
-    return {epoch=s.epoch,track_id=r.state.track.id,ready=ready,buffer_ms=math.floor(math.min(buffer,60)*1000+.5),
+    return {epoch=s.epoch,track_id=r.state.track.id,original=s.original and s.loaded and true or nil,ready=ready,buffer_ms=math.floor(math.min(buffer,60)*1000+.5),
         position=math.floor(math.max(0,position or target_position(s))*1000+.5),starved=starved}
 end
 

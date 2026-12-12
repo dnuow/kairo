@@ -194,6 +194,7 @@ local function watch_track_rows(view)
 end
 
 function get_list()
+    if mode:match('^sharing') then return X.sharing_rows() end
     if mode=='activity-log' then return activity end
     if mode=='watch-queue' then return X.watch_queue_rows() end
     local watch_tracks=watch_track_rows(mode)
@@ -726,6 +727,7 @@ local function draw_activity()
 end
 
 function draw_list()
+    if mode=='sharing' then X.draw_sharing();return end
     if mode=='activity-log' then draw_activity();return end
     if mode=='music-queue-clear' then X.draw_music_queue_clear();return end
     if mode=='watch-source-confirm' then X.draw_shared_site_prompt();return end

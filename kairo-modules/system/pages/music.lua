@@ -444,7 +444,11 @@ local function guest_search(track)
     local query=artist~='' and artist~=term and artist..' '..term or term
     if #query>256 then query=term end
     if #query>256 then query=query:sub(1,257):gsub('[%z\1-\127\194-\244][\128-\191]*$','') end
-    local function search() X.soulseek_open(query) end
+    local function search()
+        local r=X.jam_room and X.jam_room()
+        local function find() X.soulseek_open(query) end
+        if r and r.transport and X.share_room then X.share_room(r,find) else find() end
+    end
     return {has_album and 'アルバムを入手' or '曲を検索',has_album and 'Get this album' or 'Find track',search,id='music-jam-soulseek'}
 end
 
@@ -809,7 +813,7 @@ function X.draw_music()
     local bw2=(footer_w-4*(#footer-1))/#footer
     local hint
     if hover_id=='music-jam-soulseek' then
-        hint=X.language_text('Soulseek で検索','Search on Soulseek')
+        hint=X.language_text('共有ファイルと検索','Shared originals and Soulseek')
     elseif hover_id=='music-mute' then
         hint=muted and X.language_text('消音解除','Unmute') or X.language_text('消音','Mute')
     elseif (hover_id and hover_id:match('^music%-track%d+%-drag$')) or X.music_queue_drag then

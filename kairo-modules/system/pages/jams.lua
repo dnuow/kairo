@@ -46,6 +46,7 @@ local function copy_invite(value)
     end
 end
 
+X.copy_share_invite=copy_invite
 function X.jam_open(watch)
     switch_action=nil
     set_mode(watch==true and 'watch-together' or 'jams')
@@ -156,7 +157,7 @@ local function lobby_card(row,i,x,y,w,h,stacked,watch)
     local group_height=well+(alternate and 70 or 54)
     local iy=math.floor(y+(h-(stacked and well or group_height))/2)
     bevel(ix,iy,well,well,C.deep,mix(C.panel,C.chrome,.20),0)
-    icon(ix+well/2,iy+well/2,i==1 and (watch and 'chapter' or 'music') or 'online',C.pearl,C.deep)
+    icon(ix+well/2,iy+well/2,row.icon or (i==1 and (watch and 'chapter' or 'music') or 'online'),C.pearl,C.deep)
 
     local tx=stacked and ix+well+16 or x+w/2
     local ty=stacked and y+(alternate and h/2-20 or h/2-12) or iy+well+16
@@ -168,9 +169,38 @@ local function lobby_card(row,i,x,y,w,h,stacked,watch)
     local j=i==1 and (watch and '再生中の動画を共有' or '友達と音楽を聴く') or '招待を貼り付けて参加'
     local e=i==1 and (watch and 'Share the video playing now' or 'Listen to music together') or 'Paste an invite to join'
     if i==1 and watch and not X.jam_video_available() then j,e='動画を開いて視聴を開始','Open a video to host' end
+    if row.explanation then j,e=row.explanation,row.explanation end
     local explanation,_,font_name=names(j,e)
     X.label(tx,ty+(alternate and 43 or 25),explanation,13,sub,align,font_name,clip,false,false)
     hit(id,x,y-sink,w,h,row.fn,i)
+end
+
+function X.draw_sharing()
+    local rows=X.sharing_rows()
+    local w,h=X.menu_size(820,318,414)
+    local x,y=frame(w,h,'メディア共有','Media Sharing')
+    local stacked=X.portrait_layout
+    local width=w-24
+    local foot=y+h-46
+    local gap=10
+    local cx,cy,cw,ch=centered_bounds(x+12,y+56,width,h-112,800,stacked and 288 or 202)
+    local card_w=stacked and cw or math.floor((cw-gap)/2)
+    local card_h=stacked and math.floor((ch-gap)/2) or ch
+    sel=clamp(sel,1,#rows)
+    for i=1,2 do
+        local item=rows[i]
+        local card={j=i==1 and 'メディアを送る' or 'メディアを受け取る',e=item.title,
+            icon=i==1 and 'browser' or 'online',explanation=item.sub,fn=item.fn}
+        lobby_card(card,i,cx+(stacked and 0 or (i-1)*(card_w+gap)),
+            cy+(stacked and (i-1)*(card_h+gap) or 0),card_w,card_h,stacked,false)
+    end
+    local buttons=#rows-1
+    local pitch=(width+6)/buttons
+    back_button(x+12,foot,pitch-6)
+    for i=3,#rows do
+        local item=rows[i]
+        button('row'..i,x+12+(i-2)*pitch,foot,pitch-6,36,item.title,item.title,item.fn,sel==i,i)
+    end
 end
 
 local function playback_status(r)
@@ -449,7 +479,7 @@ function X.draw_jams()
     local switching=mode=='jam-switch'
     local lobby=not r and not opening and not switching
     local stacked=lobby and X.portrait_layout
-    local w,h=X.menu_size(820,switching and 258 or (lobby and 318 or opening and 246 or watch and 350 or 232),
+    local w,h=X.menu_size(820,switching and 258 or (lobby and 318 or opening and 246 or watch and 390 or 272),
         switching and 302 or (lobby and 408 or opening and 246 or watch and 414 or 248))
     local j,e='ジャム','Jams'
     if switching then j,e='ルームを切り替えますか？','Change room?'
@@ -457,6 +487,11 @@ function X.draw_jams()
     local x,y=frame(w,h,j,e)
     local left,width=x+12,w-24
     local top,foot=y+56,y+h-46
+    if r and r.transport and X.share_room then
+        button('jam-originals',left,top,math.min(178,width*.34),29,'共有',watch and 'Playback source' or 'Share originals',
+            function() X.share_room(r) end)
+        top=top+34
+    end
     sel=clamp(sel,1,math.max(1,#rows))
     if lobby then
         local card_limit=stacked and 288 or math.min(224,math.max(166,h*.42))
