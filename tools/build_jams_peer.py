@@ -201,7 +201,26 @@ def main():
         fetch(f"https://raw.githubusercontent.com/n0-computer/dumbpipe/{TAG}/{label}",
               notices / f"dumbpipe-{label}.txt")
     (notices / "SOURCE.txt").write_text(f"Dumbpipe {TAG}\n{REPO}/tree/{TAG}\n", encoding="utf-8")
-    subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile",
+    metadata = []
+    if system == "Windows":
+        version = (ROOT.parent / "VERSION").read_text().strip()
+        major, minor, patch = map(int, version.split("."))
+        values = (major, minor, patch, 0)
+        fields = {
+            "CompanyName": "KAIRO", "ProductName": "KAIRO Media Player",
+            "FileDescription": "KAIRO Media Sharing and Jams",
+            "OriginalFilename": "kairo-jams-peer.exe", "InternalName": "kairo-jams-peer",
+            "FileVersion": version, "ProductVersion": version,
+        }
+        strings = ", ".join(f"StringStruct({k!r}, {v!r})" for k, v in fields.items())
+        resource = scratch / "version.txt"
+        resource.write_text(
+            f"VSVersionInfo(ffi=FixedFileInfo(filevers={values}, prodvers={values}, "
+            "mask=63, flags=0, OS=262148, fileType=1, subtype=0, date=(0,0)), "
+            f"kids=[StringFileInfo([StringTable('040904B0', [{strings}])]), "
+            "VarFileInfo([VarStruct('Translation', [1033, 1200])])])", encoding="utf-8")
+        metadata = ["--version-file", str(resource)]
+    subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--noupx", *metadata,
                     "--name", "kairo-jams-peer", "--distpath", str(out), "--workpath", str(scratch / "work"),
                     "--specpath", str(scratch), "--add-binary", f"{tool}:.",
                     str(ROOT / "kairo_jams_peer.py")], check=True)
