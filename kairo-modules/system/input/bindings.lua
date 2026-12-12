@@ -1,6 +1,8 @@
 local function bind(k,f) mp.add_key_binding(nil,k,function(...) X.wake();return f(...) end) end
 mp.add_key_binding("F9","ui-performance",perf_toggle)
-mp.add_key_binding('Ctrl+l','library',X.open_library)
+mp.add_key_binding('Ctrl+l','library',function()
+    if mode=='file-browser' then X.file_browser_go() else X.open_library() end
+end)
 bind('search',X.search)
 function X.settings_history_keys()
     local active=mode=='settings' or mode=='setting-search' or mode=='palette' or mode=='palette-presets' or mode=='setting-values'

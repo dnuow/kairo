@@ -205,7 +205,9 @@ function X.file_browser_open()
 end
 function X.file_browser_go()
     X.text_input(label('フォルダのパス','Folder path'),X.file_browser.dir or gp('working-directory',''),function(v)
-        v=v:match('^%s*(.-)%s*$');if v=='' then return end
+        v=v:match('^%s*(.-)%s*$')
+        v=v:match('^"(.*)"$') or v
+        if v=='' then return end
         if v:find('[\r\n%z]') or is_url(v) then toast(label('無効なパス','Invalid folder path'));return end
         X.file_browser_scan(absolute(v))
     end)

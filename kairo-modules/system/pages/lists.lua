@@ -1116,7 +1116,7 @@ function X.draw_file_browser()
         for part in tail:gmatch('[^/]+') do base=base:gsub('/+$','')..'/'..part;crumbs[#crumbs+1]={name=part,path=base} end
     end
     local fb_sw=math.min(200,math.max(120,math.floor(rw*.26)))
-    local path_btn_w=64+fb_sw+6
+    local path_btn_w=(rw>=440 and 111 or 64)+fb_sw+6
     local available=rw-path_btn_w-12;local cursor=rx+6;local first=#crumbs;local total_w=0
     for i=#crumbs,1,-1 do
         local width=math.min(156,math.max(44,math.floor(X.text_width(crumbs[i].name,11,EN,false))+20))
@@ -1143,7 +1143,8 @@ function X.draw_file_browser()
     end
     local pbx=rx+rw-path_btn_w-3
     local path_ink=X.key_face(pbx,y+55,path_btn_w,22,hover_id=='file-path' and .82 or 0)
-    txt(pbx+path_btn_w/2,y+66,X.language_text('パス入力','Path…'),11,path_ink,5,EN)
+    local prompt=X.language_text('パス入力','Path…')..(rw>=440 and '   Ctrl+L' or '')
+    X.label(pbx+path_btn_w/2,y+66,prompt,11,path_ink,5,EN,{pbx+2,y+53,pbx+path_btn_w-2,y+79},false,true)
     hit('file-path',pbx,y+52,path_btn_w+3,28,X.file_browser_go)
 
     local sort_by=b.sort_by or 'name'
