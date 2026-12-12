@@ -92,7 +92,7 @@ struct Menu {
     ComPtr<ID2D1Device> device;
     ComPtr<IDCompositionDesktopDevice> desktop;
     ComPtr<IDCompositionTarget> target;
-    ComPtr<IDCompositionVisual2> root, visual, meter;
+    ComPtr<IDCompositionVisual2> scene, root, visual, meter, entry;
     ComPtr<IDCompositionSurface> bar;
     unsigned barColor{};
     int barWidth{},barHeight{};
@@ -133,7 +133,9 @@ struct Menu {
         CHECK(desktop->CreateVisual(&visual));
         CHECK(desktop->CreateVisual(&root));
         CHECK(root->AddVisual(visual.Get(),TRUE,nullptr));
-        return target->SetRoot(root.Get());
+        CHECK(desktop->CreateVisual(&scene));
+        CHECK(scene->AddVisual(root.Get(),TRUE,nullptr));
+        return target->SetRoot(scene.Get());
     }
     HRESULT begin(int x,int y,int w,int h) {
         if(dc || w<=0 || h<=0 || w>8192 || h>8192 || w*h>4194304) return E_INVALIDARG;
@@ -303,6 +305,58 @@ API HRESULT km_meter(int x,int y,int w,int h,int gap,unsigned color) {
     }
     CHECK(m.meter->SetOffsetX(float(x)));
     CHECK(m.meter->SetOffsetY(float(y)));
+    return m.desktop->Commit();
+}
+// A small solid layer fades over the completed player. The compositor
+// advances it independently of Lua and the cost of laying out a cold queue.
+API HRESULT km_entry(int width,int height,unsigned color,int ms,int classic) {
+    if(!menu) return S_FALSE;
+    auto& m=*menu;
+    if(m.entry && ms>0) {
+        ComPtr<IDCompositionEffectGroup> effect;
+        ComPtr<IDCompositionAnimation> fade;
+        CHECK(m.desktop->CreateEffectGroup(&effect));
+        CHECK(m.desktop->CreateAnimation(&fade));
+        const float k=1000.f/ms;
+        if(classic) CHECK(fade->AddCubic(0,.94f,-.94f*k,0,0));
+        else CHECK(fade->AddCubic(0,.94f,0,-2.82f*k*k,1.88f*k*k*k));
+        CHECK(fade->End(ms/1000.,0.f));
+        CHECK(effect->SetOpacity(fade.Get()));
+        CHECK(m.entry->SetEffect(effect.Get()));
+        return m.desktop->Commit();
+    }
+    if(m.entry) {
+        CHECK(m.scene->RemoveVisual(m.entry.Get()));
+        m.entry.Reset();
+        CHECK(m.desktop->Commit());
+    }
+    if(!ms) return S_OK;
+    if(ms!=-1 || width<1 || height<1) return E_INVALIDARG;
+    ComPtr<IDCompositionSurface> surface;
+    CHECK(m.desktop->CreateSurface(2,2,DXGI_FORMAT_B8G8R8A8_UNORM,DXGI_ALPHA_MODE_PREMULTIPLIED,&surface));
+    ComPtr<ID2D1DeviceContext> paint;
+    POINT origin{};
+    CHECK(surface->BeginDraw(nullptr,IID_PPV_ARGS(&paint),&origin));
+    paint->Clear(D2D1::ColorF(color));
+    paint.Reset();
+    CHECK(surface->EndDraw());
+    ComPtr<IDCompositionVisual2> curtain;
+    ComPtr<IDCompositionEffectGroup> effect;
+    ComPtr<IDCompositionAnimation> fade;
+    CHECK(m.desktop->CreateVisual(&curtain));
+    CHECK(curtain->SetContent(surface.Get()));
+    CHECK(curtain->SetBitmapInterpolationMode(DCOMPOSITION_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR));
+    CHECK(curtain->SetTransform(D2D1::Matrix3x2F::Scale(width*.5f,height*.5f)));
+    CHECK(m.desktop->CreateEffectGroup(&effect));
+    CHECK(m.desktop->CreateAnimation(&fade));
+    // Always uncover the player even if a resize interrupts the first frame.
+    CHECK(fade->AddCubic(0,.94f,0,0,0));
+    CHECK(fade->AddCubic(.35,.94f,-9.4f,0,0));
+    CHECK(fade->End(.45,0.f));
+    CHECK(effect->SetOpacity(fade.Get()));
+    CHECK(curtain->SetEffect(effect.Get()));
+    CHECK(m.scene->AddVisual(curtain.Get(),TRUE,nullptr));
+    m.entry=curtain;
     return m.desktop->Commit();
 }
 API HRESULT km_hide() {

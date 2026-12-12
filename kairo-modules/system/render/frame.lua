@@ -91,12 +91,20 @@ render=function(now,sw,sh)
     layers={};hits={};X.scrollbars={};X.thumbs={};X.prefetch_thumbs={};X.icons={};active_animation=false;X.anim_seen={}
     if (is_idle and mode~='clean') or X.full_app_presentation() then rect(0,0,W,H,X.theme_background(),nil,true) end
     local ms=X.motion_ms();local t=ms<=0 and 1 or clamp((now-opened)/(ms/1000),0,1);local ease=prefs.motion_style=='Classic' and t or 1-(1-t)^4
+    local native_entry=mode=='music' and X.music_entering and not X.music_fade_start
+        and not resizing and ms>0 and X.music_entry_layer and X.music_entry_layer(-1)
+    if native_entry then X.music_entering=false end
     shift=(mode=='clean' or mode=='panel' or mode=='music' or X.full_app_presentation()) and 0 or math.floor((1-ease)*math.min(6,math.max(0,(H-420)/10))+.5)
     if mode=='equalizer' then X.draw_equalizer() elseif mode=='profiles' then X.draw_profiles() elseif mode=='music' then X.draw_music() elseif mode=='home' then draw_home() elseif mode=='settings' or mode=='setting-search' then draw_settings() elseif mode=='palette-color' then X.draw_palette_color() elseif mode=='font-preview' then X.draw_font_preview() elseif mode=='text-entry' then X.draw_text_entry() elseif mode=='setting-info' then X.draw_setting_info() elseif mode=='update-confirm' then X.draw_update_confirm() elseif list_names[mode] then draw_list() elseif mode=='confirm' then draw_confirm() elseif mode=='panel' then draw_panel() end
     if mode=='music' and X.music_entering and not resizing then
-        if t<1 then
-            rect(0,0,W,H,C.bg,string.format('%02X',math.floor(50+205*(1-(1-t)^2))),true)
-        else X.music_entering=false;X.icon_retry=true end
+        -- Start the fallback clock after the expensive first layout.
+        local elapsed=X.music_fade_start and now-X.music_fade_start or 0
+        local progress=ms>0 and clamp(elapsed*1000/ms,0,1) or 1
+        if progress<1 then
+            if prefs.motion_style~='Classic' then progress=progress*progress*(3-2*progress) end
+            rect(0,0,W,H,C.bg,string.format('%02X',math.floor(15+240*progress)),true)
+            active_animation=true
+        else X.music_entering=false;X.music_fade_start=nil;X.icon_retry=true end
     end
     for id in pairs(anim) do if not X.anim_seen[id] then anim[id]=nil end end
     X.anim_seen=nil
@@ -169,6 +177,7 @@ render=function(now,sw,sh)
     end
     local actual_w,actual_h=mp.get_osd_size()
     if actual_w~=sw or actual_h~=sh then
+        if native_entry then X.music_entry_layer(0);X.music_entering=true end
         X.resize_check(actual_w,actual_h,mp.get_time());X.clear_images();hits={};dirty=true;return
     end
     if last_overlay_mode~=mode then
@@ -209,6 +218,13 @@ render=function(now,sw,sh)
     if not grid_first then X.sync_thumbs(perf_report~=nil or resizing) end
     X.sync_icons(perf_report~=nil or resizing,sw,sh)
     if X.menu_gpu_sync then X.menu_gpu_sync() end
+    if native_entry then
+        if not X.music_entry_layer(ms) then
+            X.music_entry_layer(0);X.music_entering=true;X.icon_retry=true
+        end
+    elseif mode=='music' and X.music_entering and not resizing and not X.music_fade_start then
+        X.music_fade_start=mp.get_time()
+    end
     -- A fresh hidden ASS renderer loads the entire font collection. Keep
     -- one across cache misses and resizes until the menu is dismissed.
     if X.release_measure_overlay and mode=='clean' and not leaving then X.release_measure_overlay() end

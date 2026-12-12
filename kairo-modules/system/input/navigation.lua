@@ -110,7 +110,9 @@ set_mode=function(m,restoring,forward)
     if mode~=m then previous=mode;if not (mode=='library' and m=='series') and not (mode=='series' and m=='library') then X.query='' end end
     local keep_home_sel=(m=='home' and X.home_last_sel) or nil
     X.collection_focus=nil
-    X.music_entering=m=='music' and mode~='music'
+    if mode=='music' and X.music_entry_layer then X.music_entry_layer(0) end
+    X.music_fade_start=nil
+    X.music_entering=m=='music' and mode~='music' and X.motion_ms()>0
     mode=m;if X.watch_keybindings then X.watch_keybindings() end;if X.update_library_right_binding then X.update_library_right_binding() end;X.invalidate();sel=keep_home_sel or 1;offset=0;opened=mp.get_time();last_input=opened;anim={};hits={};hover_id=nil;dirty=true
     if previous=='home' then X.home_last_sel=sel end
     if m=='clean' then collectgarbage('step',160) end

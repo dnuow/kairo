@@ -80,6 +80,7 @@ local function enabled()
             int km_cell(unsigned,const KMCell*,const unsigned short*,const unsigned short*,const unsigned short*,const unsigned short*,const unsigned short*);
             int km_prepare(unsigned,const unsigned short*);
             int km_ready(int,int);
+            int km_entry(int,int,unsigned,int,int);
             int km_panels_end(int);
             int km_metrics2(KMMetrics*);
             int km_begin(int,int,int,int,int,int);
@@ -100,6 +101,8 @@ local function enabled()
                 km_end=dll.km_end,km_close=dll.km_close,library=dll}
         end)
         if not loaded then return disable(lib) end
+        -- Older menu DLLs still support the original software transition.
+        pcall(function() lib.entry=lib.library.km_entry end)
         native=lib
         metrics=ffi.new('KMMetrics')
     end
@@ -272,6 +275,20 @@ local function device_ready()
         ready=true
     end
     return ready
+end
+local entry_timer
+function X.music_entry_layer(ms)
+    if entry_timer then entry_timer:kill();entry_timer=nil end
+    if ms<0 and not device_ready() then return false end
+    if not native or not native.entry then return false end
+    local ok=native.entry(X.osd_w,X.osd_h,color(X.theme_background()),ms,prefs.motion_style=='Classic' and 1 or 0)==0
+    if ok and ms>0 then
+        entry_timer=mp.add_timeout(ms/1000+.035,function()
+            entry_timer=nil
+            if native and native.entry then native.entry(0,0,0,0,0) end
+        end)
+    end
+    return ok
 end
 -- The slot belongs to the data row, so scrolling only changes its offset.
 function X.menu_cell(slot,kind,x,y,w,h,text,size,ink,face1,pad,baseline,detail,size2,ink2,face2,y2)
