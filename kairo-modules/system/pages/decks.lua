@@ -251,7 +251,7 @@ function X.draw_online_deck()
     end
     X.role_soft(x+10,y+h-44,w-20,{
         {'戻る','Back',back,false,'nav'},
-        {'メディアサーバー','Media servers',X.media_servers_open,false,'nav',icon='server'},
+        {'メディアサーバー','Media servers',X.media_servers_open,false,'nav'},
         {'Soulseek','Soulseek',X.soulseek_open,false,'nav'},
         {'一緒に観る','Watch Together',function() X.jam_open(true) end,false,'nav',icon='watch-together'},
         {'ジャム','Jams',X.jam_open,false,'nav',icon='jams'}

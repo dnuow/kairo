@@ -67,6 +67,10 @@ end
 local sharing_tiles={transfers=0,link=1,server=2,['send-media']=3,['receive-media']=4,jams=5,['watch-together']=6}
 local sharing_count=7
 local sharing_art=prefiltered_atlas('sharing-icons-v1.bgra',{16,24,36,56},sharing_count*13*2*6)
+-- A separate accent bank keeps all existing palettes and silver tiles intact.
+local gold_control=prefiltered_atlas('control-gold-v1.bgra',compact_art.sizes,#tinted_names*2*6)
+local gold_nav=prefiltered_atlas('navigation-gold-v1.bgra',nav_art.sizes,nav_count*2*6)
+local gold_sharing=prefiltered_atlas('sharing-gold-v1.bgra',sharing_art.sizes,sharing_count*2*6)
 local icon_limit=20
 local utility_limit=icon_limit-8
 -- Reserve space before drawing a repeated column, never midway through it.
@@ -107,6 +111,13 @@ local function metal_icon(name,x,y,size,foreground,unlit,style)
     local preferred_opacity=tonumber(prefs.icon_opacity) or 100
     local opacity=clamp(math.floor(preferred_opacity/10+.5)*10,50,100)
     local hue=unlit and 12 or tone
+    if prefs.color_theme=='Midnight Gold' and hue==1 and C.jade=='EEC476' then
+        local t=compact_tinted[name]
+        local state=dark*6+(opacity-50)/10
+        if sharing and prefiltered_icon(gold_sharing,sharing*12+state,x,y,size) then return true end
+        if nav and prefiltered_icon(gold_nav,state*nav_count+nav,x,y,size) then return true end
+        if stamp and t and prefiltered_icon(gold_control,t*12+state,x,y,size) then return true end
+    end
     if sharing then
         local choice=((hue*sharing_count+sharing)*2+dark)*6+(opacity-50)/10
         if prefiltered_icon(sharing_art,choice,x,y,size) then return true end

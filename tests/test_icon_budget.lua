@@ -14,6 +14,33 @@ end
 local function draw(name)
     assert(X.ui_icon(name,50,60,16,false,C.pearl),name)
 end
+do
+    local saved_rgb=rgb
+    rgb=function(c) return c=='EEC476' and '76C4EE' or c end
+    C.jade='EEC476'
+    prefs.color_theme='Midnight Gold'
+    utils={file_info=function(path)
+        local f=assert(io.open(path:sub(4),'rb'))
+        local size=f:seek('end')
+        f:close()
+        return {size=size}
+    end}
+    for _,name in ipairs({'jams','play','music','trash','search','favorite-off'}) do
+        X.icons={}
+        draw(name)
+        local icon=X.icons[1]
+        assert((icon.file:find('gold%-v1')~=nil)==(name=='jams' or name=='play' or name=='music'),name)
+        assert(icon.offset+icon.pixels^2*4<=utils.file_info(icon.file).size)
+    end
+    prefs.icon_color='Monochrome'
+    X.icons={}
+    draw('play')
+    assert(not X.icons[1].file:find('gold%-v1'))
+    prefs.icon_color=nil
+    prefs.color_theme=nil
+    C.jade='938ACA'
+    rgb=saved_rgb
+end
 mode='music'
 for _,guest in ipairs({true,false}) do
     X.icons={}
