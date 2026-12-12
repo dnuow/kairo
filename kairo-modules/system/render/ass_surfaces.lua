@@ -277,14 +277,14 @@ local last_w,last_h,last_sw,last_sh
 local function update_viewport()
     if last_w==W and last_h==H and last_sw==X.osd_w and last_sh==X.osd_h then return end
     last_w,last_h,last_sw,last_sh=W,H,X.osd_w,X.osd_h
-    X.clear_measure_cache()
+    X.clear_measure_cache(true)
 end
 local fit_cache,fit_keys,fit_next={},{},1
 function X.release_measure_overlay()
     if measure_overlay then measure_overlay:remove();measure_overlay=nil end
 end
-function X.clear_measure_cache()
-    if measure_overlay then measure_overlay:remove();measure_overlay=nil end
+function X.clear_measure_cache(keep_renderer)
+    if not keep_renderer then X.release_measure_overlay() end
     measure_cache={};measure_keys={};measure_next=1;measure_marker={}
     fit_cache={};fit_keys={};fit_next=1
 end

@@ -730,7 +730,18 @@ function X.draw_browser()
     end
     local footer_w=X.portrait_layout and w-20 or rw
     local footer_x=X.portrait_layout and x+10 or rx
+    -- Footer buttons sit outside the scroll area. Keep them with the
+    -- stationary frame instead of rasterizing them on every wheel event.
+    local split=X.plane_split
+    local scene=layers
+    if split then layers={} end
     X.role_soft(footer_x,footer_y,#items==1 and math.min(160,footer_w) or footer_w,items,36)
+    if split then
+        local footer=table.concat(layers,'\n')
+        layers=scene
+        table.insert(layers,split+1,footer)
+        X.plane_split=split+1
+    end
     if X.library_popup then X.draw_library_popup() end
     X.draw_choice_dropdown(x,y,w,h)
 end

@@ -66,10 +66,6 @@ struct Metrics {
 struct Menu {
     Metrics stats{};
     Cell cells[64];
-    struct Album { unsigned key{}; ComPtr<IDWriteTextLayout> lines[2]; } albums[48];
-    ComPtr<ID2D1SolidColorBrush> cardInk;
-    ComPtr<ID2D1LinearGradientBrush> cardRamp;
-    unsigned cardTop{},cardBottom{};
     unsigned cellBytes{};
     std::unique_ptr<CoverWork> pending;
     bool panelDirty{};

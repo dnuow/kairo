@@ -2106,6 +2106,8 @@ for e,t in pairs({
     ["Layouts built / reused"]="レイアウト生成 / 再利用",
     ["Background covers"]="バックグラウンド画像",
     ["Build + submit P99"]="描画準備と送信 P99",
+    ["Input to submit P95"]="入力から送信 P95",
+    ["Base layer reused"]="背景の再利用回数",
     ["Grid pressure"]="グリッド負荷",
     ["Grid / seek draws"]="グリッド / シーク描画",
     ["Visualizer could not be stopped"]="ビジュアライザーを停止できませんでした",

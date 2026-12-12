@@ -158,7 +158,8 @@ function button(id,x,y,w,h,j,e,fn,focus,index,depth,opacity,minimum_highlight,ic
     local amount=math.max(minimum_highlight or 0,tween(id,focused(id,focus) and 1 or 0))
     local sink=not X.settings_search_edit and X.press_feedback(id)>.35 and 1 or 0
     local key
-    if not icon_name and surface_cache and not X.resize_until and (amount==0 or amount==1) then
+    if not icon_name and surface_cache and not X.resize_until then
+        amount=math.floor(amount*10+.5)/10
         local f,b=X.font_face(EN,false)
         local g,k=X.font_face(JP,false)
         key=table.concat({'button',j or '',e or '',x,y,w,h,shift,sink,amount,opacity or 100,
@@ -206,6 +207,9 @@ function soft(x,y,w,items,opacity)
     X.role_soft(x,y,w,items,36,opacity)
 end
 function X.role_soft(x,y,w,items,height,opacity,emphasize_primary)
+    if X.retain_controls and not X.plane_split and (mode=='home' or mode=='settings') then
+        X.plane_split=#layers
+    end
     local gap=6
     for i,v in ipairs(items) do
         local left=math.floor(x+(i-1)*(w+gap)/#items+.5)

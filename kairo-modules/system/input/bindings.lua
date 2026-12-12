@@ -1,6 +1,9 @@
 local actions={}
 local function bind(k,f)
-    actions[k]=function(...) X.wake();return f(...) end
+    actions[k]=function(...)
+        if perf then perf.input_at=mp.get_time() end
+        X.wake();return f(...)
+    end
     mp.add_key_binding(nil,k,actions[k])
 end
 mp.add_key_binding("F9","ui-performance",perf_toggle)

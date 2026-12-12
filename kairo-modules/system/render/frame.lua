@@ -1,4 +1,8 @@
 local clean_recycled=false
+local front
+local function clear_front()
+    if front then front:remove();front=nil end
+end
 local mode_switches=0
 local last_overlay_mode=nil
 local pending_old_overlays={}
@@ -11,6 +15,7 @@ local function flush_old_overlays()
 end
 function X.reset_osd_overlay()
     flush_old_overlays()
+    clear_front()
     mode_switches=0
     overlay:remove()
     overlay=mp.create_osd_overlay('ass-events')
@@ -43,6 +48,7 @@ function X.exit_draw(now)
         if s.mode=='panel' then return y<H/2 and -math.ceil(s.header*a) or math.ceil(s.dock*a) end
         return -math.floor((H+8)*a)
     end
+    if s.front then s.payload=s.payload..'\n'..s.front;s.front=nil end
     if not s.lines then s.lines={};for line in s.payload:gmatch('[^\n]+') do s.lines[#s.lines+1]=line end;s.payload=nil end
     for i,line in ipairs(s.lines) do
         if i==1 and s.mode~='panel' and (line:find('\\1a&H48&',1,true) or line:find('\\1a&H44&',1,true)) then
@@ -76,6 +82,10 @@ render=function(now,sw,sh)
     local resizing=(X.fs_pending~=nil) or (X.resize_until~=nil and now<X.resize_until)
     if X.resize_until and now>=X.resize_until then X.resize_until=nil;X.resize_w,X.resize_h=nil,nil end
     local is_idle=idle()
+    X.plane_split=nil
+    X.retain_controls=prefs.menu_gpu=='yes' and X.menu_gpu_stats and not resizing
+        and not perf_report and not X.library_popup and not X.dropdown
+    X.retain_cards=X.retain_controls and mode=='library' and X.upload_cover_grid and prefs.thumbnails=='yes'
     X.menu_gpu_used=false;X.meter_used=false
     X.popup_image_bounds=nil
     layers={};hits={};X.scrollbars={};X.thumbs={};X.prefetch_thumbs={};X.icons={};active_animation=false;X.anim_seen={}
@@ -137,10 +147,19 @@ render=function(now,sw,sh)
     end
     if perf_report then draw_perf_report() end
     X.pause_thumbs=resizing or leaving
-    local scene_payload=scene_count and table.concat(layers,'\n',1,scene_count) or nil
-    local tail_payload=(scene_count and #layers>scene_count) and table.concat(layers,'\n',scene_count+1,#layers) or nil
+    -- Keep the original event ordering, clipping and font rasterizer.
+    -- mpv can reuse an unchanged plane while compositing the new one.
+    local split=scene_count and X.plane_split
+    if split and (split<=0 or split>=scene_count) then split=nil end
+    local scene_payload=scene_count and table.concat(layers,'\n',1,split or scene_count) or nil
+    local foreground=split and table.concat(layers,'\n',split+1,scene_count) or nil
+    local scene_front=foreground
     local body_payload=scene_payload or table.concat(layers,'\n')
-    if scene_payload and tail_payload and tail_payload~='' then body_payload=scene_payload..'\n'..tail_payload end
+    if scene_count and #layers>scene_count then
+        local tail=table.concat(layers,'\n',scene_count+1)
+        if foreground then foreground=foreground..'\n'..tail
+        else body_payload=body_payload..'\n'..tail end
+    end
     local payload=body_payload
     local cover_audio=not is_idle and (X.audio_only and mode~='music' and not (mode=='clean' and X.music_visualizer_full))
     if cover_audio then
@@ -162,6 +181,7 @@ render=function(now,sw,sh)
         and not resizing and not perf_report and not X.popup_image_bounds
     if grid_first then X.sync_thumbs(false) end
     local changed=payload~=last_payload or W~=last_width or H~=last_height
+    local base_changed=changed
     if payload=='' and mode=='clean' and not leaving and not clean_recycled then
         clean_recycled=true
         X.reset_osd_overlay()
@@ -174,15 +194,24 @@ render=function(now,sw,sh)
             last_payload,last_width,last_height=payload,W,H
         end
     end
+    if foreground then
+        if not front then front=mp.create_osd_overlay('ass-events');front.z=1 end
+        if front.data~=foreground or front.res_x~=W or front.res_y~=H then
+            front.res_x=W;front.res_y=H;front.data=foreground;front:update()
+            changed=true
+        end
+    else clear_front() end
     if scene_payload then
-        X.last_scene={mode=mode,w=W,h=H,sw=sw,sh=sh,payload=scene_payload,icons=X.icons,thumbs=X.thumbs,header=X.playback_header_height()+4,dock=X.playback_dock_height()+4}
+        X.last_scene={mode=mode,w=W,h=H,sw=sw,sh=sh,payload=scene_payload,front=scene_front,icons=X.icons,thumbs=X.thumbs,header=X.playback_header_height()+4,dock=X.playback_dock_height()+4}
     elseif not leaving then
         X.last_scene=nil
     end
     if not grid_first then X.sync_thumbs(perf_report~=nil or resizing) end
     X.sync_icons(perf_report~=nil or resizing,sw,sh)
     if X.menu_gpu_sync then X.menu_gpu_sync() end
-    if X.release_measure_overlay then X.release_measure_overlay() end
+    -- A fresh hidden ASS renderer loads the entire font collection. Keep
+    -- one across cache misses and resizes until the menu is dismissed.
+    if X.release_measure_overlay and mode=='clean' and not leaving then X.release_measure_overlay() end
     if monitor_grid and not resizing then
         -- Smooth over isolated outliers. Back off speculative work after
         -- sustained slow frames and recover when rendering catches up.
@@ -192,6 +221,11 @@ render=function(now,sw,sh)
     if p then
         local finished=mp.get_time()
         p.cost[#p.cost+1]=(finished-start)*1000
+        if p.input_at then
+            if changed and p.inputs then p.inputs[#p.inputs+1]=(finished-p.input_at)*1000 end
+            p.input_at=nil
+        end
+        if foreground and not base_changed then p.retained=(p.retained or 0)+1 end
         if changed then
             p.updates=p.updates+1
             local animating=mode~='clean' and (active_animation or t<1)

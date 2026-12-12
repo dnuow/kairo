@@ -405,12 +405,7 @@ function X.draw_choice_dropdown(fx,fy,fw,fh)
             local tx=px+10
             if it.palette and iw>=108 then X.palette_swatches(tx,iy+math.floor((ih-8)/2),7,it.palette);tx=tx+38 end
             local fg=it.custom and C.jade or (hot and C.pearl or (it.selected and C.lcd or C.pearl))
-            local retained=not it.palette and not it.selected and X.menu_cell and X.menu_cell(j-1,3,
-                px+5,iy,iw-8,ih,it.label,11,fg,EN,5,ih/2,nil,nil,nil,nil,nil,
-                hot and C.chrome or C.deep,hot and mix(C.panel,C.deep,.4) or C.deep,C.edge)
-            if not retained then
-                X.label(tx,iy+ih/2,it.label,11,fg,4,EN,{tx,iy,px+iw-14,iy+ih},it.selected,true)
-            end
+            X.label(tx,iy+ih/2,it.label,11,fg,4,EN,{tx,iy,px+iw-14,iy+ih},it.selected,true)
             if it.selected then txt(px+iw-8,iy+ih/2,'•',12,C.jade,5,EN) end
             dd_hits[#dd_hits+1]={id=id,x=px+2,y=iy+shift,w=iw,h=ih,fn=it.fn}
         end

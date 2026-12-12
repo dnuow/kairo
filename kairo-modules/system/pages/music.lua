@@ -409,7 +409,6 @@ end
 local function music_header(p,guest)
     grad(0,0,W,48,C.chrome,C.deep)
     txt(16,5,'K A I R O',22,C.pearl,7,THIN,nil,false,false,C.pearl,nil,.35);txt(18,30,X.language_text('音楽','MUSIC SYSTEM'),9,C.mute,7,EN,nil,false,false,C.mute,nil,.20)
-    if W>=800 and X.header_clock then X.header_clock(0,3,W) end
     local bw=math.min(100,(W-180)/3)
     music_button('music-jams',W-p-3*bw-10,8,bw,32,guest and 'ルーム' or 'ジャム',guest and 'Room' or 'Jams',X.jam_open,false,'jams')
     music_button('music-settings',W-p-2*bw-5,8,bw,32,'設定','Settings',function() X.open_settings('Music') end)
@@ -777,7 +776,6 @@ function X.draw_music()
     end
     local bottom=H-g.dock;rect(0,bottom,W,g.dock,C.deep);grad(0,bottom,W,30,C.panel,C.deep)
     local sx,sw=p+72,W-p*2-144;local sy=bottom+15;local shown=X.drag and X.seek_preview or pos
-    X.timer_text(p,sy+1,clock(shown),13,C.pearl,4);X.timer_text(W-p,sy+1,clock(dur),13,C.pearl,6)
     music_slider(sx,sy,sw,9,dur>0 and clamp(shown/dur,0,1) or 0,seekable,true)
     X.seek_geometry=seekable and {x=sx,w=sw,y=sy,duration=dur,jam=guest,second=math.floor(shown)} or nil
     if seekable then hit('seek',sx,sy-5,sw,19,function(px) X.seek_at(px,true) end) end
@@ -878,6 +876,11 @@ function X.draw_music()
         end
     end
     for i,v in ipairs(footer) do music_button(v.id or 'music-action'..i,footer_x+(i-1)*(bw2+4),by,bw2,24,v[1],v[2],v[3]) end
+    -- Keep both clocks together so elapsed time never invalidates the
+    -- queue and transport surfaces independently.
+    if X.retain_controls and not X.music_cover_zoom and not X.music_entering then X.plane_split=#layers end
+    if W>=800 and X.header_clock then X.header_clock(0,3,W) end
+    X.timer_text(p,sy+1,clock(shown),13,C.pearl,4);X.timer_text(W-p,sy+1,clock(dur),13,C.pearl,6)
     if X.music_cover_zoom and cover_item then
         X.thumbs={};X.icons={};hits={}
         rect(0,0,W,H,C.black,'28')

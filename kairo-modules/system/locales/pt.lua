@@ -2476,6 +2476,8 @@ for e,t in pairs({
     ["Layouts built / reused"]="Layouts criados / reusados",
     ["Background covers"]="Capas em segundo plano",
     ["Build + submit P99"]="Geração e envio P99",
+    ["Input to submit P95"]="Entrada até envio P95",
+    ["Base layer reused"]="Reusos da camada base",
     ["Grid pressure"]="Carga da grade",
     ["Grid / seek draws"]="Grade / barra de progresso",
     ["Visualizer could not be stopped"]="Não foi possível desativar o visualizador",

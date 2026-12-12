@@ -77,7 +77,6 @@ local function enabled()
         if not declared then ffi.cdef[[
             typedef struct {unsigned hits,uploads,prefetched,panels,hovers,submits,bytes,limit,built,reused,prepared;} KMMetrics;
             typedef struct {int x,y,w,h;unsigned key,kind,top,bottom,edge;float pad,y1,y2,size1,size2;unsigned ink1,ink2;} KMCell;
-            int km_album_draw(unsigned,const KMCell*);
             int km_cell(unsigned,const KMCell*,const unsigned short*,const unsigned short*,const unsigned short*,const unsigned short*,const unsigned short*);
             int km_prepare(unsigned,const unsigned short*);
             int km_ready(int,int);
@@ -96,7 +95,7 @@ local function enabled()
         local loaded,lib=pcall(function()
             local dll=ffi.load(file)
             return {km_ready=dll.km_ready,km_panels_end=dll.km_panels_end,
-                km_metrics=dll.km_metrics2,km_album_draw=dll.km_album_draw,km_cell=dll.km_cell,km_prepare=dll.km_prepare,km_begin=dll.km_begin,km_tile=dll.km_tile,km_gradient=dll.km_gradient_cached,
+                km_metrics=dll.km_metrics2,km_cell=dll.km_cell,km_prepare=dll.km_prepare,km_begin=dll.km_begin,km_tile=dll.km_tile,km_gradient=dll.km_gradient_cached,
                 km_meter=dll.km_meter,km_hide=dll.km_hide,
                 km_end=dll.km_end,km_close=dll.km_close,library=dll}
         end)
@@ -138,7 +137,8 @@ local function warm(key,items)
     local i=0
     local function step()
         if active~='covers' or key~=signature or mode~='library' or X.resize_until
-            or X.quitting or X.tray_hidden or not enabled() or native.km_metrics(metrics)==0 then return end
+            or X.quitting or X.tray_hidden or X.buffering or prefs.menu_gpu~='yes'
+            or not native or native.km_metrics(metrics)==0 then return end
         if native.km_prepare(0,nil)==1 then mp.add_timeout(.003,step);return end
         local item=items[i+1]
         if not item then return end
@@ -161,10 +161,6 @@ local function gpu_grid(list,key,left,top,w,h,kind)
     if not begin(kind or 'covers',left,top,w,h) then return false end
     local current={}
     for _,t in ipairs(list) do
-        if t.album then
-            local status=native.km_album_draw(t.album.slot,t.album.box)
-            if status~=0 then return disable(status) end
-        end
         local source=t.source or t.path
         local id=ids[source] or current[source]
         if not id then sequence=sequence+1;id=sequence end
@@ -278,26 +274,18 @@ local function device_ready()
     return ready
 end
 -- The slot belongs to the data row, so scrolling only changes its offset.
-function X.menu_cell(slot,kind,x,y,w,h,text,size,ink,face1,pad,baseline,detail,size2,ink2,face2,y2,top,bottom,edge)
+function X.menu_cell(slot,kind,x,y,w,h,text,size,ink,face1,pad,baseline,detail,size2,ink2,face2,y2)
     if prefs.menu_gpu~='yes' or X.music_entering or X.music_cover_zoom or X.exit_scene or X.library_popup
-        or (X.popup_image_bounds and kind~=3) or X.osd_event or shift~=0 or slot>=64 or not device_ready() then return end
+        or X.popup_image_bounds or X.osd_event or shift~=0 or slot>=64 or not device_ready() then return end
     local f,bold=X.font_face(face1,false)
     local f2=detail and X.font_face(face2,false) or f
     if bold or not f or not f2 or not text or #text>1024 or (detail and #detail>1024) then return end
     local sx,sy=X.osd_w/W,X.osd_h/H
     local l,t=math.floor(x*sx+.5),math.floor(y*sy+.5)
     local width,height=math.floor((x+w)*sx+.5)-l,math.floor((y+h)*sy+.5)-t
-    if kind==1 then
-        -- Rounding the two edges independently can vary by a pixel when
-        -- moving an otherwise identical card. Reuse its original surface.
-        local prev=cells[slot]
-        if prev and prev.box.kind==1 and math.abs(prev.box.w-width)<=2 and math.abs(prev.box.h-height)<=2 then
-            width,height=prev.box.w,prev.box.h
-        end
-    end
     local scale=sy*.72*clamp(tonumber(prefs.text_scale) or 100,80,120)/100
     local key=table.concat({kind,width,height,text,f,detail or '',f2,size,size2 or 0,scale,pad,sx,baseline,y2 or 0,
-        ink,ink2 or ink,top or '',bottom or '',edge or '',prefs.color_theme},'\0')
+        ink,ink2 or ink,prefs.color_theme},'\0')
     local c=cells[slot]
     if not c or c.key~=key then
         local box=ffi.new('KMCell')
@@ -306,7 +294,6 @@ function X.menu_cell(slot,kind,x,y,w,h,text,size,ink,face1,pad,baseline,detail,s
         box.pad,box.y1,box.y2=pad*sx,baseline*sy,(y2 or 0)*sy
         box.size1,box.size2=size*scale,(size2 or size)*scale
         box.ink1,box.ink2=color(ink),color(ink2 or ink)
-        if top then box.top,box.bottom,box.edge=color(top),color(bottom),color(edge) end
         c={key=key,box=box,label=wide(text),line=detail and wide(detail),face=wide(f),second=wide(f2)}
         cells[slot]=c
     end
@@ -315,11 +302,6 @@ function X.menu_cell(slot,kind,x,y,w,h,text,size,ink,face1,pad,baseline,detail,s
     local result=native.km_cell(slot,c.box,font,c.face,c.label,c.second,c.line)
     if result==1 then c.unsupported=true;return end
     if result~=0 then return disable(result) end
-    if kind==1 then
-        c.slot=slot
-        X.thumbs[#X.thumbs].album=c
-        return true
-    end
     visible,cells_used=true,true
     return true
 end
@@ -394,12 +376,6 @@ function X.upload_cover_grid(list,wanted,sw,sh)
             or t.dw<1 or t.dh<1 or t.dw>t.w or t.dh>t.h or t.w>512 or t.h>512
             or t.x<0 or t.y<0 or t.x+t.dw>sw or t.y+t.dh>sh then return false end
         keys[i+1]=t.key
-        if t.album then
-            local b=t.album.box
-            keys[i+1]=t.key..':'..b.key..':'..b.x..':'..b.y
-            left=math.min(left,b.x);top=math.min(top,b.y)
-            right=math.max(right,b.x+b.w);bottom=math.max(bottom,b.y+b.h)
-        end
         left=math.min(left,t.x);top=math.min(top,t.y)
         right=math.max(right,t.x+t.dw);bottom=math.max(bottom,t.y+t.dh)
     end
@@ -409,7 +385,6 @@ function X.upload_cover_grid(list,wanted,sw,sh)
     local size=w*h*4
     if size<=0 or size>12*1024*1024 then return false end
     if gpu_grid(list,key,left,top,w,h) then X.menu_gpu_used=true;return true end
-    for _,t in ipairs(list) do if t.album then X.icon_retry=true;break end end
     if X.shown[slot]==key then wanted[slot]=key;return true end
     if size>capacity then plane=ffi.new('uint8_t[?]',size);capacity=size
     else ffi.fill(plane,size) end

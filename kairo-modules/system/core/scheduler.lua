@@ -75,7 +75,7 @@ X.ui_ticks=0
 function X.ui_interval(now)
     if X.tray_hidden then return 1 end
     local active=X.exit_scene or X.resize_until or prefs.idle_saving=='no' or X.settings_search_edit or X.drag or X.control_drag or X.eq_drag or X.palette_drag or X.scroll_drag or X.music_queue_drag or active_animation or now<X.active_until or mode~='clean' and now-opened<X.motion_ms()/1000
-    if active or perf then return X.refresh_interval() end
+    if active then return X.refresh_interval() end
     local interval=1
     if (mode=='panel' or mode=='music') and not gb('pause',false) and not idle() then
         interval=X.refresh_interval()
@@ -87,8 +87,15 @@ function X.ui_interval(now)
             local step=g.duration/(2*math.max(1,pixels)*speed)
             if mode=='music' and X.menu_gpu_active=='seek' and not g.jam then
                 step=g.duration/(math.max(1,g.w)*speed)
-            end
-            interval=clamp(step,interval,.10)
+                -- Sleep only until the next visible thumb, time or lyric change.
+                local pos=X.play_pos
+                if type(pos)=='number' and pos>=0 then
+                    local due=math.floor(pos)+1
+                    if X.next_lyric_time then due=math.min(due,X.next_lyric_time) end
+                    step=math.min(step,(due-pos)/speed)
+                end
+                interval=clamp(step,interval,.20)
+            else interval=clamp(step,interval,.10) end
         end
     end
     if X.osd_event and X.osd_event.expires>now then interval=math.min(interval,math.max(.01,X.osd_event.expires-now)) end
@@ -127,11 +134,18 @@ function X.timeline_frame(now,sw)
     -- An input event, second boundary or lyric cue still gets a full frame.
     if mode=='music' and X.menu_gpu_active=='seek' and not g.jam and g.second==sec
         and not dirty and not active_animation and not X.resize_until and not X.fs_pending
-        and not perf and not perf_report and not X.buffering and g.duration>0 and v and mark>=v.mark
+        and not perf_report and not X.buffering and g.duration>0 and v and mark>=v.mark
         and (not X.next_lyric_time or pos<X.next_lyric_time) then
         local knob=math.min(11,math.floor(g.w*.25))
         local at=math.floor((g.w-knob)*clamp(pos/g.duration,0,1)+.5)
-        if X.menu_gpu_seek(g.x,g.y,g.w,9,at,knob,true) then return end
+        local started=perf and mp.get_time()
+        if X.menu_gpu_seek(g.x,g.y,g.w,9,at,knob,true) then
+            if started and perf then
+                local times=perf.seek_cost
+                if times then times[#times+1]=(mp.get_time()-started)*1000 end
+            end
+            return
+        end
     end
     dirty=true
 end
@@ -233,7 +247,8 @@ local function trim_tick()
         trim_done=true
     else
         clean_since=nil;trim_done=false
-        if now-last_input>=6 and now-soft_trim_at>=6 then
+        local period=mode=='music' and not idle() and 30 or 6
+        if now-last_input>=6 and now-soft_trim_at>=period then
             soft_trim_at=now
             X.trim_memory(false)
         end

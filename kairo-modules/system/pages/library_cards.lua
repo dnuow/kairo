@@ -81,13 +81,16 @@ function X.card_image(v,x,y,w,h)
     local dx=x+(w-dw)/2;local dy=y+(h-dh)/2
     rect(dx-1,dy-1,dw+2,dh+2,C.line)
     rect(dx,dy,dw,dh,C.black)
-    if v.thumb and prefs.thumbnails=='yes' then return X.thumb(v.thumb,dx,dy,dw,dh,shape and ('library-'..shape) or 'library-frame')
+    if v.thumb and prefs.thumbnails=='yes' then X.thumb(v.thumb,dx,dy,dw,dh,shape and ('library-'..shape) or 'library-frame')
     elseif v.card_icon then icon(x+w/2,y+h/2,v.card_icon,C.mute,C.deep,math.floor(math.min(42,dw*.55,dh*.55)))
     else txt(x+w/2,y+h/2,v.path and 'MEDIA' or 'COLLECTION',10,C.mute,5,EN) end
 end
 local previous_first,forward=0,true
 local function preload_album_covers(data,first,last,columns)
-    if prefs.thumbnails~='yes' or X.scan_stage=='files' or not idle() and not gb('pause',false) then return end
+    if prefs.thumbnails~='yes' or X.scan_stage=='files' or X.buffering then return end
+    -- During playback only warm already cached tiles. sync_thumbs still
+    -- requires idle or paused playback before launching a decoder.
+    if not idle() and not gb('pause',false) and (prefs.menu_gpu~='yes' or not X.audio_only) then return end
     local function add_cover(row)
         if row and row.thumb and row.art_key and row.art_key:match('^album:') then
             local item={}
@@ -103,13 +106,11 @@ local function preload_album_covers(data,first,last,columns)
     for distance=1,math.min(4,9-next_count) do add_cover(data[forward and first-distance or last+distance]) end
 end
 
-local grid_offset,settle_until
+local grid_offset
 function X.draw_cards(data,rx,y,rw,h,top_y,options)
     -- Do not animate the previous row's focus across a page jump.
     local jumped=not options and grid_offset~=offset
     if not options then grid_offset=offset end
-    if jumped and X.menu_cell then settle_until=mp.get_time()+.14 end
-    local settled=(X.grid_pressure or 0)<3 and (not settle_until or mp.get_time()>=settle_until)
     local cols,rows
     if options then cols,rows=options.columns,options.rows else cols,rows=X.library_grid() end
     local cy0=top_y or (y+106)
@@ -123,6 +124,9 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
     local muted=mix(normal,C.deep,.20)
     local panel_key=surface_cache and not X.resize_until and table.concat({'card',C.panel,C.deep,C.black,
         prefs.color_theme,prefs.gradient_quality,shift or 0},':')
+    -- Keep the original frame, bevels and font metrics at every scroll speed.
+    -- Only captions and controls above this plane need to change on a page jump.
+    local captions=not options and X.retain_cards and {} or nil
     for j=1,cols*rows do local i=offset+j;local v=data[i];if v then
         local column=(j-1)%cols;local row=math.floor((j-1)/cols)
         local cx=math.floor(rx+column*(rw+gap)/cols+.5)
@@ -135,6 +139,17 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
         local hot=hover_id==id or hover_id==action_id
         if jumped and anim then anim[id]=nil end
         local a=tween(id,(sel_here or hot) and 1 or 0)
+        local key=panel_key and table.concat({panel_key,cx,cy,cw,ch},':')
+        if key and surface_cache[key] then add(surface_cache[key])
+        else
+            local first=key and #layers
+            X.shadow(cx,cy,cw,ch,.65)
+            rect(cx-1,cy-1,cw+2,ch+2,C.black,'54')
+            grad(cx,cy,cw,ch,C.panel,C.deep)
+            if key then surface_store(key,first) end
+        end
+        if a>.01 then X.hover_coat(cx,cy,cw,ch,shine,highlight,a*.88,C.jade) end
+        rect(cx,cy,cw,2,sel_here and C.pearl or (hot and C.lcd or C.jade))
         local dense=rows>=3
         local pad=dense and 6 or 8
         local footer_h=dense and 40 or 58
@@ -149,51 +164,19 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
             fg=X.legible(low)
             subfg=mix(fg,low,.20)
         end
-        local image=options or show_card_image(v)
-        local gpu=false
-        if image and settled and X.menu_gpu_active=='covers' and X.osd_w*X.osd_h<=3145728 and X.menu_cell and not options and not X.dropdown and not X.library_popup
-            and not hot and not sel_here and a<=.01 and v.art_key and v.art_key:match('^album:')
-            and (not v.progress or v.progress<=0) and not (v.path and X.reload_marks[X.key(v.path)])
-            and prefs.menu_gpu=='yes' and v.thumb and prefs.thumbnails=='yes' then
-            local before=#layers
-            local n=#X.thumbs
-            local cached=X.card_image(v,cx+pad,content_y+pad,cw-pad*2,th)
-            if cached then
-                gpu=X.menu_cell(i%48,1,cx,cy,cw,ch,v.title,dense and 11 or 13,fg,'KAIRO_MEDIA_EN',
-                    pad+2,math.floor(rh)-(tight and 5 or 7)-footer_h+(dense and 14 or 20),X.ui_text(v.value or ''),dense and 9 or 10,
-                    subfg,NUM,math.floor(rh)-(tight and 5 or 7)-(dense and 12 or 17),C.panel,C.deep,C.jade)
-            end
-            for k=#layers,before+1,-1 do layers[k]=nil end
-            if not gpu then for k=#X.thumbs,n+1,-1 do X.thumbs[k]=nil end end
-        end
-        if gpu then
-            X.shadow(cx,cy,cw,ch,.65)
-        else
-            local key=panel_key and table.concat({panel_key,cx,cy,cw,ch},':')
-            if key and surface_cache[key] then add(surface_cache[key])
-            else
-                local first=key and #layers
-                X.shadow(cx,cy,cw,ch,.65)
-                rect(cx-1,cy-1,cw+2,ch+2,C.black,'54')
-                grad(cx,cy,cw,ch,C.panel,C.deep)
-                if key then surface_store(key,first) end
-            end
-            if a>.01 then X.hover_coat(cx,cy,cw,ch,shine,highlight,a*.88,C.jade) end
-            rect(cx,cy,cw,2,sel_here and C.pearl or (hot and C.lcd or C.jade))
-        end
-        if image then
-            if not gpu then X.card_image(v,cx+pad,content_y+pad,cw-pad*2,th) end
+        if options or show_card_image(v) then
+            X.card_image(v,cx+pad,content_y+pad,cw-pad*2,th)
         else
             title_y=cy+math.floor((ch-footer_h)/2)+5
             value_y=title_y+(dense and 17 or 23)
         end
+        local base=layers
+        if captions then layers=captions end
         -- Reserve the action column only while its button is visible.
         local show_action=(options and v.actions) or (not options and (sel_here or hot))
         local title_right=cx+cw-(show_action and (dense and 28 or 34) or pad)
-        if not gpu then
-            txt(cx+pad+2,title_y,v.title,dense and 11 or 13,fg,7,'KAIRO_MEDIA_EN',{cx+pad,title_y-4,title_right,title_y+(dense and 15 or 19)},sel_here,v.path or v.source)
-            txt(cx+pad+2,value_y,v.value or '',dense and 9 or 10,subfg,7,NUM,{cx+pad,value_y-4,cx+cw-(dense and 28 or 34),value_y+(dense and 12 or 14)})
-        end
+        txt(cx+pad+2,title_y,v.title,dense and 11 or 13,fg,7,'KAIRO_MEDIA_EN',{cx+pad,title_y-4,title_right,title_y+(dense and 15 or 19)},sel_here,v.path or v.source)
+        txt(cx+pad+2,value_y,v.value or '',dense and 9 or 10,subfg,7,NUM,{cx+pad,value_y-4,cx+cw-(dense and 28 or 34),value_y+(dense and 12 or 14)})
         if v.progress and v.progress>0 then rect(cx+pad+2,cy+ch-(dense and 6 or 8),cw-(pad+2)*2,3,C.line);rect(cx+pad+2,cy+ch-(dense and 6 or 8),(cw-(pad+2)*2)*v.progress,3,C.jade) end
         X.mark_badge(v,cx+6,cy+5)
         local mx_btn=cx+cw-(dense and 24 or 28)
@@ -213,8 +196,13 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
             if not options then X.browser.focus='content' end
             v.fn()
         end,i)
+        layers=base
         if not options then hits[#hits].library_row=v end
     end end
+    if captions and #captions>0 then
+        X.plane_split=#layers
+        add(table.concat(captions,'\n'))
+    end
     if not options then preload_album_covers(data,offset+1,offset+cols*rows,cols) end
 end
 
