@@ -142,6 +142,16 @@ for _,live in ipairs({false,true}) do
 end
 
 do
+    local f=fixture()
+    f.env.mode='sharing-files'
+    local stack={'watch-together'}
+    f.X.ui_stack=stack
+    f:load()
+    assert(f.env.mode=='sharing-files' and f.X.ui_stack==stack,
+        'The first streaming frame must preserve the guest original-file review')
+end
+
+do
     local f=fixture();f:load()
     local room,track,position,duration=f.X.watch_media()
     assert(room==f.room and track.id==4 and position==34 and duration==120)

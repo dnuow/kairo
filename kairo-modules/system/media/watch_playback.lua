@@ -515,7 +515,12 @@ function X.watch_playback_loaded()
         s.loading=false;s.loaded=true;s.loaded_at=mp.get_time();s.roles={};s.applied_epoch=nil
         X.media_loaded=true;X.audio_only=false;X.loading_media=nil
         apply_state(s,true)
-        if not s.presented then s.presented=true;X.ui_stack={};set_mode('panel',true) end
+        if not s.presented then
+            s.presented=true
+            -- A guest may already be reviewing the original while the
+            -- first streaming frame loads in the background.
+            if not mode:match('^sharing') then X.ui_stack={};set_mode('panel',true) end
+        end
         X.watch_keybindings()
         return true
     end
