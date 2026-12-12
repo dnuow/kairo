@@ -133,7 +133,13 @@ function X.watch_sync_feedback(r,feedback)
             end
         end
     end
-    local target=600+300*(s.pressure or 0)
+    local pressure=s.pressure or 0
+    local target=600+300*pressure
+    -- Local video has a 3.5 s published runway. Retain two full segments
+    -- after the first underrun and leave room for a resume correction.
+    if pressure>0 and r.encoder and r.encoder.segment_seconds==.75 then
+        target=math.min(2700,750*(1+pressure))
+    end
     -- Never extend the existing eight-second wait for the extra reserve.
     if s.held and s.wait_started and now-s.wait_started>=4 then target=600 end
     local buffer_required=remaining>0 and math.min(target,math.max(0,remaining*1000-100)) or target

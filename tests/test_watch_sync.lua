@@ -249,4 +249,20 @@ do
     assert(r.watch_sync.target_ms==600)
 end
 
+do
+    local f=fixture();local r=f.room
+    r.encoder.segment_seconds=.75;r.encoder.published_end=23.75
+    f.X.watch_sync_reset(r)
+    f.X.watch_sync_feedback(r,feedback(true,false))
+    for _,target in ipairs({1500,2250,2700,2700}) do
+        f.X.watch_sync_feedback(r,feedback(false,true))
+        local report=feedback(true,false);report.min_buffer_ms=target-1
+        f.X.watch_sync_feedback(r,report)
+        assert(f.props.pause and r.watch_sync.target_ms==target)
+        report.min_buffer_ms=target
+        f.X.watch_sync_feedback(r,report)
+        assert(not f.props.pause)
+    end
+end
+
 print('Watch clock: readiness, held-frame alignment, starvation, bounded waits, live streams and pause ownership passed')

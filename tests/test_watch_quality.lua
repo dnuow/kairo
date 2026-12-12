@@ -29,6 +29,17 @@ local function fixture(mode)
     return f
 end
 
+do
+    local f=fixture();f:plan();f:guest(1)
+    local empty={ready=0,min_buffer_ms=0,starved=true}
+    for _,t in ipairs({9,13}) do
+        check(not f:guest(t,empty),'Allow isolated brief stalls')
+        check(not f:guest(t+.3,empty),'One empty buffer is one event')
+        check(not f:guest(t+.6),'Do not restart on recovery')
+    end
+    check(f:guest(17,empty),'Auto responds to three brief freezes within twelve seconds')
+end
+
 for _,fps in ipairs({23.976,30,60,120}) do
     local f=fixture();local p=f:plan(fps)
     check(p.profile=='high' and p.crf==18 and p.video_kbps==48000 and p.audio_kbps==192,'Auto starts at the requested high-quality baseline')

@@ -38,7 +38,10 @@ local function layout_text(raw)
     if type(raw)~='string' or #raw>layout_limit or raw:find('%z') then return end
     local lines,section,count={'[Script Info]'},'',0
     for line in raw:gsub('^\239\187\191',''):gmatch('[^\r\n]+') do
-        if #line>32768 then return end
+        -- Vector masks on anime signs can exceed 90 KiB in one event.
+        -- Keep the script bound and the smaller metadata/style limit.
+        local dialogue=section=='[events]' and line:match('^Dialogue:')
+        if #line>(dialogue and 128*1024 or 32768) then return end
         if line:sub(1,1)=='[' then
             section=line:lower()
             if section=='[v4+ styles]' or section=='[v4 styles]' or section=='[events]' then
@@ -51,7 +54,7 @@ local function layout_text(raw)
         elseif section=='[v4+ styles]' or section=='[v4 styles]' then
             if line:match('^Style:') or line:match('^Format:') then lines[#lines+1]=line end
         elseif section=='[events]' then
-            if line:match('^Dialogue:') then count=count+1;lines[#lines+1]=line
+            if dialogue then count=count+1;lines[#lines+1]=line
             elseif line:match('^Format:') then lines[#lines+1]=line end
         end
     end

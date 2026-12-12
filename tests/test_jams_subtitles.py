@@ -77,6 +77,10 @@ Dialogue: 0,0:00:00.00,0:00:30.00,Default,,0,0,0,,{\\i1}Secondary opening 日本
 Dialogue: 0,0:00:30.00,0:01:00.00,Default,,0,0,0,,Secondary middle 日本語
 Dialogue: 0,0:01:00.00,0:02:00.00,Default,,0,0,0,,Secondary ending 日本語
 """, encoding="utf-8")
+        # A long drawing later in the episode must not flatten earlier signs.
+        with secondary.open("a", encoding="utf-8") as stream:
+            stream.write(r"Dialogue: 0,0:01:55.00,0:01:56.00,Default,,0,0,0,,{\p1}m 0 0 l "
+                         + "1 1 2 2 " * 12000 + "\n")
         cls.clip = cls.media / "subtitles.mkv"
         subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
                         "-f", "lavfi", "-i", "sine=frequency=440", "-i", str(primary), "-i", str(secondary),

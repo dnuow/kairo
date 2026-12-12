@@ -139,7 +139,21 @@ local function guest_presence(q,r,sample,t)
     return true
 end
 
-local function guest_pressure(channel,result,t)
+local function guest_pressure(channel,result,t,starved)
+    -- Short recurring freezes can interrupt playback every few seconds
+    -- without ever totalling four seconds. Count distinct decoder stalls
+    -- separated by healthy playback, never repeated polls of a single stall.
+    if channel.at and t-channel.at>4 then channel.stalls=nil;channel.in_stall=nil end
+    if result=='good' then channel.in_stall=false end
+    local recurring=false
+    if starved and not channel.in_stall then
+        channel.in_stall=true
+        local stalls=channel.stalls or {}
+        while stalls[1] and t-stalls[1]>guest_window do table.remove(stalls,1) end
+        stalls[#stalls+1]=t
+        channel.stalls=stalls
+        recurring=#stalls>=3
+    end
     local intervals=channel.pressure or {}
     if channel.at and t-channel.at<=4 then
         -- Credit at most one second after an observed state. Missing feedback
@@ -155,7 +169,7 @@ local function guest_pressure(channel,result,t)
         end
     end
     channel.pressure=recent;channel.result=result
-    return bad>=guest_bad_seconds and count>=4
+    return recurring or bad>=guest_bad_seconds and count>=4
 end
 
 local function encoder_ratio(channel,elapsed,duration,speed,t)
@@ -234,7 +248,8 @@ function X.watch_quality_sample(r,sample)
     if channel.at and t-channel.at>4 then
         channel.bad_since=nil;channel.bad_count=0;channel.good_since=nil;channel.good_count=0
     end
-    local pressure=sample.kind=='guest' and guest_pressure(channel,result,t)
+    local pressure=sample.kind=='guest' and guest_pressure(channel,result,t,
+        sample.starved==true or (number(sample.starved) or 0)>0)
     channel.at=t;channel.sequence=sequence or channel.sequence
     if result=='bad' then
         channel.bad_since=channel.bad_since or t;channel.bad_count=(channel.bad_count or 0)+1
