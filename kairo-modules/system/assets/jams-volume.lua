@@ -4,9 +4,20 @@ if options.path=='' then return end
 
 if options.ready_path~='' then
     local ready,reported,next_sample
+    local last_position,advanced_at
     mp.add_periodic_timer(.25,function()
-        local playing=mp.get_property_native('audio-params')~=nil
-            and mp.get_property_number('time-pos')~=nil
+        -- A paused decoder can expose a bitrate and a position indefinitely.
+        -- Require progress on the guest clock, independent of the host timer.
+        local now=mp.get_time()
+        local position=mp.get_property_number('time-pos')
+        if mp.get_property_bool('pause',false) or mp.get_property_bool('eof-reached',false)
+            or mp.get_property('aid')=='no' then position=nil end
+        if not position or not last_position or position<last_position then
+            advanced_at=nil
+        elseif position>last_position then advanced_at=now end
+        last_position=position
+        local playing=advanced_at~=nil and now-advanced_at<1.5
+            and mp.get_property_native('audio-params')~=nil
             and not mp.get_property_bool('paused-for-cache',false)
             and not mp.get_property_bool('idle-active',false)
         if playing==ready and (not playing or mp.get_time()<next_sample) then return end
@@ -78,6 +89,9 @@ if options.copy then
             next_sync=now+.8
             aligning=true
             mp.commandv('seek',tostring(math.max(0,target)),'absolute','exact')
+            -- A slow seek can put us outside the correction threshold again.
+            -- Release startup pause before returning to the alignment loop.
+            if state.pause==false and mp.get_property_bool('pause') then mp.set_property_bool('pause',false) end
             return
         end
         local adjustment=not state.pause and not eof and math.abs(skew)>.12

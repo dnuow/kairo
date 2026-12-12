@@ -1372,12 +1372,12 @@ local function listen(r,epoch,copy,direct,remote_format)
                 args[#args+1]='--cache-secs=1.5'
                 args[#args+1]='--cache-pause-wait=0.35'
                 r.music_copy_remote=true
-                r.remote_stall_until=mp.get_time()+6
             else
                 args[#args+1]='--demuxer-lavf-o=protocol_whitelist=file'
                 args[#args+1]='--cache=no'
             end
             r.music_copy_id=r.state.track.id
+            r.copy_stall_until=mp.get_time()+6
         else
             args[#args+1]='--script-opts-append=ytdl_hook-ytdl_path='..X.watch_resolver_path()
             args[#args+1]='--ytdl=yes'
@@ -1596,12 +1596,20 @@ local function guest_tick(r)
                 local offered=id and state.seekable_copies and state.seekable_copies[tostring(id)]
                 local format=offered=='audio/x-matroska' and 'matroska' or offered=='audio/mp4' and 'mov' or nil
                 if r.remote_retry_id==id and now<(r.remote_retry_at or 0) then format=nil end
-                if r.music_copy_remote then
-                    if r.listener_ready or not playing then r.remote_stall_until=now+6 end
-                    if now>=r.remote_stall_until then
-                        r.remote_retry_id,r.remote_retry_at=id,now+20
+                if id and r.music_copy_id==id then
+                    if r.listener_ready or not playing then r.copy_stall_until=now+6 end
+                    if now>=r.copy_stall_until then
+                        local failed_local=not r.music_copy_remote and copy
                         stop_listener(r)
+                        if failed_local then
+                            r.music_copies[id]=nil
+                            remove_temporary_file(failed_local)
+                            r.copy_retry[id]=now+30
+                            copy=nil
+                        end
+                        r.remote_retry_id,r.remote_retry_at=id,now+20
                         format=nil
+                        X.activity_log('Jams','Guest audio stalled. Retrying playback on the live stream.')
                     end
                 end
                 if r.music_copy_id and r.music_copy_id==id and (playing or state.status=='buffering' or state.status=='paused') then

@@ -157,6 +157,15 @@ mp.command_native_async=function(spec,callback)
         end
         if video or copy or (args[#args] and args[#args]:match('/live%.m3u8$')) then
             starts=starts+1
+            if os.getenv('JAM_STUCK_COPY')=='1' and copy then
+                -- Keep the decoder, metadata and starting position but never release startup pause.
+                for i,arg in ipairs(args) do
+                    if arg=='--script-opts-append=jam_volume-copy=yes' then
+                        args[i]='--script-opts-append=jam_volume-copy=no'
+                    end
+                end
+                mark('held-copy',tostring(starts))
+            end
             if direct_fixture and args[#args]:match('^https://') then
                 table.insert(args,2,'--script='..root..'/direct-source.lua')
             end
@@ -617,6 +626,8 @@ local function consume()
         for _,row in ipairs(state.queue) do
             if row.place=='next' and room.music_copies and room.music_copies[row.id] then once('next-copy-ready');break end
         end
+        if os.getenv('JAM_STUCK_COPY')=='1' and read_marker('held-copy') and not room.music_copy_id
+            and room.listener_ready then once('fallback-playing',tostring(starts)) end
         if room.music_copy_id then
             if room.music_copy_remote then once('using-progressive',tostring(starts))
             else once('using-local-copy',tostring(starts)) end
@@ -818,7 +829,7 @@ if os.getenv('JAM_SUBTITLE_PROBE')=='1' or os.getenv('JAM_WATCH_PROBE')=='1' or 
             'secondary-sub-text','sub-start','sub-end','secondary-sub-start','secondary-sub-end',
             'sub-visibility','secondary-sub-visibility','sub-delay','secondary-sub-delay',
             'sub-pos','secondary-sub-pos','pause','speed','save-position-on-quit','user-data/kairo-watch-interactive',
-            'lavfi-complex',
+            'lavfi-complex','aid','audio-codec-name',
             'seeking','paused-for-cache','demuxer-cache-duration'}
         local snapshot={['decoder-seek-count']=decoder_seeks}
         for _,name in ipairs(names) do
@@ -1421,6 +1432,31 @@ class Jams(unittest.TestCase):
                     self.assertGreater(red, 180)
                     self.assertLess(max(blue, green), 65)
                     self.assertEqual(alpha, 255)
+
+    @unittest.skipUnless(os.getenv("KAIRO_JAMS_TEST_PEER"), "packaged Iroh helper is required")
+    def test_paused_decoder_with_metadata_falls_back_to_live_audio(self):
+        with tempfile.TemporaryDirectory(prefix="kairo-stalled-copy-") as tmp:
+            host, guest = Path(tmp)/"host", Path(tmp)/"guest"
+            with player(host, "host", JAM_NATIVE="1", JAM_COPY_PROBE="1", JAM_MUSIC_DURATION="40"):
+                wait_until((host/"invite").exists, "native Jam", 30)
+                with player(guest, "guest", JAM_NATIVE="1", JAM_COPY_PROBE="1",
+                            JAM_STUCK_COPY="1", JAM_INVITE=(host/"invite").read_text()):
+                    wait_until((guest/"held-copy").exists, "paused copy", 25)
+                    wait_until((guest/"fallback-playing").exists, "automatic live audio recovery", 16)
+                    held = (guest/"held-copy").read_text()
+                    recovered = (guest/"fallback-playing").read_text()
+                    self.assertEqual(int(recovered), int(held)+1)
+                    stalled = json.loads((guest/("subtitle-state-"+held)).read_text())
+                    self.assertTrue(stalled["pause"])
+                    self.assertTrue(stalled["audio-codec-name"])
+                    self.assertNotEqual(stalled["aid"], "no")
+                    def moving():
+                        try:
+                            data = json.loads((guest/("subtitle-state-"+recovered)).read_text())
+                            return data.get("time-pos", 0) > 0 and data.get("pause") is False
+                        except (OSError, ValueError):
+                            return False
+                    wait_until(moving, "recovered guest player advances")
 
     @unittest.skipUnless(os.getenv("KAIRO_JAMS_TEST_PEER"), "packaged Iroh helper is required")
     def test_progressive_music_copy_serves_ranges_and_seeks_in_the_same_player(self):
