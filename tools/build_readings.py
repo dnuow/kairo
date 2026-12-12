@@ -43,7 +43,7 @@ def build(src):
         out.write(b"\n")
     (ASSETS / "readings-license.txt").write_bytes(
         f"Reading data adapted from Mozc dictionary_oss\n{SOURCE}\n\n".encode()
-        + (src / "README.txt").read_bytes())
+        + (src / "README.txt").read_bytes().rstrip() + b"\n")
 
 
 if __name__ == "__main__":

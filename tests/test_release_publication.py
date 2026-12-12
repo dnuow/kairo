@@ -18,6 +18,16 @@ SOURCE = "a" * 40
 
 
 class ReleasePublication(unittest.TestCase):
+    def test_notes_belong_to_their_release(self):
+        current = publisher.release_notes("0.6.19", SOURCE)
+        self.assertIn("ringo", current)
+        self.assertNotIn("{source}", current)
+        future = publisher.release_notes("99.0.1", SOURCE)
+        self.assertNotIn("ringo", future)
+        self.assertIn("99.0.1", future)
+        for body in (current, future):
+            self.assertEqual(body.count(publisher.marker(SOURCE)), 1)
+
     def test_repository_metadata_uses_the_canonical_api_resource(self):
         with patch.dict(publisher.os.environ, GH_TOKEN="fixture"), patch.object(publisher, "urlopen") as request:
             request.return_value.__enter__.return_value.read.return_value = b'{"default_branch":"main"}'

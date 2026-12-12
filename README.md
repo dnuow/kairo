@@ -1,20 +1,10 @@
 # KAIRO Media Player
 
-A keyboard and mouse interface for [mpv](https://mpv.io/) on Windows and Linux, with a media library, dedicated music player, video profiles, and five interface language modes.
+KAIRO is a media player for Windows and Linux built around [mpv](https://mpv.io/). Browse your record collection by cover, watch a film with two subtitle tracks, or put on an album for a friend halfway around the world.
 
-Play local and web media, send original files with Media Sharing, share music with Jams and video with Watch Together, keep a listening history on Last.fm, and show what you're playing with Discord Rich Presence.
+To get a feel for it, open a file and press `F2`. You can look through the Library, change how the picture looks or start a listening room while the file plays. Press `F2` again to get back to it.
 
-## [What's new in 0.6.19](https://github.com/dnuow/kairo/releases/tag/v0.6.19)
-
-| Windows menus in Rosewood | Appearance and live preview |
-| :---: | :---: |
-| ![Rosewood home screen with accent-colored sliders on the Settings icon](docs/screenshots/rosewood-home.png) | ![Rosewood palette, Metallic surfaces and a live Music tile preview](docs/screenshots/rosewood-appearance.png) |
-
-- **Windows rendering.** Turn on **Settings → Interface → Menu hardware acceleration** to draw menus, text, artwork and transitions on the GPU. Turn it off to return to software menus without restarting. Large album grids now load missing covers in the background on the accelerated path.
-- **Colors.** Choose **Settings → Appearance → Color theme → Random** to generate a palette. The active colors appear in the preview. Open **Color presets** to save a combination you like. **Shuffle presets** picks an existing theme instead.
-- **Shared rooms.** Move between a music Jam and Watch Together without sending another invite. Hosts can let guests add YouTube links and local videos to the queue.
-
-[Download and install](#download-and-install) or open **Settings → System → Sync from GitHub** in KAIRO.
+[Download KAIRO](https://github.com/dnuow/kairo/releases/latest) · [Installation](#download-and-install) · [Update an existing installation](#update-an-existing-installation)
 
 ## Playback
 
@@ -42,23 +32,21 @@ Play local and web media, send original files with Media Sharing, share music wi
 | **Global Search** | **Album tracks** |
 | ![Live search results for preview settings](docs/screenshots/search.png) | ![Luv(sic) Hexalogy with album art, disc heading and numbered tracks](docs/screenshots/album.png) |
 
-### Matrix and menu behavior
+### How much of the video do you want to see?
 
-Under **Settings → Interface → App presentation**, choose **Hanging panel** to see the video around menus or **Full window** to fill the player window. The setting applies wherever you open a menu. Dialogs stay centered, and Music and the playback controls use their own layouts.
+Choose **Hanging panel** to keep an eye on the video while you browse. For a large library, **Full window** gives the covers more room. You’ll find both under **Settings → Interface → App presentation**.
 
 ![Full-window Matrix in Marine with bilingual tiles and recent media](docs/screenshots/matrix-full.png)
 
-**Pause video in menus** starts off. Turn it on to pause a playing video while browsing. When you leave the last menu, the video resumes if you have kept it paused and stayed on the same file. Music keeps playing. **Exit to desktop** saves the playback position and quits the player.
+Video keeps playing behind the menus by default. Turn on **Pause video in menus** if you’d rather pick up where you left off. KAIRO resumes when you close the last menu, provided you’ve left the same video paused. Music keeps playing either way.
 
 ## Download and install
 
-Choose a package from [Releases](https://github.com/dnuow/kairo/releases). GitHub's automatically generated source archives contain the application source; a complete installation also needs the fonts and icon banks supplied in the release packages.
-
-KAIRO installs verified updates automatically when playback is idle, the queue is empty, and no Jam session is active. Change this under **Settings → System → Install updates when idle**.
+Start with a package from [Releases](https://github.com/dnuow/kairo/releases). The source archives GitHub adds at the bottom leave out the fonts and icon banks you’ll need to run the interface.
 
 ### Windows
 
-Run the installer for the components you need. Installation is per user and does not require administrator rights.
+For a first install, choose **KAIRO-Setup.exe**. If you already have mpv or prefer to manage FFmpeg and yt-dlp yourself, the smaller packages let you keep those tools. The installer runs under your Windows account without administrator rights.
 
 | Package | Included |
 | :--- | :--- |
@@ -66,7 +54,7 @@ Run the installer for the components you need. Installation is per user and does
 | [`KAIRO-Setup-Lite.exe`](https://github.com/dnuow/kairo/releases/latest/download/KAIRO-Setup-Lite.exe) | KAIRO, mpv, shaders, icon banks, and fonts |
 | [`KAIRO-Setup-UI-Only.exe`](https://github.com/dnuow/kairo/releases/latest/download/KAIRO-Setup-UI-Only.exe) | KAIRO, shaders, icon banks, and fonts for an existing mpv installation |
 
-The font bundle contains 33 font files across four families: M PLUS 1p, Zen Kaku Gothic New, D-DIN, and IBM Plex Sans. The full installer includes the tools used by online playback and media-processing features; Lite and UI Only users can supply those tools separately.
+All three packages include M PLUS 1p, Zen Kaku Gothic New, D-DIN and IBM Plex Sans.
 
 Existing `mpv.conf` and `input.conf` files are preserved by default. Keep the configuration-preservation option selected when updating. The installer can register KAIRO with Windows and open Default Apps so you can choose your file associations.
 
@@ -86,30 +74,34 @@ FFmpeg and ffprobe support media inspection, previews, and processing. Online pl
 
 ## Update an existing installation
 
-On **0.6.10 or later**, open **Settings → System** and select **Sync from GitHub** (shown as **Sync now**). If playback or a queue is active, choose **Sync and restart**. KAIRO downloads the latest published application patch and restarts. Choose **Restore queue** afterward to recover the saved order, current item, and position. If you were a Watch Together guest, this restores your queue from before joining, paused; the room itself is not resumed. **KAIRO version** in the same menu shows the package version and source revision. Sync keeps your installed player and external tools. On **0.6.9**, use the update check in the same menu. The update migrates the application modules to the system directory on the next start.
+Open **Settings → System → Sync from GitHub**. On 0.6.10 and later, **Sync now** updates KAIRO and keeps your copy of mpv and its external tools. On 0.6.9, use the update check in the same menu. You can check the installed revision under **KAIRO version**.
 
-To update with KAIRO closed, run the Windows installer with **Keep existing mpv.conf and input.conf** selected, or rerun the Linux installer. Both retain your library and personal data.
+If you have a queue open, choose **Sync and restart**, then **Restore queue**. You’ll get your place back, including the order of the remaining tracks. If you were a Watch Together guest, you’ll return to your own queue, paused. Rejoin the room with the invite.
+
+KAIRO checks for updates at startup. You can turn off **Auto-check updates** independently of **Install updates when idle**. Automatic installation waits for playback to stop, the queue to empty and your room to close. A refresh of the same version asks first.
+
+If an old client gets stuck applying a patch, quit KAIRO completely, including the tray icon. Run the Windows installer with **Keep existing mpv.conf and input.conf** selected, or rerun the Linux installer. Both keep your library and preferences.
 
 ## Features
 
 | Area | Controls and behavior |
 | :--- | :--- |
 | Matrix launcher | `Home` opens Matrix. `F2` toggles Matrix during playback and opens item actions in Library. |
-| Media library | `Ctrl+L`; indexed browsing, albums and tracks, favorites, folders, previews, and search |
-| Global search | `Ctrl+K`; search media, bookmarks, favorites, history, the queue, and settings |
-| Music player | `Ctrl+M`; album art, lyrics, queue controls, and audio visualizers |
+| Media library | `Ctrl+L` opens the Library for indexed browsing, albums and tracks, favorites, folders, previews, and search |
+| Global search | `Ctrl+K` opens search across media, bookmarks, favorites, history, the queue, and settings |
+| Music player | `Ctrl+M` opens the Music player with album art, lyrics, queue controls, and audio visualizers |
 | Jams | Share music using a short invite. Temporary track copies help guests play through connection hiccups. The host can give guests playback and queue controls. |
 | Watch Together | Share a local video or supported web video already playing in the host's player. Start and join video rooms from a dedicated lobby. |
 | Last.fm | Scrobble music and queue eligible listens while offline. |
 | Discord on Windows | Show music and video activity with customizable details and artwork. |
 | Queue and playlists | `Ctrl+P` opens the queue. **Add files** and **Add URL** append media without replacing the current track. Use `Tab` and `Shift+Tab` to reach actions in Queue, Saved Playlists, and Bookmarks. Saved playlists support portable M3U8 export. |
 | Auto DJ | Turn it on in the Music queue or **Settings → Music** to keep playing from the current media server or your local Library when the queue runs out. |
-| Equalizer | `Ctrl+E`; ten bands, draggable faders, presets, and automatic headroom |
-| Video profiles | `Ctrl+Shift+P`; processing profiles and comparison with the original image using `Ctrl+B` |
-| Web audio and video | `Ctrl+U`; play or queue URLs, choose a quality limit, and revisit recent streams. |
+| Equalizer | `Ctrl+E` opens the equalizer with ten bands, draggable faders, presets, and automatic headroom |
+| Video profiles | `Ctrl+Shift+P` opens General and Anime presets. Press `Ctrl+B` to compare the picture with the original |
+| Web audio and video | `Ctrl+U` opens Online media to play or queue URLs, choose a quality limit, and revisit recent streams. |
 | Media servers | Save multiple servers in the Library. Browse Subsonic/OpenSubsonic, Jellyfin, Emby, WebDAV, UPnP/DLNA, and HTTP playlists. |
-| Subtitles and audio | `Ctrl+J` / `Ctrl+A`; select tracks and configure playback |
-| Settings and help | `Ctrl+,`; searchable settings, localized explanations, and shortcut help |
+| Subtitles and audio | `Ctrl+J` / `Ctrl+A` open the subtitle and audio controls |
+| Settings and help | `Ctrl+,` opens searchable settings, localized explanations, and shortcut help |
 | Windows tray | Optional minimize-to-tray and close-to-tray, with localized restore, playback, and exit actions |
 
 ### Languages
@@ -120,7 +112,7 @@ The Windows tray menu follows the player’s language setting.
 
 ### Media Sharing
 
-Open **Media Sharing** in the main menu. Choose **Send media** or **Send folder**, review the files and select **Start sharing**. Send the invite privately. Anyone with it can preview and save the selected files while the share is open.
+To send a friend a few tracks, open **Media Sharing → Send media**. For an album, try **Send folder**. Check the list before you select **Start sharing**. Anyone with the invite can preview and save those files while the share is open, so send it privately.
 
 | Send or receive · Dusk | Review original files · Sea Glass |
 | :---: | :---: |
@@ -128,15 +120,17 @@ Open **Media Sharing** in the main menu. Choose **Send media** or **Send folder*
 
 Choose **Receive media**, paste the invite and check **Save to** before downloading. Save individual files or accept the whole selection. In **Settings**, you can change the folder, limit bandwidth and add completed downloads to the Library automatically.
 
-**Transfers** lets you pause and resume while connected. Keep both players open until the transfer finishes. Active standalone downloads retry for up to 90 seconds after losing contact. After a longer interruption, rejoin and choose **Resume** in the same folder. KAIRO checks saved blocks against the sender before continuing. Room transfers and temporary playback remain session-only. Only accept files from people you trust.
+**Transfers** lets you pause and resume while connected. Keep both players open until the transfer finishes. Active standalone downloads retry for up to 90 seconds after losing contact. After a longer interruption, rejoin and choose **Resume** in the same folder. KAIRO checks saved blocks against the sender before continuing. Room transfers and temporary playback remain session-only. Accept files from people you trust.
 
 ### Jams and Watch Together
 
-Open **Music player → Jams → Start Jam**, then share the invite privately. Friends choose **Join Jam** in the music lobby. Turn on **Interactive** to let guests control playback, share tracks and move or remove any available song, including the current one. **Add track** opens the regular Library. Select a local song to play it for everyone after transfer, or choose **Add to queue** to keep listening to the current track. **Back to Jam** returns to Music. Guests use the full Music layout with shared artwork, track details, queue, lyrics pane, and transport bar. With Interactive off, playback and queue changes are disabled while personal volume remains available. Lyrics use the guest’s enabled lyrics lookup.
+Open **Music player → Jams → Start Jam** and send the invite privately. Your friend can paste it into **Join Jam**. You’ll see the same artwork and queue, with separate volume controls. Each person’s lyrics come from their own lookup settings.
+
+Turn on **Interactive** if you want friends to take turns picking songs. Anyone in the room can then control playback and rearrange or remove tracks. **Add track** opens the Library. Pick a song to play it after the transfer, or choose **Add to queue** to let the current song finish.
 
 For video, choose **Watch Together** in the top playback bar, then **Start watching** in its own lobby. Friends choose **Online media → Watch Together → Join room**. Guests watch in the main KAIRO window with the normal playback bar, source timeline, fullscreen, keyboard controls, and audio/subtitle menus. **Room** opens invitations, connection status, and quality.
 
-Hosts can choose **Watch Together** in a Jam or **Switch to Jam** in a video room. In Watch Together, turn on **Guest videos** to let friends contribute YouTube links or share local videos. Keep the sender connected while sharing a local file. Everyone should update to 0.6.19 before switching modes.
+If you decide to watch something halfway through a Jam, choose **Watch Together**. Everyone stays in the room. Turn on **Guest videos** to let friends add YouTube links or local videos. Whoever shared a local file needs to stay connected. Choose **Switch to Jam** to go back to music.
 
 Play/pause, seeking, speed, previous/next, audio, and both subtitle tracks follow the room. The host controls playback for the room. Volume, mute, fullscreen, and processing stay personal. A brief readiness wait and bounded clock correction help keep seekable video aligned. Leaving restores the guest's previous local queue and position paused.
 
@@ -144,7 +138,9 @@ Watch Together can render the primary embedded ASS subtitle with the host’s fo
 
 **Auto** quality starts with up to 1080p at the source frame rate, CRF 18, a 48 Mbps video ceiling, and 192 kbps AAC. It adapts to sustained encoding or delivery trouble and recovers gradually. Fixed High, Balanced, Low, and Economy options are also available. Live rooms return to the live edge when resumed.
 
-Hosts can allow downloads separately from interactive playback. Choose **Share originals** in a Jam to offer a track or album. In Watch Together, open **Playback source** to share a local video. Guests can keep streaming, start original-quality playback as the file downloads, or download it first.
+Letting someone pick the next song and letting them save the file are separate choices. **Share originals** offers a track or album. A guest can turn on **Share songs I add** so others in the Jam, including the host, can keep a copy. In sharing settings, you can remember permissions for music and video separately.
+
+For video, open **Playback source**. Guests can stay on the stream, play the original as it downloads or wait for the download to finish.
 
 | Hosting a Jam | Hosting Watch Together |
 | :---: | :---: |
@@ -154,7 +150,7 @@ Hosts can allow downloads separately from interactive playback. Choose **Share o
 | :---: | :---: |
 | ![Fishmans in a Music Jam with synchronized lyrics and controls to reorder or remove tracks](docs/screenshots/music-jam-guest.png) | ![Karen Bee, Part 1 in the Watch Together guest player at 03:31](docs/screenshots/watch-guest.png) |
 
-Jams uses Iroh for direct connections and can use its shared public relays when needed. The relays are rate-limited and availability can vary. Hosting requires FFmpeg. [Read the Jams guide](docs/jams.md).
+Jams uses Iroh to connect the players directly when possible. If a download feels slow, check the route in **Activity log**. A relayed connection goes through a shared server with a rate limit. Even on a direct route, the sender’s upload speed matters. Hosting requires FFmpeg. [Read the Jams guide](docs/jams.md).
 
 ### Last.fm
 
@@ -200,7 +196,11 @@ When a Library music search has no matches, choose **Find on Soulseek** to reuse
 
 **Connection** shows the signed-in account. Choose **Sign out** to remove a login saved by KAIRO. Sign out after active transfers finish. Your downloads, download location, and shared folders are kept.
 
-Use **Search** to look up an artist or album and filter by format or free upload slot. Open a result to browse the peer’s folder and download individual tracks or the whole folder’s audio. Open a batch in **Downloads** for per-track progress and choose **Add ready tracks** to index completed files in place, even while others are still transferring. Transfers can continue after the player closes. Use **Pause batch** or **Resume batch** from the album footer, **Actions** for an individual track, and **Manage transfers** for batch cancellation, retry, and opening the album folder. Resuming requeues the track with its peer and reuses the partial file when slskd is set to resume partial downloads.
+A search result tells you which tracks matched. Open the folder to see what else the peer has in that directory. If the peer doesn’t send a complete listing, KAIRO marks the result as partial. Try **Refresh** before downloading a whole album. **View** cycles through List, Details and Compact.
+
+Filter by format or free upload slot, then download individual songs or the folder’s audio. In **Downloads**, open a batch to follow each track. **Add ready tracks** puts finished songs in the Library while the rest are coming in.
+
+Use the album footer to pause or resume a batch, **Actions** for a single track and **Manage transfers** to retry, cancel or open the album folder. Closing KAIRO can leave slskd downloading in the background. Resuming puts you back in the peer’s queue and reuses the partial file if slskd allows it.
 
 For a connection set up by KAIRO, use **Connection → Change folder…** to choose where future downloads go once current downloads finish. New album folders go directly inside that location. Use **Choose share…** to offer a folder and its subfolders to Soulseek peers. **Rescan** picks up changes, and **Stop sharing** removes the KAIRO-managed share while keeping its files on disk.
 
@@ -217,7 +217,9 @@ Create `kairo-soulseek-key.txt` beside it as plain UTF-8 text containing a singl
 
 ### Library and music
 
-Choose **Dense** or **Extra Dense** in the Library size picker for more covers or rows. The picker shows the capacity at the current window size. **Close** returns directly to Matrix. Use the breadcrumb or right-click to go back one level.
+Try typing `ringo` in the Library. If you have music tagged 椎名林檎, it’ll show up alongside artists who spell Ringo in Latin letters. Search also accepts Japanese text directly. The reading dictionary works offline. Some names have several pronunciations, so try the original spelling if a result is missing.
+
+Choose **Dense** or **Extra Dense** to fit more covers on screen. The size picker shows how many fit in your window. Right-click or use the breadcrumb to go up one level. **Close** takes you straight back to Matrix.
 
 Open an album to browse its tracks by disc and track number. Use a track’s action menu to mark it for reload. The selection bar lets you reload tags and artwork or clear the selection. To find new files, use **Manage library → Folders and indexing → Rescan all roots**.
 
@@ -227,7 +229,7 @@ A music-tag warning does not remove indexed files or previously saved tags. Trac
 
 ### Activity log
 
-Open **Settings → System → Activity log** to see playback errors, Soulseek connections, Jams events, and Sync results from this session. **Copy log** makes it easy to share the diagnostics in a bug report.
+If a room disconnects or a download stalls, open **Settings → System → Activity log** before you quit. Search for the event and use **Copy log** to share the filtered report. It covers the current session, including playback errors, Soulseek connections and update results.
 
 ## Source and release packaging
 
@@ -246,4 +248,4 @@ See the [latest release notes](https://github.com/dnuow/kairo/releases/latest).
 
 ## License
 
-KAIRO is distributed under the [repository license](LICENSE). Bundled fonts, shaders, helper runtimes, and screenshot media retain their respective licenses and credits.
+KAIRO uses the [MIT license](LICENSE). The [Japanese reading data](kairo-modules/system/assets/readings-license.txt) comes from Mozc. Bundled fonts, shaders, helper runtimes, and screenshot media retain their respective licenses and credits.

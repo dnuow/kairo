@@ -132,40 +132,16 @@ def release_for_tag(tag: str) -> dict | None:
 
 
 def release_notes(version: str, source: str) -> str:
-    return f"""## KAIRO {version}
-
-- Switch between a music Jam and Watch Together without sending another invite. Both players should run {version}. Hosts can enable **Guest videos** to accept YouTube links or local videos. Guests choose **Local video** and **Send to host**. The host reviews the file, then chooses **Save and queue**. Both players need this refresh. Playback stays with the host.
-- Select **Random** under Appearance → Color theme to generate and save a coordinated palette. Select it again to generate another. Use **Color presets → New color preset** to keep a named copy first. **Shuffle presets** chooses an existing theme.
-- Library → Watch folders remembers your choice across restarts. Music artwork ignores unrelated images. Last.fm can use server tags when the player reports a generic title.
-- Windows menu acceleration reuses cover regions, Library captions and Settings layers. F9 shows transition preparation time and partial GPU redraws.
-- Windows asks before leaving an active room to update or Sync. Ending a hosted room disconnects its guests.
-
-## Playback and sharing
-
-- Standalone transfers adapt to congestion and check existing files before downloading again. To resume after a long disconnect, rejoin the sender and select the same folder.
-- Watch Together prioritizes video data around seeks. Connection details show the route, latency, buffer and suggested quality when available.
-- Library health checks help identify missing files and metadata. Library monitoring does less work while idle.
-
-## Controls and languages
-
-- Windows gamepads can navigate menus, control playback and open Media Sharing. See the controller section in the first chapter of the in-app guide.
-- Portuguese and Japanese now cover more transfer, playback, artwork and recovery messages. Activity search recognizes localized events. File names and song titles stay as written.
-- Existing Windows profiles can enable gamepads by adding `input-gamepad=yes` to `mpv.conf` and restarting KAIRO. Fresh Windows profiles enable it automatically.
-
-## Updating
-
-Update both players to {version}. Windows **Full** includes the player and streaming tools; Lite and UI-only use their documented external dependencies. Linux users should install the dependencies described by `install.sh`.
-
-Existing installations can use **Settings → System → Sync from GitHub**, or run the platform installer. Preferences, Library, playlists, history, bookmarks, and configuration are preserved by the update paths. Keep **Keep existing mpv.conf and input.conf** selected in Windows setup. Automatic installation still waits for idle playback, an empty queue, and no active room.
-
-**Settings → System → KAIRO version** shows the version and exact source revision of this package. Each native helper is checked against its recorded source inputs before packaging.
-
-The release gates cover Windows and Linux installers, real renderer processing, and upgrading from 0.6.17. Public relay capacity and each participant's connection still determine sustainable video quality.
-
-All six downloads are listed in **SHA256SUMS.txt**. Source: [{source[:12]}](https://github.com/{REPOSITORY}/commit/{source}).
-
-{marker(source)}
-"""
+    notes = ROOT / "docs" / "releases" / f"{version}.md"
+    if notes.is_file():
+        body = notes.read_text(encoding="utf-8").strip().replace("{source}", source)
+    else:
+        body = (f"## KAIRO {version}\n\n"
+                "On Windows, choose **KAIRO-Setup.exe** for the complete player. "
+                "On Linux, download **KAIRO-Linux.tar.gz**. If you already use KAIRO, "
+                "open **Settings → System → Sync from GitHub** to update.")
+    return (f"{body}\n\n[Source revision](https://github.com/{REPOSITORY}/commit/{source})"
+            f"\n\n{marker(source)}\n")
 
 
 def remote_manifest(tag: str) -> bytes:
