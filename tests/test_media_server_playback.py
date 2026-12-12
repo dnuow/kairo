@@ -875,7 +875,29 @@ class MediaServerPlayback(unittest.TestCase):
         config.mkdir()
         fixture = self.prepare(config, base, audio=not watch)
         shutil.copytree(ROOT / "scripts", config / "scripts")
-        (root / "driver.lua").write_text(JAM_DRIVER, encoding="utf-8")
+        driver = JAM_DRIVER
+        if not watch:
+            # Provide a generated server cover through the artwork API while
+            # retaining the real authenticated audio proxy and Jam encoder.
+            make_cover(root / "server-art.png")
+            art = (root / "server-art.png").read_bytes().hex()
+            driver = driver.replace("local X=c.X", """local X=c.X
+c.prefs.thumbnails='yes'
+local original=X.media_server_request
+X.media_server_request=function(request,done)
+    if request.action=='resolve' then
+        return original(request,function(result,err)
+            if result then result.cover='fixture_cover' end
+            done(result,err)
+        end)
+    elseif request.action=='artwork' then
+        assert(request.cover_id=='fixture_cover')
+        mp.add_timeout(.01,function() done({cover='""" + art + """',extension='png'}) end)
+        return
+    end
+    return original(request,done)
+end""", 1)
+        (root / "driver.lua").write_text(driver, encoding="utf-8")
         (root / "decoded.lua").write_text(DECODED, encoding="utf-8")
         make_cover(root / "cover.png")
         spool = root / "spool"
@@ -942,6 +964,8 @@ class MediaServerPlayback(unittest.TestCase):
                     state = api(room + "/state")
                     self.inspect_room(state, base, uri)
                     self.assertEqual(state["track"]["title"], "Server song")
+                    wait_until(lambda: api(room + "/state").get("has_cover"), "shared server cover", 15)
+                    self.assertNotIn("fixture_cover", json.dumps(api(room + "/state")))
                     self.assertEqual(state.get("media_kind", "audio"), "audio")
                     self.assertFalse((guest / "video-1-1").exists())
                     (host / "pause").touch()

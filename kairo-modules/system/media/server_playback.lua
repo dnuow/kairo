@@ -33,7 +33,11 @@ local function text(value,fallback)
     return fallback
 end
 
-local function remember_metadata(uri,item)
+local function cover_id(value)
+    return type(value)=='string' and #value<=16384 and value:match('^[%w_%-]+$') or nil
+end
+
+local function remember_metadata(uri,item,scope)
     if not metadata[uri] then
         order[#order+1]=uri
         if #order>MAX_METADATA then metadata[table.remove(order,1)]=nil end
@@ -42,7 +46,8 @@ local function remember_metadata(uri,item)
     metadata[uri]={title=text(item.title,old.title or 'Media server item'),
         artist=text(item.artist,old.artist),album=text(item.album,old.album),
         kind=item.kind=='audio' and 'audio' or item.kind=='video' and 'video' or old.kind,
-        duration=tonumber(item.duration) or old.duration,music_scope=old.music_scope,
+        duration=(tonumber(item.duration) or 0)>0 and tonumber(item.duration) or old.duration,music_scope=old.music_scope,
+        cover=cover_id(item.cover) or old.cover,cover_scope=scope or old.cover_scope,
         track=X.album_number(item.track) or old.track,disc=X.album_number(item.disc) or old.disc}
     return metadata[uri]
 end
@@ -53,7 +58,9 @@ function X.media_server_uri(source,item)
     if type(id)~='string' or type(item_id)~='string' then return end
     local uri='kairo-media://'..encode(id)..'/'..encode(item_id)
     if not X.media_server_is_uri(uri) then return end
-    if type(item)=='table' then remember_metadata(uri,item) end
+    if type(item)=='table' then
+        remember_metadata(uri,item,type(source)=='table' and X.hash(source.url or '') or nil)
+    end
     return uri
 end
 
@@ -81,7 +88,7 @@ end
 
 function X.media_server_library_record(uri,item)
     if not X.media_server_parse(uri) or type(item)~='table' or (item.kind~='audio' and item.kind~='video') then return end
-    local cover=type(item.cover)=='string' and #item.cover<=16384 and item.cover:match('^[%w_%-]+$') or nil
+    local cover=cover_id(item.cover)
     local scope=type(item.cover_scope)=='string' and item.cover_scope:match('^%x+$') or nil
     return {kind=item.kind,title=text(item.title,'Media server item'),artist=text(item.artist),album=text(item.album),
         source_name=text(item.source_name,'Media server'),cover=cover,cover_scope=scope and scope:sub(1,64),
@@ -134,6 +141,24 @@ end
 function X.media_server_art(source_id,item,scope)
     if type(item.cover)~='string' or prefs.library_covers~='yes' then return end
     return {path='server-cover',server_art={source=source_id,address=scope or '',cover=item.cover},silent_preview=true}
+end
+
+-- A portable queue entry may be opened without visiting its server page.
+-- Reuse the ID from the normal resolve step and keep stream headers local.
+function X.media_server_playback_art(uri)
+    local source=X.media_server_parse(uri)
+    if not source then return end
+    local saved=(X.library.server_media or {})[uri]
+    local chosen=(X.library.artwork or {})[uri]
+    if chosen and X.cached_info(chosen) then
+        return {path=chosen,still_image=true,preview_shape='music-cover',silent_preview=true}
+    end
+    local meta=X.media_server_metadata(uri)
+    local cover=meta.cover or saved and saved.cover
+    if cover then
+        return {path='server-cover',preview_shape='music-cover',silent_preview=true,
+            server_art={source=source,address=meta.cover_scope or saved and saved.cover_scope or '',cover=cover}}
+    end
 end
 
 function X.media_server_library_thumb(uri,art_key)

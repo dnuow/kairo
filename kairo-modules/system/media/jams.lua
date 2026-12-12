@@ -733,7 +733,7 @@ end
 local function share_cover(r,track,p)
     local cover=set_cover(r,track and track.id)
     if not cover or cover.sent or cover.failed or cover.job or mp.get_time()<(cover.retry_at or 0)
-        or prefs.thumbnails~='yes' or (X.media_server_is_uri and X.media_server_is_uri(p)) then return end
+        or prefs.thumbnails~='yes' then return end
     local function failed(attempts)
         if attempts>=3 then cover.failed=true;remove_temporary_file(cover.path)
         else cover.retry_at=mp.get_time()+math.min(4,2^(attempts-1)) end
@@ -750,7 +750,18 @@ local function share_cover(r,track,p)
     if cover.prepared and X.thumb_ok(cover.path,COVER_EDGE,COVER_EDGE) then upload();return end
     local source,embedded
     local web=X.watch_source_url(p)
-    if web then
+    local raw
+    if X.media_server_is_uri and X.media_server_is_uri(p) then
+        local item=X.media_server_playback_art(p)
+        if not item then return end
+        source=X.thumb_path(item)
+        local w,h=X.thumb_dims(item)
+        if not X.thumb_ok(source,w,h) then
+            if not X.busy and not X.failed[source] then item.jam_artwork=true;X.make_thumb(item,source) end
+            return
+        end
+        raw=w..'x'..h
+    elseif web then
         local _,art=X.online_display(web,nil,true)
         if not art then return end
         source=art.path
@@ -764,10 +775,15 @@ local function share_cover(r,track,p)
     if cover.renders>3 then cover.failed=true;remove_temporary_file(cover.path);return end
     local edge=tostring(COVER_EDGE)
     local filter='scale='..edge..':'..edge..':force_original_aspect_ratio=decrease,pad='..edge..':'..edge..':(ow-iw)/2:(oh-ih)/2'
-    cover.job=start_job({ffmpeg(),'-nostdin','-hide_banner','-loglevel','error',
-        '-y','-threads','2','-filter_threads','1','-protocol_whitelist','file','-i',source,
+    local args={ffmpeg(),'-nostdin','-hide_banner','-loglevel','error',
+        '-y','-threads','2','-filter_threads','1','-protocol_whitelist','file'}
+    if raw then
+        for _,v in ipairs({'-f','rawvideo','-pix_fmt','bgra','-s',raw}) do args[#args+1]=v end
+    end
+    for _,v in ipairs({'-i',source,
         '-map',embedded and '0:v:disp:attached_pic' or '0:v:0','-frames:v','1','-an','-sn','-vf',filter,
-        '-pix_fmt','bgra','-threads','1','-f','rawvideo',cover.path},function(ok)
+        '-pix_fmt','bgra','-threads','1','-f','rawvideo',cover.path}) do args[#args+1]=v end
+    cover.job=start_job(args,function(ok)
         cover.job=nil
         if room~=r or r.cover~=cover then remove_temporary_file(cover.path);return end
         if not ok or not X.thumb_ok(cover.path,COVER_EDGE,COVER_EDGE) then

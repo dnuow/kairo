@@ -309,10 +309,16 @@ function X.discord_local_artwork(kind,p)
     if not upload_allowed(kind) then return nil end
     p=media_path(p)
     local shared=kind=='music' and p and p:match('^jam://')
-    if not p or not shared and p:match('^%a[%w+.-]*://') then return nil,'No local media' end
+    local server=kind=='music' and X.media_server_is_uri and X.media_server_is_uri(p)
+    if not p or not shared and not server and p:match('^%a[%w+.-]*://') then return nil,'No local media' end
     if not current_media(kind,p) then return nil,'Waiting for playback' end
     local item,thumb,w,h
-    if shared then
+    if server then
+        item=X.media_server_playback_art(p)
+        if not item then return nil,'No local artwork' end
+        item.discord_artwork=kind
+        thumb=X.thumb_path(item);w,h=X.thumb_dims(item)
+    elseif shared then
         if X.jam_music_cover then thumb,w=X.jam_music_cover() end
         if not thumb then return nil,'No local media' end
         h=w

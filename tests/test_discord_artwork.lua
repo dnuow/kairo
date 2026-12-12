@@ -104,6 +104,46 @@ local function fixture(options)
     return f
 end
 
+do
+    local f=fixture()
+    local env,X=f.env,f.env.X
+    env.mp.add_hook=function() end;env.mp.observe_property=function() end;env.mp.register_event=function() end
+    X.library={server_media={},artwork={}}
+    X.album_number=tonumber;X.hash=function() return 'ab12' end
+    load_module('media/server_playback',env)
+    local source={id='home',url='https://private.invalid'}
+    local item={id='song',kind='audio',title='Server song',artist='Server artist',duration=40,cover='cover_token'}
+    f.path=X.media_server_uri(source,item)
+    X.media_server_uri(source,{id='song',duration=0})
+    local art=X.media_server_playback_art(f.path)
+    check(art and art.server_art.cover=='cover_token' and art.preview_shape=='music-cover','Server art survives sparse playback metadata')
+    env.prefs.discord_music_cover_upload='Off'
+    f.presence();check(#f.jobs==0,'Disabled uploads apply to server covers')
+    env.prefs.discord_music_cover_upload='Follow RPC'
+    f.presence();f.encode(1,true)
+    local args=table.concat(f.jobs[2].spec.args,' ')
+    check(not args:find('private.invalid',1,true) and not args:find('cover_token',1,true) and not args:find(f.path,1,true),'Server credentials stay local')
+    f.upload(2);check(f.presence()=='https://litter.catbox.moe/abc123.jpg','Server covers use the normal Discord policy')
+    env.prefs.lastfm_enabled='yes';env.prefs.lastfm_session='fixture'
+    env.mp.get_property_number=function() return 0 end
+    f.meta={};env.clock=tostring
+    local queued=0
+    env.io={open=function(file,mode)
+        if mode=='wb' then return {write=function() f.files[file]={};queued=queued+1;return true end,close=function() return true end} end
+    end}
+    load_module('media/lastfm',env)
+    local tick=f.timers[#f.timers].callback
+    local function seconds(n) for i=1,n do f.advance(1);tick() end end
+    seconds(6)
+    local request=table.concat(f.jobs[3].spec.args,' ')
+    check(request:find('track.updateNowPlaying',1,true) and request:find('artist=Server artist',1,true)
+        and request:find('duration=40',1,true) and not request:find(f.path,1,true),'Last.fm uses server tags and catalog duration')
+    env.gb=function(k) return k=='pause' end;seconds(25)
+    check(queued==0,'Server pause does not count')
+    env.gb=function() return false end;seconds(45)
+    check(queued==1,'Server audio scrobbles once')
+end
+
 -- Real integration ticks, with the primary player idle and all endpoints mocked.
 do
     local f=fixture()

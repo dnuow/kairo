@@ -312,9 +312,17 @@ local function current_track_info(guest)
     local title=tostring(t.title or ''):gsub('^%s+',''):gsub('%s+$','')
     local artist=tostring(t.artist or ''):gsub('^%s+',''):gsub('%s+$','')
     local album=tostring(t.album or ''):gsub('^%s+',''):gsub('%s+$','')
+    local server=not guest and X.media_server_metadata and X.media_server_metadata(gp('path',''))
+    if server then
+        if title=='' or title:find('://',1,true) then title=server.title or '' end
+        if artist=='' or artist=='Unknown artist' then artist=server.artist or '' end
+        if album=='' or album=='Unknown album' then album=server.album or '' end
+        if title=='Media server item' or artist:find('://',1,true) or album:find('://',1,true) then return nil end
+    end
     if title=='' or artist=='' or artist=='Unknown artist' then return nil end
     if album=='Unknown album' then album='' end
     local dur=guest and guest.duration or tonumber(mp.get_property_number('duration',0)) or 0
+    if dur<=0 and server then dur=tonumber(server.duration) or 0 end
     return {path=guest and guest.path or gp('path',''),title=title,artist=artist,album=album,duration=dur}
 end
 

@@ -285,7 +285,7 @@ function X.sync_thumbs(blocked)
     if X.thumb_job and X.thumb_job.bulk and not wanted[X.thumb_job.path] and (#requests>0 or X.buffering or X.loading_media) then
         X.abort_thumbnail()
     end
-    if X.thumb_job and not X.thumb_job.bulk and not X.thumb_job.prefetched and not X.thumb_job.item.discord_artwork and not wanted[X.thumb_job.path] then
+    if X.thumb_job and not X.thumb_job.bulk and not X.thumb_job.prefetched and not X.thumb_job.item.discord_artwork and not X.thumb_job.item.jam_artwork and not wanted[X.thumb_job.path] then
         local obsolete=X.thumb_job.item.preview_time~=nil
         local urgent=requests[1] and requests[1].item.preview_time~=nil
         if obsolete or urgent or X.thumb_job.item.server_art or mode=='clean' or mode=='library' or prefs.thumbnails~='yes' then X.abort_thumbnail() end

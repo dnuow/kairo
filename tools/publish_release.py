@@ -134,6 +134,7 @@ def release_for_tag(tag: str) -> dict | None:
 def release_notes(version: str, source: str) -> str:
     return f"""## What's new in this 0.6.16 refresh
 
+- Media server songs use server covers in Now Playing, Jams and Discord, following your upload settings. Last.fm can use the server’s artist, title and duration when the stream omits them.
 - Discord artwork uploads retry once after a temporary HTTP 412 response. Rejected uploads show the HTTP status code.
 - KAIRO remembers volume changes made with the mouse wheel, keyboard and sliders. SoundCloud playlist tracks can load covers without a Recent streams entry.
 - Online Media and the Activity log now distinguish regional restrictions, sign-in requests, DRM and common network failures when the player reports the cause.

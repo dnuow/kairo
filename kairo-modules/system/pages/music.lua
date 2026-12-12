@@ -487,7 +487,9 @@ function X.draw_music()
         cover=X.jam_draw_cover(guest,ax+inset,ay+inset,cover_size)
     elseif file and prefs.thumbnails=='yes' then
         local is_web=file:match('^%a[%w+.-]*://') or file:match('^ytdl://')
-        if is_web then
+        if X.media_server_is_uri and X.media_server_is_uri(file) then
+            cover_item=X.media_server_playback_art(file)
+        elseif is_web then
             local _,art=X.online_display(file:gsub('^ytdl://',''),nil,true)
             if art then art.preview_shape='music-cover';cover_item=art end
         else
