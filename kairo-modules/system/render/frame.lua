@@ -94,6 +94,10 @@ render=function(now,sw,sh)
     if (is_idle and mode~='clean') or X.full_app_presentation() then rect(0,0,W,H,X.theme_background(),nil,true) end
     X.frame_time=now;X.frame_idle=is_idle
     local ms=X.motion_ms()
+    -- Shorten only the full-screen Fluid reveal, including its software fallback.
+    if mode=='music' and prefs.motion_style=='Fluid' and ms>0 then
+        ms=math.max(1,math.floor(ms*.65+.5))
+    end
     local pending=X.open_pending or (last_overlay_mode==nil and mode=='home')
     local opening=pending and not resizing and ms>0 and not X.full_app_presentation()
     local t=opening and 0 or ms<=0 and 1 or clamp((now-opened)/(ms/1000),0,1)
