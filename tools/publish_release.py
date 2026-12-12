@@ -132,7 +132,16 @@ def release_for_tag(tag: str) -> dict | None:
 
 
 def release_notes(version: str, source: str) -> str:
-    return f"""## Playback and sharing
+    return f"""## Updated 0.6.18
+
+Already on 0.6.18? Use **Settings → System → Sync from GitHub** on both PCs to get this refresh. If Sync fails, exit KAIRO completely and run the installer for your edition.
+
+- Watch Together can lower Auto quality sooner when a guest has a thin buffer and slow delivery. It also retries stalled local streams and shows more information in Connection details.
+- Larger ASS subtitles now retain complex sign placement and animation. Compatible players compress subtitle layouts during transfer. Custom fonts still depend on the guest's system unless the host renders them.
+- Media Sharing can regain speed after temporary connection errors. Jams smooth out timing changes and reuse cached artwork.
+- Windows updates handle temporary file locks and interrupted downloads. If a patch fails, the updater can offer the matching verified installer.
+
+## Playback and sharing
 
 - Standalone transfers adapt to congestion and check existing files before downloading again. To resume after a long disconnect, rejoin the sender and select the same folder.
 - Watch Together prioritizes video data around seeks. Connection details show the route, latency, buffer and suggested quality when available.
