@@ -80,18 +80,10 @@ render=function(now,sw,sh)
     local start=(p or monitor_grid) and mp.get_time()
     if not sw then sw,sh=mp.get_osd_size() end
     if not X.resize_check(sw,sh,now) or not layout(sw,sh) then return end
-    if X.fs_pending then
-        if now>=X.fs_pending.until_t then
-            X.fs_pending=nil
-        elseif sw~=X.fs_pending.w or sh~=X.fs_pending.h then
-            X.fs_pending=nil
-            X.resize_until=now+.16
-            X.active_until=math.max(X.active_until or 0,X.resize_until+.04)
-        end
-    end
-    local resizing=(X.fs_pending~=nil) or (X.resize_until~=nil and now<X.resize_until)
+    local resizing=X.resize_until~=nil and now<X.resize_until
     if X.resize_until and now>=X.resize_until then X.resize_until=nil;X.resize_w,X.resize_h=nil,nil end
-    local is_idle=idle()
+    local is_idle=X.idle_sample
+    if is_idle==nil or dirty or not active_animation then is_idle=idle() end
     X.plane_split=nil
     X.retain_controls=prefs.menu_gpu=='yes' and X.menu_gpu_stats and not resizing
         and not perf_report and not X.library_popup and not X.dropdown
@@ -100,19 +92,26 @@ render=function(now,sw,sh)
     X.popup_image_bounds=nil
     layers={};hits={};X.scrollbars={};X.thumbs={};X.prefetch_thumbs={};X.icons={};active_animation=false;X.anim_seen={}
     if (is_idle and mode~='clean') or X.full_app_presentation() then rect(0,0,W,H,X.theme_background(),nil,true) end
-    X.frame_time=now
+    X.frame_time=now;X.frame_idle=is_idle
     local ms=X.motion_ms()
     local pending=X.open_pending or (last_overlay_mode==nil and mode=='home')
     local opening=pending and not resizing and ms>0 and not X.full_app_presentation()
     local t=opening and 0 or ms<=0 and 1 or clamp((now-opened)/(ms/1000),0,1)
     local ease=prefs.motion_style=='Classic' and t or t*(1+t*(1-t))
     local native_entry=mode=='music' and X.music_entering and not X.music_fade_start
-        and not resizing and ms>0 and X.music_entry_layer and X.music_entry_layer(-1)
+        and not resizing and ms>0 and X.music_entry_ready and X.music_entry_ready()
     if native_entry then X.music_entering=false end
-    shift=0
+    shift=0;X.title_motion=nil
     if not resizing and t<1 and mode~='clean' and mode~='music' and not X.full_app_presentation() then
-        local travel=mode=='panel' and 12 or math.min(10,math.max(0,(H-420)/10))
-        shift=math.floor((1-ease)*travel+.5)
+        if mode=='panel' then
+            shift=math.floor((1-ease)*12+.5)
+        elseif prefs.motion_style=='Fluid' and (mode=='home' or mode=='settings' or list_names[mode]) then
+            -- Keep art, captions and pointer targets registered. Moving a whole
+            -- page re-uploads every bitmap on each tick, separately from text.
+            X.title_motion=ease
+        else
+            shift=math.floor((1-ease)*math.min(6,math.max(0,(H-420)/10))+.5)
+        end
     end
     if mode=='equalizer' then X.draw_equalizer() elseif mode=='profiles' then X.draw_profiles() elseif mode=='music' then X.draw_music() elseif mode=='home' then draw_home() elseif mode=='settings' or mode=='setting-search' then draw_settings() elseif mode=='palette-color' then X.draw_palette_color() elseif mode=='font-preview' then X.draw_font_preview() elseif mode=='text-entry' then X.draw_text_entry() elseif mode=='setting-info' then X.draw_setting_info() elseif mode=='update-confirm' then X.draw_update_confirm() elseif list_names[mode] then draw_list() elseif mode=='confirm' then draw_confirm() elseif mode=='panel' then draw_panel() end
     if mode=='music' and X.music_entering and not resizing then
@@ -126,7 +125,7 @@ render=function(now,sw,sh)
         else X.music_entering=false;X.music_fade_start=nil;X.icon_retry=true end
     end
     for id in pairs(anim) do if not X.anim_seen[id] then anim[id]=nil end end
-    X.anim_seen=nil;X.frame_time=nil
+    X.anim_seen=nil;X.frame_time=nil;X.frame_idle=nil;X.title_motion=nil
     local leaving=mode=='clean' and X.exit_draw(now)
     local scene_count=(mode~='clean' and not resizing and not perf_report) and #layers or nil
     X.opening=t<1;shift=0
@@ -196,8 +195,17 @@ render=function(now,sw,sh)
     end
     local actual_w,actual_h=mp.get_osd_size()
     if actual_w~=sw or actual_h~=sh then
-        if native_entry then X.music_entry_layer(0);X.music_entering=true end
-        X.resize_check(actual_w,actual_h,mp.get_time());X.clear_images();hits={};dirty=true;return
+        if native_entry then X.music_entering=true end
+        X.resize_check(actual_w,actual_h,mp.get_time())
+        if X.menu_gpu_abort_frame then X.menu_gpu_abort_frame() end
+        hits={};dirty=true;return
+    end
+    -- Do the expensive first layout before covering the outgoing page.
+    if native_entry and not X.music_entry_layer(-1) then
+        native_entry=false;X.music_entering=true;X.icon_retry=true
+        X.music_fade_start=mp.get_time();dirty=true
+        X.menu_gpu_sync()
+        return
     end
     if last_overlay_mode~=mode then
         last_overlay_mode=mode
@@ -229,6 +237,11 @@ render=function(now,sw,sh)
             changed=true
         end
     else clear_front() end
+    if native_entry then
+        if not X.music_entry_layer(ms) then
+            X.music_entry_layer(0);X.music_entering=true;X.music_fade_start=mp.get_time();X.icon_retry=true
+        end
+    end
     if scene_payload then
         X.last_scene={mode=mode,w=W,h=H,sw=sw,sh=sh,payload=scene_payload,front=scene_front,icons=X.icons,thumbs=X.thumbs,header=X.playback_header_height()+4,dock=X.playback_dock_height()+4}
     elseif not leaving then
@@ -242,11 +255,7 @@ render=function(now,sw,sh)
         X.open_pending=nil
         if opening then opened=mp.get_time();active_animation=true end
     end
-    if native_entry then
-        if not X.music_entry_layer(ms) then
-            X.music_entry_layer(0);X.music_entering=true;X.icon_retry=true
-        end
-    elseif mode=='music' and X.music_entering and not resizing and not X.music_fade_start then
+    if mode=='music' and X.music_entering and not resizing and not X.music_fade_start then
         X.music_fade_start=mp.get_time()
     end
     -- A fresh hidden ASS renderer loads the entire font collection. Keep

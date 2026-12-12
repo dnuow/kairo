@@ -180,7 +180,7 @@ function frame(w,h,j,e,short_title)
     local x,y=math.floor((W-w)/2+.5),math.floor((H-h)/2+.5)
     local flush=w==W and h==H
     if not flush then
-        if not idle() and not X.full_app_presentation() then rect(0,0,W,H,C.black,'44',true) end
+        if not X.frame_idle and not X.full_app_presentation() then rect(0,0,W,H,C.black,'44',true) end
         rect(x-4,y-3,w+8,2,C.black,'68');rect(x-4,y+h+2,w+8,3,C.black,'68');rect(x-4,y-1,2,h+3,C.black,'68');rect(x+w+2,y-1,2,h+3,C.black,'68')
         rect(x-2,y-2,w+4,1,C.black,'24');rect(x-2,y+h+1,w+4,2,C.black,'24');rect(x-2,y-1,1,h+2,C.black,'24');rect(x+w+1,y-1,1,h+2,C.black,'24')
         rect(x-1,y-1,w+2,1,C.edge);rect(x-1,y+h,w+2,1,C.edge);rect(x-1,y,1,h,C.edge);rect(x+w,y,1,h,C.edge)
@@ -198,8 +198,11 @@ function frame(w,h,j,e,short_title)
     local title_left=x+(prefs.ui_clock=='yes' and math.max(180,w/2+72) or 180)
     local title_clip={title_left,y+2,x+w-12,y+43}
     local draw_title=short_title and title_clip[3]-title_left>=170 and txt or X.label
-    draw_title(x+w-15,y+(b and 6 or 12),a,16,C.pearl,9,f,title_clip,false,false,nil,true,nil,C.black)
-    if b then draw_title(x+w-15,y+28,b,9,C.mute,9,g,title_clip,false,false,nil,true,nil,C.black) end
+    local progress=X.title_motion or 1
+    local right=x+w-15-math.floor(12*(1-progress)+.5)
+    local ink=progress<1 and mix(C.mute,C.pearl,progress) or C.pearl
+    draw_title(right,y+(b and 6 or 12),a,16,ink,9,f,title_clip,false,false,nil,true,nil,C.black)
+    if b then draw_title(right,y+28,b,9,C.mute,9,g,title_clip,false,false,nil,true,nil,C.black) end
     if X.header_clock then X.header_clock(x,y,w) end
     return x,y
 end

@@ -244,7 +244,7 @@ end
 
 local search_projection
 local function build_records(files,rev,yield_work)
-    local records,by_key,albums={},{},{}
+    local records,by_key,albums,videos={},{},{},{}
     local added_map=X.library.added
     for i=1,#files do
         if yield_work and i%64==0 then yield_work() end
@@ -272,6 +272,7 @@ local function build_records(files,rev,yield_work)
                     albums[album_key]=members
                     members[#members+1]=p
                     rec.album_members=members
+                else videos[#videos+1]=rec
                 end
                 records[#records+1]=rec
                 by_key[key]=rec
@@ -279,6 +280,7 @@ local function build_records(files,rev,yield_work)
         end
     end
     search_projection=nil
+    X.video_index=videos
     X.records=records;X.records_by_key=by_key;X.records_rev=rev;X.records_count=#files;X.records_source=files
     return records
 end
@@ -716,6 +718,11 @@ function X.library_rows()
     if b.view~='root' and b.view~='remove' and (b.view~='folders' or b.folder) then
         records=X.index_records()
         if build then return {} end
+    end
+    -- A large music collection should not force small video views through
+    -- an empty loading frame. Reuse the same records and current progress.
+    if (b.view=='series' or b.view=='movies') and X.video_index and #X.video_index<1000 then
+        records=X.video_index
     end
     if #records<1000 then X.cache=make_rows(records);return X.cache end
     if not X.row_job then

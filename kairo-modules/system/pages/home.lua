@@ -128,7 +128,8 @@ local function draw_home_matrix()
         local fk,fjp,fen=ft[1],ft[2],ft[3]
         local fx=rx+8+(fi-1)*(fgw+4)
         local fact=recent_filter==fk;local fhot=hover_id=='recent-tab-'..fk
-        local ffg=X.key_face(fx,fy,fgw,fh,fhot and .88 or (fact and .46 or .12))
+        local level=tween('recent-tab-'..fk,fhot and .88 or (fact and .46 or .12))
+        local ffg=X.key_face(fx,fy,fgw,fh,level)
         if fact then rect(fx,fy+fh-1,fgw,1,C.jade) end
         X.label(fx+fgw/2,fy+fh/2,X.language_text(fjp,fen),9,fact and C.pearl or ffg,5,EN,{fx+4,fy,fx+fgw-4,fy+fh},false,true)
         hit('recent-tab-'..fk,fx,fy,fgw,fh,function() X.recent_filter=fk;X.recent_offset=0;dirty=true end)

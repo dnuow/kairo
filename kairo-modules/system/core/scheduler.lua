@@ -133,7 +133,7 @@ function X.timeline_frame(now,sw)
     -- A moving thumb does not invalidate the queue, cover, buttons or lyrics.
     -- An input event, second boundary or lyric cue still gets a full frame.
     if mode=='music' and X.menu_gpu_active=='seek' and not g.jam and g.second==sec
-        and not dirty and not active_animation and not X.resize_until and not X.fs_pending
+        and not dirty and not active_animation and not X.resize_until
         and not perf_report and not X.buffering and g.duration>0 and v and mark>=v.mark
         and (not X.next_lyric_time or pos<X.next_lyric_time) then
         local knob=math.min(11,math.floor(g.w*.25))

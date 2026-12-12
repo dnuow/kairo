@@ -12,7 +12,14 @@ tick=function()
     local now=mp.get_time();local elapsed=now-last_frame
     if elapsed>.07 and not active_animation then elapsed=X.refresh_interval() end
     motion=clamp(elapsed,.001,.10);last_frame=now
-    local sw,sh=mp.get_osd_size();local p=mp.get_property_native('mouse-pos');if not X.resize_check(sw,sh,now) then if ui_timer then ui_timer.timeout=.5 end;return end
+    local sw,sh=X.osd_w,X.osd_h
+    local p=X.pointer_sample
+    if not active_animation or dirty or not sw or X.resize_until or X.drag or X.control_drag
+        or X.eq_drag or X.palette_drag or X.scroll_drag or X.music_queue_drag then
+        sw,sh=mp.get_osd_size()
+        p=mp.get_property_native('mouse-pos')
+    elseif not p then p=mp.get_property_native('mouse-pos') end
+    if not X.resize_check(sw,sh,now) then if ui_timer then ui_timer.timeout=.5 end;return end
     -- Leave the last ASS frame in place while dragging. Rebuilding the full
     -- library or queue for each intermediate size can starve playback events.
     if X.resize_until and X.resize_w and now<X.resize_until and X.osd_w then
@@ -60,5 +67,15 @@ tick=function()
     local opening_now=mode~='clean' and opening_active
     if dirty or active_animation or opening_now or was_opening then render(now,sw,sh) end
     was_opening=opening_now
-    if ui_timer then ui_timer.timeout=X.ui_interval(now) end
+    if ui_timer then
+        local interval=X.ui_interval(now)
+        local animating=active_animation or opening_now or X.exit_scene
+        if animating then
+            -- Budget from tick start, including layout and overlay submission.
+            -- On an overrun yield to input instead of queuing catch-up frames.
+            interval=math.max(.001,interval-(mp.get_time()-now))
+        end
+        ui_timer.timeout=interval
+        if animating then ui_timer:kill();ui_timer:resume() end
+    end
 end

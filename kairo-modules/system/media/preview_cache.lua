@@ -261,10 +261,18 @@ local uploads={}
 local desired={}
 local function upload_library_bitmap(id,key,args)
     if uploads[id] then return end
+    local source=args[5]..":"
     uploads[id]=key
     X.shown[id]=key
     mp.command_native_async(args,function(ok)
         uploads[id]=nil
+        -- A newer position for this bitmap is already wanted. Keep the
+        -- completed upload visible until overlay-add replaces it in place.
+        if ok and X.shown[id]==key and desired[id] and desired[id]~=key
+            and desired[id]:sub(1,#source)==source then
+            dirty=true;if X.wake then X.wake('background') end
+            return
+        end
         if not ok or X.shown[id]~=key or desired[id]~=key then
             if not X.shown[id] or X.shown[id]==key then
                 mp.commandv('overlay-remove',tostring(id))

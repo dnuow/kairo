@@ -42,8 +42,9 @@ local function bevel_render_local(w,h,top,bottom,depth)
             local y2=math.min(by+bh,math.floor(by+bh*(i+1)/n+.5)+(i<n-1 and 1 or 0))
             local c=mix(hi,lo,i/(n-1))
             if y2>y1 then
-                lrect(bx,y1,1,y2-y1,c)
-                lrect(bx+bw-1,y1,1,y2-y1,c)
+                -- The two sides share one shade. One drawing is enough.
+                add(string.format('{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\1a&H00&\\p1}m %d %d l %d %d %d %d %d %d m %d %d l %d %d %d %d %d %d{\\p0}',
+                    rgb(c),bx,y1,bx+1,y1,bx+1,y2,bx,y2,bx+bw-1,y1,bx+bw,y1,bx+bw,y2,bx+bw-1,y2))
             end
         end
         lrect(bx,by,bw,1,hi)

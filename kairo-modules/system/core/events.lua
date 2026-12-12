@@ -1,15 +1,12 @@
 function X.toggle_fullscreen()
     local now=mp.get_time()
-    local cw,ch=mp.get_osd_size()
-    X.clear_images()
-    X.fs_pending={w=cw or X.osd_w,h=ch or X.osd_h,until_t=now+.6}
-    X.resize_until=math.max(X.resize_until or 0,now+.22)
+    -- Let the size observer handle the actual change, keeping artwork
+    -- visible until there is a new client area to draw into.
+    X.window_transition=now+.6
     X.active_until=math.max(X.active_until or 0,now+.65)
     dirty=true
     if X.wake then X.wake('resize') end
-    mp.add_timeout(.025,function()
-        if not X.quitting then mp.commandv('cycle','fullscreen') end
-    end)
+    if not X.quitting then mp.commandv('cycle','fullscreen') end
 end
 function X.remember_settings_tab()
     local tab=cats[category] and cats[category].e
@@ -124,7 +121,7 @@ function X.update_window_title()
     else title=idle() and 'Media Player' or '${media-title}' end
     mp.set_property('title','KAIRO / '..title)
 end
-mp.observe_property('idle-active','bool',function(_,v) if X.quitting or (X.watch_native_guest and X.watch_native_guest()) or (X.watch_restoring and X.watch_restoring()) then return end;X.osd_policy();if v and not dialog and not X.idle_menu_dismissed then X.finish_close_media(X.close_target);X.close_target=nil end; X.update_window_title() end)
+mp.observe_property('idle-active','bool',function(_,v) X.idle_sample=v;if X.quitting or (X.watch_native_guest and X.watch_native_guest()) or (X.watch_restoring and X.watch_restoring()) then return end;X.osd_policy();if v and not dialog and not X.idle_menu_dismissed then X.finish_close_media(X.close_target);X.close_target=nil end; X.update_window_title() end)
 mp.observe_property('focused','bool',function(_,focused)
     if focused~=false then return end
     X.cancel_drag()
@@ -157,6 +154,9 @@ mp.observe_property('eof-reached','bool',function(_,reached)
 end)
 mp.observe_property('paused-for-cache','bool',function(_,v) if X.history_candidate then X.history_candidate.at=nil end;X.preview_buffer_changed(v) end)
 mp.observe_property('cache-buffering-state','number',function(_,v) X.buffer_pct=v;if X.buffering then dirty=true end end)
+-- Let animation ticks prepare the next layout while the previous one
+-- presents. The renderer still verifies actual size before submission.
+mp.observe_property('mouse-pos','native',function(_,p) X.pointer_sample=p end)
 mp.observe_property('osd-dimensions','native',function()
     if X.quitting then return end
     local now=mp.get_time()
@@ -182,7 +182,7 @@ mp.observe_property('volume','number',function(_,value)
     end)
 end)
 
-for _,key in ipairs({'pause','volume','speed','mute','fullscreen','window-maximized','sub-delay','audio-delay'}) do mp.observe_property(key,'native',function(k,v) if k=='pause' or k=='speed' then if X.history_candidate then X.history_candidate.at=nil end;X.timeline_anchor=nil;X.timeline_visual=nil elseif k=='fullscreen' or k=='window-maximized' then local now=mp.get_time();X.clear_images();X.resize_until=math.max(X.resize_until or 0,now+.25);X.active_until=math.max(X.active_until or 0,X.resize_until+.05) end;if k~='window-maximized' then playback_osd(k,v) end;dirty=true;if X.wake then X.wake((k=='fullscreen' or k=='window-maximized') and 'resize' or 'background') end end) end
+for _,key in ipairs({'pause','volume','speed','mute','fullscreen','window-maximized','sub-delay','audio-delay'}) do mp.observe_property(key,'native',function(k,v) if k=='pause' or k=='speed' then if X.history_candidate then X.history_candidate.at=nil end;X.timeline_anchor=nil;X.timeline_visual=nil elseif k=='fullscreen' or k=='window-maximized' then local now=mp.get_time();X.window_transition=now+.25;X.active_until=math.max(X.active_until or 0,now+.30) end;if k~='window-maximized' then playback_osd(k,v) end;dirty=true;if X.wake then X.wake((k=='fullscreen' or k=='window-maximized') and 'resize' or 'background') end end) end
 
 mp.register_event('video-reconfig',function() if X.processing_media_loaded then X.processing_media_loaded() end end)
 

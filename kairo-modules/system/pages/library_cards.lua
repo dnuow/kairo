@@ -149,7 +149,7 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
             if key then surface_store(key,first) end
         end
         if a>.01 then X.hover_coat(cx,cy,cw,ch,shine,highlight,a*.88,C.jade) end
-        rect(cx,cy,cw,2,sel_here and C.pearl or (hot and C.lcd or C.jade))
+        rect(cx,cy,cw,2,mix(C.jade,sel_here and C.pearl or C.lcd,a))
         local dense=rows>=3
         local pad=dense and 6 or 8
         local footer_h=dense and 40 or 58
@@ -183,7 +183,7 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
         local my_btn=math.min(title_y+3,cy+ch-(dense and 28 or 30))
         local act_hot=hover_id==action_id
         if show_action then
-            local dot_color=X.key_face(mx_btn,my_btn,20,20,act_hot and .85 or .12)
+            local dot_color=X.key_face(mx_btn,my_btn,20,20,tween(action_id,act_hot and .85 or .12))
             X.action_glyph('dots',mx_btn+10,my_btn+10,12,dot_color)
             hit(action_id,mx_btn-2,my_btn-2,24,24,function(px,py)
                 sel=i
@@ -258,15 +258,15 @@ function X.draw_coverflow(data,rx,y,rw,h,top_y)
         local v=data[idx];if not v then return end
         local hot=hover_id=='flow'..idx or hover_id=='flowact'..idx
         local is_center=dist==0
-        tween('flow'..idx,(is_center or hot) and 1 or 0)
+        local highlight=tween('flow'..idx,hot and 1 or 0)
         X.shadow(cx,cy,cw,ch,is_center and .85 or .45)
         rect(cx-1,cy-1,cw+2,ch+2,C.black,is_center and '30' or '58')
         bevel(cx,cy,cw,ch,is_center and mix(C.panel,C.chrome,.32) or C.deep,C.deep,1)
         if is_center then
-            rect(cx,cy,cw,2,hot and C.lcd or C.jade)
+            rect(cx,cy,cw,2,mix(C.jade,C.lcd,highlight))
             if X.optical_sheen then X.optical_sheen(cx+1,cy+2,cw-2,math.floor(ch*.26),.45) end
-        elseif hot then
-            rect(cx,cy,cw,2,C.edge)
+        elseif highlight>0 then
+            rect(cx,cy,cw,2,C.edge,X.alpha(highlight*100))
         end
         local pad=is_center and 8 or 5
         local img_h=math.max(24,ch-pad*2)
@@ -280,7 +280,7 @@ function X.draw_coverflow(data,rx,y,rw,h,top_y)
         if is_center and (hot or input_mode=='keyboard') then
             local mx_btn,my_btn=cx+cw-28,cy+8
             local act_hot=hover_id=='flowact'..idx
-            local dot_color=X.key_face(mx_btn,my_btn,20,20,act_hot and .85 or .22)
+            local dot_color=X.key_face(mx_btn,my_btn,20,20,tween('flowact'..idx,act_hot and .85 or .22))
             X.action_glyph('dots',mx_btn+10,my_btn+10,12,dot_color)
             hit('flowact'..idx,mx_btn-2,my_btn-2,24,24,function(px,py)
                 sel=idx;X.browser.focus='content';X.context_open(v,px or mx_btn,py or (my_btn+20))
@@ -315,14 +315,14 @@ function X.draw_coverflow(data,rx,y,rw,h,top_y)
     if center_idx>1 then
         local lx,ly=rx+6,math.floor(mid_y-18)
         local lhot=hover_id=='flow-prev'
-        local lfg=X.key_face(lx,ly,26,36,lhot and .88 or .18)
+        local lfg=X.key_face(lx,ly,26,36,tween('flow-prev',lhot and .88 or .18))
         txt(lx+13,ly+18,'‹',18,lfg,5,EN,nil,false,true)
         hit('flow-prev',lx,ly,26,36,function() sel=math.max(1,sel-1);offset=math.max(0,sel-1);dirty=true end)
     end
     if center_idx<#data then
         local rx_btn,ry_btn=rx+rw-32,math.floor(mid_y-18)
         local rhot=hover_id=='flow-next'
-        local rfg=X.key_face(rx_btn,ry_btn,26,36,rhot and .88 or .18)
+        local rfg=X.key_face(rx_btn,ry_btn,26,36,tween('flow-next',rhot and .88 or .18))
         txt(rx_btn+13,ry_btn+18,'›',18,rfg,5,EN,nil,false,true)
         hit('flow-next',rx_btn,ry_btn,26,36,function() sel=math.min(#data,sel+1);offset=math.max(0,sel-1);dirty=true end)
     end

@@ -90,7 +90,9 @@ set_mode=function(m,restoring,forward)
         local scene=X.last_scene;local ms=X.motion_ms()
         if m=='clean' and ms>0 and scene and scene.mode==mode and not X.resize_until and not perf_report then
             X.exit_scene={scene=scene,duration=ms/1000}
-        else X.clear_images() end
+        elseif m=='clean' then X.clear_images() end
+        -- On page changes the normal image sync replaces or retires the
+        -- previous slots with the new layout, without a blank interim frame.
         if X.thumb_job and (m=='clean' or mode=='library' or (mode=='panel' and X.thumb_job.item and X.thumb_job.item.preview_time~=nil)) then X.abort_thumbnail() end
     end
     X.library_popup=nil;X.dropdown=nil;X.history_remove_mode=nil;X.playlist_remove_mode=nil;X.music_cover_zoom=nil;X.inline_search_open=nil

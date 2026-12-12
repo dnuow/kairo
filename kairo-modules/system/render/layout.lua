@@ -6,6 +6,13 @@ function X.resize_check(sw,sh,now)
         return false
     end
     if X.osd_w and (sw~=X.osd_w or sh~=X.osd_h) then
+        -- Discrete maximize/fullscreen changes don't need drag debouncing.
+        if now<(X.window_transition or 0) or math.abs(sw-X.osd_w)>X.osd_w*.15
+            or math.abs(sh-X.osd_h)>X.osd_h*.15 then
+            X.resize_until=nil;X.resize_w=nil;X.resize_h=nil
+            X.cancel_drag();hits={};hover_id=nil;dirty=true
+            return true
+        end
         if sw~=X.resize_w or sh~=X.resize_h then
             if perf then perf.sizes=perf.sizes+1 end
             if not X.resize_w then

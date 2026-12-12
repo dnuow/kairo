@@ -71,7 +71,7 @@ local function disable(result)
     return false
 end
 local function enabled()
-    if failed or jit.os~='Windows' or prefs.menu_gpu~='yes' or X.resize_until or X.fs_pending
+    if failed or jit.os~='Windows' or prefs.menu_gpu~='yes' or X.resize_until
         or perf_report or gp('current-vo','')~='gpu-next' then return false end
     if not native then
         if not declared then ffi.cdef[[
@@ -188,7 +188,7 @@ local function gpu_grid(list,key,left,top,w,h,kind)
     return true
 end
 function X.menu_gpu_icons(list,sw,sh)
-    if #list==0 or #list>21 or not enabled() then return false end
+    if #list==0 or #list>21 then return false end
     local keys={'icons',sw,sh}
     local left,top,right,bottom=sw,sh,0,0
     for i,p in ipairs(list) do
@@ -201,6 +201,7 @@ function X.menu_gpu_icons(list,sw,sh)
     end
     local key=table.concat(keys,'\0')
     if key~=signature then
+        if not enabled() then return false end
         if (right-left)*(bottom-top)>4194304 then return false end
         local sprites={}
         for i,p in ipairs(list) do
@@ -277,6 +278,9 @@ local function device_ready()
     return ready
 end
 local entry_timer
+function X.music_entry_ready()
+    return device_ready() and native and native.entry~=nil
+end
 function X.music_entry_layer(ms)
     if entry_timer then entry_timer:kill();entry_timer=nil end
     if ms<0 and not device_ready() then return false end
@@ -321,6 +325,10 @@ function X.menu_cell(slot,kind,x,y,w,h,text,size,ink,face1,pad,baseline,detail,s
     if result~=0 then return disable(result) end
     visible,cells_used=true,true
     return true
+end
+function X.menu_gpu_abort_frame()
+    -- Discard the per-frame size check without hiding still-visible art.
+    ready=nil
 end
 function X.menu_gpu_sync()
     if visible then

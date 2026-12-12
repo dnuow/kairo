@@ -51,7 +51,7 @@ function X.draw_inline_search_bar(id,x,y,w,h,tag_text,placeholder,is_global,icon
     if clear_w>0 then
         local bx,by_c,bw,bh=x+w-clear_w-3,y+3,clear_w,h-6
         local chot=hover_id==(id..'-clear')
-        local cfg=X.key_face(bx,by_c,bw,bh,chot and .85 or .14)
+        local cfg=X.key_face(bx,by_c,bw,bh,tween(id..'-clear',chot and .85 or .14))
         txt(bx+bw/2,by_c+bh/2,'×',11,cfg,5,EN,nil,false,true)
         hit(id..'-clear',bx,by_c,bw,bh,function()
             if is_global then
@@ -506,7 +506,7 @@ function X.draw_browser()
             local qx=dens_x-8-qw;local px=qx-4-pw;local py=controls
             info_right=px-12
             local phot=hover_id=='lib-play-all'
-            local pfg=X.key_face(px,py,pw,21,phot and .88 or .36)
+            local pfg=X.key_face(px,py,pw,21,tween('lib-play-all',phot and .88 or .36))
             rect(px,py+20,pw,1,C.jade)
             X.label(px+pw/2,py+10,X.language_text('全再生','Play all'),9,pfg,5,EN,{px+2,py,px+pw-2,py+21},false,true)
             hit('lib-play-all',px,py,pw,21,function() queue_collection(true) end)
@@ -589,7 +589,7 @@ function X.draw_browser()
             elseif a>.01 and not managing then
                 X.hover_coat(rx,by,rw,ch,mix(C.chrome,C.lcd,.54),mix(C.panel,C.jade,.26),a*.86,C.jade)
             elseif managing then mid=C.panel end
-            rect(rx,by,3,ch,sel_here and C.pearl or (hot and C.lcd or C.jade))
+            rect(rx,by,3,ch,mix(C.jade,sel_here and C.pearl or C.lcd,a))
             local fg=X.legible(mid)
             local muted=fg=='000000' and mix(C.ink,'000000',.35) or C.mute
             if managing then muted=mix(muted,fg,.55) end
@@ -641,7 +641,7 @@ function X.draw_browser()
                 local mx_btn,my_btn=rx+rw-26,by+(ch-bh)/2
                 local act_hot=hover_id=='rowact'..i
                 if sel_here or hot then
-                    local dot_color=X.key_face(mx_btn,my_btn,20,bh,act_hot and .85 or .12)
+                    local dot_color=X.key_face(mx_btn,my_btn,20,bh,tween('rowact'..i,act_hot and .85 or .12))
                     X.action_glyph('dots',mx_btn+10,my_btn+bh/2,12,dot_color)
                     hit('rowact'..i,mx_btn-2,by,24,ch,function(px,py)
                         sel=i;b.focus='content';X.context_open(v,px or mx_btn,py or (my_btn+20))
@@ -1018,7 +1018,7 @@ function draw_list()
             local v=data[i]
             local xx=bx+8+(i-1)*(button_w+6)
             local hot=focused('saved-action'..i,input_mode=='keyboard' and sel==i)
-            local fg=X.key_face(xx,by+5,button_w,26,hot and .85 or (i==1 and .22 or 0))
+            local fg=X.key_face(xx,by+5,button_w,26,tween('saved-action'..i,hot and .85 or (i==1 and .22 or 0)))
             X.label(xx+button_w/2,by+18,X.ui_text(v.title),11,fg,5,EN,{xx+3,by,xx+button_w-3,by+36},false,true)
             hit('saved-action'..i,xx,by+5,button_w,26,function() sel=i;v.fn() end,i)
         end

@@ -57,6 +57,15 @@ local function run(separator)
     X.library.media[renamed].title='New tag'
     X.bump_index()
     assert(projection()[renamed]:find('New tag',1,true))
+    -- A warm video view should draw in the same tick, even when the
+    -- audio collection is large enough to require a background index.
+    X.library.files={'/Series/Show S01E01.mkv','/Series/Show S01E02.mkv'}
+    for i=1,1200 do X.library.files[#X.library.files+1]='/Music/'..i..'.flac' end
+    X.browser={view='series'};X.bump_index();X.index_records();drain()
+    assert(#X.video_index==2 and #X.library_rows()==1 and not X.row_job)
+    X.invalidate()
+    assert(#X.library_rows()==1 and not X.library_index_loading())
+    X.bump_index();assert(not X.video_index)
     package.config=original
 end
 run('/')
