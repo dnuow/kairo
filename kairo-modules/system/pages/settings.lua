@@ -346,8 +346,18 @@ function X.dropdown_open(r,x,y,w,h)
         local val=v
         local is_cur=tostring(val)==cur
         local lbl=X.setting_value_label(r,val)
-        items[#items+1]={label=lbl,value=val,selected=is_cur,palette=r.k=='color_theme' and val~='Random' and val or nil,fn=function() X.dropdown=nil;X.setting_choose(r,val) end}
+        items[#items+1]={label=lbl,value=val,selected=is_cur,palette=r.k=='color_theme' and (val~='Random' or is_cur) and val or nil,fn=function() X.dropdown=nil;X.setting_choose(r,val) end}
         if is_cur then cur_idx=#items end
+    end
+    -- Keep the generator next to Custom palette, even after new presets are saved.
+    if r.k=='color_theme' then
+        for i,it in ipairs(items) do
+            if it.value=='Random' then
+                table.insert(items,2,table.remove(items,i))
+                if cur_idx==i then cur_idx=2 elseif cur_idx>1 and cur_idx<i then cur_idx=cur_idx+1 end
+                break
+            end
+        end
     end
     local vis=math.min(#items,8)
     local off=clamp(cur_idx-math.ceil(vis/2),0,math.max(0,#items-vis))
@@ -460,7 +470,7 @@ draw_settings=function()
     if filtering and input_mode=='keyboard' then X.scroll_selection(#rows,count) elseif not filtering and input_mode=='keyboard' then rowpage(rows) end
     local font_preview=not filtering and cats[category].e=='Typography' and w>=850 and (tonumber(prefs.text_scale) or 100)<=105
     if font_preview then rw=rw-210;X.font_preview(rx+rw+14,ry,196,h-154) end
-    local preview=prefs.color_theme~='Random' and not filtering and cats[category].e=='Appearance' and prefs.appearance_preview=='yes' and w>=850;if preview then rw=rw-180;X.draw_theme_preview(rx+rw+14,ry,166,h-154) end
+    local preview=not filtering and cats[category].e=='Appearance' and prefs.appearance_preview=='yes' and w>=850;if preview then rw=rw-180;X.draw_theme_preview(rx+rw+14,ry,166,h-154) end
     X.settings_geometry={catx=x+12,catw=cw,y=ry,rowx=rx,roww=rw+8,h=h-150}
     if filtering and #rows==0 then
         X.empty_pane(rx,ry,rw,h-154,'search',X.language_text('一致する設定がありません','No matching settings'))
@@ -534,7 +544,7 @@ draw_settings=function()
             rect(cx,yy,bw,1,(chot or is_open) and C.jade or C.line)
             rect(cx,yy+ch-1,bw,1,is_open and C.jade or C.line)
             local vx=cx+9
-            if r.k=='color_theme' and prefs.color_theme~='Random' and bw>=94 then X.palette_swatches(vx,cy-4,7);vx=vx+39 end
+            if r.k=='color_theme' and bw>=94 then X.palette_swatches(vx,cy-4,7);vx=vx+39 end
             X.label(vx,cy,displayval(r),11,C.pearl,4,EN,{vx,yy,cx+bw-20,yy+ch},false,false,nil,true)
             txt(cx+bw-10,cy,is_open and '▴' or '▾',12,C.jade,5,EN)
             hit('value'..i,cx,yy,bw,ch,function() select();X.dropdown_open(r,cx,yy,bw,ch) end)

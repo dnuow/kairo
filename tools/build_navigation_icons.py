@@ -91,6 +91,18 @@ def build_navigation():
             offset += count
             original = data[offset:offset + 12 * stride]
             offset += 12 * stride
+            # Reconstruct the three slider inlays from the neutral master.
+            # The old difference mask also picked up the brushed black panel.
+            mask = bytearray(mask)
+            start = SOURCE_TILES.index(8) * size * size
+            for j in range(size * size):
+                x = (j % size + .5) * 80 / size
+                y = (j // size + .5) * 80 / size
+                distance = min(max(abs(x - cx) - 6.6, abs(y - cy) - 5.5)
+                               for cx, cy in ((22, 47), (40, 29), (58, 42)))
+                strength = max(0, min(1, .5 - distance * size / 80))
+                gray = original[5 * stride + (start + j) * 4]
+                mask[start + j] = round(245 * strength * max(0, min(1, (gray - 65) / 45)))
             # Precompute the changes once per size, including antialiased edges.
             pixels = []
             for i, strength in enumerate(mask):

@@ -109,8 +109,9 @@ function X.palette_manage_rows()
             elseif not err then toast('Invalid or duplicate palette name') end
         end)
     end}}
+    if prefs.color_theme=='Random' then rows[1].palette='Random' end
     for _,name in ipairs(theme_names) do local n=name
-        if n=='Random' then rows[#rows+1]={title=n,sub='Generate a new palette',fn=X.roll_palette}
+        if n=='Random' then rows[#rows+1]={title=n,sub='Generate a new palette',palette=prefs.color_theme=='Random' and n or nil,fn=X.roll_palette}
         else rows[#rows+1]={title=n,sub=n==prefs.color_theme and 'Active palette' or 'Edit colors / Apply',palette=n,fn=function() X.palette_target=n;set_mode('palette') end} end end
     return rows
 end

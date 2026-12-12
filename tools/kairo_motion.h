@@ -57,8 +57,8 @@ API HRESULT km_prime(int w,int h) {
     SubmitThreadpoolWork(f->work);
     return S_OK;
 }
-enum MotionKind { Focus, Page, OpenBars, CloseBars, ClosePage, Press };
-API HRESULT km_transition(int w,int h,const RECT* boxes,int count,int ms,int kind) {
+enum MotionKind { Focus, Page, OpenBars, CloseBars, ClosePage, Press, Popup };
+API HRESULT km_transition_hz(int w,int h,const RECT* boxes,int count,int ms,int kind,double hz) {
     if(!menu) return S_FALSE;
     auto& m=*menu;
     const auto now=GetTickCount64();
@@ -144,7 +144,7 @@ API HRESULT km_transition(int w,int h,const RECT* boxes,int count,int ms,int kin
     const float alpha=kind==Press ? .21f : 1.f;
     // Give mpv one presentation interval to publish the destination below
     // the outgoing pixels. Otherwise an expensive first paint skips shades.
-    const double lead=kind==Focus ? .010 : 0.;
+    const double lead=(kind==Focus || kind==Popup) ? 1./(hz>=30 && hz<=600 ? hz : 100.) : 0.;
     if(lead) CHECK(fade->AddCubic(0,alpha,0,0,0));
     CHECK(fade->AddCubic(lead,alpha,0,-3*alpha*k*k,2*alpha*k*k*k));
     CHECK(fade->End(lead+ms/1000.,0.f));
@@ -156,6 +156,9 @@ API HRESULT km_transition(int w,int h,const RECT* boxes,int count,int ms,int kin
     return m.desktop->Commit();
 }
 
+API HRESULT km_transition(int w,int h,const RECT* boxes,int count,int ms,int kind) {
+    return km_transition_hz(w,h,boxes,count,ms,kind,100.);
+}
 // Independent of the music meter. Buffering may appear over that meter.
 API HRESULT km_loader(float x,float y,float sx,float sy,unsigned ink,unsigned muted) {
     if(!menu) return S_FALSE;

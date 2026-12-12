@@ -28,4 +28,7 @@ assert(previous(false) and C.bg==first)
 assert(previous(true) and C.bg==second)
 save_prefs=function() return false end
 assert(not X.roll_palette() and C.bg==second and prefs.palette_presets.Random.bg==second)
+save_prefs=function() return true end
+assert(X.palette_create('Pinned') and C.bg==second)
+assert(X.roll_palette() and prefs.palette_presets.Pinned.bg==second)
 print('Random palette, 360 hues, contrast, undo, redo and failed save passed')

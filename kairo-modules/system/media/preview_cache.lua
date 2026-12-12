@@ -285,7 +285,7 @@ end
 function X.sync_thumbs(blocked)
     local sw,sh=X.osd_w,X.osd_h;if not sw or sw<=0 or not sh or sh<=0 then return end
     local wanted,requests={},{}
-    local grid=mode=='library' and X.upload_cover_grid and not uploads[63] and #X.thumbs>=2 and #X.thumbs<=42 and {}
+    local grid=mode=='library' and X.upload_cover_grid and not uploads[63] and (#X.thumbs>=2 or prefs.menu_gpu=='yes' and #X.thumbs==1) and #X.thumbs<=42 and {}
     desired=wanted
     if not blocked and prefs.thumbnails=='yes' then
         for i,t in ipairs(X.thumbs) do
@@ -301,7 +301,8 @@ function X.sync_thumbs(blocked)
                 local nw,nh=t.nw or select(1,X.thumb_dims(t.item)),t.nh or select(2,X.thumb_dims(t.item))
                 if t.direct or X.thumb_cached(t.path,nw,nh) then
                     if not t.direct then X.cache_touch(t.path,nw,nh) end
-                    if grid and not t.direct and off==0 and not t.stride and t.item.preview_shape=='library-square' then
+                    if grid and not t.direct and off==0 and not t.stride and (t.item.preview_shape=='library-square'
+                        or prefs.menu_gpu=='yes' and (t.item.preview_shape=='library-frame' or t.item.preview_shape=='library-poster')) then
                         grid[#grid+1]={id=id,key=key,path=t.path,x=x,y=y,w=nw,h=nh,dw=dw,dh=dh}
                     else
                         wanted[id]=key
@@ -360,6 +361,7 @@ function X.sync_thumbs(blocked)
                 or not (idle() or gb('pause',false)) then return end
             i=i+1
             local item=items[i]
+            if X.wait_album and X.wait_album(item) then return end
             local p=X.thumb_path(item)
             local nw,nh=X.thumb_dims(item)
             if not wanted[p] and not X.failed[p] and not X.thumb_cached(p,nw,nh) then

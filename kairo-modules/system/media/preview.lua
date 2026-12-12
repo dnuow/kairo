@@ -585,6 +585,7 @@ function X.thumb(item,x,y,w,h,shape)
     if not shape and not item.preview_shape and item.preview_time==nil and X.media_kind(item.path)=='Music' then shape='music-cover' end
     if shape then local copy={};for k,v in pairs(item) do copy[k]=v end;copy.preview_shape=shape;item=copy end
     local nw,nh=X.thumb_dims(item)
+    if X.wait_album and X.wait_album(item) then return false end
     local p=X.thumb_path(item)
     X.thumbs[#X.thumbs+1]={item=item,path=p,x=x,y=y+shift,w=w,h=h}
     -- Callers can skip the fallback icon when the cover is already available.

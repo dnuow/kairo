@@ -430,6 +430,14 @@ end
 local function apply_guest(r,command)
     if type(command)~='table' or type(command.sequence)~='number' or command.sequence<=r.ack then return end
     r.ack=command.sequence
+    if command.action=='local_video' then
+        local code=command.video
+        if r.watch and r.guest_videos and command.revision==r.revision and type(code)=='string'
+            and #code>=70 and #code<=100 and code:match('^KS1%-[%w_-]+$') and not r.video_invite then
+            r.video_invite=code;dirty=true;toast('Review guest video')
+        end
+        return
+    end
     if command.action=='youtube' then
         local id=command.video
         if r.watch and r.guest_videos and command.revision==r.revision and type(id)=='string'
@@ -1718,6 +1726,7 @@ function X.jam_switch_media()
         if X.jam_layout_stop then X.jam_layout_stop(r) end
         X.watch_sync_stop(r)
     end
+    r.video_invite=nil;r.video_generation=(r.video_generation or 0)+1
     r.watch=not r.watch
     r.guest_videos=false;r.interactive=false;r.original_only=nil;r.queue_signature=nil
     r.track=nil;r.path=nil;r.source=nil;r.direct_url=nil;r.stream_item=nil
@@ -1727,6 +1736,18 @@ function X.jam_switch_media()
     repaint()
 end
 
+function X.jam_offer_video(r,code)
+    if room~=r or not r.watch or not r.state.guest_videos then return end
+    request(r.url..'/queue','POST',{action='local_video',video=code,revision=r.state.revision},function(status)
+        if room==r then toast(status==202 and 'Sent to host' or 'Queue changed, try again') end
+    end)
+end
+function X.jam_queue_saved(r,file,generation)
+    if room==r and r.watch and r.role=='host' and r.guest_videos and generation==r.video_generation
+        and gn('playlist-count',0)<MAX_QUEUE then
+        mp.commandv('loadfile',file,'append');r.next_poll=0
+    end
+end
 function X.jam_add_video()
     local r=room
     if not r or not r.watch or r.role~='guest' or not r.state.guest_videos then return end

@@ -368,7 +368,7 @@ local function watch_room_details(r,x,y,w)
     end
     if not track and not direct then
         local allowed=r.role=='host' and r.guest_videos or r.state and r.state.guest_videos
-        local prompt=allowed and tr('ゲストは YouTube 動画を追加できます','Guests can add YouTube videos')
+        local prompt=allowed and tr('ゲストは動画を追加できます','Guests can add videos')
             or tr('ホストが動画を選択します','The host chooses the video')
         X.label(x+13,top+62,prompt,13,C.mute,4,EN,{x+10,top+43,x+w-10,top+81},false,true)
         return
@@ -447,20 +447,26 @@ local function room_footer(r,x,y,w)
         local toggle_w=math.min(228,math.floor(w*.38))
         local invite_w=math.min(156,w-back_w-end_w-toggle_w-24)
         local invite_right=end_x-toggle_w-10
-        button('jam-copy-invite',invite_right-invite_w-6,y,invite_w,36,'招待をコピー','Copy invite',
-            function() copy_invite(r.invite) end,false,nil,nil,nil,.28,'copy')
+        if r.watch and r.guest_videos and r.video_invite then
+            button('jam-review-video',invite_right-invite_w-6,y,invite_w,36,'動画を確認','Review video',
+                function() X.review_guest_video(r) end,false,nil,nil,nil,.55,'receive-media')
+        else
+            button('jam-copy-invite',invite_right-invite_w-6,y,invite_w,36,'招待をコピー','Copy invite',
+                function() copy_invite(r.invite) end,false,nil,nil,nil,.28,'copy')
+        end
         if r.watch then
             button('jam-guests-video',invite_right,y,toggle_w,36,
                 r.guest_videos and 'ゲストの動画追加：オン' or 'ゲストの動画追加：オフ',
-                r.guest_videos and 'Guest YouTube · On' or 'Guest YouTube · Off',
-                function() r.guest_videos=not r.guest_videos;r.next_poll=0;dirty=true end,
+                r.guest_videos and 'Guest videos · On' or 'Guest videos · Off',
+                function() r.video_invite=nil;r.video_generation=(r.video_generation or 0)+1;r.guest_videos=not r.guest_videos;r.next_poll=0;dirty=true end,
                 r.guest_videos,nil,nil,nil,r.guest_videos and .28 or nil)
         else queue_switch(invite_right,y,toggle_w,r.interactive) end
         button('jam-end',end_x,y,end_w,36,r.watch and 'ルームを終了' or 'ジャムを終了',r.watch and 'End room' or 'End Jam',X.jam_leave)
     elseif r.watch then
         if r.state and r.state.guest_videos then
-            local bw=math.min(190,w-back_w-end_w-16)
-            button('jam-add-video',end_x-bw-8,y,bw,36,'YouTube を追加','Add YouTube video',X.jam_add_video,false,nil,nil,nil,.28,'link')
+            local bw=math.min(164,math.floor((w-back_w-end_w-24)/2))
+            button('jam-local-video',end_x-2*bw-16,y,bw,36,'ローカル動画','Local video',function() X.share_guest_video(r) end,false,nil,nil,nil,.38,'file')
+            button('jam-add-video',end_x-bw-8,y,bw,36,'YouTube','YouTube',X.jam_add_video,false,nil,nil,nil,.28,'link')
         end
         button('jam-leave',end_x,y,end_w,36,'ルームから退出','Leave room',X.jam_leave)
     else

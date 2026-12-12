@@ -129,6 +129,10 @@ local function close_remote(s,message)
     end
     toast(message)
 end
+local video_types={mp4=true,mkv=true,webm=true,mov=true,avi=true,m4v=true,ts=true,mpeg=true,mpg=true,flv=true,m2ts=true}
+local function video_file(name)
+    return type(name)=='string' and video_types[name:lower():match('%.(%w+)$')]
+end
 local function load_status(s)
     local file=io.open(s.stem..'.progress','rb')
     if not file then return end
@@ -137,6 +141,14 @@ local function load_status(s)
     local data=utils.parse_json(bytes)
     if type(data)~='table' then return end
     s.raw=bytes;s.data=data
+    if s.video_sender and not s.sent_video and data.invite and data.count==1 then
+        s.sent_video=true
+        X.jam_offer_video(s.video_sender,(data.invite:gsub('^KJ2%-','KS1-')))
+    end
+    if s.video_receiver and data.files and #data.files>0 and
+        (#data.files~=1 or not video_file(data.files[1].name)) then
+        close_remote(s,'Select a video');return
+    end
     if data.message=='Reconnecting' and not s.host and not s.room then
         s.reconnecting=true
     elseif s.reconnecting and data.message=='Connected' then
@@ -164,6 +176,10 @@ local function load_status(s)
         end
         if request and row.path and not s.saved[row.id] then
             s.saved[row.id]=true
+            if s.video_receiver and row.status=='Complete' and video_file(row.path) then
+                X.jam_queue_saved(s.video_receiver,row.path,s.generation)
+                s.video_complete=true
+            end
             saved_count=saved_count+1
             if saved_count==1 then
                 saved_message=ui(row.duplicate and 'Already saved' or 'Saved')..'  ·  '..X.basename(row.path)
@@ -260,6 +276,21 @@ local function tick()
                 end
             end
             load_status(s)
+            if sessions[s.stem] and (s.video_sender or s.video_receiver) then
+                local room=s.video_sender or s.video_receiver
+                if s.video_sender and (s.data.recipients or 0)>0 then s.connected=true end
+                local done=s.video_complete or (s.connected and s.data.recipients==0)
+                if done or room~=X.jam_room() or not room.watch
+                    or (s.video_sender and not room.state.guest_videos)
+                    or (s.video_receiver and (not room.guest_videos or s.generation~=room.video_generation)) then
+                    local active=view==s and mode:match('^sharing')
+                    stop(s)
+                    if active and room==X.jam_room() then
+                        while #X.ui_stack>0 and X.ui_stack[#X.ui_stack].mode:match('^sharing') do table.remove(X.ui_stack) end
+                        if #X.ui_stack>0 then back() else X.jam_open(room.watch) end
+                    end
+                end
+            end
             if sessions[s.stem] then update_covers(s) end
         end
     end
@@ -316,6 +347,12 @@ local function standalone(files,approved,invite,offered)
         for _,suffix in ipairs({'.share','.progress','.json','.stop','.new','.route'}) do os.remove(stem..suffix) end
     end)
     show(s)
+    return s
+end
+function X.review_guest_video(r)
+    if X.jam_room()~=r or not r.watch or not r.guest_videos or not r.video_invite then return end
+    local s=standalone(nil,nil,r.video_invite)
+    if s then s.video_receiver=r;s.generation=r.video_generation;r.video_invite=nil end
 end
 
 local function room_session(r)
@@ -334,7 +371,7 @@ end
 function X.share_open() show(nil,'sharing') end
 -- Resolve the folder locally before opening any peer connection. Only
 -- the checked paths and their review stamps go to the sending peer.
-local function review(files,folder)
+local function review(files,folder,video_room)
     serial=(serial or 0)+1
     local request=path('~~/.kairo-review-'..utils.getpid()..'-'..os.time()..'-'..serial..'.json')
     local exe=path('~~/kairo-modules/system/assets/kairo-jams-peer'..(win and '.exe' or ''))
@@ -343,7 +380,7 @@ local function review(files,folder)
     if not f then toast('Could not check selected files');return end
     local written=f:write(body)
     if not f:close() or not written then os.remove(request);toast('Could not check selected files');return end
-    local s={checking=true,files={}}
+    local s={checking=true,files={},video_room=video_room}
     show(s,'sharing-send')
     mp.command_native_async({name='subprocess',args={exe,'--share-preview',request},playback_only=false,
         capture_stdout=true,capture_stderr=true,capture_size=8*1024*1024},function(ok,res)
@@ -358,6 +395,14 @@ local function review(files,folder)
             if #s.files==0 then s.error='No supported media found' end
         end
         refresh()
+    end)
+end
+function X.share_guest_video(r)
+    if outgoing then show(outgoing);return end
+    X.file_dialog('Select a video','Video|*.mp4;*.mkv;*.webm;*.mov;*.avi;*.m4v;*.ts;*.mpeg;*.mpg;*.flv;*.m2ts',false,function(file)
+        if not file or file=='' or X.jam_room()~=r or not r.watch or not r.state.guest_videos then return end
+        if not video_file(file) then toast('Select a video');return end
+        review({file},false,r)
     end)
 end
 function X.share_selection(files,folder)
@@ -571,7 +616,7 @@ local function receive_rows(rows,s)
         local pending,requested=0,s.config.jobs or {}
         for _,file in ipairs(files) do if not requested[file.id] then pending=pending+1 end end
         if pending>0 then
-            local title=pending<#files and 'Save remaining' or #files==1 and 'Accept file' or 'Accept all'
+            local title=s.video_receiver and 'Save and queue' or pending<#files and 'Save remaining' or #files==1 and 'Accept file' or 'Accept all'
             row(rows,title,'Download all shared media',function() download(s,files) end,tostring(pending),'primary')
         end
     end
@@ -632,15 +677,18 @@ function X.sharing_rows()
                 end
             end
             if #paths>0 then
-                row(rows,'Start sharing','Invite holders can see previews and save these originals',function()
-                    standalone(paths,approved,nil,offered)
+                row(rows,s.video_room and 'Send to host' or 'Start sharing','Invite holders can see previews and save these originals',function()
+                    local room=s.video_room
+                    if room and (room~=X.jam_room() or not room.watch or not room.state.guest_videos or #paths~=1) then toast('Queue changed, try again');return end
+                    local session=standalone(paths,approved,nil,offered)
+                    if session then session.video_sender=room end
                 end,summary(#paths,total),'primary')
             else row(rows,s.error or 'Select files to share','Only supported audio and video can be shared') end
-            row(rows,'Add another file','Select a file below to include or exclude it',function()
+            if not s.video_room then row(rows,'Add another file','Select a file below to include or exclude it',function()
                 X.file_dialog('Add media','Media|*.*',false,function(file)
                     if file and file~='' and view==s then paths[#paths+1]=file;review(paths,false) end
                 end)
-            end,nil,'add')
+            end,nil,'add') end
             rows.first_file=#rows+1
             for _,file in ipairs(s.files) do
                 local item=row(rows,X.basename(file.path),X.dirname(file.path),function()

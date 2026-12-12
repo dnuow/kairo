@@ -77,7 +77,7 @@ prefs.music_layout=nil
 prefs.library_limit_revision=2
 prefs.gradient_revision=2
 icon_themes={'Universal'}
-theme_names={'Emerald','Silver','Amber','Sakura','Marine','Graphite','Cobalt','Indigo','Amethyst','Burgundy','Copper','Sepia','Olive','Glacier','Teal','Obsidian','Pearl','Rosewood','Aubergine','Midnight Gold','Petrol','Ochre','Dusk','Sea Glass','Random','Custom'}
+theme_names={'Emerald','Silver','Amber','Sakura','Marine','Graphite','Cobalt','Indigo','Amethyst','Burgundy','Copper','Sepia','Olive','Glacier','Teal','Obsidian','Pearl','Rosewood','Aubergine','Midnight Gold','Petrol','Ochre','Dusk','Sea Glass','Custom','Random'}
 prefs._builtin_palettes={
     Cobalt={bg='090F1C',deep='111C2D',panel='1A2A41',edge='466387',line='2E4562',jade='83ACEE',pearl='E7EFFB',mute='A4B6CF',lcd='C4D9FA',ink='13243D',amber='E8C88E',chrome='3F5E87',black='050913'},
     Indigo={bg='100E20',deep='1C1930',panel='292442',edge='615982',line='403957',jade='A9A2E9',pearl='EFECFC',mute='B8B1D1',lcd='DED9FA',ink='24203B',amber='E9C488',chrome='514976',black='0A0815'},

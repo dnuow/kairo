@@ -134,8 +134,8 @@ def release_for_tag(tag: str) -> dict | None:
 def release_notes(version: str, source: str) -> str:
     return f"""## KAIRO {version}
 
-- Switch between a music Jam and Watch Together without sending another invite. Both players should run {version}. Hosts can enable **Guest YouTube** to let guests append a video by pasting a YouTube link. Playback stays with the host.
-- Select **Random** under Appearance → Color theme to generate and save a coordinated palette. Select it again to generate another. **Shuffle presets** chooses an existing theme.
+- Switch between a music Jam and Watch Together without sending another invite. Both players should run {version}. Hosts can enable **Guest videos** to accept YouTube links or local videos. Guests choose **Local video** and **Send to host**. The host reviews the file, then chooses **Save and queue**. Both players need this refresh. Playback stays with the host.
+- Select **Random** under Appearance → Color theme to generate and save a coordinated palette. Select it again to generate another. Use **Color presets → New color preset** to keep a named copy first. **Shuffle presets** chooses an existing theme.
 - Library → Watch folders remembers your choice across restarts. Music artwork ignores unrelated images. Last.fm can use server tags when the player reports a generic title.
 - Windows menu acceleration reuses cover regions, Library captions and Settings layers. F9 shows transition preparation time and partial GPU redraws.
 - Windows asks before leaving an active room to update or Sync. Ending a hosted room disconnects its guests.

@@ -115,3 +115,68 @@ function X.cover_source(item)
     remember(X.cover_results,key,{time=checked or now,path=selected},2048)
     return selected
 end
+
+-- Never enumerate cold album folders while building a grid. Keep only the
+-- current viewport and one batch in flight, with a synchronous fallback.
+if not X.album_reader and mp.register_script_message and mp.get_script_name and not rawget(_G,'__KAIRO_MOCK') then
+    local reader,started,failed,flight,timer,queued
+    local serial=0
+    local function fallback()
+        failed=true;flight=nil;timer=nil
+        if mode=='library' then dirty=true;X.wake() end
+    end
+    local function flush()
+        queued=nil
+        if not reader or flight or failed or mode~='library' or X.quitting then return end
+        local rows=X.album_pending
+        if not rows or #rows==0 then return end
+        X.album_pending={}
+        serial=serial+1
+        flight={id=tostring(serial),rows=rows,cache=X.cover_results}
+        timer=mp.add_timeout(5,fallback)
+        mp.commandv('script-message-to',reader,'album-read',mp.get_script_name(),flight.id,utils.format_json(rows))
+    end
+    mp.register_script_message('album-reader-started',function(name)
+        if not started or reader or failed or not name:match('^kairo_cover_reader%d*$') then return end
+        reader=name;timer:kill();flush()
+    end)
+    mp.register_script_message('album-ready',function(id,data)
+        if not flight or id~=flight.id then return end
+        timer:kill()
+        local batch=flight;flight=nil
+        local rows=utils.parse_json(data)
+        if not rows or #rows~=#batch.rows then fallback();return end
+        if batch.cache==X.cover_results then
+            for i,row in ipairs(rows) do
+                local item=batch.rows[i]
+                local key=item.path..':'..item.art_key..':named'
+                local now=mp.get_time()
+                remember(batch.cache,key,{path=row[1] or nil,time=now},2048)
+                if type(row[2])=='table' then
+                    X.store_info(row[1] or item.path,row[2],now)
+                end
+            end
+        end
+        if mode=='library' and not X.quitting then dirty=true;X.wake() end
+    end)
+    function X.wait_album(item)
+        if failed or mode~='library' or not item.art_key or not item.art_key:match('^album:')
+            or item.preview_shape~='library-square' or item.server_art or not item.path
+            or item.path:find('://',1,true) or prefs.library_covers~='yes' or next(X.library.artwork) then return end
+        if not X.cover_results or X.cover_results.directories~=X.cover_cache then
+            X.reset_cover_lookup();X.cover_results.directories=X.cover_cache
+        end
+        local key=item.path..':'..item.art_key..':named'
+        local hit=X.cover_results[key]
+        if hit and mp.get_time()-hit.time<15 then return end
+        if not started then
+            started=true;timer=mp.add_timeout(3,fallback)
+            mp.commandv('load-script',path('~~/kairo-modules/system/assets/kairo-cover-reader.lua'))
+        end
+        local pending=X.album_pending or {}
+        X.album_pending=pending
+        if #pending<56 then pending[#pending+1]={path=item.path,art_key=item.art_key} end
+        if reader and not flight and not queued then queued=mp.add_timeout(0,flush) end
+        return true
+    end
+end

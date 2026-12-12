@@ -105,7 +105,7 @@ render=function(now,sw,sh)
     X.retain_cards=X.retain_controls and mode=='library' and X.upload_cover_grid and prefs.thumbnails=='yes'
     X.menu_gpu_used=false;X.meter_used=false
     X.popup_image_bounds=nil
-    layers={};hits={};X.scrollbars={};X.thumbs={};X.prefetch_thumbs={};X.icons={};active_animation=false;X.anim_seen={}
+    layers={};hits={};X.scrollbars={};X.thumbs={};X.prefetch_thumbs={};X.album_pending=nil;X.icons={};active_animation=false;X.anim_seen={}
     if (is_idle and mode~='clean') or X.full_app_presentation() then rect(0,0,W,H,X.theme_background(),nil,true) end
     X.frame_time=now;X.frame_idle=is_idle
     X.frame_bounds=nil;X.blend_press=nil
@@ -243,6 +243,18 @@ render=function(now,sw,sh)
         X.resize_check(actual_w,actual_h,mp.get_time())
         if X.menu_gpu_abort_frame then X.menu_gpu_abort_frame() end
         hits={};dirty=true;return
+    end
+    -- Composite the old popup region over its destination for one short
+    -- fade. Never snapshot moving playback or replay a stale rectangle.
+    local popup=X.popup_image_bounds
+    local previous=X.composed_popup
+    X.composed_popup=popup and {bounds=popup,page=mode,sw=sw,sh=sh} or nil
+    if gpu_motion and is_idle and not transition and not leaving and not opening
+        and last_overlay_mode==mode and not perf_report and not X.drag
+        and ((popup and not previous) or (not popup and previous and previous.page==mode
+            and previous.sw==sw and previous.sh==sh)) then
+        local b=popup or previous.bounds
+        X.blend_controls({{x=b[1],y=b[2],w=b[3]-b[1],h=b[4]-b[2]}},math.min(ms,110),'popup')
     end
     if transition then
         local rects=transition=='open_bars' and playback_bands() or {{x=0,y=0,w=W,h=H}}

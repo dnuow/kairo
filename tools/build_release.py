@@ -104,6 +104,7 @@ def validate() -> tuple[str, dict[str, bytes]]:
         f"{MODULE_ROOT}/locales/pt_help.lua",
         f"{MODULE_ROOT}/assets/kairo-tray.exe",
         f"{MODULE_ROOT}/assets/kairo-sound.exe",
+        f"{MODULE_ROOT}/assets/kairo-cover-reader.lua",
         f"{MODULE_ROOT}/assets/apply-update.ps1",
         f"{MODULE_ROOT}/assets/apply-update.sh",
         f"{MODULE_ROOT}/assets/soulseek-windows.ps1",

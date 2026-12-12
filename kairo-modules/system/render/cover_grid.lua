@@ -81,6 +81,7 @@ local function enabled()
             int km_cell(unsigned,const KMCell*,const unsigned short*,const unsigned short*,const unsigned short*,const unsigned short*,const unsigned short*);
             int km_prepare(unsigned,const unsigned short*);
             int km_ready(int,int);
+            int km_transition_hz(int,int,const int*,int,int,int,double);
             int km_transition(int,int,const int*,int,int,int);
             int km_prime(int,int);
             int km_loader(float,float,float,float,unsigned,unsigned);
@@ -109,6 +110,7 @@ local function enabled()
         -- Older menu DLLs still support the original software transition.
         pcall(function() lib.entry=lib.library.km_entry end)
         pcall(function() lib.blend=lib.library.km_transition;lib.prime=lib.library.km_prime end)
+        pcall(function() lib.timed_blend=lib.library.km_transition_hz end)
         pcall(function() lib.loader=lib.library.km_loader end)
         pcall(function() lib.patch=lib.library.km_patch end)
         native=lib
@@ -156,6 +158,7 @@ local function warm(key,items)
         i=i+1
         local w,h=X.thumb_dims(item)
         if w~=384 or h~=384 or metrics.limit-metrics.bytes<192*192*4 then return end
+        if X.wait_album and X.wait_album(item) then return end
         local p=X.thumb_path(item)
         if p and X.thumb_cached(p,w,h) then
             local id=ids[p]
@@ -334,7 +337,7 @@ function X.motion_loader(x,y)
     return true
 end
 local blend_timer,prime_timer
-local kinds={focus=0,page=1,open_bars=2,close_bars=3,close_page=4,press=5}
+local kinds={focus=0,page=1,open_bars=2,close_bars=3,close_page=4,press=5,popup=6}
 function X.prime_motion(enable)
     if prime_timer then prime_timer:kill();prime_timer=nil end
     if not native or not native.prime then return end
@@ -371,7 +374,11 @@ function X.blend_controls(rects,ms,kind)
         data[k+3]=math.min(X.osd_h,math.ceil((b.y+(b.paint_h or b.h))*sy))
     end
     local started=perf and mp.get_time()
-    local result=native.blend(X.osd_w,X.osd_h,data,count,ms,kinds[kind or 'focus'])
+    local motion=kinds[kind or 'focus']
+    local result
+    if native.timed_blend then
+        result=native.timed_blend(X.osd_w,X.osd_h,data,count,ms,motion,X.display_refresh or X.refresh_target())
+    else result=native.blend(X.osd_w,X.osd_h,data,count,ms,motion) end
     if started then
         local samples=perf.transitions
         samples[#samples+1]=(mp.get_time()-started)*1000
@@ -497,13 +504,15 @@ local function get_tile(t)
 end
 
 function X.upload_cover_grid(list,wanted,sw,sh)
-    if #list<2 or #list>42 then return false end
+    if #list<1 or #list>42 then return false end
+    local gpu_only=#list==1
     local left,top,right,bottom=sw,sh,0,0
     local keys={'grid'}
     for i,t in ipairs(list) do
         if t.dw%1~=0 or t.dh%1~=0 or t.w%1~=0 or t.h%1~=0 or t.x%1~=0 or t.y%1~=0
             or t.dw<1 or t.dh<1 or t.dw>t.w or t.dh>t.h or t.w>512 or t.h>512
             or t.x<0 or t.y<0 or t.x+t.dw>sw or t.y+t.dh>sh then return false end
+        if t.w~=t.h then gpu_only=true end
         keys[i+1]=t.key
         left=math.min(left,t.x);top=math.min(top,t.y)
         right=math.max(right,t.x+t.dw);bottom=math.max(bottom,t.y+t.dh)
@@ -514,6 +523,7 @@ function X.upload_cover_grid(list,wanted,sw,sh)
     local size=w*h*4
     if size<=0 or size>12*1024*1024 then return false end
     if gpu_grid(list,key,left,top,w,h) then X.menu_gpu_used=true;return true end
+    if gpu_only then return false end
     if X.shown[slot]==key then wanted[slot]=key;return true end
     if size>capacity then plane=ffi.new('uint8_t[?]',size);capacity=size
     else ffi.fill(plane,size) end
