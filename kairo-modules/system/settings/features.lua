@@ -12,7 +12,7 @@ function X.feature_changed(key)
     if key=='ui_clock' or key=='clock_24h' or key=='clock_seconds' then X.refresh_clock() end
     if key:match('^eq_') then X.apply_eq() end
     if key=='normalization' then X.normalize_apply() end
-    if key=='color_theme' then X.palette_apply();if X.visualizer_owned then X.visualizer_apply() end end
+    if key=='color_theme' then X.palette_apply() end
     if key=='menu_gpu' and X.menu_gpu_reset then X.menu_gpu_reset(true);X.wake() end
     if key=='idle_saving' or key=='ui_refresh' then X.wake() end
     if key=='cache_limit_mb' or key=='cache_max_days' then X.cache_prune(true) end

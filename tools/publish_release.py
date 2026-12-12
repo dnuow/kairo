@@ -132,14 +132,13 @@ def release_for_tag(tag: str) -> dict | None:
 
 
 def release_notes(version: str, source: str) -> str:
-    return f"""## Updated 0.6.18
+    return f"""## KAIRO {version}
 
-Already on 0.6.18? Use **Settings → System → Sync from GitHub** on both PCs to get this refresh. If Sync fails, exit KAIRO completely and run the installer for your edition.
-
-- Watch Together can lower Auto quality sooner when a guest has a thin buffer and slow delivery. It also retries stalled local streams and shows more information in Connection details.
-- Larger ASS subtitles now retain complex sign placement and animation. Compatible players compress subtitle layouts during transfer. Custom fonts still depend on the guest's system unless the host renders them.
-- Media Sharing can regain speed after temporary connection errors. Jams smooth out timing changes and reuse cached artwork.
-- Windows updates handle temporary file locks and interrupted downloads. If a patch fails, the updater can offer the matching verified installer.
+- Switch between a music Jam and Watch Together without sending another invite. Both players should run {version}. Hosts can enable **Guest YouTube** to let guests append a video by pasting a YouTube link. Playback stays with the host.
+- Select **Random** under Appearance → Color theme to generate and save a coordinated palette. Select it again to generate another. **Shuffle presets** chooses an existing theme.
+- Library → Watch folders remembers your choice across restarts. Music artwork ignores unrelated images. Last.fm can use server tags when the player reports a generic title.
+- Windows menu acceleration reuses cover regions, Library captions and Settings layers. F9 shows transition preparation time and partial GPU redraws.
+- Windows asks before leaving an active room to update or Sync. Ending a hosted room disconnects its guests.
 
 ## Playback and sharing
 

@@ -66,7 +66,7 @@ tick=function()
     local opening_active=now-opened<(X.motion_ms())/1000
     local opening_now=mode~='clean' and opening_active and opened~=X.composed_at
     if dirty or active_animation or opening_now or was_opening then render(now,sw,sh) end
-    was_opening=opening_now
+    was_opening=opening_now and opened~=X.composed_at
     if ui_timer then
         local interval=X.ui_interval(now)
         local animating=active_animation or opening_now or X.exit_scene

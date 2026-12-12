@@ -1,3 +1,4 @@
+local settling_page,drawn_w,drawn_h
 local clean_recycled=false
 local front
 local function clear_front()
@@ -304,7 +305,10 @@ render=function(now,sw,sh)
         X.reset_osd_overlay()
         last_payload,last_width,last_height='',W,H
     elseif changed then
-        if not leaving and not active_animation and t>=1 and mode_switches>=8 then
+        -- Creating another libass renderer reloads the font collection. Keep
+        -- a bounded lifetime, but never recycle mid-transition.
+        local recycle_at=prefs.menu_gpu=='yes' and 48 or 8
+        if not leaving and not transition and not active_animation and t>=1 and mode_switches>=recycle_at then
             swap_osd_overlay_seamless(payload)
         else
             overlay.res_x=W; overlay.res_y=H; overlay.data=payload; overlay:update()
@@ -319,7 +323,11 @@ render=function(now,sw,sh)
         end
     else clear_front() end
     if native_entry then
-        if not X.music_entry_layer(ms) then
+        if X.music_entry_layer(ms) then
+            -- The compositor owns this fade. Keep normal dirty/hover updates,
+            -- but don't repaint the whole queue on every opening tick.
+            X.composed_at=opened;X.opening=false;opening=false
+        else
             X.music_entry_layer(0);X.music_entering=true;X.music_fade_start=mp.get_time();X.icon_retry=true
         end
     end
@@ -367,8 +375,13 @@ render=function(now,sw,sh)
             p.last_update=nil
         end
     end
-    if changed and X.prime_motion then
-        X.prime_motion(gpu_motion and (transition or (targets and next(targets)) or pending)
+    -- The opening title redraws invalidate the initial snapshot. Prime once
+    -- when the page settles, including after a resize without a payload change.
+    local settled=(drawn_w~=sw or drawn_h~=sh or settling_page==mode) and not resizing and not X.opening
+    drawn_w,drawn_h=sw,sh
+    settling_page=(resizing or X.opening) and mode or nil
+    if (changed or settled) and X.prime_motion then
+        X.prime_motion(gpu_motion and (settled or transition or (targets and next(targets)) or pending)
             and not show_load and is_idle and mode~='clean' and mode~='music' and mode~='panel'
             and not X.settings_search_edit and not X.editing and not X.dialog and not X.inline_setting)
     end

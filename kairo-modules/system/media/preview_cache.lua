@@ -349,15 +349,25 @@ function X.sync_thumbs(blocked)
         table.sort(requests,function(a,b) return a.priority>b.priority end)
         X.make_thumb(requests[1].item,requests[1].path)
     elseif prefs.thumbnails=='yes' and X.scan_stage~='files' and (idle() or gb('pause',false)) then
-        for _,item in ipairs(X.prefetch_thumbs or {}) do
+        -- Never walk speculative directories in the paint call. A new page
+        -- invalidates the work, and visible requests always get precedence.
+        local items=X.prefetch_thumbs
+        if not items or #items==0 then return end
+        local i=0
+        local function next_item()
+            if X.quitting or X.buffering or X.loading_media or X.busy or X.tray_hidden
+                or X.prefetch_thumbs~=items or X.scan_stage=='files' or prefs.thumbnails~='yes'
+                or not (idle() or gb('pause',false)) then return end
+            i=i+1
+            local item=items[i]
             local p=X.thumb_path(item)
             local nw,nh=X.thumb_dims(item)
             if not wanted[p] and not X.failed[p] and not X.thumb_cached(p,nw,nh) then
                 X.make_thumb(item,p)
                 if X.thumb_job then X.thumb_job.prefetched=true end
-                break
-            end
+            elseif i<#items then mp.add_timeout(.012,next_item) end
         end
+        mp.add_timeout(.045,next_item)
     end
 end
 function X.toggle_cover_batch()

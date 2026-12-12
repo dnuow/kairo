@@ -76,3 +76,17 @@ timer();assert(count==2)
 X.toggle_folder_monitor()
 timer()
 assert(not X.folder_monitor)
+
+X.commit_preference_values=function(changes) env.prefs.watch_folders=changes.watch_folders;return true end
+X.toggle_folder_monitor()
+assert(env.prefs.watch_folders=='yes')
+X.folder_monitor=nil
+X.toggle_folder_monitor(true)
+local current=X.folder_monitor
+assert(current)
+X.toggle_folder_monitor(true)
+assert(X.folder_monitor==current)
+X.toggle_folder_monitor()
+assert(env.prefs.watch_folders=='no')
+X.toggle_folder_monitor(true)
+assert(not X.folder_monitor)

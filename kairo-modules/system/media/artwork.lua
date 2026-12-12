@@ -84,7 +84,12 @@ local function cover_source_uncached(item,specific_video,named_only)
     if listing then
         local selected=named(dir,listing)
         if selected then return selected,listing.time end
-        -- Don't enumerate a potentially huge parent just to check 14 names.
+        -- Do not inherit unrelated parent art from a mixed music folder.
+        -- A disc folder is the exception: the album cover lives one level up.
+        if named_only then
+            local leaf=dir:lower():match('[^/\\]+$') or ''
+            if not (leaf:match('^cd[%s_-]*%d+') or leaf:match('^dis[ck][%s_-]*%d+')) then return nil,listing.time end
+        end
         if listing.parent==nil then listing.parent=named(X.dirname(dir)) or false end
         if listing.parent then return listing.parent,listing.time end
         return not named_only and listing.fallback or nil,listing.time
@@ -98,7 +103,11 @@ function X.cover_source(item)
     end
     local path=item.path
     local specific_video=path and item.library_preview and not item.art_key and X.media_kind(path)~='Music'
-    local named_only=item.named_only or item.strict_cover
+    -- Arbitrary folder images are only useful for video collections. Music
+    -- requires an explicit choice, track sidecar or recognized album cover.
+    local named_only=item.named_only or item.strict_cover or item.preview_shape=='music-cover'
+        or (item.art_key and item.art_key:match('^album:'))
+        or (path and X.media_kind and X.media_kind(path)=='Music')
     local key=(path or '')..':'..(item.art_key or '')..(specific_video and ':video-preview' or named_only and ':named' or '')
     local now=mp.get_time();local cached=X.cover_results[key]
     if cached and now-cached.time<15 then return cached.path end

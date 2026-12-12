@@ -173,7 +173,7 @@ end
 -- including when a previous library lookup cached the neighboring image.
 for _,image in ipairs({'discord-avatar.png','cover.png'}) do
     local f=fixture(image)
-    assert(f.X.cover_source({path=f.source})=='/media/'..image)
+    assert(f.X.cover_source({path=f.source})==(image=='cover.png' and '/media/'..image or nil))
     f.share(f.room,{id=1},f.source)
     assert(options(f.calls[1].spec.args,'-i')[1]==f.source,
         'Jam shared a neighboring image before trying the song embedded artwork')

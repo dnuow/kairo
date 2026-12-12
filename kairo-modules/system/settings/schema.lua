@@ -6,6 +6,27 @@ function num(j,e,k,a,b,step,default,persist) local t=opt(j,e,k,nil,default,persi
 function ui(j,e,k,values,default) local t=opt(j,e,k,values,default,true); t.ui=true;return t end
 local function uin(j,e,k,a,b,step,default) local t=num(j,e,k,a,b,step,default,true);t.ui=true;return t end
 local function act(j,e,fn,value) return {j=j,e=e,action=fn,value=value,read_only=fn==nil} end
+local theme_row=ui('配色','Color theme','color_theme',theme_names,'Obsidian')
+local remaining,theme_list,last_theme={}
+local function randomize_theme()
+    local list=table.concat(theme_names,'\0')
+    if #remaining==0 or theme_list~=list or last_theme~=prefs.color_theme then
+        remaining={}
+        theme_list=list
+        for _,name in ipairs(theme_names) do
+            if name~='Random' and name~=prefs.color_theme and (name~='Custom' or prefs.custom_palette or prefs.palette_presets[name]) then
+                remaining[#remaining+1]=name
+            end
+        end
+    end
+    if #remaining==0 then return end
+    -- Mix in the click time so fresh Lua sessions don't repeat the same sequence.
+    local i=1+(math.random(#remaining)+math.floor(mp.get_time()*1000000))%#remaining
+    if X.setting_choose(theme_row,remaining[i]) then
+        last_theme=table.remove(remaining,i)
+        toast(last_theme)
+    end
+end
 local yn={'no','yes'}
 X.library_preview_setting=ui('プレビューサイズ','Preview size','library_preview_size',{'Extra Dense','Dense','Compact','Small','Medium','Large','Extra Large'},'Small')
 cats={
@@ -97,7 +118,8 @@ cats={
  {j='外観',e='Appearance',rows={
     uin('UI倍率','Interface scale (%)','ui_scale',80,120,5,100),
     act('カスタム配色','Color presets',function() set_mode('palette-presets') end),
-    ui('配色','Color theme','color_theme',theme_names,'Obsidian'),
+    theme_row,
+    act('テーマをランダムに変更','Randomize theme',randomize_theme),
     uin('アイコンサイズ','Icon size','icon_size',24,44,2,40),
     ui('アイコン配色','Icon coloration','icon_color',{'Original','Monochrome'},'Original'),
     uin('アイコン不透明度','Icon opacity (%)','icon_opacity',50,100,10,100),
@@ -323,7 +345,7 @@ arrange('Audio',{'Volume','Mute','Audio device','Channels','Audio language prefe
 arrange('Subtitles',{'Visible','Language preference','Subtitle tracks','Secondary subtitles','External subtitle autoload','Load subtitle file','Font','Font size','Subtitle scale','Outline','Shadow','ASS style override','Position (%)','Bottom margin','Subtitle delay (s)'})
 arrange('Playback',{'Speed','Seek step (s)','Volume step','Seek while dragging','Timeline previews','Preview interval (s)','Preview decoder threads','Chapter markers','Bookmark markers','Loop file','Loop playlist','Keep open','Save position','Resume from history','Close media destination','Queue on close media'})
 arrange('Interface',{'Interface language','App presentation','Pause video in menus','Interface refresh rate','Menu hardware acceleration','Animation (ms)','Reduce idle UI work','Header clock','24-hour clock','Show clock seconds','Hover controls','Auto-hide controls','Hide delay (ms)','Panel placement','Panel opacity (%)','Panel height (%)','Navigation sounds','Sound style','UI sound volume (%)','Always on top','Window border','Fullscreen'})
-arrange('Appearance',{'Color theme','Color presets','Surface material','Bevel intensity (%)','Gradient quality','Icon size','Icon coloration','Icon opacity (%)','Interface scale (%)','Density','Motion style','Timer visibility','Timer style','Live theme preview'})
+arrange('Appearance',{'Color theme','Randomize theme','Color presets','Surface material','Bevel intensity (%)','Gradient quality','Icon size','Icon coloration','Icon opacity (%)','Interface scale (%)','Density','Motion style','Timer visibility','Timer style','Live theme preview'})
 arrange('Library',{'Default view','Music browsing','Library layout','Preview size','Sort order','Media filter','Media library','Add library folder','Media servers','Media server layout','Server download location','Manage library','Rescan library','Track library progress','Resume library media','Completed at (%)','Include subfolders','Library file limit','Read music tags','Local cover art','Thumbnail engine','Preview cache limit (MB)','Preview maximum age (days)','Manage preview cache','Export library','Import library'})
 arrange('History',{'Record local history','Add to Recent Media after (s)','History limit','Recent media','Clear history','Thumbnails','Thumbnail position (%)','Clear thumbnail cache'})
 local order={'Playback','Video','Audio','Subtitles','Music','Library','Sharing','History','Interface','Appearance','Typography','OSD','Keybinds','Capture','Integrations','System'}
@@ -480,6 +502,7 @@ function X.setting_undo(redo)
     return true
 end
 function X.setting_apply(r,new)
+    if r.k=='color_theme' and new=='Random' then return X.roll_palette() end
     local old=getval(r)
     if tostring(old)==tostring(new) then return true end
     local entries={{row=r,before=old,after=new}}

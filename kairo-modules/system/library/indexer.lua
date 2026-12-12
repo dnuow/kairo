@@ -819,11 +819,13 @@ end
 
 -- Session-only, opt-in discovery. Poll directory timestamps, never every
 -- track, and yield to foreground scans. Edits and removals use Rescan.
-function X.toggle_folder_monitor()
+function X.toggle_folder_monitor(resume)
+    if resume==true and (X.folder_monitor or prefs.watch_folders~='yes' or #X.library.roots==0) then return end
+    if not X.folder_monitor and #X.library.roots==0 then toast('Add a library folder first');return end
+    if resume~=true and X.commit_preference_values and not X.commit_preference_values({watch_folders=X.folder_monitor and 'no' or 'yes'}) then return end
     if X.folder_monitor then
         X.folder_monitor=nil;X.invalidate();return
     end
-    if #X.library.roots==0 then toast('Add a library folder first');return end
     local stamps,queue,cursor,scan={},nil,1,nil
     local known,revision,index={},nil,1
     X.folder_monitor=stamps

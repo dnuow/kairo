@@ -346,7 +346,7 @@ function X.dropdown_open(r,x,y,w,h)
         local val=v
         local is_cur=tostring(val)==cur
         local lbl=X.setting_value_label(r,val)
-        items[#items+1]={label=lbl,value=val,selected=is_cur,palette=r.k=='color_theme' and val or nil,fn=function() X.dropdown=nil;X.setting_choose(r,val) end}
+        items[#items+1]={label=lbl,value=val,selected=is_cur,palette=r.k=='color_theme' and val~='Random' and val or nil,fn=function() X.dropdown=nil;X.setting_choose(r,val) end}
         if is_cur then cur_idx=#items end
     end
     local vis=math.min(#items,8)
@@ -460,7 +460,7 @@ draw_settings=function()
     if filtering and input_mode=='keyboard' then X.scroll_selection(#rows,count) elseif not filtering and input_mode=='keyboard' then rowpage(rows) end
     local font_preview=not filtering and cats[category].e=='Typography' and w>=850 and (tonumber(prefs.text_scale) or 100)<=105
     if font_preview then rw=rw-210;X.font_preview(rx+rw+14,ry,196,h-154) end
-    local preview=not filtering and cats[category].e=='Appearance' and prefs.appearance_preview=='yes' and w>=850;if preview then rw=rw-180;X.draw_theme_preview(rx+rw+14,ry,166,h-154) end
+    local preview=prefs.color_theme~='Random' and not filtering and cats[category].e=='Appearance' and prefs.appearance_preview=='yes' and w>=850;if preview then rw=rw-180;X.draw_theme_preview(rx+rw+14,ry,166,h-154) end
     X.settings_geometry={catx=x+12,catw=cw,y=ry,rowx=rx,roww=rw+8,h=h-150}
     if filtering and #rows==0 then
         X.empty_pane(rx,ry,rw,h-154,'search',X.language_text('一致する設定がありません','No matching settings'))
@@ -534,7 +534,7 @@ draw_settings=function()
             rect(cx,yy,bw,1,(chot or is_open) and C.jade or C.line)
             rect(cx,yy+ch-1,bw,1,is_open and C.jade or C.line)
             local vx=cx+9
-            if r.k=='color_theme' and bw>=94 then X.palette_swatches(vx,cy-4,7);vx=vx+39 end
+            if r.k=='color_theme' and prefs.color_theme~='Random' and bw>=94 then X.palette_swatches(vx,cy-4,7);vx=vx+39 end
             X.label(vx,cy,displayval(r),11,C.pearl,4,EN,{vx,yy,cx+bw-20,yy+ch},false,false,nil,true)
             txt(cx+bw-10,cy,is_open and '▴' or '▾',12,C.jade,5,EN)
             hit('value'..i,cx,yy,bw,ch,function() select();X.dropdown_open(r,cx,yy,bw,ch) end)
@@ -546,7 +546,8 @@ draw_settings=function()
                 local raw_val=displayval(r)
                 local empty_text=r.text_entry and (raw_val=='' or raw_val==' ')
                 local value=empty_text and X.language_text('未設定','None') or raw_val
-                if value=='> ' or value=='>' then value=X.language_text('開く','Open') end
+                if r.e=='Randomize theme' then value=X.language_text('プリセットをシャッフル','Shuffle presets')
+                elseif value=='> ' or value=='>' then value=X.language_text('開く','Open') end
                 control_face('action'..i,cx,bw,false,value,function() select();if filtering then results[i].fn() end;X.setting_select(r) end,empty_text and C.mute or nil)
             end
         elseif r.keybind then
@@ -591,6 +592,9 @@ draw_settings=function()
         local anchor=X.choice_rects[X.dropdown.row]
         if anchor then
             X.dropdown.x,X.dropdown.y,X.dropdown.w,X.dropdown.h=anchor.x,anchor.y,anchor.w,anchor.h
+            -- Keep the panel and captions on the existing mpv plane. Only
+            -- replace the menu above it when navigating a long choice list.
+            if prefs.menu_gpu=='yes' and not X.resize_until and not perf_report then X.plane_split=#layers end
             X.draw_choice_dropdown(x,y,w,h)
         else
             X.dropdown=nil

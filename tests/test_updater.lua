@@ -223,3 +223,27 @@ do
 end
 
 print(string.format('Updater: %d checks passed across Linux, Full, Lite and UI-only variants',checks))
+
+do
+    local f=fixture(true)
+    local x=f.env.X
+    local active={role='host'}
+    x.jam_room=function() return active end
+    x.jam_leave=function() active=nil end
+    local page
+    f.env.set_mode=function(v) page=v end
+    x.github_sync()
+    check(page=='sync-confirm' and #f.commands==0,'Host confirmation before Sync')
+    x.github_sync_rows()[1].fn()
+    check(active and #f.commands==0,'Cancel preserves active room')
+    x.github_sync()
+    x.github_sync_rows()[2].fn()
+    check(not active and #f.commands==0,'Allow transport to close first')
+    active={role='guest'}
+    f.timers[#f.timers].callback()
+    check(#f.commands==0,'Never update over a newly opened room')
+    x.github_sync()
+    x.github_sync_rows()[2].fn()
+    f.timers[#f.timers].callback()
+    check(#f.commands==1,'Start Sync after clean disconnect')
+end

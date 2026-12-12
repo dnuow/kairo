@@ -103,6 +103,8 @@ local function perf_finish()
         data[#data+1]={'Build + submit P99',perf_ms(perf_percentile(p.cost,.99))}
         data[#data+1]={'Grid pressure',tostring(X.grid_pressure or 0)..' / 5'}
         data[#data+1]={'Grid / seek draws',delta('submits')}
+        data[#data+1]={'Transition setup P95',perf_ms(perf_percentile(p.transitions,.95))}
+        data[#data+1]={'Partial GPU redraws',tostring(p.patches or 0)}
     end
     data[#data+1]={'Input to submit P95',perf_ms(perf_percentile(p.inputs or {},.95))}
     data[#data+1]={'Base layer reused',tostring(p.retained or 0)}
@@ -120,7 +122,7 @@ end
 function perf_toggle()
     if perf_report then perf_report=nil;dirty=true;return end
     if perf then perf_finish();return end
-    perf={gpu0=X.menu_gpu_stats and X.menu_gpu_stats(),start=mp.get_time(),cost={},inputs={},seek_cost={},intervals={},updates=0,sizes=0,starts={},last_drop=dropped(),budget=1000*X.refresh_interval()}
+    perf={gpu0=X.menu_gpu_stats and X.menu_gpu_stats(),start=mp.get_time(),cost={},inputs={},transitions={},seek_cost={},intervals={},updates=0,sizes=0,starts={},last_drop=dropped(),budget=1000*X.refresh_interval()}
     toast('UI test / 8 s: open an album, resize or browse')
     X.wake()
     perf_timer=mp.add_timeout(8,perf_finish)

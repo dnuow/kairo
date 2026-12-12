@@ -314,10 +314,10 @@ local function current_track_info(guest)
     local album=tostring(t.album or ''):gsub('^%s+',''):gsub('%s+$','')
     local server=not guest and X.media_server_metadata and X.media_server_metadata(gp('path',''))
     if server then
-        if title=='' or title:find('://',1,true) then title=server.title or '' end
+        if title=='' or title=='Media server item' or title:find('://',1,true) then title=server.title or '' end
         if artist=='' or artist=='Unknown artist' then artist=server.artist or '' end
         if album=='' or album=='Unknown album' then album=server.album or '' end
-        if title=='Media server item' or artist:find('://',1,true) or album:find('://',1,true) then return nil end
+        if title=='Media server item' or title:find('://',1,true) or artist:find('://',1,true) or album:find('://',1,true) then return nil end
     end
     if title=='' or artist=='' or artist=='Unknown artist' then return nil end
     if album=='Unknown album' then album='' end

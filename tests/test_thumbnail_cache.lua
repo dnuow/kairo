@@ -32,7 +32,11 @@ files[cover]=nil;entries['/music/record']={'song.flac'}
 now=16
 assert(not X.cover_source(track(1001)),'A recently visited track must respect the directory expiry')
 for i=1,1000 do assert(not X.cover_source(track(i))) end
-assert(lists==2 and stats==15,'Cache missing parent and album covers')
+assert(lists==2 and stats==1,'No parent probes for a missing music cover')
+files['/music/cover.jpg']={size=123,mtime=4}
+assert(not X.cover_source(track(1002)),'Parent artwork must not leak into an unrelated album')
+assert(X.cover_source({path='/music/record/CD 1/2.flac',preview_shape='music-cover'})==nil)
+files['/music/cover.jpg']=nil
 entries['/music/record']={'cover.jpg','2.png'}
 files[cover]={size=123,mtime=4};files['/music/record/2.png']={size=777,mtime=4}
 X.cover_cache={}

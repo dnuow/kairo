@@ -64,6 +64,33 @@ function X.palette_record(before)
         return X.palette_save(forward and after or before)
     end}})
 end
+-- A single hue family for the surfaces, a related accent and a warm
+-- warning. Fixed lightness ranges keep labels legible across all hues.
+function X.generate_palette(h,offset)
+    local function paint(hue,s,l)
+        local a=s*math.min(l,1-l)
+        local function channel(n)
+            local k=(n+hue/30)%12
+            return math.floor(255*(l-a*math.max(-1,math.min(k-3,9-k,1)))+.5)
+        end
+        return string.format('%02X%02X%02X',channel(0),channel(8),channel(4))
+    end
+    local accent=h+offset
+    return {black=paint(h,.26,.035),bg=paint(h,.25,.073),deep=paint(h,.26,.115),
+        panel=paint(h,.22,.17),line=paint(h,.19,.29),edge=paint(h,.23,.45),
+        chrome=paint(h,.24,.25),jade=paint(accent,.71,.76),pearl=paint(h,.32,.97),
+        mute=paint(h,.22,.80),lcd=paint(accent,.58,.85),ink=paint(h,.51,.12),
+        amber=paint(36,.9,.72)}
+end
+function X.roll_palette()
+    local before=X.palette_snapshot('Random')
+    local h=(math.random(360)+math.floor(mp.get_time()*1000))%360
+    local colors=X.generate_palette(h,math.random(18,58)*(math.random(2)==1 and -1 or 1))
+    if before.colors and before.colors.bg==colors.bg then colors=X.generate_palette((h+137)%360,36) end
+    if not X.palette_save({name='Random',active='Random',colors=colors}) then return false end
+    X.palette_record(before)
+    return true
+end
 function X.palette_create(name,source)
     name=tostring(name or ''):match('^%s*(.-)%s*$')
     if name=='' or #name>80 or name:find('[%c{}\\]') then return false end
@@ -82,7 +109,9 @@ function X.palette_manage_rows()
             elseif not err then toast('Invalid or duplicate palette name') end
         end)
     end}}
-    for _,name in ipairs(theme_names) do local n=name;rows[#rows+1]={title=n,sub=n==prefs.color_theme and 'Active palette' or 'Edit colors / Apply',palette=n,fn=function() X.palette_target=n;set_mode('palette') end} end
+    for _,name in ipairs(theme_names) do local n=name
+        if n=='Random' then rows[#rows+1]={title=n,sub='Generate a new palette',fn=X.roll_palette}
+        else rows[#rows+1]={title=n,sub=n==prefs.color_theme and 'Active palette' or 'Edit colors / Apply',palette=n,fn=function() X.palette_target=n;set_mode('palette') end} end end
     return rows
 end
 function X.palette_apply_current()

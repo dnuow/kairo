@@ -186,6 +186,9 @@ X.refresh_clock()
 mp.add_periodic_timer(15,function() update_current();if current then save_history() end;if X.progress_dirty then X.save_progress() end end)
 set_mode(idle() and 'home' or 'clean')
 
+mp.add_timeout(2,function()
+    if not X.quitting and prefs.watch_folders=='yes' and X.toggle_folder_monitor then X.toggle_folder_monitor(true) end
+end)
 mp.add_timeout(.15,function()
     for _,k in ipairs(X.profile_keys) do X.profile_original[k]=gp(k) end
     if prefs.av_profile~='Original' then X.profile(prefs.av_profile) end

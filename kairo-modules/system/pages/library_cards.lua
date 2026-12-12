@@ -106,6 +106,9 @@ local function preload_album_covers(data,first,last,columns)
     for distance=1,math.min(4,9-next_count) do add_cover(data[forward and first-distance or last+distance]) end
 end
 
+-- Two screenfuls of final ASS captions. Keep original font shaping,
+-- language conversion, clipping and antialiasing on the retained plane.
+local caption_slots={}
 local grid_offset
 function X.draw_cards(data,rx,y,rw,h,top_y,options)
     -- Do not animate the previous row's focus across a page jump.
@@ -127,6 +130,9 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
     -- Keep the original frame, bevels and font metrics at every scroll speed.
     -- Only captions and controls above this plane need to change on a page jump.
     local captions=not options and X.retain_cards and {} or nil
+    local style=captions and table.concat({prefs.language or '',prefs.text_scale or 100,
+        X.font_face('KAIRO_MEDIA_EN',false),X.font_face(NUM,false),prefs.font_weight or '',
+        prefs.color_theme or '',shift or 0,rows>=3 and 1 or 0},':')
     for j=1,cols*rows do local i=offset+j;local v=data[i];if v then
         local column=(j-1)%cols;local row=math.floor((j-1)/cols)
         local cx=math.floor(rx+column*(rw+gap)/cols+.5)
@@ -175,8 +181,26 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
         -- Reserve the action column only while its button is visible.
         local show_action=(options and v.actions) or (not options and (sel_here or hot))
         local title_right=cx+cw-(show_action and (dense and 28 or 34) or pad)
-        txt(cx+pad+2,title_y,v.title,dense and 11 or 13,fg,7,'KAIRO_MEDIA_EN',{cx+pad,title_y-4,title_right,title_y+(dense and 15 or 19)},sel_here,v.path or v.source)
-        txt(cx+pad+2,value_y,v.value or '',dense and 9 or 10,subfg,7,NUM,{cx+pad,value_y-4,cx+cw-(dense and 28 or 34),value_y+(dense and 12 or 14)})
+        local slot=style and i%128
+        local saved=slot and caption_slots[slot]
+        local plain=not not (v.path or v.source)
+        if saved and saved.style==style and saved.title==v.title and saved.value==v.value
+            and saved.x==cx and saved.w==cw and saved.y==title_y and saved.y2==value_y
+            and saved.right==title_right and saved.bold==sel_here and saved.plain==plain
+            and saved.fg==fg and saved.sub==subfg then
+            add(saved.payload)
+        else
+            local start=#layers
+            txt(cx+pad+2,title_y,v.title,dense and 11 or 13,fg,7,'KAIRO_MEDIA_EN',{cx+pad,title_y-4,title_right,title_y+(dense and 15 or 19)},sel_here,v.path or v.source)
+            txt(cx+pad+2,value_y,v.value or '',dense and 9 or 10,subfg,7,NUM,{cx+pad,value_y-4,cx+cw-(dense and 28 or 34),value_y+(dense and 12 or 14)})
+            if slot and #layers>start then
+                local payload=table.concat(layers,'\n',start+1)
+                if #payload<=2048 then
+                    caption_slots[slot]={style=style,title=v.title,value=v.value,x=cx,w=cw,y=title_y,
+                        y2=value_y,right=title_right,bold=sel_here,plain=plain,fg=fg,sub=subfg,payload=payload}
+                end
+            end
+        end
         if v.progress and v.progress>0 then rect(cx+pad+2,cy+ch-(dense and 6 or 8),cw-(pad+2)*2,3,C.line);rect(cx+pad+2,cy+ch-(dense and 6 or 8),(cw-(pad+2)*2)*v.progress,3,C.jade) end
         X.mark_badge(v,cx+6,cy+5)
         local mx_btn=cx+cw-(dense and 24 or 28)

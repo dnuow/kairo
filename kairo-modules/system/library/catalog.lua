@@ -532,7 +532,7 @@ local function make_rows(records,checkpoint)
                 action(X.basename(file),file,function() X.reveal_in_folder(file) end,'Locate')
             end
         elseif b.group=='Folders and indexing' then
-            action('Watch folders','Find new media during this session',X.toggle_folder_monitor,X.folder_monitor and 'ON' or 'OFF')
+            action('Watch folders','Find new media on every launch',function() X.toggle_folder_monitor() end,X.folder_monitor and 'ON' or 'OFF')
             action('Add folder','Choose a media root',X.add_folder,'+')
             action('Rescan all roots',X.scan_busy and 'Indexing in background...' or 'Refresh files and music tags',X.rescan_all,X.scan_busy and 'BUSY' or #records..' files')
             action('Library options','Filtering, recursion, resume and organization',function() X.open_settings('Library') end,'>')

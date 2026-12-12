@@ -430,6 +430,16 @@ end
 local function apply_guest(r,command)
     if type(command)~='table' or type(command.sequence)~='number' or command.sequence<=r.ack then return end
     r.ack=command.sequence
+    if command.action=='youtube' then
+        local id=command.video
+        if r.watch and r.guest_videos and command.revision==r.revision and type(id)=='string'
+            and #id==11 and id:match('^[%w_-]+$') and gn('playlist-count',0)<MAX_QUEUE then
+            local url='https://www.youtube.com/watch?v='..id
+            mp.commandv('loadfile',url,'append')
+            r.next_poll=0
+        end
+        return
+    end
     if r.watch or not r.interactive then return end
     local queue,paths,indices,pl,pos=snapshot(r)
     local i=indices[command.id]
@@ -1213,6 +1223,7 @@ local function host_tick(r)
         revision=r.revision,interactive=not r.watch and r.interactive,playback_controls=not r.watch,
         queue=queue,ack=r.ack,track=media_track(r,id,p),
         media_kind=r.watch and 'video' or nil,
+        guest_videos=r.watch and r.guest_videos or nil,
         audio_speed=not r.watch and math.floor(speed*1000+.5) or nil,
         watch=r.watch and X.jam_watch_state() or nil,
         clock=r.watch and X.watch_sync_clock(r,r.source_start) or nil,
@@ -1495,6 +1506,13 @@ local function guest_tick(r)
             if r.offline_since or not r.state or r.state.epoch~=state.epoch then r.music_rtt=nil end
             r.offline_since=nil
             r.state=state
+            if r.watch and state.media_kind~='video' then
+                if r.feedback_job then mp.abort_async_command(r.feedback_job);r.feedback_job=nil end
+                X.watch_playback_stop(r,true)
+                r.watch=false;r.listen_epoch=nil;r.listener_ready=false
+                if X.update_window_title then X.update_window_title() end
+                X.jam_view_joined(r)
+            end
             r.state_roundtrip=mp.get_time()-sent_at
             if not r.watch then
                 -- A delayed poll is not necessarily a clock jump. Bound
@@ -1537,6 +1555,7 @@ local function guest_tick(r)
             if state.media_kind=='video' then
                 if not r.watch then
                     stop_listener(r);r.watch=true
+                    if X.update_window_title then X.update_window_title() end
                     if X.jam_view_joined then X.jam_view_joined(r) end
                 end
                 if not r.native_watch then X.watch_playback_enter(r) end
@@ -1686,6 +1705,45 @@ function X.jam_room() return room,opening~=nil,opening and opening.watch==true e
 
 function X.jam_quality_changed()
     if room and room.role=='host' and room.watch then room.seek=true;room.next_poll=0 end
+end
+
+function X.jam_switch_media()
+    local r=room
+    if not r or r.role~='host' then return end
+    if r.live_reload or r.offer_job or r.resolving or r.taking_offer then toast('Please wait');return end
+    stop_encoder(r)
+    discard_copy_job(r,'copy_upload')
+    if r.watch then
+        X.watch_source_cancel()
+        if X.jam_layout_stop then X.jam_layout_stop(r) end
+        X.watch_sync_stop(r)
+    end
+    r.watch=not r.watch
+    r.guest_videos=false;r.interactive=false;r.original_only=nil;r.queue_signature=nil
+    r.track=nil;r.path=nil;r.source=nil;r.direct_url=nil;r.stream_item=nil
+    r.next_poll=0;r.seek=true;r.seek_ready_at=nil;r.playback=nil;r.live_paused=nil
+    if r.watch then X.watch_sync_start(r) end
+    X.jam_open(r.watch)
+    repaint()
+end
+
+function X.jam_add_video()
+    local r=room
+    if not r or not r.watch or r.role~='guest' or not r.state.guest_videos then return end
+    X.text_input(X.language_text('YouTube リンクを貼り付け','Paste YouTube link'),'',function(value)
+        if r~=room or not r.watch or not r.state.guest_videos then return end
+        local link=tostring(value or ''):match('^%s*(.-)%s*$'):gsub('^https://www%.','https://'):gsub('^https://m%.','https://')
+        local base=link:match('^[^&#]+') or ''
+        local id=base:match('^https://youtube%.com/watch%?v=([%w_-]+)$')
+            or base:match('^https://youtu%.be/([%w_-]+)%??.*$')
+            or base:match('^https://youtube%.com/shorts/([%w_-]+)%??.*$')
+        if not id or #id~=11 then toast('Invalid YouTube link');return end
+        request(r.url..'/queue','POST',{action='youtube',video=id,revision=r.state.revision},function(code)
+            if room~=r then return end
+            toast(code==202 and 'Sent to host' or 'Queue changed, try again')
+            r.next_poll=0
+        end)
+    end)
 end
 
 function X.jam_toggle_queue()

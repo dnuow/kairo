@@ -41,6 +41,12 @@ local function run()
     mp=fixture_mp
     dofile(modules..'/core/storage.lua')
     dofile(modules..'/media/lastfm.lua')
+    if scenario=='server' then
+        phase='offline'
+        gp=function() return 'kairo-server://private-item' end
+        X.music_tags=function() return {title='Media server item',artist='Unknown artist',album='Unknown album'} end
+        X.media_server_metadata=function() return {title='FixtureSong',artist='FixtureArtist',album='FixtureAlbum'} end
+    end
     if phase=='offline' then
         blocked=true
         for i=0,25 do clock=i;tick() end
@@ -82,6 +88,11 @@ class OfflineScrobbles(unittest.TestCase):
                                env=env, check=True, timeout=30)
                 return observed.read_text()
 
+            server = run("server", "serverlistener")
+            for tag in ("FixtureArtist", "FixtureSong", "FixtureAlbum"):
+                self.assertIn(tag, server)
+            self.assertNotIn("private-item", server)
+            run("online", "serverlistener")
             run("reconnect", "listener")
             self.assertFalse(list(folder.glob("kairo-scrobble-*")))
             original = run("offline", "listener")

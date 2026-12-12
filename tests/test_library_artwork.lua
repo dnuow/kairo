@@ -30,4 +30,6 @@ utils.readdir=function() return {'discord-avatar.png'} end
 X.reset_cover_lookup()
 assert(X.cover_source({path=first})==avatar,'Ordinary local artwork lookup behavior should stay unchanged')
 assert(X.cover_source({path=first,strict_cover=true})==nil,'Strict lookup must not reuse arbitrary cached folder images')
+assert(not X.cover_source({path='/media/Song.flac'}))
+assert(not X.cover_source({path=first,preview_shape='music-cover'}))
 print('Library artwork lookup checks passed')

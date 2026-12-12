@@ -379,12 +379,25 @@ local function fetch_asset(url,dst,size,digest,done)
     run()
 end
 
+local pending_room
+local function confirm_room(action)
+    if not is_win or not X.jam_room then return false end
+    local room,opening=X.jam_room()
+    if not room and not opening then return false end
+    if opening or X.sharing_active and X.sharing_active() or X.server_proxy_active and X.server_proxy_active() then
+        toast(blocked_message);return true
+    end
+    pending_room={room=room,action=action}
+    set_mode('sync-confirm')
+    return true
+end
 function X.update_install(automatic)
     local u=X.updater
     automatic=automatic==true
     if sync_busy then return end
     if u.state=='updated' then relaunch_kairo();return end
     if u.state=='downloading' or u.state=='installing' then return end
+    if not automatic and confirm_room('update') then return end
     if not automatic and update_blocked() then toast(blocked_message);return end
     local digest=u.patch_digest
     if automatic then
@@ -575,25 +588,51 @@ end
 
 function X.github_sync()
     if sync_busy or X.updater.state=='downloading' or X.updater.state=='installing' then return end
+    pending_room=nil
+    if confirm_room('sync') then return end
     if has_session() then set_mode('sync-confirm')
     else start_github_sync() end
 end
 
 function X.github_sync_rows()
     return {
-        {title='Later',fn=back},
-        {title='Sync and restart',fn=function()
+        {title='Later',fn=function() pending_room=nil;back() end},
+        {title=pending_room and (pending_room.action=='update' and 'Leave and update' or 'Leave and sync') or 'Sync and restart',fn=function()
+            local request=pending_room;pending_room=nil
             back()
-            start_github_sync()
+            if not request then start_github_sync();return end
+            if X.jam_room()~=request.room or X.sharing_active and X.sharing_active() or X.server_proxy_active and X.server_proxy_active() then
+                toast(blocked_message);return
+            end
+            X.jam_leave()
+            -- Give the peer its normal close grace period, then recheck all
+            -- guards. Never tear down a second room opened in the meantime.
+            mp.add_timeout(2.5,function()
+                if X.quitting or update_blocked() then return end
+                if request.action=='update' then X.update_install(false) else start_github_sync() end
+            end)
         end}
     }
 end
 
 function X.draw_sync_confirm()
-    local w,h=math.min(600,W-24),math.min(192,H-24)
-    local x,y=frame(w,h,'GitHub 同期','GITHUB SYNC')
+    local w,h=math.min(600,W-24),math.min(pending_room and 226 or 192,H-24)
+    local updating=pending_room and pending_room.action=='update'
+    local x,y=frame(w,h,updating and '更新' or 'GitHub 同期',updating and 'UPDATE' or 'GITHUB SYNC')
     local main,sub,face,sub_face=names(restart_warning_j,restart_warning_e)
+    if pending_room then
+        main,sub,face,sub_face=names('ルームを退出して再起動します。ホストの場合は全員の接続が終了します。',
+            'Leave this room and restart KAIRO? If you are hosting, the room will end for everyone.')
+    end
     local ty=y+57
+    if pending_room then
+        local host=pending_room.room.role=='host'
+        local heading=host and X.language_text('ルームを終了','End room') or X.language_text('ルームから退出','Leave room')
+        bevel(x+14,y+51,w-28,h-105,C.deep,C.panel,0)
+        rect(x+14,y+51,3,h-105,C.amber)
+        X.label(x+26,y+65,heading,15,C.amber,4,EN,{x+22,y+52,x+w-22,y+78},true,true)
+        ty=y+80
+    end
     local function warning(text,ink,font,size)
         for _,line in ipairs(X.wrap_readable(text,w-40,size,font,false)) do
             txt(x+20,ty,line,size,ink,7,font,{x+18,ty,x+w-18,y+h-50},false,true)
@@ -605,7 +644,7 @@ function X.draw_sync_confirm()
     local rows=X.github_sync_rows()
     soft(x+10,y+h-44,w-20,{
         {'あとで','Later',rows[1].fn,sel==1},
-        {'同期して再起動','Sync and restart',rows[2].fn,sel==2}
+        {pending_room and (updating and '退出して更新' or '退出して同期') or '同期して再起動',rows[2].title,rows[2].fn,sel==2}
     })
 end
 

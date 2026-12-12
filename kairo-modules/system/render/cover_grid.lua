@@ -87,6 +87,7 @@ local function enabled()
             int km_entry(int,int,unsigned,int,int);
             int km_panels_end(int);
             int km_metrics2(KMMetrics*);
+            int km_patch(int,int,int,int,int,int,int,int,int,int);
             int km_begin(int,int,int,int,int,int);
             int km_tile(unsigned,int,int,int,int,int,int,const void*);
             int km_gradient_cached(unsigned,float,float,float,float,unsigned,unsigned);
@@ -109,6 +110,7 @@ local function enabled()
         pcall(function() lib.entry=lib.library.km_entry end)
         pcall(function() lib.blend=lib.library.km_transition;lib.prime=lib.library.km_prime end)
         pcall(function() lib.loader=lib.library.km_loader end)
+        pcall(function() lib.patch=lib.library.km_patch end)
         native=lib
         metrics=ffi.new('KMMetrics')
     end
@@ -164,23 +166,53 @@ local function warm(key,items)
     end
     mp.add_timeout(.004,step)
 end
+-- Keep the exact Direct2D sampling and draw order. A cover completing in
+-- place only invalidates its old and new bounds on the existing surface.
+local prior
+local function damage(list,left,top,w,h)
+    if not native.patch or not prior or prior.key~=signature or prior.x~=left or prior.y~=top
+        or prior.w~=w or prior.h~=h or prior.sw~=X.osd_w or prior.sh~=X.osd_h then return end
+    local l,t,r,b=left+w,top+h,left,top
+    local function include(a)
+        if not a then return end
+        l=math.min(l,a.x);t=math.min(t,a.y)
+        r=math.max(r,a.x+a.dw);b=math.max(b,a.y+a.dh)
+    end
+    for i=1,math.max(#list,#prior.list) do
+        local a,z=list[i],prior.list[i]
+        if not a or not z or a.x~=z.x or a.y~=z.y or a.dw~=z.dw or a.dh~=z.dh
+            or a.w~=z.w or a.h~=z.h or (a.source or a.path)~=(z.source or z.path) then
+            include(a);include(z)
+        end
+    end
+    if l<r and t<b and l>=left and t>=top and r<=left+w and b<=top+h and (r-l)*(b-t)<w*h*.75 then
+        return {l,t,r,b}
+    end
+end
 local function gpu_grid(list,key,left,top,w,h,kind)
     if not enabled() then return false end
     if signature==key then return true end
-    if not begin(kind or 'covers',left,top,w,h) then return false end
+    local box=damage(list,left,top,w,h)
+    if box then
+        local hr=native.patch(X.osd_w,X.osd_h,left,top,w,h,box[1]-left,box[2]-top,box[3]-left,box[4]-top)
+        if hr==1 then box=nil elseif hr~=0 then return disable(hr) end
+    end
+    if not box and not begin(kind or 'covers',left,top,w,h) then return false end
     local current={}
     for _,t in ipairs(list) do
         local source=t.source or t.path
         local id=ids[source] or current[source]
         if not id then sequence=sequence+1;id=sequence end
         current[source]=id
-        local result=native.km_tile(id,t.x,t.y,t.dw,t.dh,t.w,t.h,nil)
-        if result==1 then
-            input=input or ffi.new('uint8_t[?]',512*512*4+1)
-            if not read_tile(t.path,t.w*t.h*4,t.offset) then stop();return false end
-            result=native.km_tile(id,t.x,t.y,t.dw,t.dh,t.w,t.h,input)
+        if not box or (t.x<box[3] and t.y<box[4] and t.x+t.dw>box[1] and t.y+t.dh>box[2]) then
+            local result=native.km_tile(id,t.x,t.y,t.dw,t.dh,t.w,t.h,nil)
+            if result==1 then
+                input=input or ffi.new('uint8_t[?]',512*512*4+1)
+                if not read_tile(t.path,t.w*t.h*4,t.offset) then stop();return false end
+                result=native.km_tile(id,t.x,t.y,t.dw,t.dh,t.w,t.h,input)
+            end
+            if result~=0 then return disable(result) end
         end
-        if result~=0 then return disable(result) end
     end
     -- Retain recently scrolled-off rows for reverse scrolling.
     for source,id in pairs(ids) do
@@ -188,6 +220,8 @@ local function gpu_grid(list,key,left,top,w,h,kind)
     end
     ids=current
     if not finish(key) then return false end
+    if perf and box then perf.patches=(perf.patches or 0)+1 end
+    prior={list=list,key=key,x=left,y=top,w=w,h=h,sw=X.osd_w,sh=X.osd_h}
     if not kind and list[1].dw<=192 and list[1].dh<=192 and (X.grid_pressure or 0)<3 then
         warm(key,X.prefetch_thumbs)
     end
@@ -336,7 +370,13 @@ function X.blend_controls(rects,ms,kind)
         data[k+2]=math.min(X.osd_w,math.ceil((b.x+(b.paint_w or b.w))*sx))
         data[k+3]=math.min(X.osd_h,math.ceil((b.y+(b.paint_h or b.h))*sy))
     end
-    if native.blend(X.osd_w,X.osd_h,data,count,ms,kinds[kind or 'focus'])~=0 then return false end
+    local started=perf and mp.get_time()
+    local result=native.blend(X.osd_w,X.osd_h,data,count,ms,kinds[kind or 'focus'])
+    if started then
+        local samples=perf.transitions
+        samples[#samples+1]=(mp.get_time()-started)*1000
+    end
+    if result~=0 then return false end
     if blend_timer then blend_timer:kill() end
     blend_timer=mp.add_timeout(ms/1000+.05,X.clear_blends)
     return true

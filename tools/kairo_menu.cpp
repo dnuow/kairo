@@ -142,9 +142,10 @@ struct Menu {
         CHECK(scene->AddVisual(root.Get(),TRUE,nullptr));
         return target->SetRoot(scene.Get());
     }
-    HRESULT begin(int x,int y,int w,int h) {
+    HRESULT begin(int x,int y,int w,int h,const RECT* region=nullptr) {
         if(dc || w<=0 || h<=0 || w>8192 || h>8192 || w*h>4194304) return E_INVALIDARG;
         CHECK(gpu->GetDeviceRemovedReason());
+        if(region && (!surface || w!=width || h!=height)) return S_FALSE;
         if(w!=width || h!=height) {
             surface.Reset();
             CHECK(desktop->CreateSurface(w,h,DXGI_FORMAT_B8G8R8A8_UNORM,DXGI_ALPHA_MODE_PREMULTIPLIED,&surface));
@@ -154,9 +155,9 @@ struct Menu {
         CHECK(visual->SetOffsetX(float(x)));
         CHECK(visual->SetOffsetY(float(y)));
         POINT offset{};
-        CHECK(surface->BeginDraw(nullptr,IID_PPV_ARGS(&dc),&offset));
+        CHECK(surface->BeginDraw(region,IID_PPV_ARGS(&dc),&offset));
         dc->SetUnitMode(D2D1_UNIT_MODE_PIXELS);
-        dc->SetTransform(D2D1::Matrix3x2F::Translation(float(offset.x-x),float(offset.y-y)));
+        dc->SetTransform(D2D1::Matrix3x2F::Translation(float(offset.x-x-(region?region->left:0)),float(offset.y-y-(region?region->top:0))));
         dc->Clear(D2D1::ColorF(0u,0.0f));
         return S_OK;
     }
@@ -190,6 +191,12 @@ API HRESULT km_ready(int sw,int sh) {
 API HRESULT km_begin(int sw,int sh,int x,int y,int w,int h) {
     auto hr=km_ready(sw,sh);
     return hr==S_OK ? menu->begin(x,y,w,h) : hr;
+}
+API HRESULT km_patch(int sw,int sh,int x,int y,int w,int h,int l,int t,int r,int b) {
+    if(l<0 || t<0 || r>w || b>h || l>=r || t>=b) return E_INVALIDARG;
+    auto hr=km_ready(sw,sh);
+    RECT region{l,t,r,b};
+    return hr==S_OK ? menu->begin(x,y,w,h,&region) : hr;
 }
 API HRESULT km_tile(unsigned key,int x,int y,int dw,int dh,int w,int h,const void* data) {
     if(!menu || (dw && !menu->dc) || !key || w<=0 || h<=0 || w>512 || h>512) return E_INVALIDARG;
