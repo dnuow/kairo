@@ -2,7 +2,7 @@
 
 A keyboard and mouse interface for [mpv](https://mpv.io/) on Windows and Linux, with a media library, dedicated music player, video profiles, and five interface language modes.
 
-Play local and web media, share music with Jams and video with Watch Together, keep a listening history on Last.fm, and show what you're playing with Discord Rich Presence.
+Play local and web media, send original files with Media Sharing, share music with Jams and video with Watch Together, keep a listening history on Last.fm, and show what you're playing with Discord Rich Presence.
 
 ## Playback
 
@@ -18,7 +18,7 @@ Play local and web media, share music with Jams and video with Watch Together, k
 | **Video profiles** | **10-band equalizer** |
 | ![KAIRO video profiles](docs/screenshots/profiles.png) | ![KAIRO 10-band equalizer](docs/screenshots/equalizer.png) |
 | **Settings** | **Online Media** |
-| ![Library settings with the server layout and download folder](docs/screenshots/settings.png) | ![Recent Streams, Media servers, Soulseek and Watch Together in KAIRO Online Media](docs/screenshots/online-media.png) |
+| ![Library settings with the server layout and download folder](docs/screenshots/settings.png) | ![Bad Apple!! with its video thumbnail in Recent Streams](docs/screenshots/online-media.png) |
 | **Media servers in Library** | **Browsing a server** |
 | ![Multiple saved media servers in the Library sidebar](docs/screenshots/media-servers.png) | ![Nisemonogatari on a WebDAV server with Add server to Library](docs/screenshots/server-library.png) |
 | **Music System** | **File browser** |
@@ -106,6 +106,20 @@ Choose **English only**, **Japanese only**, **EN / JP**, **JP / EN**, or **Portu
 
 The Windows tray menu follows the player’s language setting.
 
+### Media Sharing
+
+Open **Media Sharing** in the main menu. Choose **Send media** or **Send folder**, review the files and select **Start sharing**. Send the invite privately. Anyone with it can preview and save the selected files while the share is open.
+
+| Send or receive · Dusk | Review original files · Sea Glass |
+| :---: | :---: |
+| ![Media Sharing with Send media, Receive media and folder controls](docs/screenshots/sharing.png) | ![Eight original Fishmans FLAC tracks with covers and individual selection controls](docs/screenshots/share-review.png) |
+
+Choose **Receive media**, paste the invite and check **Save to** before downloading. Save individual files or accept the whole selection. In **Settings**, you can change the folder, limit bandwidth and add completed downloads to the Library automatically.
+
+**Transfers** lets you pause and resume while connected. Keep both players open until the transfer finishes. If the session ends, completed files stay on disk and unfinished downloads must restart. Only accept files from people you trust.
+
+Both new themes are available under **Settings → Appearance → Color theme**.
+
 ### Jams and Watch Together
 
 Open **Music player → Jams → Start Jam**, then share the invite privately. Friends choose **Join Jam** in the music lobby. Turn on **Interactive** to let guests control playback, share tracks and move or remove any available song, including the current one. **Add track** opens the regular Library. Select a local song to play it for everyone after transfer, or choose **Add to queue** to keep listening to the current track. **Back to Jam** returns to Music. Guests use the full Music layout with shared artwork, track details, queue, lyrics pane, and transport bar. With Interactive off, playback and queue changes are disabled while personal volume remains available. Lyrics use the guest’s enabled lyrics lookup.
@@ -116,7 +130,11 @@ Play/pause, seeking, speed, previous/next, audio, and both subtitle tracks follo
 
 **Auto** quality starts with up to 1080p at the source frame rate, CRF 18, a 48 Mbps video ceiling, and 192 kbps AAC. It adapts to sustained encoding or delivery trouble and recovers gradually. Fixed High, Balanced, Low, and Economy options are also available. Live rooms return to the live edge when resumed.
 
-![Fishmans playing in a Jam with one connected guest and Interactive enabled](docs/screenshots/jams.png)
+Hosts can allow downloads separately from interactive playback. Choose **Share originals** in a Jam to offer a track or album. In Watch Together, open **Playback source** to share a local video. Guests can keep streaming, start original-quality playback as the file downloads, or download it first.
+
+| Hosting a Jam | Hosting Watch Together |
+| :---: | :---: |
+| ![Fishmans playing in a Jam with one connected guest and Interactive enabled](docs/screenshots/jams.png) | ![Watch Together host with Playback source and High streaming quality](docs/screenshots/watch-room.png) |
 
 | Listening as a guest | Watching as a guest |
 | :---: | :---: |
