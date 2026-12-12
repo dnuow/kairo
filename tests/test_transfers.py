@@ -401,7 +401,7 @@ class TransferTest(unittest.TestCase):
             base = Path(d)
             for standalone, limit, valid, expected in (
                     (True, 0, False, 1), (True, 0, True, 8),
-                    (True, 1048576, True, 4), (False, 0, True, 4)):
+                    (True, 1048576, True, 4), (False, 0, True, 8)):
                 with self.subTest(standalone=standalone, limit=limit, valid=valid):
                     guest = Transfers(base/"guest.json", 0)
                     calls = []

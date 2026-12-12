@@ -587,10 +587,10 @@ class Download:
                     self.retry()
                     continue
                 # Validate block zero before allowing any other block onto the wire.
-                if self.service.standalone and self.mode == "Save" and not self.service.rate.limit:
+                if self.mode in ("Save", "Download first") and not self.service.rate.limit:
                     # Reopen the negotiated window after a clean run on a
-                    # high-latency route. One lost block must not throttle an
-                    # entire movie. Keep the shared playback/relay caps below.
+                    # high-latency route. Room downloads share the bounded
+                    # pool. Decoder reads still use their smaller seek window.
                     self.clean_blocks += 1
                     rtt = self.service.latency
                     if (self.clean_blocks >= 12 and not self.fast and rtt is not None
@@ -602,7 +602,13 @@ class Download:
                     if self.service.route == "Relayed":
                         ceiling = self.relay_ceiling(ceiling, elapsed)
                     if self.service.playback_active:
-                        ceiling = min(ceiling, 2)
+                        ceiling = min(ceiling, 2 if self.service.standalone else 4)
+                    if not self.service.standalone:
+                        # Apply backpressure after a timeout or slow first block.
+                        if self.result.get("retries") and self.clean_blocks < 8:
+                            ceiling = min(ceiling, 3)
+                        elif elapsed > .7:
+                            ceiling = min(ceiling, 4)
                     # Avoid multiple startup rounds when the probe confirms a
                     # high-latency path. Never exceed the negotiated budget.
                     rtt = self.service.latency
@@ -806,7 +812,7 @@ class Transfers:
                 raise OSError
             if result.status == 200:
                 self.last_contact = time.monotonic()
-                if ident == "ping":
+                if ident == "ping" or (ident == "list" and not self.standalone):
                     self.latency = round(1000*(self.last_contact-began))
                 # A relay can take longer to deliver a response than the
                 # sender's keep-alive timeout. Don't reuse an expired tunnel.
@@ -1043,7 +1049,7 @@ class Transfers:
                     threading.Thread(target=self.player.serve_forever, daemon=True).start()
                 if self.fetchers is None:
                     # A single worker budget across all files in this session.
-                    self.fetchers = ThreadPoolExecutor(max_workers=self.window if self.standalone else 4)
+                    self.fetchers = ThreadPoolExecutor(max_workers=self.window if self.standalone else SHARE_WINDOW)
                 self.jobs[ident] = Download(self, self.files[ident], opts["folder"], mode, ident in verify_only)
                 self.jobs[ident].attempt = opts.get("retry")
             if ident in self.jobs:
