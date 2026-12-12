@@ -74,6 +74,7 @@ local function report_failure(result,sync)
         ACCESS_DENIED='Cannot write to the KAIRO folder. Check permissions',
     }
     local message=messages[reason]
+    if not message and X.activity_log then X.activity_log(sync and 'Sync' or 'Update','Patch install failed') end
     if not message and is_win and detail~='' then
         message='Windows could not apply the update. Close KAIRO and run Setup'
     end
@@ -255,7 +256,7 @@ function X.update_check(manual)
         local want,variant=desired_asset()
         local fallback=is_win and 'KAIRO-Setup.exe' or 'KAIRO-Linux.tar.gz'
         local patch_url,patch_size,patch_digest=nil,0,nil
-        local asset_url,asset_size=nil,0
+        local asset_url,asset_size,installer_digest=nil,0,nil
         local fallback_url,fallback_size=nil,0
         if type(data.assets)=='table' then
             for _,a in ipairs(data.assets) do
@@ -266,13 +267,20 @@ function X.update_check(manual)
                         local digest=type(a.digest)=='string' and a.digest:match('^sha256:(%x+)$')
                         if digest and #digest==64 then patch_digest=digest:lower() end
                     end
-                    if a.name==want then asset_url=a.browser_download_url;asset_size=sz end
+                    if a.name==want then
+                        asset_url=a.browser_download_url;asset_size=sz
+                        local sha=type(a.digest)=='string' and a.digest:match('^sha256:(%x+)$')
+                        if sha and #sha==64 then installer_digest=sha:lower() end
+                    end
                     if a.name==fallback then fallback_url=a.browser_download_url;fallback_size=sz end
                 end
             end
         end
         u.variant=variant
         u.patch_digest=patch_digest
+        u.setup_fallback=nil
+        u.installer=is_win and asset_url and installer_digest and
+            {url=asset_url,size=asset_size,digest=installer_digest,name=want} or nil
         if patch_url then
             u.is_patch=true;u.asset_name='KAIRO-Patch.tar.gz';u.asset_url=patch_url;u.asset_size=patch_size
         elseif asset_url then
@@ -306,6 +314,14 @@ local function apply_patch(tar_path,tag,automatic)
         if not ok or not res or res.status~=0 then
             u.state='available'
             report_failure(res,false)
+            -- Offer the same edition on the next explicit press. Background
+            -- checks must never silently launch an installer or close players.
+            if u.installer and not automatic and not (res and res.blocked)
+                and not (res and (res.stderr or ''):find('RESTORE_FAILED',1,true)) then
+                u.is_patch=false;u.setup_fallback=true
+                u.asset_url=u.installer.url;u.asset_name=u.installer.name;u.asset_size=u.installer.size
+                X.activity_log('Update','Setup available')
+            end
             dirty=true;return
         end
         local rt=read(path('~~/kairo-runtime.json'))
@@ -326,12 +342,41 @@ end
 local function verify_patch_digest(file,expected,callback)
     local args=is_win
         and {'powershell.exe','-NoProfile','-Command',
-            '[Console]::Write((Get-FileHash -Algorithm SHA256 -LiteralPath '..X.psquote(file)..').Hash)'}
+            '$s=[IO.File]::OpenRead('..X.psquote(file)..');$h=[Security.Cryptography.SHA256]::Create();'..
+            'try{[Console]::Write([BitConverter]::ToString($h.ComputeHash($s)).Replace("-",""))}finally{$s.Dispose();$h.Dispose()}'}
         or {'sha256sum','--',file}
     mp.command_native_async({name='subprocess',args=args,capture_stdout=true,capture_stderr=true,playback_only=false},function(ok,result)
         local hash=ok and result and result.status==0 and (result.stdout or ''):match('^%s*(%x+)')
         callback(hash and hash:lower()==expected)
     end)
+end
+
+-- Only a pinned digest permits resuming a partial response. The mutable
+-- latest/sync URL always starts fresh. A refused range gets one clean retry.
+local function fetch_asset(url,dst,size,digest,done)
+    local function run(resume)
+        local args={curl_bin(),'--disable','-fsSL','--retry','2','--connect-timeout','20',
+            '--speed-limit','1024','--speed-time','60','--max-time','1800'}
+        if resume then args[#args+1]='-C';args[#args+1]='-' end
+        for _,v in ipairs({'-o',dst,url}) do args[#args+1]=v end
+        mp.command_native_async({name='subprocess',args=args,capture_stderr=true,playback_only=false},function(ok,res)
+            local status=res and res.status
+            if digest and not X.quitting and (status==18 or status==28 or status==56) and resume==nil then
+                local info=utils.file_info(dst)
+                if info and info.size>0 and info.size<size then
+                    X.activity_log('Update','Resuming download')
+                    return run(true)
+                end
+            elseif resume and (status==33 or status==36) and not X.quitting then
+                os.remove(dst);return run(false)
+            end
+            if (not ok or status~=0) and X.activity_log then
+                X.activity_log('Update',status==28 and 'Download timed out' or 'Update download failed')
+            end
+            done(ok,res)
+        end)
+    end
+    run()
 end
 
 function X.update_install(automatic)
@@ -357,8 +402,7 @@ function X.update_install(automatic)
         local dst=temp_path('KAIRO-Patch-'..tag,'.tar.gz')
         os.remove(dst)
         start_progress(dst,u.asset_size)
-        local args={curl_bin(),'-fsSL','--retry','2','-o',dst,u.asset_url}
-        mp.command_native_async({name='subprocess',args=args,capture_stderr=true,playback_only=false},function(ok,res)
+        fetch_asset(u.asset_url,dst,u.asset_size,digest,function(ok,res)
             stop_progress()
             if not ok or not res or res.status~=0 or not download_complete(dst,u.asset_size) then
                 os.remove(dst);u.state='available'
@@ -386,18 +430,29 @@ function X.update_install(automatic)
         local dst=temp_path(stem..'-'..tag,'.exe')
         os.remove(dst)
         start_progress(dst,u.asset_size)
-        local args={curl_bin(),'-fsSL','--retry','2','-o',dst,u.asset_url}
-        mp.command_native_async({name='subprocess',args=args,capture_stderr=true,playback_only=false},function(ok,res)
+        local expected=u.installer and u.installer.digest
+        fetch_asset(u.asset_url,dst,u.asset_size,expected,function(ok,res)
             stop_progress()
             if not ok or not res or res.status~=0 or not download_complete(dst,u.asset_size) then
                 os.remove(dst);u.state='available'
                 toast(label('ダウンロードに失敗しました','Update download failed'))
                 dirty=true;return
             end
-            u.progress=1;u.state='installing'
-            toast(label('インストーラーを起動しています…','Launching KAIRO updater…'))
-            dirty=true
-            mp.command_native_async({name='subprocess',args={dst,'/SILENT','/CLOSEAPPLICATIONS','/RESTARTAPPLICATIONS'},detach=true,playback_only=false},function() end)
+            local function launch(verified)
+                if not verified or X.quitting or update_blocked() then
+                    os.remove(dst);u.state='available';dirty=true
+                    toast(not verified and 'Update verification failed' or blocked_message)
+                    return
+                end
+                u.progress=1;u.state='installing'
+                toast(label('インストーラーを起動しています…','Launching KAIRO updater…'))
+                dirty=true
+                local args=u.setup_fallback and {dst} or {dst,'/SILENT','/CLOSEAPPLICATIONS','/RESTARTAPPLICATIONS'}
+                mp.command_native_async({name='subprocess',args=args,detach=true,playback_only=false},function()
+                    if u.setup_fallback then u.state='available';dirty=true end
+                end)
+            end
+            if expected then verify_patch_digest(dst,expected,launch) else launch(true) end
         end)
     else
         local tar_path=temp_path('KAIRO-Linux-'..tag,'.tar.gz')
@@ -465,6 +520,7 @@ function X.draw_update_confirm()
     end
     local primary_j=u.state=='updated' and '再起動' or (u.state=='downloading' or u.state=='installing') and '処理中' or '今すぐ更新'
     local primary_e=u.state=='updated' and 'Restart now' or (u.state=='downloading' or u.state=='installing') and 'Updating…' or 'Update now'
+    if u.setup_fallback and u.state=='available' then primary_j,primary_e='セットアップを開く','Open Setup' end
     soft(x+8,y+h-43,w-16,{
         {'閉じる','Later',back,sel==1},
         {'GitHub','Open on GitHub',open_release_page,sel==2},
@@ -495,7 +551,7 @@ local function start_github_sync()
     local patch_url='https://github.com/'..repo..'/releases/latest/download/KAIRO-Patch.tar.gz'
     local dst=temp_path('kairo-github-sync','.tar.gz')
     os.remove(dst)
-    mp.command_native_async({name='subprocess',args={curl_bin(),'-fsSL','--retry','2','--connect-timeout','20','--speed-limit','1024','--speed-time','60','--max-time','1800','-o',dst,patch_url},capture_stderr=true,playback_only=false},function(ok,res)
+    fetch_asset(patch_url,dst,nil,nil,function(ok,res)
         if not ok or not res or res.status~=0 or not download_complete(dst) then
             os.remove(dst);sync_busy=false;dirty=true
             X.activity_log('Sync','GitHub sync failed')

@@ -190,10 +190,13 @@ local function diagnostics()
         if r.selected_route and (r.role=='guest' or r.guest_count==1) then parts[#parts+1]=X.ui_text(r.selected_route) end
         local feedback=r.watch_sync and r.watch_sync.feedback
         local q=r.watch_quality
-        local plan=q and q.applied
+        local plan=q and q.applied or r.state and r.state.quality
         local suggested=h.suggest or (q and q.index==1 and q.suggest and mp.get_time()<(q.suggest_until or 0) and q.suggest)
         if r.state_roundtrip then meter('Round trip',string.format('%.0f ms',r.state_roundtrip*1000)) end
-        if h.speed and h.speed>0 then meter('Receiving',string.format('%.1f Mbit/s',h.speed*.000008)) end
+        if h.speed and h.speed>0 then meter('Receiving',string.format('%.1f Mbit/s',h.speed*.000008))
+        elseif feedback and feedback.delivery_kbps and (r.guest_count or 0)>0 then
+            meter('Guest rate',string.format('%.1f Mbit/s',feedback.delivery_kbps/1000))
+        end
         if h.buffer then meter('Buffer',string.format('%.1f s',h.buffer))
         elseif feedback and feedback.min_buffer_ms and (r.guest_count or 0)>0 then
             meter('Guest buffer',string.format('%.1f s',feedback.min_buffer_ms/1000))
@@ -205,10 +208,26 @@ local function diagnostics()
         for _,item in ipairs(meters) do
             parts[#parts+1]=X.ui_text(item[1])..' '..X.ui_text(item[2])
         end
-        if plan and plan.video_kbps then parts[#parts+1]=X.ui_text(plan.profile)..' · '..plan.video_kbps..' '..X.ui_text('kbps ceiling') end
+        local detail={}
+        if r.watch then
+            local waiting=r.state and r.state.status=='buffering'
+            local stall=h.starved or feedback and feedback.starved and (r.guest_count or 0)>0
+            local status=r.offline and 'Reconnecting' or stall and 'Buffer empty' or waiting and 'Building buffer'
+                or r.state and r.state.status=='paused' and 'Paused' or h.ready and 'Playing' or nil
+            if status then detail[#detail+1]=X.ui_text(status) end
+            if plan and tonumber(plan.video_kbps) then
+                detail[#detail+1]=X.ui_text(plan.profile)..' · '..plan.video_kbps..' '..X.ui_text('kbps ceiling')
+            end
+            local caption=r.host_caption and 'Rendered by host' or r.caption_status
+            if caption then detail[#detail+1]=X.ui_text(caption) end
+            if stall and plan then
+                detail[#detail+1]=X.ui_text(plan.mode=='Auto' and 'Auto quality active' or 'Try Auto quality')
+            elseif plan and plan.reason=='encoding' then detail[#detail+1]=X.ui_text('Encoder limited') end
+        end
         if #parts>4 then table.insert(rows,1,table.concat(parts,'  ·  ',5)) end
         table.insert(rows,1,table.concat(parts,'  ·  ',1,math.min(#parts,4)))
         rows.room_lines=#parts>4 and 2 or 1
+        if #detail>0 then table.insert(rows,rows.room_lines+1,table.concat(detail,'   ·   ')) end
     end
     return rows,meters,r
 end

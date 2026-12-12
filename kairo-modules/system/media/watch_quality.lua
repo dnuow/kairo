@@ -79,8 +79,10 @@ local function guest_budget(q,index,t)
     if not media or #media.segments<3 or media.duration<1.5 or t-(media.at or 0)>guest_window then return q.cap end
     local profile=profiles[index]
     local offered=media.bytes*8/(media.duration*1000)
+    local rate=q.rate_at and t-q.rate_at<=2 and q.rate
+    local target=rate and math.min(offered*.85,rate*.75) or offered*.65
     return math.floor(math.max(minimum_video,math.min(q.cap or q.applied.video_kbps,q.applied.video_kbps,profile.video,
-        offered*.65-profile.audio-mux_reserve)))
+        target-profile.audio-mux_reserve)))
 end
 
 function X.watch_quality_plan(r,source_fps)
@@ -101,7 +103,7 @@ function X.watch_quality_plan(r,source_fps)
     local epoch=tostring(r.epoch or '')
     if q.epoch~=epoch then
         q.epoch=epoch;q.started=now();q.channels={};q.guest_ready=false
-        q.guest_at=nil;q.guest_sequence=nil
+        q.guest_at=nil;q.guest_sequence=nil;q.rate=nil;q.rate_at=nil;q.low_since=nil
     end
     local media_key=table.concat({epoch,profile.id,video,profile.audio,effective,width,height},':')
     if q.media_key~=media_key then
@@ -128,7 +130,7 @@ local function guest_presence(q,r,sample,t)
     local count=number(sample.count) or 0
     local present=math.max(count,number(r.guest_count) or 0)
     if q.guest_count~=present then
-        q.channels.guest=nil
+        q.channels.guest=nil;q.rate=nil;q.rate_at=nil;q.low_since=nil
         if present>0 and (q.guest_count==nil or present>q.guest_count) then q.guest_grace=t+grace end
     end
     q.guest_count=present
@@ -234,7 +236,25 @@ function X.watch_quality_sample(r,sample)
     -- Observe presence during startup too, so an existing guest does not get
     -- a second join grace after the encoder's seek/startup grace has elapsed.
     if sample.kind=='guest' and not guest_presence(q,r,sample,t) then return false end
-    if t<q.started+grace or sample.paused or sample.seeking then
+    -- A paced stream measures delivery, not spare link capacity. Require
+    -- a thin buffer AND sustained under-delivery before an early step down.
+    local constrained=false
+    if sample.kind=='guest' then
+        local rate=number(sample.delivery_kbps)
+        local media=q.media
+        if rate and rate>0 and rate<=1000000 and not sample.paused and not sample.seeking then
+            q.rate=rate;q.rate_at=t
+            if (number(sample.min_buffer_ms) or 0)<1250 then q.thin_at=t end
+            local thin=(number(sample.min_buffer_ms) or 60000)<950
+            if thin and media and #media.segments>=3 and media.duration>=1.5 and t-media.at<=3
+                and rate<media.bytes*.008/media.duration*.78 then
+                if not q.low_at or t-q.low_at>1.5 then q.low_since=nil end
+                q.low_since=q.low_since or t;q.low_at=t
+                constrained=t-q.low_since>=1.4 and t>=q.started+4 and t>=(q.guest_grace or 0)-4
+            else q.low_since=nil end
+        else q.low_since=nil end
+    end
+    if (t<q.started+grace and not constrained) or sample.paused or sample.seeking then
         if sample.kind=='guest' or sample.kind=='encoder' then q.channels[sample.kind]=nil end
         return false
     end
@@ -243,7 +263,7 @@ function X.watch_quality_sample(r,sample)
     if channel.at and (t<=channel.at or t-channel.at<.2) then return false end
     local sequence=number(sample.sequence)
     if sequence and channel.sequence and sequence<=channel.sequence then return false end
-    local result=classify(q,sample,t,channel)
+    local result=constrained and 'bad' or classify(q,sample,t,channel)
     if not result then return false end
     if channel.at and t-channel.at>4 then
         channel.bad_since=nil;channel.bad_count=0;channel.good_since=nil;channel.good_count=0
@@ -264,7 +284,7 @@ function X.watch_quality_sample(r,sample)
     -- Pressure describes the previous interval. Do not discard a newly
     -- filled, ready guest buffer by restarting the encoder on that report.
     -- Keep the history so a renewed stall can still lower quality promptly.
-    local downgrade=sample.kind=='guest' and pressure and result~='good' or sample.kind~='guest' and result=='bad'
+    local downgrade=constrained or sample.kind=='guest' and pressure and result~='good' or sample.kind~='guest' and result=='bad'
         and channel.bad_count>=4 and t-channel.bad_since>=4
     if downgrade then
         local index=math.min(#profiles,q.index+1)
@@ -275,6 +295,9 @@ function X.watch_quality_sample(r,sample)
         return true
     end
     if q.index<=1 and not q.cap or result~='good' then return false end
+    -- A step back up replaces the HLS stream. Defer it when the
+    -- guest can play, but lacks headroom for another encoder transition.
+    if q.thin_at and t-q.thin_at<12 then return false end
     if q.cap then
         -- A budget set by guest pressure cannot recover on fast local PUTs
         -- alone while remote feedback or encoder measurements are absent.

@@ -326,6 +326,7 @@ local function finish(r,keep_transport,restore)
         if r.watch or r.resolving then X.watch_source_cancel() end
         if r.watch then X.watch_sync_stop(r) end
     end
+    if X.jam_layout_stop then X.jam_layout_stop(r) end
     if r.feedback_job then mp.abort_async_command(r.feedback_job);r.feedback_job=nil end
     if r.native_watch and X.watch_playback_stop then X.watch_playback_stop(r,restore) else stop_listener(r) end
     discard_copy_job(r,'copy_upload')
@@ -794,7 +795,16 @@ local function share_cover(r,track,p)
         if not art then return end
         source=art.path
     elseif not cover.checked_embedded then
-        source,embedded=p,true
+        -- Reuse Music's cached pixels only with confirmed embedded art or
+        -- a named sidecar. Never send an arbitrary nearby image to a room.
+        local tags=X.library and X.library.media and X.library.media[X.key(p)]
+        local item={path=p,duration=0,preview_shape='music-cover',named_only=true}
+        if X.thumb_path and X.thumb_dims and not shared_files[X.key(p)] and (tags and tags.has_art==true or X.cover_source(item)) then
+            local cached=X.thumb_path(item)
+            local w,h=X.thumb_dims(item)
+            if X.thumb_ok(cached,w,h) then source=cached;raw=w..'x'..h end
+        end
+        if not source then source,embedded=p,true end
     elseif not shared_files[X.key(p)] then
         source=X.cover_source({path=p,named_only=true})
     end
@@ -1096,7 +1106,8 @@ local function download_track_copy(r,state)
     if r.copy_download or type(announced)~='table' then return end
     -- During a deliberate pause there is no live playback to compete with.
     -- Warm only the next item, never start another player to do so.
-    local warming=state.status=='paused' and next_id and not r.offline
+    local warming=next_id and not r.offline and (state.status=='paused'
+        or track and r.music_copies[track] and not r.listener_ready)
     if not r.listener_ready and not warming then return end
     local function size_for(id)
         local size=id and tonumber(announced[tostring(id)])
@@ -1166,7 +1177,8 @@ local function host_tick(r)
         status='waiting'
     end
     local speed=clamp(gn('speed',1),.25,4)
-    if r.watch and r.seek and mp.get_time()<(r.seek_ready_at or 0) then return end
+    if r.watch and r.seek and (mp.get_time()<(r.seek_ready_at or 0)
+        or gb('seeking',false) and mp.get_time()<(r.seek_ready_at or 0)+.6) then return end
     local transition=status~=r.playback
     if (r.watch or direct) and (status=='playing' or status=='paused') and (r.playback=='playing' or r.playback=='paused') then
         transition=false
@@ -1231,7 +1243,7 @@ local function host_tick(r)
                 X.watch_sync_feedback(r,feedback)
                 if not direct and not original_only and type(feedback)=='table' and X.watch_quality_sample(r,{kind='guest',epoch=tostring(r.epoch),
                     at=mp.get_time(),count=feedback.count,ready=feedback.ready,min_buffer_ms=feedback.min_buffer_ms,
-                    starved=feedback.starved,held=r.watch_sync and r.watch_sync.held==true,
+                    starved=feedback.starved,delivery_kbps=feedback.delivery_kbps,held=r.watch_sync and r.watch_sync.held==true,
                     paused=X.watch_sync_paused(r)}) then r.seek=true end
             end
             if not direct and epoch==r.epoch and (status=='playing' or r.watch and status=='paused' and not (source and source.live))
@@ -1273,7 +1285,7 @@ local function music_position(r)
     local state=r.state
     local position=(state.track.position or 0)/1000
     if state.status=='playing' then
-        local age=(state.state_age_ms or 0)/1000+(r.state_roundtrip or 0)*.5
+        local age=(state.state_age_ms or 0)/1000+(r.music_rtt or r.state_roundtrip or 0)*.5
         position=position+math.min(age,2)*(state.audio_speed or 1000)/1000
     end
     local duration=(state.track.duration or 0)/1000
@@ -1480,10 +1492,15 @@ local function guest_tick(r)
                 finish(r);toast(room_text(r,'ジャムの接続がタイムアウトしました','Jam connection timed out','ルームの接続がタイムアウトしました','Room connection timed out'));return
             end
         else
+            if r.offline_since or not r.state or r.state.epoch~=state.epoch then r.music_rtt=nil end
             r.offline_since=nil
             r.state=state
             r.state_roundtrip=mp.get_time()-sent_at
             if not r.watch then
+                -- A delayed poll is not necessarily a clock jump. Bound
+                -- the impact of one isolated response on the music clock.
+                local rtt=r.state_roundtrip
+                r.music_rtt=r.music_rtt and r.music_rtt*.7+math.min(rtt,r.music_rtt+.35)*.3 or rtt
                 r.listener_ready=r.listener_ready_path and utils.file_info(r.listener_ready_path)~=nil
                 if r.listener_ready and mp.get_time()>=(r.audio_info_at or 0) then
                     r.audio_info_at=mp.get_time()+5

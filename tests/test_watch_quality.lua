@@ -40,6 +40,21 @@ do
     check(f:guest(17,empty),'Auto responds to three brief freezes within twelve seconds')
 end
 
+do
+    local f=fixture();f:plan();f:guest(0)
+    for t=1,3 do f:segment(t,t,500000) end
+    local thin={delivery_kbps=4000,min_buffer_ms=710}
+    check(not f:guest(3,thin),'One low sample is inconclusive')
+    check(not f:guest(4,thin),'Allow a short fluctuation')
+    check(f:guest(5,thin),'Low delivery plus a thin buffer lowers Auto before starvation')
+    check(f:plan().video_kbps==2744,'Leave a quarter for bursts and reserve audio and mux bandwidth')
+    local stable=fixture();stable:plan();stable:guest(0)
+    for t=1,12 do
+        stable:segment(t,t,500000)
+        check(not stable:guest(t,{delivery_kbps=4000,min_buffer_ms=2400}),'Healthy paced playback remains stable')
+    end
+end
+
 for _,fps in ipairs({23.976,30,60,120}) do
     local f=fixture();local p=f:plan(fps)
     check(p.profile=='high' and p.crf==18 and p.video_kbps==48000 and p.audio_kbps==192,'Auto starts at the requested high-quality baseline')

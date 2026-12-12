@@ -58,6 +58,29 @@ local function asset(name)
     return {name=name,size=100,browser_download_url='https://github.com/dnuow/kairo/releases/download/test/'..name}
 end
 
+do
+    local f=fixture(true)
+    f.env.X.psquote=function(s) return "'"..s.."'" end
+    local patch,setup=asset('KAIRO-Patch.tar.gz'),asset('KAIRO-Setup.exe')
+    patch.digest='sha256:'..string.rep('a',64);setup.digest='sha256:'..string.rep('b',64)
+    f.release({patch,setup});f.env.X.update_install()
+    f.file_info.size=30
+    f.commands[#f.commands].callback(true,{status=28})
+    local range=f.commands[#f.commands]
+    assert(table.concat(range.spec.args,' '):find('-C -',1,true))
+    range.callback(true,{status=33})
+    assert(not table.concat(f.commands[#f.commands].spec.args,' '):find('-C -',1,true))
+    f.file_info.size=100
+    f.commands[#f.commands].callback(true,{status=0})
+    f.commands[#f.commands].callback(true,{status=0,stdout=string.rep('a',64)})
+    f.commands[#f.commands].callback(false,{status=1})
+    assert(f.env.X.updater.setup_fallback and f.env.X.updater.state=='available')
+    f.env.X.update_install()
+    f.commands[#f.commands].callback(true,{status=0})
+    f.commands[#f.commands].callback(true,{status=0,stdout=string.rep('b',64)})
+    assert(f.commands[#f.commands].spec.detach and #f.commands[#f.commands].spec.args==1)
+end
+
 for _,case in ipairs({
     {true,'full','KAIRO-Setup.exe'},
     {true,'lite','KAIRO-Setup-Lite.exe'},

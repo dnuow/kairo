@@ -3,6 +3,7 @@
 import argparse
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import gzip
 import hmac
 import json
 import math
@@ -20,7 +21,7 @@ PLAYBACK_ACTIONS = ("play", "pause", "previous", "next", "seek")
 PEER_ROOM = "local-jam-session"
 MAX_ROOMS = 12
 MAX_QUEUE = 120
-MAX_ASS = 2 * 1024 * 1024
+MAX_ASS = 4 * 1024 * 1024
 MAX_SEGMENT = 96 * 1024
 MAX_VIDEO_SEGMENT = 8 * 1024 * 1024
 MAX_VIDEO_BUFFER = 32 * 1024 * 1024
@@ -112,7 +113,9 @@ class Room:
                 if key in self.guests and now - value['seen'] < GUEST_LEASE
                 and value['epoch'] == self.state['epoch']
                 and value['track_id'] == self.track_id()]
+        rates = [row['delivery_kbps'] for row in rows if 'delivery_kbps' in row and not row.get('original')]
         return {'epoch': self.state['epoch'], 'track_id': self.track_id() or 0,
+                **({'delivery_kbps': min(rates)} if rates else {}),
                 **({'original_only': True} if rows and len(rows) == len(self.guests)
                    and all(row.get('original') for row in rows) else {}),
                 'count': len(rows), 'ready': sum(row['ready'] for row in rows),
@@ -169,11 +172,15 @@ def checked_feedback(data):
     original = isinstance(data, dict) and data.get('original') is True
     if original:
         fields.add('original')
+    extra = {}
+    if isinstance(data, dict) and 'delivery_kbps' in data:
+        fields.add('delivery_kbps')
+        extra['delivery_kbps'] = integer(data['delivery_kbps'], 1, 1000000)
     if (not isinstance(data, dict) or set(data) != fields
             or not isinstance(data['epoch'], str) or not EPOCH.fullmatch(data['epoch'])
             or type(data['ready']) is not bool or type(data['starved']) is not bool):
         raise RequestError(400)
-    return {**({'original': True} if original else {}),
+    return {**extra, **({'original': True} if original else {}),
             'epoch': data['epoch'], 'track_id': integer(data['track_id'], 1, 2**53 - 1),
             'sequence': integer(data['sequence'], 1, 2**31 - 1), 'ready': data['ready'],
             'buffer_ms': integer(data['buffer_ms'], 0, 60000),
@@ -428,6 +435,13 @@ class Handler(BaseHTTPRequestHandler):
     def send_payload(self, status, data=b"", content_type="application/json"):
         if isinstance(data, dict):
             data = json.dumps(data, ensure_ascii=True).encode("ascii")
+        # Compress only negotiated subtitle responses, outside the room lock.
+        # Avoid recompressing media and do not accept compressed uploads.
+        if status == 200 and getattr(self, "compress_layout", False) and len(data) >= 4096:
+            compressed = gzip.compress(data, compresslevel=1)
+            if len(compressed) < len(data):
+                data = compressed
+                self.response_headers["Content-Encoding"] = "gzip"
         connection_tokens = {token.strip().lower() for value in self.headers.get_all("Connection", [])
                              for token in value.split(",")}
         keep_alive = (status == 200 and self.command == "GET" and getattr(self, "reusable_response", False)
@@ -566,6 +580,8 @@ class Handler(BaseHTTPRequestHandler):
                     state = dict(room.state)
                     state["guest_count"] = room.guest_count(now, self.headers.get("X-Kairo-Jam-Listener"))
                     state['state_age_ms'] = min(60000, max(0, round((now - room.touched) * 1000)))
+                    if state.get("media_kind") == "video":
+                        state["delivery_feedback"] = True
                     if room.layouts:
                         state["layouts"] = {role: entry[0] for role, entry in room.layouts.items()}
                     state["has_cover"] = bool(room.cover)
@@ -635,6 +651,7 @@ class Handler(BaseHTTPRequestHandler):
                     room.layouts[role] = (track["id"], body)
                     return 200, {}
                 if self.command == "GET" and not host and role in room.layouts:
+                    self.compress_layout = "gzip" in [v.strip().lower() for v in self.headers.get("Accept-Encoding", "").split(",")]
                     return 200, room.layouts[role][1], "application/octet-stream"
             if action == "cover" and len(suffix) == 1 and suffix[0] == str(room.track_id()):
                 if self.command == "PUT" and host and len(body) == COVER_BYTES:
@@ -809,6 +826,7 @@ class Handler(BaseHTTPRequestHandler):
         room.segments = segments
 
     def handle_api(self):
+        self.compress_layout = False
         self.reusable_response = False
         self.response_headers = {}
         try:

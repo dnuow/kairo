@@ -45,6 +45,18 @@ def request(url, body=None, method=None, listener=None):
 
 
 class WatchFeedback(unittest.TestCase):
+    def test_optional_delivery_samples_are_bounded_and_expire(self):
+        room = Room(state=deepcopy(STATE), touched=1)
+        room.receive_feedback(FEEDBACK, 'listener-00000001', 1)
+        self.assertNotIn('delivery_kbps', room.watch_feedback(1))
+        for rate in (0, -1, True, 1000001, '5000'):
+            with self.assertRaises(RequestError):
+                room.receive_feedback(dict(FEEDBACK, delivery_kbps=rate), 'listener-00000002', 1)
+        for i, rate in enumerate((15000, 6200), 2):
+            room.receive_feedback(dict(FEEDBACK, delivery_kbps=rate), f'listener-{i:08}', 2)
+        self.assertEqual(room.watch_feedback(2)['delivery_kbps'], 6200)
+        self.assertNotIn('delivery_kbps', room.watch_feedback(7))
+
     def test_feedback_is_bounded_current_and_expires_without_extending_host_lease(self):
         room = Room(state=deepcopy(STATE), touched=1)
         for index in range(MAX_GUESTS):
@@ -67,6 +79,34 @@ class WatchFeedback(unittest.TestCase):
         self.assertEqual(room.watch_feedback(7)['count'], 0)
         self.assertEqual(room.feedback, {})
         self.assertEqual(room.touched, 1)
+
+    def test_large_layout_compressed_only_on_request(self):
+        import gzip
+        with Relay(('127.0.0.1', 0)) as relay:
+            thread = threading.Thread(target=relay.serve_forever, daemon=True)
+            thread.start()
+            try:
+                root = f'http://127.0.0.1:{relay.server_port}/api/jams/'
+                _, keys = request(root + 'rooms', {})
+                base = root + keys['room'] + '/'
+                host, guest = base + keys['host'], base + keys['guest']
+                sub = {'epoch': '1', 'primary': {'id': 2, 'cues': []}}
+                self.assertEqual(request(host + '/state', dict(STATE, subtitles=sub))[0], 200)
+                self.assertTrue(request(guest + '/state')[1]['delivery_feedback'])
+                raw = b'[Script Info]\n[Events]\n' + (b'Dialogue: ' + b'a' * 280 + b'\n') * 8500
+                suffix = '/layout/1/primary'
+                headers = {'X-Kairo-Subtitle': '2'}
+                with urlopen(Request(host + suffix, raw, headers, method='PUT'), timeout=5) as result:
+                    self.assertEqual(result.status, 200)
+                with urlopen(Request(guest + suffix, headers=headers), timeout=5) as result:
+                    self.assertEqual(result.read(), raw)
+                headers['Accept-Encoding'] = 'gzip'
+                with urlopen(Request(guest + suffix, headers=headers), timeout=5) as result:
+                    self.assertEqual(result.headers['Content-Encoding'], 'gzip')
+                    self.assertEqual(gzip.decompress(result.read()), raw)
+            finally:
+                relay.shutdown()
+                thread.join()
 
     def test_guest_only_transport_accepts_readiness_without_playback_permission(self):
         with Relay(('127.0.0.1', 0)) as relay, Relay(('127.0.0.1', 0), guest_of=relay) as public:

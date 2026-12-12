@@ -359,6 +359,7 @@ class Download:
         self.pending = {}
         self.window = 1
         self.fast = False
+        self.clean_blocks = 0
         self.result = dict(file, status="Queued", done=0, speed=0, mode=mode)
         self.temp = None
         self.lock = threading.Condition()
@@ -378,7 +379,7 @@ class Download:
         if speed and rtt is not None:
             unit = 1000 * BLOCK
             budget = 2 + (2 * speed * rtt + unit - 1) // unit
-            if self.fast and not self.result.get("retries"):
+            if self.fast and (not self.result.get("retries") or getattr(self, "clean_blocks", 0) >= 12):
                 ceiling = self.service.window
             return min(ceiling, max(3, budget))
         return min(ceiling, 4) if elapsed > .5 else ceiling
@@ -481,6 +482,7 @@ class Download:
 
     def retry(self):
         self.fast = False
+        self.clean_blocks = 0
         # For a sequential original, retry only the failed range. Later
         # responses may already be here. They still go through SHA-256 and
         # the ordered writer. Cancel queued work on a congested connection.
@@ -586,6 +588,16 @@ class Download:
                     continue
                 # Validate block zero before allowing any other block onto the wire.
                 if self.service.standalone and self.mode == "Save" and not self.service.rate.limit:
+                    # Reopen the negotiated window after a clean run on a
+                    # high-latency route. One lost block must not throttle an
+                    # entire movie. Keep the shared playback/relay caps below.
+                    self.clean_blocks += 1
+                    rtt = self.service.latency
+                    if (self.clean_blocks >= 12 and not self.fast and rtt is not None
+                            and 40 <= rtt < 1200 and not self.service.playback_active
+                            and self.result["speed"] * 2 * rtt >= (SHARE_WINDOW - 2) * BLOCK * 1000):
+                        self.fast = True
+                        elapsed = min(elapsed, .5)
                     ceiling = self.service.window if self.fast else SHARE_WINDOW
                     if self.service.route == "Relayed":
                         ceiling = self.relay_ceiling(ceiling, elapsed)

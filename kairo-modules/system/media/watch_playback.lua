@@ -189,6 +189,11 @@ local function subtitles_apply(s)
         if X.watch_layout then layout,shift=X.watch_layout(s,role,track,adjusted) end
         put(s,role=='primary' and 'sub-delay' or 'secondary-sub-delay',shift or 0)
         local text=layout or subtitle_document(role,track,adjusted)
+        if role=='primary' then
+            local entry=s.layouts and s.layouts[role]
+            s.room.caption_status=track and (layout and 'Original layout'
+                or entry and (entry.tries>=3 and 'Text fallback' or 'Loading layout') or 'Text subtitles') or nil
+        end
         local previous=s.roles[role]
         if not text then subtitle_remove(s,role);put(s,key,'no')
         elseif not previous or previous.text~=text or previous.host_id~=track.id then
@@ -454,14 +459,26 @@ function X.watch_playback_update(r,received)
     -- that stream explicitly instead of waiting for a quality/clock restart.
     local ended=premature_eof(s)
     if s.loaded and (not ended or state.status=='paused') then s.retry_at=nil end
+    if state.status=='playing' and s.loaded and not s.direct and not s.original
+        and not r.offline and not s.pending_seek and not gb('seeking',false)
+        and gb('paused-for-cache',false) and gn('demuxer-cache-duration',0)<.1 then
+        local now=mp.get_time()
+        s.empty_at=s.empty_at or now
+        -- A live playlist can stay open indefinitely after a transport stall.
+        -- Retry only a genuinely empty decoder and bound repeated reloads.
+        if now-s.empty_at>=10 and now>=(s.reopen_after or 0) and not s.retry_at then
+            s.retry_at=now;s.reopen_after=now+30
+        end
+    else s.empty_at=nil end
     if state.status~='paused' and not s.retry_at and ended then
         s.retry_at=mp.get_time()+1
     end
     if epoch and (reload or (not direct and s.epoch~=epoch) or s.retry_at and mp.get_time()>=s.retry_at
         and (not s.loaded or state.status~='paused')) then
         s.video_seen=nil
-        s.delivery=nil;s.samples=nil
+        s.delivery=nil;s.samples=nil;s.sample_at=nil;s.refill_start=nil;s.empty_at=nil
         s.epoch=epoch;s.url=url;s.direct=direct;s.original=original;s.item=item;s.loading=true;s.loaded=false;s.retry_at=nil
+        r.caption_status=nil;r.watch_health=nil
         s.roles={};s.expected={pause=true};s.ignore_seek=mp.get_time()+1;s.pending_seek=nil
         r.listen_epoch=epoch;r.listener=true
         local title=state.track and state.track.title or 'Watch Together'
@@ -546,6 +563,9 @@ function X.watch_playback_stop(r,restore)
     local s=active
     if not s or s.room~=r then return end
     retired={prefix=s.prefix,until_at=mp.get_time()+30}
+    for _,entry in pairs(s.layouts or {}) do
+        if entry.job then mp.abort_async_command(entry.job) end
+    end
     active=nil;r.native_watch=nil;r.listener=nil
     X.watch_keybindings()
     if X.quitting then return end
@@ -589,7 +609,11 @@ function X.watch_playback_feedback(r)
         and (buffer>=reserve or duration>0 and remaining<=buffer+.15 or gb('eof-reached',false))
     -- Sample the normal pre-roll. Never send a separate bandwidth probe.
     local rate=gn('cache-speed',0)
-    if not s.direct and not s.original and rate>0 and not starved then
+    local now=mp.get_time()
+    if s.sample_at and now-s.sample_at>3 then s.samples=nil;s.delivery=nil end
+    if not s.direct and not s.original and rate>0 and s.loaded and not s.pending_seek
+        and (not s.sample_at or now-s.sample_at>=.35) then
+        s.sample_at=now
         s.delivery=s.delivery and .75*s.delivery+.25*rate or rate
         s.samples=(s.samples or 0)+1
     end
@@ -597,7 +621,10 @@ function X.watch_playback_feedback(r)
     r.watch_health={speed=rate,suggest=measured and X.watch_recommend and X.watch_recommend(measured),
         buffer=buffer,drift=position and (position-target_position(s)) or nil,
         starved=starved,ready=ready,epoch=s.epoch}
-    return {epoch=s.epoch,track_id=r.state.track.id,original=s.original and s.loaded and true or nil,ready=ready,buffer_ms=math.floor(math.min(buffer,60)*1000+.5),
+    -- Older relays validate the exact key set. Send only after negotiation.
+    local kbps=r.state.delivery_feedback==true and measured and math.floor(measured*.008+.5)
+    return {delivery_kbps=kbps and kbps>0 and math.min(1000000,kbps) or nil,
+        epoch=s.epoch,track_id=r.state.track.id,original=s.original and s.loaded and true or nil,ready=ready,buffer_ms=math.floor(math.min(buffer,60)*1000+.5),
         position=math.floor(math.max(0,position or target_position(s))*1000+.5),starved=starved}
 end
 

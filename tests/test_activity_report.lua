@@ -23,12 +23,15 @@ assert(#env.get_list()==3)
 actions[3][3]()
 assert(not captured:find('Media Sharing'))
 X.jam_room=function() return {watch=true,role='guest',selected_route='Relayed',state_roundtrip=.16,
-    watch_health={speed=2150000,buffer=3.5,drift=-.012,suggest='Low'}} end
+    caption_status='Original layout',state={quality={profile='high',video_kbps=5000,mode='Auto'}},
+    watch_health={starved=true,speed=2150000,buffer=3.5,drift=-.012,suggest='Low'}} end
 env.grad=noop
 env.draw_list()
 actions[3][3]()
 assert(captured:find('Round trip 160 ms',1,true) and captured:find('Sync -12 ms',1,true))
 assert(captured:find('Receiving 17.2 Mbit/s',1,true))
+assert(captured:find('Original layout',1,true) and captured:find('Buffer empty',1,true))
+assert(captured:find('5000 kbps ceiling',1,true))
 actions[4][3]()
 assert(#env.get_list()==5 and env.offset==0 and env.sel==1)
 print('Activity log search, clear, readings and copy checks passed')

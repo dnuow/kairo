@@ -47,6 +47,9 @@ class RecoveryTest(unittest.TestCase):
                 self.assertEqual(job.relay_ceiling(8, .2), 12)
                 job.result["retries"] = 1
                 self.assertEqual(job.relay_ceiling(8, .2), 8)
+                job.clean_blocks = 12
+                self.assertEqual(job.relay_ceiling(8, .2), 12)
+                self.assertEqual(job.relay_ceiling(8, 3), 1)
             finally:
                 peer.close()
             self.assertFalse(peer.route_file.exists())

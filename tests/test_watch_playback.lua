@@ -152,6 +152,19 @@ do
 end
 
 do
+    local f=fixture();f:load()
+    f.props['cache-speed']=1000000
+    for i=1,4 do
+        f.now=f.now+.5
+        assert(not f.X.watch_playback_feedback(f.room).delivery_kbps,'Old hosts keep the exact wire format')
+    end
+    f.room.state.delivery_feedback=true
+    assert(f.X.watch_playback_feedback(f.room).delivery_kbps==8000)
+    f.props['cache-speed']=0;f.now=f.now+4
+    assert(not f.X.watch_playback_feedback(f.room).delivery_kbps)
+end
+
+do
     local f=fixture();f.room.state_roundtrip=.8;f:load()
     local _,_,position=f.X.watch_media()
     assert(math.abs(position-34.6)<.01,'Include response transit at the actual playback speed')
@@ -550,6 +563,17 @@ do
     f.X.watch_playback_update(f.room,true)
     assert(math.abs(f.props['time-pos']-2.9)<.001 and f.props.pause,
         'A paused frame near EOF must not wait for a reserve beyond the source duration')
+end
+
+do
+    local f=fixture();f:load();f.now=12
+    f.props['paused-for-cache']=true;f.props['demuxer-cache-duration']=0
+    local before=#f.commands
+    for _,t in ipairs({12,15,21.9}) do f.now=t;f.X.watch_playback_update(f.room,true) end
+    assert(#f.commands==before,'Brief stalls must not cause another stream load')
+    f.now=22.1;f.X.watch_playback_update(f.room,true)
+    assert(#f.commands==before+1 and f.commands[#f.commands][1]=='loadfile','Empty stuck decoder reopens once')
+    assert(#f.sent==0,'Guest recovery must not seek the host')
 end
 
 do

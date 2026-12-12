@@ -32,7 +32,7 @@ end
 
 -- Share only the selected ASS script. Keep font attachments, comments and
 -- project metadata local. The ordinary cue feed remains available throughout.
-local layout_limit=2*1024*1024
+local layout_limit=4*1024*1024
 local curl=package.config:sub(1,1)=='\\' and 'curl.exe' or 'curl'
 local function layout_text(raw)
     if type(raw)~='string' or #raw>layout_limit or raw:find('%z') then return end
@@ -68,9 +68,10 @@ local function layout_job(args,callback)
     end)
 end
 
-local function transfer(r,role,id,callback,body)
+local function transfer(r,role,id,callback,body,compressed)
     local args={curl,'--disable','--fail','--silent','--globoff','--max-time','15',
         '--max-filesize',tostring(layout_limit),'--header','X-Kairo-Subtitle: '..id}
+    if compressed then args[#args+1]='--compressed' end
     local file
     if body then
         local win=package.config:sub(1,1)=='\\'
@@ -92,27 +93,42 @@ end
 
 function X.jam_send_layouts(r,file,ffmpeg)
     if not file or not r.state.epoch or r.state.epoch=='' then return end
+    local now=mp.get_time()
+    r.caption_status=r.host_caption and 'Rendered by host' or nil
     for _,role in ipairs({'primary','secondary'}) do
         local bank=banks[role]
+        if role=='primary' and bank and not r.host_caption then r.caption_status='Text subtitles' end
         local track=bank and (role~='primary' or not r.host_caption) and selected(role)
         if track and track.id==bank.id and (track.codec=='ass' or track.codec=='ssa') then
             local source=track.external and track['external-filename'] or file
             local index=track.external and 0 or track['ff-index']
-            if not bank.extracting and type(index)=='number' and type(source)=='string'
+            if role=='primary' then
+                r.caption_status=bank.sent and 'Original layout' or bank.failed and 'Text fallback' or 'Loading layout'
+            end
+            if not bank.extracting and now>=(bank.retry or 0) and type(index)=='number' and type(source)=='string'
                 and not source:find('://',1,true) and not source:match('^[/\\][/\\]') then
-                bank.extracting=true
+                bank.extracting=true;bank.attempts=(bank.attempts or 0)+1
                 local args={ffmpeg(),'-nostdin','-v','error','-protocol_whitelist','file','-i',source,
                     '-map','0:'..index,'-map_metadata','-1','-c:s','copy','-fs',tostring(layout_limit+1),'-f','ass','pipe:1'}
                 bank.job=layout_job(args,function(raw)
                     bank.job=nil
-                    if banks[role]==bank then bank.layout=layout_text(raw) end
+                    if banks[role]~=bank then return end
+                    bank.layout=layout_text(raw)
+                    if not raw and bank.attempts<3 then
+                        bank.extracting=false;bank.retry=mp.get_time()+2*bank.attempts
+                    elseif not bank.layout then bank.failed=true end
                 end)
             end
-            if bank.layout and not bank.job and (bank.tries or 0)<3 then
+            if bank.layout and not bank.job and (bank.tries or 0)>=5 and now>=(bank.retry or 0)+45 then
+                bank.tries=0
+            end
+            if bank.layout and not bank.job and now>=(bank.retry or 0) and (bank.tries or 0)<5 then
                 bank.tries=(bank.tries or 0)+1
+                bank.retry=now+math.min(15,2^(bank.tries-1))
+                bank.failed=bank.tries>=3
                 bank.job=transfer(r,role,track.id,function(reply)
                     bank.job=nil
-                    if reply then bank.layout=nil end
+                    if reply then bank.layout=nil;bank.sent=true end
                 end,bank.layout)
             end
         end
@@ -129,12 +145,18 @@ function X.watch_layout(s,role,track,offset)
     if not entry or entry.id~=track.id or entry.item~=s.item then
         entry={id=track.id,item=s.item,tries=0};s.layouts[role]=entry
     end
-    if not entry.raw and not entry.job and entry.tries<3 and mp.get_time()>=(entry.retry or 0) then
+    if entry.epoch~=r.state.epoch then
+        entry.epoch=r.state.epoch;entry.tries=0;entry.retry=nil
+    end
+    if entry.tries>=5 and not entry.job and not entry.raw and mp.get_time()>=(entry.retry or 0)+45 then
+        entry.tries=0
+    end
+    if not entry.raw and not entry.job and entry.tries<5 and mp.get_time()>=(entry.retry or 0) then
         entry.tries=entry.tries+1
         entry.job=transfer(r,role,track.id,function(raw)
-            entry.job=nil;entry.retry=mp.get_time()+1
+            entry.job=nil;entry.retry=mp.get_time()+math.min(12,2^(entry.tries-1))
             entry.raw=layout_text(raw)
-        end)
+        end,nil,entry.tries%2==1)
     end
     if not entry.raw then return end
     -- Preserve relative animation timings, including signs already on screen
@@ -143,9 +165,16 @@ function X.watch_layout(s,role,track,offset)
 end
 
 local function clear()
+    for _,bank in pairs(banks) do
+        if bank.job then mp.abort_async_command(bank.job) end
+    end
     banks={};owner=nil;identity=nil
     if timer then timer:kill();timer=nil end
     if pending then pending:kill();pending=nil end
+end
+
+function X.jam_layout_stop(r)
+    if owner==r then clear() end
 end
 
 local function capture()
