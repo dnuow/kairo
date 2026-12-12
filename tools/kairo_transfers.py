@@ -19,6 +19,9 @@ MEDIA = frozenset(("mp3 flac wav m4a ogg opus aac wma aiff alac mka mp2 ac3 ape 
                    "mpg mpeg wmv flv ogv mts vob asf 3gp 3g2").split())
 BLOCK = 1024 * 1024
 MAX_FILES = 1000
+TILE = 40
+TILE_BYTES = TILE*TILE*4
+MAX_TILES = 24
 MAX_SIZE = 2 ** 40
 
 
@@ -154,6 +157,23 @@ class Rate:
             time.sleep(.05)
 
 
+def small_cover(path):
+    """Read only a local, fixed-size KAIRO thumbnail. Never send image containers."""
+    source = Path(path)
+    if not re.fullmatch(r"thumb-[a-zA-Z0-9_-]+\.bgra", source.name) or linked(source):
+        raise ValueError
+    with source.open("rb") as handle:
+        dims = {320*320*4: (320, 320), 160*90*4: (160, 90)}
+        width, height = dims[os.fstat(handle.fileno()).st_size]
+        pixels = handle.read(width*height*4)
+    if len(pixels) != width*height*4:
+        raise ValueError
+    # Sample the centre of each cell. Crop landscape previews to the square.
+    points = [(2*i+1)*height//(2*TILE) for i in range(TILE)]
+    return b"".join(pixels[o:o+4] for y in points for x in points
+                    for o in [(y*width+(width-height)//2+x)*4])
+
+
 class Library:
     def __init__(self):
         self.key = secrets.token_urlsafe(16)
@@ -162,6 +182,8 @@ class Library:
         self.current = 1
         self.visitors = {}
         self.remaining = {}
+        self.wanted = {}
+        self.tiles = {}
         self.closing = False
         self.standalone = False
         self.sent = 0
@@ -189,13 +211,29 @@ class Library:
             if self.closing:
                 return 410, {}
             self.visitors[visitor] = time.monotonic()
+            self.wanted = {k: v for k, v in self.wanted.items() if k in self.visitors}
             self.remaining = {k: v for k, v in self.remaining.items() if k in self.visitors}
+            if self.standalone and ident == "tiles":
+                parts = block.split("-", MAX_TILES+1)
+                if (not 2 <= len(parts) <= MAX_TILES+1 or not re.fullmatch("[0-9]{1,16}", parts[0])
+                        or any(not re.fullmatch("[0-9]{1,4}", k) or not 1 <= int(k) <= len(self.sources)
+                               for k in parts[1:])):
+                    return 400, {}
+                self.remaining[visitor] = min(MAX_FILES * MAX_SIZE, int(parts[0]))
+                indices = set(map(int, parts[1:]))
+                if visitor in self.wanted and time.monotonic()-self.wanted[visitor][0] < 1:
+                    return 200, b"", "application/octet-stream"
+                self.wanted[visitor] = (time.monotonic(), indices-self.tiles.keys())
+                budget = max(1, self.rate.limit//(TILE_BYTES+2)) if self.rate.limit else MAX_TILES
+                body = b"".join(i.to_bytes(2, "big")+self.tiles[i]
+                                for i in sorted(indices.intersection(self.tiles))[:budget])
+                return 200, body, "application/octet-stream"
             if self.standalone and ident == "ping" and re.fullmatch("[0-9]{1,16}", block):
                 self.remaining[visitor] = min(MAX_FILES * MAX_SIZE, int(block))
                 return 200, {}
         sources = self.sources
         if ident == "list" and block == "0":
-            return 200, {"heartbeat": self.standalone, "track": self.track, "current": self.current, "files": [
+            return 200, {"heartbeat": self.standalone, "tiles": self.standalone, "track": self.track, "current": self.current, "files": [
                 {"id": k, "name": p.name, "size": st.st_size} for k, (p, st) in sources.items()]}
         if ident not in sources or not re.fullmatch("[0-9]{1,7}", block):
             return 404, {}
@@ -455,6 +493,11 @@ class Transfers:
         self.connection_lock = threading.Lock()
         self.standalone = False
         self.heartbeat = False
+        self.tile_support = False
+        self.visible = []
+        self.tile_cache = {}
+        self.tile_dir = None
+        self.attempts = {}
         self.ended = False
         self.last_contact = time.monotonic()
         self.sample_time = self.last_contact
@@ -471,10 +514,10 @@ class Transfers:
         self.thread.start()
 
     def get(self, ident, block, limit):
-        control = ident in ("list", "ping")
+        control = ident in ("list", "ping", "tiles")
         conn = None if control else getattr(self.local, "conn", None)
         if conn is None:
-            conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5 if ident == "ping" else 20)
+            conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5 if ident in ("ping", "tiles") else 20)
         self.local.conn = None
         with self.connection_lock:
             self.connections.discard(conn)
@@ -504,12 +547,42 @@ class Transfers:
             if job.result["status"] != "Complete":
                 job.cancel()
 
+    def receive_tiles(self, data, indices):
+        record = TILE_BYTES+2
+        if self.stop.is_set() or len(data) % record or len(data) > record*len(indices):
+            return
+        files = list(self.files)
+        for start in range(0, len(data), record):
+            index = int.from_bytes(data[start:start+2], "big")
+            if index not in indices or not 1 <= index <= len(files) or index in self.tile_cache:
+                continue
+            if self.tile_dir is None:
+                self.tile_dir = tempfile.TemporaryDirectory(prefix="kairo-covers-")
+            target = Path(self.tile_dir.name)/f"{index}.bgra"
+            target.write_bytes(data[start+2:start+record])
+            self.tile_cache[index] = str(target)
+            self.files[files[index-1]]["cover"] = str(target)
+
     def refresh(self):
         try:
             if self.heartbeat:
                 remaining = sum(j.file["size"]-j.result["done"] for j in self.jobs.values()
                                 if not j.paused and not j.thread.done())
-                status, data = self.get("ping", remaining, 4096)
+                indices = [i for i in self.visible if i not in self.tile_cache and self.attempts.get(i, 0) < 10]
+                if indices and self.tile_support:
+                    for i in indices:
+                        self.attempts[i] = self.attempts.get(i, 0)+1
+                    query = "-".join(map(str, [remaining, *indices]))
+                    status, data = self.get("tiles", query, len(indices)*(TILE_BYTES+2))
+                    if status == 200:
+                        try:
+                            self.receive_tiles(data, indices)
+                        except OSError:
+                            self.tile_support = False
+                    elif status != 410:
+                        self.tile_support = False
+                else:
+                    status, data = self.get("ping", remaining, 4096)
             else:
                 status, data = self.get("list", 0, 2_000_000)
             if status == 410 and self.standalone:
@@ -522,7 +595,9 @@ class Transfers:
             else:
                 if not self.heartbeat:
                     self.files, self.track, self.current = manifest(data)
-                    self.heartbeat = self.standalone and json.loads(data).get("heartbeat") is True
+                    flags = json.loads(data)
+                    self.heartbeat = self.standalone and flags.get("heartbeat") is True
+                    self.tile_support = self.heartbeat and flags.get("tiles") is True
                 self.message = "Connected" if self.files else "No originals shared"
         except (OSError, http.client.HTTPException, ValueError, TypeError, KeyError, RecursionError):
             if self.standalone and time.monotonic()-self.last_contact >= 25:
@@ -541,7 +616,10 @@ class Transfers:
             self.library.track = config.get("track", 0)
             self.library.current = config.get("current", 1)
             if self.selection != paths:
-                self.library.sources = {}
+                with self.library.guard:
+                    self.library.tiles.clear()
+                    self.library.wanted.clear()
+                    self.library.sources = {}
                 self.selection = None
                 approved = set(config["approved"]) if "approved" in config else None
                 sources = publish(paths, config.get("folder"), approved)
@@ -549,9 +627,22 @@ class Transfers:
                     if not self.library.closing:
                         self.library.sources = sources
                 self.selection = paths
+            if self.standalone:
+                # This mapping is written exclusively by the local sender UI.
+                for number, path in (config.get("covers") or {}).items():
+                    try:
+                        index = int(number)
+                        if 1 <= index <= len(self.library.sources) and index not in self.library.tiles:
+                            tile = small_cover(path)
+                            with self.library.guard:
+                                self.library.tiles[index] = tile
+                    except (OSError, ValueError, KeyError, TypeError):
+                        continue
             self.message = "Sharing" if self.library.sources else "No files shared"
             return
         self.rate.limit = limit
+        self.visible = [i for i in (config.get("visible") or [])[:MAX_TILES]
+                        if type(i) is int and 1 <= i <= len(self.files)]
         if config.get("key"):
             self.token = config["key"]
         requests = config.get("jobs") or {}
@@ -576,15 +667,22 @@ class Transfers:
             with s.guard:
                 now = time.monotonic()
                 active = sum(now-v < 10 for v in s.visitors.values())
+                wanted = set()
+                for stamp, indices in s.wanted.values():
+                    if now-stamp < 5:
+                        wanted.update(indices)
+                wanted.difference_update(s.tiles)
                 remaining = sum(s.remaining.get(k, 0) for k, v in s.visitors.items() if now-v < 10)
                 if now-self.sample_time >= 1:
                     self.speed = int((s.sent-self.last_sent)/(now-self.sample_time))
                     self.sample_time, self.last_sent = now, s.sent
-            return dict(message=self.message, invite=self.invite, recipients=active,
+            return dict(message=self.message, invite=self.invite, recipients=active, wanted=sorted(wanted)[:MAX_TILES],
                         sent=s.sent, count=len(s.sources), speed=self.speed, remaining=remaining)
         results = []
         for job in self.jobs.values():
             row = job.result.copy()
+            if job.file.get("cover"):
+                row["cover"] = job.file["cover"]
             if self.player and (row["status"] == "Complete" or
                     job.mode == "Original quality" and row["status"] == "Downloading"):
                 if job.mode in ("Original quality", "Download first"):
@@ -636,5 +734,7 @@ class Transfers:
         if self.player:
             self.player.shutdown()
             self.player.server_close()
+        if self.tile_dir:
+            self.tile_dir.cleanup()
         for file in (self.progress, self.config, self.progress.with_suffix(".pending")):
             file.unlink(missing_ok=True)

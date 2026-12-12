@@ -84,6 +84,26 @@ class TransferTest(unittest.TestCase):
                 guest.update({"standalone": True})
                 guest.refresh()
                 self.assertTrue(guest.heartbeat)
+                self.assertTrue(guest.tile_support)
+                guest.update({"standalone": True, "visible": [1, 1001]})
+                guest.refresh()
+                self.assertEqual(lib.wanted[guest.listener][1], {1})
+                self.assertFalse(guest.tile_cache)
+                guest.receive_tiles(b"bad", [1])
+                guest.receive_tiles(b"\x00\x02"+bytes(6400), [1])
+                self.assertFalse(guest.tile_cache)
+                self.assertEqual(lib.serve([lib.key, guest.listener, "tiles", "0-../secret"])[0], 400)
+                tile = bytes([1, 2, 3, 255])*1600
+                from tools.kairo_transfers import small_cover
+                cache = root/"thumb-1234abcd.bgra"
+                cache.write_bytes(bytes([1, 2, 3, 255])*320*320)
+                lib.tiles[1] = small_cover(cache)
+                with self.assertRaises(ValueError):
+                    small_cover(song)
+                lib.wanted.clear()
+                guest.refresh()
+                self.assertEqual(Path(guest.tile_cache[1]).read_bytes(), tile)
+                self.assertEqual(next(iter(guest.files.values()))["cover"], guest.tile_cache[1])
                 real = guest.get
                 def down(*args):
                     raise ConnectionResetError
