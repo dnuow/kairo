@@ -109,6 +109,7 @@ set_mode=function(m,restoring,forward)
     if mode~=m then previous=mode;if not (mode=='library' and m=='series') and not (mode=='series' and m=='library') then X.query='' end end
     local keep_home_sel=(m=='home' and X.home_last_sel) or nil
     X.collection_focus=nil
+    X.music_entering=m=='music' and mode~='music'
     mode=m;if X.watch_keybindings then X.watch_keybindings() end;if X.update_library_right_binding then X.update_library_right_binding() end;X.invalidate();sel=keep_home_sel or 1;offset=0;opened=mp.get_time();last_input=opened;anim={};hits={};hover_id=nil;dirty=true
     if previous=='home' then X.home_last_sel=sel end
     if m=='clean' then collectgarbage('step',160) end
@@ -124,6 +125,8 @@ set_mode=function(m,restoring,forward)
     if X.settings_history_keys then X.settings_history_keys() end
     X.apply_video_margins(m)
     if m~='panel' and X.timeline_hover_leave then X.timeline_hover_leave() end
+    if m=='profiles' then X.profile_open() end
+    if m=='music-visualizer' then X.visualizer_open() end
     if m=='music' then X.music_session=true;X.visualizer_apply() end
     mp.set_property('cursor-autohide',(m=='clean') and '1500' or 'no')
     if X.exit_scene and X.wake then X.wake() end
@@ -184,7 +187,8 @@ activate=function()
     elseif mode=='music' and X.jam_music_media() then
         if X.jam_can_control(X.jam_room()) then X.jam_control('toggle') else X.jam_open() end
     elseif mode=='equalizer' then prefs.eq_enabled=prefs.eq_enabled=='yes' and 'no' or 'yes';X.apply_eq();save_prefs()
-    elseif mode=='profiles' then local def=X.profile_defs[sel];if def then X.profile(def.name) end
+    elseif mode=='profiles' then X.profile_activate()
+    elseif mode=='music-visualizer' then X.visualizer_select(sel)
     elseif mode=='home' then
         X.home_last_sel=sel
         if menu[sel] then menu[sel][5]() end
@@ -246,8 +250,8 @@ function move(dir)
     if mode=='equalizer' then
         if dir=='left' or dir=='right' then X.eq_band=clamp(X.eq_band+(dir=='left' and -1 or 1),1,10)
         else X.eq_adjust(X.eq_band,dir=='up' and 1 or -1) end
-    elseif mode=='profiles' then
-        local n=#X.profile_defs;local d=({left=-1,right=1,up=-2,down=2})[dir];sel=clamp(sel+d,1,math.max(1,n));X.scroll_selection(n,8,2)
+    elseif mode=='profiles' then X.profile_move(dir)
+    elseif mode=='music-visualizer' then X.visualizer_move(dir)
     elseif mode=='guide-detail' then X.guide_turn((dir=='up' or dir=='left') and -1 or 1)
     elseif mode=='palette-color' then X.palette_adjust(dir)
     elseif mode=='home' then

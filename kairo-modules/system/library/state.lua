@@ -33,6 +33,18 @@ for key,value in pairs(saved_progress) do if type(key)=='string' and type(value)
     local old=X.library.progress[key]
     if not old or (tonumber(value.updated) or 0)>(tonumber(old.updated) or 0) then X.library.progress[key]=value end
 end end
+-- A replacement can issue end-file, start-file and file-loaded in the
+-- same burst. Keep positions current in memory and commit the final state once.
+local playback_save
+function X.defer_playback_save()
+    if playback_save or X.quitting then return end
+    playback_save=mp.add_timeout(.65,function()
+        playback_save=nil
+        if X.quitting then return end
+        if X.progress_dirty then X.save_progress() end
+        save_history()
+    end)
+end
 function X.save_progress()
     if not X.progress_dirty then return true end
     if write(path('~~/kairo-progress.json'),X.library.progress) then X.progress_dirty=false;return true end

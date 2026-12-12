@@ -179,6 +179,7 @@ function X.trim_memory(deep)
     local in_set=mode=='settings' or mode=='setting-search' or mode=='setting-info' or mode=='setting-values' or mode=='font-presets' or mode=='font-preview'
     local in_guide=mode=='guide' or mode=='guide-detail'
     if not in_lib then
+        if X.release_cover_grid then X.release_cover_grid() end
         X.cache=nil
         if deep or #X.library.files>20000 or mp.get_time()-(X.library_viewed_at or 0)>60 then
             if X.release_search_projection then X.release_search_projection() end

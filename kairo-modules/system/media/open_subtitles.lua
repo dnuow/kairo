@@ -23,7 +23,7 @@ open_media=function(kind)
             elseif aud then mp.commandv('audio-add',p,'select')
             elseif kind=='queue' then
                 if not X.jam_queue_tracks or not X.jam_queue_tracks({p}) then mp.commandv('loadfile',p,'append-play') end
-            else X.return_library=false;update_current();save_history();pending=nil;mp.commandv('loadfile',p,'replace') end
+            else X.return_library=false;update_current();X.defer_playback_save();pending=nil;mp.commandv('loadfile',p,'replace') end
         end
         dirty=true
     end)
@@ -42,7 +42,7 @@ function X.return_if_current(p)
 end
 recent=function(item,force_reload)
     if not item or not force_reload and X.return_if_current(item.path) then return end
-    X.return_library=false;update_current();save_history()
+    X.return_library=false;update_current();X.defer_playback_save()
     local resume={path=item.path,pos=prefs.resume=='yes' and (tonumber(item.pos) or 0) or 0}
     if item.path:match('^https?://') then if X.online_load(item.path,false) then pending=resume end else pending=resume;mp.commandv('loadfile',item.path,'replace') end
 end

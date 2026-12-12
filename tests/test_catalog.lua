@@ -92,11 +92,21 @@ X.portrait_layout=true
 prefs.library_layout='Cards'
 assert(X.library_density_label()=='4×6' and X.library_capacity()==24)
 X.browser.album='test album'
-assert(not X.card_view() and X.library_capacity()==10 and X.library_step()==1)
+assert(not X.card_view() and X.library_capacity()==15 and X.library_step()==1)
+assert(X.library_capacity('Dense')==12 and X.library_capacity('Compact')==10)
+local sizes={{value='Extra Dense'},{value='Dense'},{value='Compact',selected=true},{value='Small'}}
+local old_label,old_text=X.setting_value_label,X.ui_text
+X.setting_value_label=function(_,v) return v end
+X.ui_text=function(v) return v end
+assert(#X.library_density_options(sizes)==4)
 W,H=747,420
 X.osd_w,X.osd_h=480,270
 X.portrait_layout=false
 assert(X.library_capacity()==4, 'album cover and headings need space above compact tracks')
+local fitted,active=X.library_density_options(sizes)
+assert(#fitted==1 and active==1 and fitted[1].value=='Compact')
+assert(fitted[1].label:find('4 rows',1,true))
+X.setting_value_label,X.ui_text=old_label,old_text
 print('Library density, movement and album limits passed')
 
 

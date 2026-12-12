@@ -201,6 +201,7 @@ function X.organization_rows()
     return rows
 end
 function X.collection_queue(row,play)
+    local requested=perf and play and mp.get_time()
     local members={}
     local album=row.art_key and row.art_key:match('^album:')
     for _,p in ipairs(row.members or {}) do
@@ -223,6 +224,7 @@ function X.collection_queue(row,play)
         for i,item in ipairs(members) do files[i]=item.path end
         if X.jam_queue_tracks(files,play) then return end
     end
+    if requested and #members>0 then perf.requested=requested end
     for i,item in ipairs(members) do
         if play and i==1 then X.play(item.path,true) else mp.commandv('loadfile',item.path,'append') end
     end

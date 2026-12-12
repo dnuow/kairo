@@ -427,7 +427,10 @@ end
 mp.add_hook('on_load',5,function(hook)
     stop_active()
     local uri=gp('path','')
-    if not X.media_server_is_uri(uri) then return end
+    if not X.media_server_is_uri(uri) then
+        if X.prepare_music_output then X.prepare_music_output(uri) end
+        return
+    end
     mp.set_property('file-local-options/ytdl','no')
     hook:defer()
     local attempt={uri=uri,hook=hook}

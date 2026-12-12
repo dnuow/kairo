@@ -13,6 +13,12 @@ tick=function()
     if elapsed>.07 and not active_animation then elapsed=X.refresh_interval() end
     motion=clamp(elapsed,.001,.10);last_frame=now
     local sw,sh=mp.get_osd_size();local p=mp.get_property_native('mouse-pos');if not X.resize_check(sw,sh,now) then if ui_timer then ui_timer.timeout=.5 end;return end
+    -- Leave the last ASS frame in place while dragging. Rebuilding the full
+    -- library or queue for each intermediate size can starve playback events.
+    if X.resize_until and X.resize_w and now<X.resize_until and X.osd_w then
+        if ui_timer then ui_timer.timeout=math.min(.04,X.resize_until-now) end
+        return
+    end
     if sw~=X.osd_w or sh~=X.osd_h then layout(sw,sh);dirty=true end
     if X.resize_until and now>=X.resize_until then dirty=true end
     if p and p.hover~=false and p.x and p.y then mx,my=p.x*W/sw,p.y*H/sh else mx,my=-100,-100 end

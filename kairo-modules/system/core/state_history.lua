@@ -36,7 +36,7 @@ function remember()
         local meta=X.media_server_metadata(p)
         item.server=true;item.title=meta.title;item.artist=meta.artist;item.album=meta.album
     end
-    table.insert(history,1,item); current=item; trim_history(); save_history()
+    table.insert(history,1,item); current=item; trim_history(); X.defer_playback_save()
 end
 mode,previous='home','home'
 sel,offset,category=1,0,1

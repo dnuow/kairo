@@ -190,9 +190,9 @@ end
 function X.control_icon_size(w,h,name)
     return math.min(25,math.min(w,h)*(name=='transport-stop' and .55 or .62))
 end
-function X.sync_icons(blocked)
+function X.sync_icons(blocked,sw,sh)
     if #X.icons==0 and not next(X.icon_shown) then return end
-    local sw,sh=mp.get_osd_size()
+    if not sw then sw,sh=mp.get_osd_size() end
     if not sw or sw<=0 or not sh or sh<=0 then return end
     if X.osd_w and X.osd_h and (sw~=X.osd_w or sh~=X.osd_h) then blocked=true end
     local wanted={}

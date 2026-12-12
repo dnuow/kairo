@@ -81,6 +81,11 @@ render=function(now,sw,sh)
     local ms=X.motion_ms();local t=ms<=0 and 1 or clamp((now-opened)/(ms/1000),0,1);local ease=prefs.motion_style=='Classic' and t or 1-(1-t)^4
     shift=(mode=='clean' or mode=='panel' or mode=='music' or X.full_app_presentation()) and 0 or math.floor((1-ease)*math.min(6,math.max(0,(H-420)/10))+.5)
     if mode=='equalizer' then X.draw_equalizer() elseif mode=='profiles' then X.draw_profiles() elseif mode=='music' then X.draw_music() elseif mode=='home' then draw_home() elseif mode=='settings' or mode=='setting-search' then draw_settings() elseif mode=='palette-color' then X.draw_palette_color() elseif mode=='font-preview' then X.draw_font_preview() elseif mode=='text-entry' then X.draw_text_entry() elseif mode=='setting-info' then X.draw_setting_info() elseif mode=='update-confirm' then X.draw_update_confirm() elseif list_names[mode] then draw_list() elseif mode=='confirm' then draw_confirm() elseif mode=='panel' then draw_panel() end
+    if mode=='music' and X.music_entering and not resizing then
+        if t<1 then
+            rect(0,0,W,H,C.bg,string.format('%02X',math.floor(50+205*(1-(1-t)^2))),true)
+        else X.music_entering=false end
+    end
     for id in pairs(anim) do if not X.anim_seen[id] then anim[id]=nil end end
     X.anim_seen=nil
     local leaving=mode=='clean' and X.exit_draw(now)
@@ -124,8 +129,12 @@ render=function(now,sw,sh)
         rect(seg_x,track_y,seg_w,2,mix(C.jade,C.deep,.50),nil,true)
         rect(seg_x+12,track_y,seg_w-24,2,C.jade,nil,true)
     end
+    if p then
+        local fraction=clamp((now-p.start)/8,0,1)
+        rect(0,0,W*fraction,2,C.jade,nil,true)
+    end
     if perf_report then draw_perf_report() end
-    X.pause_thumbs=perf~=nil or resizing or leaving
+    X.pause_thumbs=resizing or leaving
     local scene_payload=scene_count and table.concat(layers,'\n',1,scene_count) or nil
     local tail_payload=(scene_count and #layers>scene_count) and table.concat(layers,'\n',scene_count+1,#layers) or nil
     local body_payload=scene_payload or table.concat(layers,'\n')
@@ -163,8 +172,8 @@ render=function(now,sw,sh)
     elseif not leaving then
         X.last_scene=nil
     end
-    X.sync_thumbs(perf_report~=nil or perf~=nil or resizing)
-    X.sync_icons(perf_report~=nil or resizing)
+    X.sync_thumbs(perf_report~=nil or resizing)
+    X.sync_icons(perf_report~=nil or resizing,sw,sh)
     if X.release_measure_overlay then X.release_measure_overlay() end
     if p then
         local finished=mp.get_time()

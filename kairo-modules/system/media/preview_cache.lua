@@ -277,6 +277,7 @@ end
 function X.sync_thumbs(blocked)
     local sw,sh=X.osd_w,X.osd_h;if not sw or sw<=0 or not sh or sh<=0 then return end
     local wanted,requests={},{}
+    local grid=mode=='library' and X.upload_cover_grid and not uploads[63] and #X.thumbs>=2 and #X.thumbs<=42 and {}
     desired=wanted
     if not blocked and prefs.thumbnails=='yes' then
         for i,t in ipairs(X.thumbs) do
@@ -291,8 +292,13 @@ function X.sync_thumbs(blocked)
             if not covered then
                 local nw,nh=t.nw or select(1,X.thumb_dims(t.item)),t.nh or select(2,X.thumb_dims(t.item))
                 if t.direct or X.thumb_cached(t.path,nw,nh) then
-                    wanted[id]=key;if not t.direct then X.cache_touch(t.path,nw,nh) end
-                    if X.shown[id]~=key then
+                    if not t.direct then X.cache_touch(t.path,nw,nh) end
+                    if grid and not t.direct and off==0 and not t.stride and t.item.preview_shape=='library-square' then
+                        grid[#grid+1]={id=id,key=key,path=t.path,x=x,y=y,w=nw,h=nh,dw=dw,dh=dh}
+                    else
+                        wanted[id]=key
+                    end
+                    if wanted[id] and X.shown[id]~=key then
                         local stride=t.stride or (nw*4)
                         local args={'overlay-add',tostring(id),tostring(x),tostring(y),t.path,tostring(off),'bgra',tostring(nw),tostring(nh),tostring(stride),tostring(dw),tostring(dh)}
                         if mode=='library' or uploads[id] then upload_library_bitmap(id,key,args)
@@ -304,6 +310,15 @@ function X.sync_thumbs(blocked)
                 elseif not X.failed[t.path] or t.item.preview_shape=='music-cover' and X.cover_ready_to_retry(t.path) then
                     requests[#requests+1]={item=t.item,path=t.path,priority=t.item.preview_time~=nil and 300 or t.item.path==X.priority_path and 200 or 100-i}
                 end
+            end
+        end
+    end
+    if grid and #grid>0 and not X.upload_cover_grid(grid,wanted,sw,sh) then
+        for _,t in ipairs(grid) do
+            wanted[t.id]=t.key
+            if X.shown[t.id]~=t.key then
+                upload_library_bitmap(t.id,t.key,{'overlay-add',tostring(t.id),tostring(t.x),tostring(t.y),t.path,'0',
+                    'bgra',tostring(t.w),tostring(t.h),tostring(t.w*4),tostring(t.dw),tostring(t.dh)})
             end
         end
     end
@@ -392,6 +407,7 @@ function X.toggle_cover_batch()
 end
 
 function X.clear_cache()
+    if X.release_cover_grid then X.release_cover_grid() end
     X.cover_batch=nil
     if X.reset_cover_lookup then X.reset_cover_lookup() end
     X.abort_thumbnail()

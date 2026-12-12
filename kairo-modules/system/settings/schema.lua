@@ -167,7 +167,7 @@ cats={
     ui('音楽画面を自動で開く','Open music player automatically','music_mode',yn,'yes'),
     ui('自動選曲','Auto DJ','music_auto_dj',yn,'no'),
     act('音楽プレーヤー','Open music player',function() set_mode('music') end),
-    ui('可視化','Visualizer','visualizer',{'Off','Spectrum','Waveform','Spectrogram'},'Off'),
+    ui('可視化','Visualizer','visualizer',X.visualizer_names,'Off'),
     ui('描画品質','Visualizer quality','visualizer_quality',{'Balanced','High'},'Balanced'),
     act('イコライザー','Equalizer',function() set_mode('equalizer') end),
     ui('自動余裕','EQ automatic headroom','eq_headroom',yn,'yes'),

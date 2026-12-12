@@ -19,6 +19,44 @@ for _,def in ipairs({
     {name='Anime4K B',description='Official v4.0.1 chain B: softer restoration and upscaling.',pipeline='Anime4K B',values=anime_values},
     {name='Anime4K C',description='Official v4.0.1 chain C: denoising and upscaling.',pipeline='Anime4K C',values=anime_values}
 }) do X.profile_defs[#X.profile_defs+1]=def end
+-- The built-in spatial filters also work when the video is already at display size.
+local function profile_shader(file)
+    if file:match('^KAIRO_') then return path('~~/kairo-modules/system/assets/video/'..file) end
+    return X.shader_path(path('~~/kairo-shaders/'..file))
+end
+local function add(group,name,description,filters,scale,threshold,motion)
+    local v={scale=scale or 'spline36',dscale='mitchell',cscale='spline36',
+        deband=threshold and 'yes' or 'no',interpolation=motion and 'yes' or 'no',
+        ['video-sync']=motion and 'display-resample' or 'audio'}
+    if threshold then v['deband-iterations']=2;v['deband-threshold']=threshold end
+    if filters then
+        X.shader_models[name]={}
+        for i,f in ipairs(filters) do X.shader_models[name][i]='KAIRO_'..f..'.glsl' end
+    end
+    X.profile_defs[#X.profile_defs+1]={group=group,name=name,description=description,values=v,pipeline=filters and name}
+end
+add(1,'Fine detail','Sharpen soft edges while limiting bright outlines.',{'Detail'})
+add(1,'Stream cleanup','Smooth compression noise without blurring strong edges.',{'Cleanup'},nil,28)
+add(1,'Pixel art','Keep pixel edges hard when enlarging retro video.',nil,'nearest')
+add(2,'Film grain','Keep natural grain with no smoothing or debanding.',nil,'ewa_lanczos')
+add(2,'Depth','Increase local contrast in flat or hazy footage.',{'Contrast'},'ewa_lanczos')
+add(2,'Soft light','Diffuse bright highlights into nearby shadows.',{'Glow'},'ewa_lanczos')
+add(2,'Smooth motion','Blend frames to reduce display judder. Requires display sync.',nil,'ewa_lanczos',nil,true)
+add(2,'Night scenes','Reduce banding and noise in dark compressed scenes.',{'Cleanup'},'ewa_lanczos',44)
+add(3,'Ink','Deepen fine dark lines without outlining flat fills.',{'Ink'},'ewa_lanczossharp')
+add(3,'Cel cleanup','Smooth noisy fills before reinforcing line work.',{'Cleanup','Ink'},'ewa_lanczossharp',32)
+add(3,'Anime glow','Soften bright effects while keeping dark lines defined.',{'Glow','Ink'},'ewa_lanczos')
+X.profile_groups={{},{},{},{}}
+for _,def in ipairs(X.profile_defs) do
+    local group=def.group or (def.name=='Cinema' and 2) or (def.name:match('^Anime[ %a]*$') and 3) or (def.pipeline and 4) or 1
+    local list=X.profile_groups[group]
+    list[#list+1]=def
+    if def.name=='Anime HD' or def.name=='Anime SD' then
+        local values={};for k,v in pairs(anime_values) do values[k]=v end
+        values['deband-threshold']=def.name=='Anime HD' and 12 or 36
+        def.values=values
+    end
+end
 X.processing_owned={}
 local descriptions={}
 local status_cache
@@ -123,7 +161,9 @@ function X.profile(name,already_saved,quiet)
         X.processing_base=X.processing_snapshot()
         if next(X.profile_original) then X.processing_base.values=X.profile_original end
     end
-    local target={values=def.values or X.processing_base.values,shaders={}}
+    local target={values={},shaders={}}
+    for k,v in pairs(X.processing_base.values) do target.values[k]=v end
+    for k,v in pairs(def.values or {}) do target.values[k]=v end
     local own={};for _,p in ipairs(X.processing_owned) do own[X.key(p)]=true end
     -- A shader explicitly selected in the manager remains user-owned even if
     -- it is also part of the profile being replaced.
@@ -137,7 +177,7 @@ function X.profile(name,already_saved,quiet)
     end end
     local new_owned={}
     for _,file in ipairs(X.shader_models[def.pipeline] or {}) do
-        local full=X.shader_path(path('~~/kairo-shaders/'..file))
+        local full=profile_shader(file)
         if not utils.file_info(full) then
             X.processing_error='Missing shader: '..file..' / reinstall the full package'
             X.processing_error_profile=name
@@ -237,7 +277,7 @@ function X.processing_status()
                 for _,file in ipairs(mp.get_property_native('glsl-shaders') or {}) do configured[X.key(path(file))]=true end
                 local expected={}
                 for _,file in ipairs(chain) do
-                    local full=X.shader_path(path('~~/kairo-shaders/'..file))
+                    local full=profile_shader(file)
                     if not configured[X.key(full)] then
                         result.state='configured';result.active=false;result.reason='Selected shader chain is not loaded';break
                     end

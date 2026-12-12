@@ -5,7 +5,7 @@ function X.music_back()
 end
 function X.music_geometry()
     local pad=12;local top=58;local dock=math.floor(math.min(122,math.max(112,H*.18))+.5);local bottom=H-dock-10
-    local vertical=W/H<1.30;local body=math.max(80,bottom-top);local left=vertical and W-2*pad or math.floor((W-3*pad)*.49)
+    local vertical=W/H<1.18 or (W<700 and H>=540);local body=math.max(80,bottom-top);local left=vertical and W-2*pad or math.floor((W-3*pad)*.49)
     local art=math.floor(math.min(vertical and left*.40 or left*.46,body*.52,260));local infoh=math.max(art,vertical and 112 or 126)
     local qx=vertical and pad or pad+left+pad;local qy=vertical and top+infoh+12 or top;local qw=vertical and left or W-qx-pad
     local tabs_y=vertical and qy or nil
@@ -867,9 +867,108 @@ function X.draw_music()
     end
 end
 
-function X.music_visualizer_rows()
-    local rows={}
-    for _,name in ipairs({'Off','Spectrum','Waveform','Spectrogram'}) do local kind=name;rows[#rows+1]={title=kind,value=prefs.visualizer==kind and 'ACTIVE' or '',fn=function() prefs.visualizer=kind;save_prefs();set_mode('music');X.visualizer_apply() end} end
-    rows[#rows+1]={title='Fullscreen visualizer',sub='Return with right click or Esc',value='>',fn=function() if idle() or not X.visualizer_owned then toast('Play music and enable a visualizer first');return end;X.music_visualizer_full=true;set_mode('clean') end}
-    return rows
+local captions={
+    Off='More space for the queue',
+    Spectrum='Bass to treble',
+    Mirror='Symmetrical frequency bars',
+    Waveform='Amplitude over time',
+    Stereo='Left and right channels',
+    Spectrogram='Frequency history',
+}
+function X.visualizer_open()
+    for i,name in ipairs(X.visualizer_names) do if name==prefs.visualizer then sel=i end end
+end
+function X.visualizer_select(i)
+    local name=X.visualizer_names[i]
+    if name then
+        if prefs.visualizer~=name then
+            local old=prefs.visualizer;prefs.visualizer=name
+            if not save_prefs() then prefs.visualizer=old;return end
+        end
+        set_mode('music')
+    elseif i==7 then
+        local old=prefs.visualizer_quality
+        prefs.visualizer_quality=old=='High' and 'Balanced' or 'High'
+        if not save_prefs() then prefs.visualizer_quality=old;return end
+        X.visualizer_apply();dirty=true
+    elseif i==8 then
+        if idle() or not X.visualizer_owned then toast('Play music and enable a visualizer first');return end
+        X.music_visualizer_full=true;set_mode('clean')
+    end
+end
+function X.visualizer_move(dir)
+    local cols=X.portrait_layout and 2 or 3
+    if dir=='left' or dir=='right' then sel=clamp(sel+(dir=='left' and -1 or 1),1,8)
+    elseif dir=='up' then sel=sel>6 and (sel==7 and 7-cols or 6) or math.max(1,sel-cols)
+    elseif dir=='down' and sel<=6 then sel=math.min(8,sel+cols) end
+end
+
+-- Static previews avoid running five audio graphs while browsing.
+local function preview(kind,x,y,w,h)
+    rect(x,y,w,h,C.deep)
+    local mid=y+h/2
+    local step=(w-12)/32
+    local dim=mix(C.deep,C.jade,.35)
+    if kind=='Off' then
+        local pitch=(h-6)/4
+        for i,length in ipairs({.53,.7,.44,.61}) do
+            local top=y+3+(i-1)*pitch
+            if i==2 then rect(x+5,top,w-10,pitch,dim) end
+            local ink=i==2 and C.pearl or C.mute
+            rect(x+10,top+pitch/2-1,(w-20)*length,2,ink)
+            rect(x+w-22,top+pitch/2-1,12,2,ink)
+        end
+        return
+    end
+    rect(x+6,mid,w-12,1,dim)
+    for i=1,32 do
+        local px=x+6+(i-1)*step
+        local z=(.5+.5*math.sin(i*.48))*.55+.28+.15*math.cos(i*2.3)
+        local bw=math.max(1,step-1)
+        if kind=='Stereo' then
+            rect(px,mid-h*.2+math.sin(i*.8)*h*.17*z,bw,2,C.jade)
+            rect(px,mid+h*.2+math.cos(i*1.3)*h*.16*z,bw,2,C.pearl)
+        elseif kind=='Spectrogram' then
+            for j=1,5 do
+                rect(px,y+h*(.08+.17*(j-1)),bw,h*.15,mix(dim,C.jade,z*(j/5)*(.65+.35*math.sin(i+j))))
+            end
+        elseif kind=='Spectrum' then
+            local bar=h*z*(1-i/48)*.85
+            rect(px,y+h-4-bar,bw,bar,C.jade)
+        else
+            local bar=h*.4*z*(kind=='Mirror' and 1-i/52 or .3+.7*math.abs(math.cos(i*1.4)))
+            rect(px,mid-bar,bw,bar,C.jade)
+            rect(px,mid,bw,bar,kind=='Mirror' and dim or C.jade)
+        end
+    end
+end
+function X.draw_visualizers()
+    local w,h=X.menu_size(880,464,760)
+    local x,y=frame(w,h,'ビジュアライザー','VISUALIZER')
+    local cols=X.portrait_layout and 2 or 3
+    local cw=(w-20)/cols-8
+    local ch=(h-112)/(6/cols)-8
+    for i,name in ipairs(X.visualizer_names) do
+        local cx=x+14+((i-1)%cols)*(cw+8)
+        local cy=y+56+math.floor((i-1)/cols)*(ch+8)
+        local active=prefs.visualizer==name
+        local id='visualizer-'..i
+        local fg,sub,sink=X.button_face(id,cx,cy,cw,ch,sel==i,nil,active and .35 or 0)
+        local top=cy+sink
+        if active then rect(cx,top,3,ch,C.jade) end
+        local box={cx+8,top,cx+cw-8,top+ch}
+        X.label(cx+12,top+17,X.ui_text(name),14,fg,4,EN,box)
+        if active then X.label(cx+cw-12,top+17,X.ui_text('ACTIVE'),9,fg,6,EN,box) end
+        preview(name,cx+11,top+33,cw-22,ch-65)
+        X.label(cx+12,top+ch-16,X.ui_text(captions[name]),11,sub,4,EN,box)
+        hit(id,cx,cy,cw,ch,function() X.visualizer_select(i) end,i)
+    end
+    local bw=(w-20)/3-8
+    for j,title in ipairs({X.ui_text('Back'),X.ui_text('Quality')..'  /  '..X.ui_text(prefs.visualizer_quality),X.ui_text('Fullscreen visualizer')}) do
+        local cx,cy=x+14+(j-1)*(bw+8),y+h-48
+        local id='vis-action'..j
+        local fg=X.button_face(id,cx,cy,bw,36,j>1 and sel==j+5)
+        X.label(cx+bw/2,cy+18,title,11,fg,5,EN,{cx+5,cy,cx+bw-5,cy+36})
+        hit(id,cx,cy,bw,36,function() if j==1 then back() else X.visualizer_select(j+5) end end)
+    end
 end

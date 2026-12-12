@@ -153,4 +153,35 @@ do
     f.X.audio_only=true;f.X.processing_start_file();f.props.scale='bilinear';f.X.processing_media_loaded()
     check(f.props.scale=='bilinear' and f:status().state=='idle','Album artwork does not trigger video processing')
 end
+do
+    local f=fixture()
+    for _,name in ipairs({'Cleanup','Ink'}) do
+        f.files['/config/kairo-modules/system/assets/video/KAIRO_'..name..'.glsl']='//!DESC KAIRO '..name..'\n'
+    end
+    check(#f.X.profile_groups==4,'Four preset categories')
+    check(f.X.profile('Cel cleanup') and tonumber(f.props['deband-threshold'])==32,'Cel cleanup enables its debanding')
+    check(#f.props['glsl-shaders']==3,'Both cleanup passes coexist with user shaders')
+    check(f.X.profile('Smooth motion') and f.props.interpolation=='yes','Motion interpolation enabled')
+    check(tonumber(f.props['deband-threshold'])==24 and #f.props['glsl-shaders']==1,'Leaving cleanup restores the user shader chain and threshold')
+    check(f.X.profile('Original') and f.props.interpolation=='no' and f.props['video-sync']=='audio','Original restores timing')
+end
+do
+    local env=setmetatable({X={palette_colors=function() return {deep='101010',jade='88BBCD'} end},
+        prefs={},mp={set_property=function() return true end}}, {__index=_G})
+    local source='kairo-modules/system/media/audio_video.lua'
+    if setfenv then local chunk=assert(loadfile(source));setfenv(chunk,env);chunk()
+    else assert(loadfile(source,'t',env))() end
+    local X=env.X
+    check(X.visualizer_graph('Off',2)==nil,'Off has no filter graph')
+    for quality,size in pairs({Balanced='768x192',High='1280x320'}) do
+        env.prefs.visualizer_quality=quality
+        local seen={}
+        for i=2,#X.visualizer_names do
+            local graph=X.visualizer_graph(X.visualizer_names[i],2)
+            check(graph:find('[aid2]asplit=2[ao][kairo_vis]',1,true)==1,'Keep playback audio untouched')
+            check(graph:find(size,1,true) and not seen[graph],'Unique graph at chosen resolution')
+            seen[graph]=true
+        end
+    end
+end
 print('Processing checks passed: '..checks)

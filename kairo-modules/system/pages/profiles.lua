@@ -6,7 +6,7 @@ local function profile_tag(def)
     if def.pipeline then
         if def.pipeline:match('^ArtCNN') then return 'NEURAL' end
         if def.pipeline:match('^Anime4K') then return 'ANIME4K' end
-        return 'SHADER'
+        return 'GLSL'
     end
     if not def.values then return 'BASE' end
     return 'SCALER'
@@ -16,8 +16,41 @@ local function short_shader(file)
     return tostring(file):gsub('^Anime4K_',''):gsub('^ArtCNN_','ArtCNN '):gsub('%.glsl$','')
 end
 
+local groups={'General','Movies','Anime','Neural'}
+local function current()
+    return X.profile_groups[X.profile_tab or 1]
+end
+local function select_group(index)
+    X.profile_tab=index
+    sel,offset=1,0
+    for i,def in ipairs(current()) do if def.name==prefs.av_profile then sel=i end end
+    dirty=true
+end
+function X.profile_open()
+    X.profile_tab_focus=false
+    for index,list in ipairs(X.profile_groups) do
+        for _,def in ipairs(list) do
+            if def.name==prefs.av_profile then select_group(index);return end
+        end
+    end
+    select_group(1)
+end
+function X.profile_move(dir)
+    if X.profile_tab_focus then
+        if dir=='down' then X.profile_tab_focus=false
+        elseif dir=='left' or dir=='right' then select_group((X.profile_tab-1+(dir=='left' and -1 or 1))%#groups+1) end
+    elseif sel<=2 and dir=='up' then X.profile_tab_focus=true
+    else
+        sel=clamp(sel+({left=-1,right=1,up=-2,down=2})[dir],1,#current())
+    end
+end
+function X.profile_activate()
+    if X.profile_tab_focus then X.profile_tab_focus=false;dirty=true;return end
+    local def=current()[sel]
+    if def then X.profile(def.name) end
+end
 function X.draw_profiles()
-    local defs=X.profile_defs or {}
+    local defs=current()
     local processing=X.processing_status and X.processing_status() or {state='pending'}
     local processing_label=X.processing_status_label and X.processing_status_label() or 'SELECTED'
     local processing_color=processing.active and C.jade
@@ -27,7 +60,7 @@ function X.draw_profiles()
     local x,y=frame(w,h,'映像プロファイル','VIDEO PROFILES')
     sel=clamp(sel,1,math.max(1,n))
     local cols=2
-    local vis_rows=4
+    local vis_rows=math.ceil(n/2)
     local vis=cols*vis_rows
     offset=clamp(offset,0,math.max(0,math.ceil(n/cols)*cols-vis))
     if offset%2~=0 then offset=offset-1 end
@@ -36,7 +69,18 @@ function X.draw_profiles()
     local left_w=math.floor((w-34)*.60)
     local right_w=w-34-left_w-10
     local lx,ry=x+14,y+54
-    local grid_h=h-122
+    local tab_w=(w-28+6)/#groups
+    for i,name in ipairs(groups) do
+        local id='profile-tab'..i
+        local tx=lx+(i-1)*tab_w
+        local active=X.profile_tab==i
+        local fg=X.button_face(id,tx,ry,tab_w-6,32,X.profile_tab_focus and active,nil,active and .45 or 0)
+        X.label(tx+(tab_w-6)/2,ry+16,X.ui_text(name),12,fg,5,EN,{tx+4,ry,tx+tab_w-10,ry+32})
+        if active then rect(tx+2,ry+30,tab_w-10,2,C.jade) end
+        hit(id,tx,ry,tab_w-6,32,function() X.profile_tab_focus=false;select_group(i) end)
+    end
+    ry=ry+40
+    local grid_h=h-162
     local gap=8
     local cw=math.floor((left_w-gap)/cols)
     local ch=math.floor((grid_h-(vis_rows-1)*gap)/vis_rows)
@@ -50,11 +94,11 @@ function X.draw_profiles()
             local row_i=math.floor((j-1)/cols)
             local cx=lx+col*(cw+gap)
             local cy=ry+row_i*(ch+gap)
-            local id='prof'..i
+            local id='prof'..X.profile_tab..'-'..i
             local active=prefs.av_profile==def.name
             local is_hot=hover_id==id
             if is_hot then hovered_idx=i end
-            local focus=focused(id,sel==i)
+            local focus=focused(id,not X.profile_tab_focus and sel==i)
             local a=tween(id,focus and 1 or (active and .42 or 0))
             local press=X.press_feedback(id)
             local sink=press>.35 and 1 or 0
@@ -66,15 +110,15 @@ function X.draw_profiles()
             end
             local tag=active and processing_label or profile_tag(def)
             local tag_col=active and (fg=='000000' and '000000' or processing_color) or (fg=='000000' and mix(C.ink,'000000',.3) or C.mute)
-            txt(cx+12,cy+sink+10,string.format('%02d',i),10,tag_col,7,NUM)
-            X.label(cx+cw-10,cy+sink+10,X.ui_text(tag),9,tag_col,9,EN,{cx+31,cy+sink+5,cx+cw-8,cy+sink+24})
-            X.label(cx+12,cy+sink+28,def.name,14,fg,7,EN,{cx+10,cy+sink+24,cx+cw-10,cy+sink+48},active,false,nil,true,nil,etch)
-            X.label(cx+12,cy+sink+ch-18,X.ui_text(def.description or ''),9,subfg,7,EN,{cx+10,cy+sink+ch-22,cx+cw-10,cy+sink+ch-4},false,true)
-            hit(id,cx,cy,cw,ch,function() sel=i;X.profile(def.name) end,i)
+            local mid=cy+sink+ch/2
+            txt(cx+10,mid-11,string.format('%02d',i),10,tag_col,4,NUM)
+            X.label(cx+cw-10,mid-11,X.ui_text(tag),9,tag_col,6,EN,{cx+31,cy,cx+cw-6,mid})
+            X.label(cx+10,mid+9,X.ui_text(def.name),14,fg,4,EN,{cx+6,mid-2,cx+cw-6,cy+ch},active,false,nil,true,nil,etch)
+            hit(id,cx,cy,cw,ch,function() X.profile_tab_focus=false;sel=i;X.profile(def.name) end,i)
         end
     end
 
-    X.scrollbar('scroll-profiles',lx+left_w+3,ry,grid_h,math.ceil(n/cols),vis_rows,math.floor(offset/cols),function(val) offset=val*cols;sel=clamp(sel,offset+1,math.min(n,offset+vis)) end)
+
 
     local rx=lx+left_w+14
     rect(rx-1,ry-1,right_w+2,grid_h+2,C.black,'48')
@@ -97,7 +141,7 @@ function X.draw_profiles()
             txt(rx+right_w-12,ry+24,X.ui_text('A/B OFF'),9,C.amber,9,EN)
         end
 
-        local desc_t=X.ui_text(is_active and processing.reason or insp.description or '')
+        local desc_t=X.ui_text(is_active and not processing.active and processing.state~='idle' and processing.reason or insp.description or '')
         local wrapped=X.wrap_readable and X.wrap_readable(desc_t,right_w-24,11,EN,false) or {desc_t}
         local dy=ry+52
         for k=1,math.min(#wrapped,3) do
@@ -105,7 +149,7 @@ function X.draw_profiles()
             dy=dy+16
         end
 
-        local sy=ry+106
+        local sy=ry+102
         rect(rx+12,sy,right_w-24,1,C.line)
         sy=sy+10
         local vals=insp.values or X.profile_original or {}
@@ -119,7 +163,7 @@ function X.draw_profiles()
             local split=rx+right_w*.5
             X.label(rx+12,sy,sp[1],10,C.mute,7,EN,{rx+10,sy,split-4,sy+18},false,true)
             X.label(rx+right_w-12,sy,tostring(sp[2]),10,C.pearl,9,NUM,{split+4,sy,rx+right_w-10,sy+18},false,true)
-            sy=sy+20
+            sy=sy+16
         end
 
         sy=sy+4
@@ -133,6 +177,9 @@ function X.draw_profiles()
         else
             for idx,sh_file in ipairs(chain) do
                 if sy+15<=ry+grid_h-28 then
+                    if idx<#chain and sy+31>ry+grid_h-28 then
+                        txt(rx+12,sy,'+ '..(#chain-idx+1),10,C.mute,7,NUM);break
+                    end
                     txt(rx+12,sy,string.format('%d. %s',idx,short_shader(sh_file)),10,C.pearl,7,NUM,{rx+10,sy,rx+right_w-10,sy+15},false,true)
                     sy=sy+16
                 end

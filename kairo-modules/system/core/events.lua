@@ -70,7 +70,7 @@ mp.register_event('start-file',function()
     X.cancel_menu_pause()
     X.preview_wait=nil;X.preview_interruptions=0
     if X.thumb_job and not X.thumb_job.item.discord_artwork then X.abort_thumbnail() end
-    X.loading_media=mp.get_time();X.buffering=false;X.timeline_anchor=nil;X.timeline_visual=nil;X.music_visualizer_full=nil;X.music_tag_cache=nil; if X.integration_track_end then X.integration_track_end() end; X.osd_event=nil;X.osd_seek_pending=nil;X.osd_ready_at=math.huge; update_current();save_history();current=nil;dirty=true;if X.wake then X.wake('background') end end)
+    X.loading_media=mp.get_time();X.buffering=false;X.timeline_anchor=nil;X.timeline_visual=nil;X.music_visualizer_full=nil;X.music_tag_cache=nil; if X.integration_track_end then X.integration_track_end() end; X.osd_event=nil;X.osd_seek_pending=nil;X.osd_ready_at=math.huge; update_current();X.defer_playback_save();current=nil;dirty=true;if X.wake then X.wake('background') end end)
 mp.register_event('file-loaded',function()
     if X.watch_playback_loaded and X.watch_playback_loaded() then
         X.loading_media=nil;X.buffering=false;X.music_tag_cache=nil;X.audio_only=false;X.music_session=false
@@ -101,7 +101,11 @@ mp.register_event('end-file',function(e)
         if e.reason=='quit' then X.begin_shutdown() end
         return
     end
-    X.cancel_menu_pause();X.loading_media=nil;X.buffering=false;X.music_visualizer_full=nil;if X.timeline_sheet_stop then X.timeline_sheet_stop() end;if X.integration_track_end then X.integration_track_end() end; if e.reason=='quit' then X.begin_shutdown() end;X.osd_event=nil;X.osd_seek_pending=nil;X.media_loaded=false;X.music_session=false;if not X.quitting then X.visualizer_restore() end;X.audio_only=false;X.capture_progress(e.reason=='eof');if X.progress_dirty then X.save_progress() end;X.playing=nil;if current and e.reason=='eof' then current.pos=0 end;save_history();current=nil;if e.reason=='error' then if X.online_failed then X.online_failed(e,media_error) end;pending=nil;toast(media_error or 'Could not open media') end end)
+    X.cancel_menu_pause();X.loading_media=nil;X.buffering=false;X.music_visualizer_full=nil;if X.timeline_sheet_stop then X.timeline_sheet_stop() end;if X.integration_track_end then X.integration_track_end() end; if e.reason=='quit' then X.begin_shutdown() end;X.osd_event=nil;X.osd_seek_pending=nil;X.media_loaded=false;X.music_session=false;if not X.quitting then X.visualizer_restore() end;X.audio_only=false;X.capture_progress(e.reason=='eof')
+    X.playing=nil
+    if current and e.reason=='eof' then current.pos=0 end
+    X.defer_playback_save();current=nil
+    if e.reason=='error' then if X.online_failed then X.online_failed(e,media_error) end;pending=nil;toast(media_error or 'Could not open media') end end)
 mp.register_event('shutdown',function()
     if mode=='settings' then X.remember_settings_tab() end
     if X.integration_shutdown then X.integration_shutdown() end;X.begin_shutdown();X.sound_stop();if X.scan_manifest then os.remove(X.scan_manifest) end
@@ -157,8 +161,8 @@ mp.observe_property('osd-dimensions','native',function()
     local w,h=mp.get_osd_size()
     if not X.resize_check(w,h,now) then return end
     if w==X.osd_w and h==X.osd_h then return end
-    X.resize_rendered=now
-    render(now,w,h)
+    -- Coalesce size notifications. The UI timer samples the latest dimensions.
+    dirty=true
     if X.wake then X.wake('resize') end
 end)
 -- Sliders, keyboard shortcuts, wheel and media keys share the same level.

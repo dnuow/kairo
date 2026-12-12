@@ -152,9 +152,12 @@ function X.remember_tags()
     if type(artist)=='table' then artist=table.concat(artist,', ') end
     local key=X.key(p)
     local cached=X.library.media[key] or {}
-    local changed=false
+    local changed,index_changed=false,false
     local function remember_tag(k,v)
-        if v~=nil and v~='' and cached[k]~=v then cached[k]=v;changed=true end
+        if v~=nil and v~='' and cached[k]~=v then
+            cached[k]=v;changed=true
+            if k~='has_art' then index_changed=true end
+        end
     end
     for k,v in pairs({title=tags.title,artist=artist,album=tags.album,year=tags.date or tags.year,track=X.album_number(tags.track) or X.album_number(tags.tracknumber),disc=X.album_number(tags.disc) or X.album_number(tags.discnumber) or X.album_number(tags.partofset)}) do
         remember_tag(k,v)
@@ -162,14 +165,16 @@ function X.remember_tags()
     if X.audio_only then
         local has_art=false
         for _,track in ipairs(mp.get_property_native('track-list') or {}) do
-            if track.type=='video' and (track.image or track.albumart) then has_art=true;break end
+            if track.type=='video' and not track.external and (track.image or track.albumart) then has_art=true;break end
         end
         remember_tag('has_art',has_art)
     end
-    if not X.library.added[key] then X.library.added[key]=os.time();changed=true end
+    if not X.library.added[key] then X.library.added[key]=os.time();changed=true;index_changed=true end
     if not changed then return end
     X.library.media[key]=cached
-    X.bump_index();X.invalidate()
+    -- Cover presence is not a sort key. Keep the album and search indexes hot.
+    if index_changed then X.bump_index() else X.cover_results={} end
+    X.invalidate()
     X.playback_tags_dirty=true
     if playback_tags_timer then playback_tags_timer:kill() end
     playback_tags_timer=mp.add_timeout(2,X.flush_playback_tags)
@@ -788,7 +793,9 @@ function X.library_capacity(size)
     if X.browser.album then
         -- Reserve the album cover and a disc heading before budgeting track rows.
         body=body-math.min(72,math.floor(body*.23))-23
-        count=math.min(count,10)
+        -- Reserve distinct choices down to the minimum legible track height.
+        local fit=math.max(1,math.floor(body/pitch))
+        if size=='Dense' and fit>10 then count=math.min(count,fit-1) end
     elseif X.browser.view=='manage' or X.browser.view=='remove' or X.browser.view=='root' then
         count=math.min(count,7)
     end
@@ -800,6 +807,22 @@ function X.library_density_label(size)
         return cols..'×'..rows
     end
     return X.ui_text(X.library_capacity(size)..(X.coverflow_view() and ' items' or ' rows'))
+end
+-- Multiple sizes can hit the same physical limit in a short window. Keep
+-- the active setting when collapsing duplicates and restore choices on resize.
+function X.library_density_options(items)
+    local rows,seen,selected={},{},1
+    for _,item in ipairs(items) do
+        local label=X.library_density_label(item.value)
+        local index=seen[label] or #rows+1
+        if item.selected or not seen[label] then
+            item.label=X.setting_value_label(X.library_preview_setting,item.value)..'   ·   '..label
+            rows[index]=item
+            seen[label]=index
+            if item.selected then selected=index end
+        end
+    end
+    return rows,selected
 end
 function X.library_step()
     if X.card_view() then local cols=X.library_grid();return cols end

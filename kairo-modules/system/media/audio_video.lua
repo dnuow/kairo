@@ -132,6 +132,19 @@ function X.playing_video_track()
     end
     return false
 end
+-- Music System loads the cover from its own cache. Avoid probing sidecars
+-- and decoding a second, hidden video plane underneath it for local songs.
+function X.prepare_music_output(file)
+    if prefs.music_mode~='yes' or file:match('^%a[%w+.-]*://') then return end
+    local ext=file:match('%.([%w]+)$')
+    if not ext or not X.audio_extensions[ext:lower()] then return end
+    local window=gp('force-window','')
+    if window~='yes' and window~='immediate' then return end
+    if gp('audio-display','')~='embedded-first' or gp('cover-art-auto','')~='exact' then return end
+    if mp.set_property('file-local-options/audio-display','no') then
+        mp.set_property('file-local-options/cover-art-auto','no')
+    end
+end
 function X.audio_file()
     local audio,video=false,false
     for _,t in ipairs(mp.get_property_native('track-list') or {}) do
@@ -140,17 +153,36 @@ function X.audio_file()
     end
     return audio and not video
 end
+X.visualizer_names={'Off','Spectrum','Mirror','Waveform','Stereo','Spectrogram'}
 function X.visualizer_graph(kind,aid)
-    local high=prefs.visualizer_quality=='High';local size=high and '1280x320' or '768x192';local fps=high and '30' or '24'
-    local palette=X.palette_colors(prefs.color_theme);local accent=palette.jade or C.jade;local bg=palette.deep or C.deep
+    local high=prefs.visualizer_quality=='High'
+    local width,height,fps=high and 1280 or 768,high and 320 or 192,high and 30 or 24
+    local size=width..'x'..height
+    local palette=X.palette_colors(prefs.color_theme)
+    local accent,bg=palette.jade or C.jade,palette.deep or C.deep
     local filter
-    if kind=='Spectrum' then filter='showfreqs=s='..size..':r='..fps..':mode=bar:ascale=sqrt:fscale=log:colors=white'
-    elseif kind=='Waveform' then filter='showwaves=s='..size..':r='..fps..':mode=line:colors=white'
-    elseif kind=='Spectrogram' then filter='showspectrum=s='..size..':slide=scroll:mode=combined:color=intensity:scale=log:fps='..fps
+    if kind=='Spectrum' or kind=='Mirror' then
+        -- Group FFT bins into visible columns before scaling to the display.
+        local bins=high and 128 or 96
+        local h=kind=='Mirror' and height/2 or height
+        filter=string.format('showfreqs=s=%dx%d:r=%d:mode=bar:ascale=cbrt:fscale=log:win_size=2048:averaging=3:colors=white|white',bins,h,fps)
+        if kind=='Mirror' then filter=filter..',split[top][bottom];[bottom]vflip[reflection];[top][reflection]vstack' end
+    elseif kind=='Waveform' or kind=='Stereo' then
+        filter='showwaves=s='..size..':r='..fps..':colors=white|white:draw=full:scale=sqrt:mode='..
+            (kind=='Stereo' and 'p2p:split_channels=1' or 'cline')
+    elseif kind=='Spectrogram' then
+        filter='showspectrum=s='..size..':slide=scroll:mode=combined:color=intensity:scale=log:fscale=log:fps='..fps
     else return nil end
-    local function color(i) local from=tonumber(bg:sub(i,i+1),16);local to=tonumber(accent:sub(i,i+1),16);return string.format("val*%.6f+%d",(to-from)/255,from) end
+    -- A luminance ramp preserves quieter traces and lifts peaks toward pearl.
+    local function color(i)
+        local from=tonumber(bg:sub(i,i+1),16)
+        local to=tonumber(accent:sub(i,i+1),16)
+        return string.format("min(val,192)*%.6f+%d+max(val-192,0)*%.6f",(to-from)/192,from,(255-to)/90)
+    end
     filter=filter..",format=gray,format=rgb24,lutrgb=r='"..color(1).."':g='"..color(3).."':b='"..color(5).."'"
-    return string.format('[aid%d]asplit=2[ao][kairo_vis];[kairo_vis]%s,format=yuv420p[vo]',aid,filter)
+    if kind=='Spectrum' or kind=='Mirror' then filter=filter..',scale='..size..':flags=neighbor' end
+    -- Keep resampling and stereo conversion on the analysis branch only.
+    return string.format('[aid%d]asplit=2[ao][kairo_vis];[kairo_vis]aformat=sample_rates=48000:channel_layouts=stereo,%s,setsar=1,format=yuv420p[vo]',aid,filter)
 end
 function X.visualizer_restore()
     if X.visualizer_owned then
@@ -173,7 +205,7 @@ function X.visualizer_apply()
     dirty=true
 end
 function X.visualizer_cycle()
-    local names={'Off','Spectrum','Waveform','Spectrogram'};local index=1
+    local names=X.visualizer_names;local index=1
     for i,n in ipairs(names) do if prefs.visualizer==n then index=i end end
     prefs.visualizer=names[index%#names+1];save_prefs();X.visualizer_apply()
 end

@@ -120,8 +120,8 @@ function X.wheel(direction)
         sel=clamp(sel,offset+1,math.max(offset+1,math.min(total,offset+count)))
         dirty=true
     elseif mode=='profiles' then
-        local n=#X.profile_defs;local max_off=math.max(0,math.ceil(n/2)*2-8)
-        offset=clamp(offset+direction*2,0,max_off);sel=clamp(sel,offset+1,math.min(n,offset+8));dirty=true
+        X.profile_move(direction<0 and 'up' or 'down');dirty=true
+    elseif mode=='music-visualizer' then X.visualizer_move(direction<0 and 'up' or 'down');dirty=true
     elseif mode=='home' then
         local panel=X.recent_panel
         if panel and px>=panel.x and px<panel.x+panel.w and py>=panel.y and py<panel.y+panel.h then

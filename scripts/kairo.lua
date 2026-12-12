@@ -177,6 +177,7 @@ local modules = {
     'media/servers',
     'media/server_playback',
     'media/watch_source','media/jams','media/watch_controls','media/watch_playback','media/watch_sync','media/watch_quality','media/jam_subtitles',
+    'render/cover_grid',
     'media/preview_cache',
     'settings/schema',
     'settings/descriptions',

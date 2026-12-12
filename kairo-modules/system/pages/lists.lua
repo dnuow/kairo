@@ -302,7 +302,6 @@ function get_list()
         return X.watch_source_confirm_rows()
     end
     if mode=='saved-playlists' or mode=='playlist-picker' or mode=='saved-tracks' or mode=='saved-delete' or mode=='saved-options' or mode=='saved-track-actions' then return X.saved_playlist_rows() end
-    if mode=='music-visualizer' then return X.music_visualizer_rows() end
     if mode=='music-queue-clear' then return X.music_queue_clear_rows() end
     local a={}; if mode=='language-priority' then return X.language_priority_rows() elseif mode=='language-priority-item' then return X.language_priority_item_rows() elseif mode=='language-priority-input' then return {} elseif mode=='file-browser' then return X.file_browser_rows() elseif mode=='browser-file-actions' then return X.browser_file_actions() elseif mode=='favorites' then return X.favorites_rows() elseif mode=='favorite-actions' then return X.favorite_actions() elseif mode=='favorite-remove' then return X.favorite_remove_rows() elseif mode=='online-media' then return X.online_rows() elseif mode=='online-format' then return X.online_formats() elseif mode=='online-clear' then return X.online_clear_rows() elseif mode=='global-search' then return X.global_search_rows() elseif mode=='guide' then return X.guide_rows() elseif mode=='guide-detail' then return X.guide_detail_rows() elseif mode=='category-reset' then return X.category_reset_rows() elseif mode=='font-presets' then return X.font_preset_rows() elseif mode=='setting-search' then return X.setting_search_rows() elseif mode=='setting-values' then return X.setting_value_rows() elseif mode=='library-actions' then return X.context_rows()
     elseif mode=='metadata-edit' then return X.organization_rows()
@@ -537,9 +536,9 @@ function X.draw_browser()
         if picker and picker.row==X.library_preview_setting then
             picker.x,picker.y=dens_x,controls
             if picker.sw~=X.osd_w or picker.sh~=X.osd_h then
-                for _,item in ipairs(picker.items) do
-                    item.label=X.setting_value_label(picker.row,item.value)..'   ·   '..X.library_density_label(item.value)
-                end
+                picker.sizes=picker.sizes or picker.items
+                picker.items,picker.sel=X.library_density_options(picker.sizes)
+                picker.offset=0
                 picker.sw,picker.sh=X.osd_w,X.osd_h
                 picker.width_sig=nil
             end
@@ -881,6 +880,7 @@ local function draw_activity()
 end
 
 function draw_list()
+    if mode=='music-visualizer' then X.draw_visualizers();return end
     if mode=='sharing' then X.draw_sharing();return end
     if mode:match('^sharing%-') then X.draw_shared_files();return end
     if mode=='activity-log' then draw_activity();return end
