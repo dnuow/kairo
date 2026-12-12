@@ -368,7 +368,12 @@ local function run()
     mp.set_property_bool('pause',true)
     local seek_restarts=restarts
     mp.commandv('seek','17','absolute+exact')
-    until_true(function() return mp.get_property_number('time-pos',0)>=16.9 end,'Authenticated stream could not seek')
+    -- time-pos can report a target before the range request is issued.
+    -- HLS waits for decoder restart after unpausing below.
+    until_true(function()
+        return mp.get_property_number('time-pos',0)>=16.9 and (fixture.wait_for_public_segments
+            or restarts>seek_restarts and not mp.get_property_bool('seeking',false))
+    end,'Authenticated stream could not seek')
     if fixture.wait_for_public_segments then
         -- time-pos can report the requested seek before its segment is read.
         -- Keep this source playing until the decoder and HTTP observations agree.

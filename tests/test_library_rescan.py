@@ -138,7 +138,14 @@ if os.getenv('TEST_CAPTURE_POWERSHELL') then
     end
     mp.observe_property('idle-active','bool',capture_when_idle)
 else
-    X.scan(root)
+    -- A cached/native scan can finish synchronously. Wait for the initial
+    -- idle transition so mpv cannot consume our quit during initialization.
+    local function scan_when_idle(_,active)
+        if not active then return end
+        mp.unobserve_property(scan_when_idle)
+        X.scan(root)
+    end
+    mp.observe_property('idle-active','bool',scan_when_idle)
 end
 """
 
