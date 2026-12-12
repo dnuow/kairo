@@ -20,6 +20,7 @@ PLAYBACK_ACTIONS = ("play", "pause", "previous", "next", "seek")
 PEER_ROOM = "local-jam-session"
 MAX_ROOMS = 12
 MAX_QUEUE = 120
+MAX_ASS = 2 * 1024 * 1024
 MAX_SEGMENT = 96 * 1024
 MAX_VIDEO_SEGMENT = 8 * 1024 * 1024
 MAX_VIDEO_BUFFER = 32 * 1024 * 1024
@@ -84,6 +85,7 @@ class Room:
     segments: dict = field(default_factory=dict)
     playlist: bytes = b""
     latest_segment: float = 0
+    layouts: dict = field(default_factory=dict)
     cover: bytes = b""
     uploads: int = 0
     uploading: bool = False
@@ -499,11 +501,11 @@ class Handler(BaseHTTPRequestHandler):
                     ("state", "GET"), ("queue", "POST"), ("feedback", "POST"), ("offer", "PUT")
                 )
                 or len(route) == 4 and route[2] in ("cover", "track") and self.command == "GET"
-                or len(route) == 5 and route[2] == "audio" and self.command == "GET"):
+                or len(route) == 5 and route[2] in ("audio", "layout") and self.command == "GET"):
             raise RequestError(404)
         if self.server.guest_only and self.command == "PUT" and len(route) == 3 and route[2] == "offer":
             return self.receive_offer(route[0], route[1])
-        limit = MAX_SEGMENT
+        limit = MAX_ASS if len(route) == 5 and route[2] == "layout" else MAX_SEGMENT
         if self.command == "PUT" and len(route) == 5 and route[2] == "audio":
             limit = 4096 if route[4] == PLAYLIST else MAX_VIDEO_SEGMENT
         track_upload = self.command == "PUT" and len(route) == 4 and route[2] == "track"
@@ -546,6 +548,8 @@ class Handler(BaseHTTPRequestHandler):
                     state = dict(room.state)
                     state["guest_count"] = room.guest_count(now, self.headers.get("X-Kairo-Jam-Listener"))
                     state['state_age_ms'] = min(60000, max(0, round((now - room.touched) * 1000)))
+                    if room.layouts:
+                        state["layouts"] = {role: entry[0] for role, entry in room.layouts.items()}
                     state["has_cover"] = bool(room.cover)
                     state["can_offer"] = key == PEER_ROOM and room.uploads < MAX_OFFERS and state.get("media_kind") != "video"
                     state["offer_busy"] = bool(room.offer or room.uploading)
@@ -566,9 +570,13 @@ class Handler(BaseHTTPRequestHandler):
                         raise RequestError(503)
                     if state.get("track", {}).get("id") != room.track_id():
                         room.cover = b""
+                        room.layouts.clear()
                     if (state.get('track', {}).get('id') != room.track_id()
                             or state['epoch'] != room.state['epoch']):
                         room.feedback.clear()
+                    for role in list(room.layouts):
+                        if state.get("subtitles", {}).get(role, {}).get("id") != room.layouts[role][0]:
+                            del room.layouts[role]
                     room.state = state
                     if room.tracks:
                         keep = room.copy_ids() if state.get("media_kind") != "video" else set()
@@ -598,6 +606,18 @@ class Handler(BaseHTTPRequestHandler):
             if action == 'feedback' and not suffix and self.command == 'POST' and not host:
                 room.receive_feedback(self.json_object(body), self.headers.get('X-Kairo-Jam-Listener'), now)
                 return 202, {}
+            if action == "layout" and len(suffix) == 2 and suffix[0] == room.state["epoch"]:
+                role = suffix[1]
+                track = room.state.get("subtitles", {}).get(role) if role in ("primary", "secondary") else None
+                if not track or not suffix[0] or self.headers.get("X-Kairo-Subtitle") != str(track["id"]):
+                    raise RequestError(404)
+                if self.command == "PUT" and host:
+                    if not body.startswith(b"[Script Info]") or b"[Events]" not in body or b"\x00" in body:
+                        raise RequestError(400)
+                    room.layouts[role] = (track["id"], body)
+                    return 200, {}
+                if self.command == "GET" and not host and role in room.layouts:
+                    return 200, room.layouts[role][1], "application/octet-stream"
             if action == "cover" and len(suffix) == 1 and suffix[0] == str(room.track_id()):
                 if self.command == "PUT" and host and len(body) == COVER_BYTES:
                     room.cover = body
