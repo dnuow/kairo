@@ -123,91 +123,122 @@ function X.scan_finish(message,problem)
     X.bump_index();X.invalidate();toast(message)
 end
 
-function X.scan_tags(files,cap,summary,upgrade_album_order,check_changes,force)
-    if prefs.library_read_tags=='no' then return false end
-    local paths={}
-    local media_table=X.library.media or {}
-    for i=1,#files do
-        local p=files[i]
-        if type(p)=='string' and audio_exts[p:lower():match('%.([^%.\\/]+)$') or ''] then
-            local key=X.key(p)
-            local cached=media_table[key]
-            if check_changes or not (cached and cached.album_order_read and (cached.fingerprint or cached.fast_sig)) then
-                paths[#paths+1]=p
-                if #paths>=cap then break end
+-- Read FLAC metadata without starting a separate process. Only read
+-- STREAMINFO and bounded Vorbis comments; seek past pictures and audio.
+local flac_fields={TITLE='title',ARTIST='artist',ALBUM='album',DATE='year',YEAR='year',
+    TRACKNUMBER='track',TRACK='track',DISCNUMBER='disc',DISC='disc',PARTOFSET='disc'}
+local function read_flac_blocks(f)
+    local size=f:seek('end')
+    f:seek('set',0)
+    if f:read(4)~='fLaC' then return end
+    local tags={album_order_read=true,has_art=false,track='0',disc='0'}
+    local comments=false
+    for block=1,128 do
+        local flag,a,b,c=f:read(4):byte(1,4)
+        local kind,len=flag%128,a*65536+b*256+c
+        local finish=f:seek()+len
+        if finish>=size or kind==127 then return end
+        if block==1 then
+            if kind~=0 or len~=34 then return end
+            local info=f:read(34)
+            local x,y,z,t,p,q,r,s=info:byte(11,18)
+            local rate=x*4096+y*16+math.floor(z/16)
+            if rate==0 then return end
+            local samples=(((t%16*256+p)*256+q)*256+r)*256+s
+            if samples>0 then tags.duration=samples/rate end
+        elseif kind==0 then return
+        elseif kind==6 then tags.has_art=true
+        elseif kind==4 then
+            if comments or len>1048576 then return end
+            comments=true
+            local bytes=f:read(len)
+            local pos=1
+            local function uint()
+                local i,j,k,l=bytes:byte(pos,pos+3)
+                pos=pos+4
+                return i+j*256+k*65536+l*16777216
             end
+            local vendor=uint()
+            pos=pos+vendor
+            local count=uint()
+            if count>4096 then return end
+            for _=1,count do
+                local length=uint()
+                local stop=pos+length-1
+                if stop>len then return end
+                if length<=8192 then
+                    local key,value=bytes:sub(pos,stop):match('^([^=]+)=(.+)$')
+                    local field=key and flac_fields[key:upper()]
+                    if field and not value:find('%z') then
+                        if field=='artist' and tags.artist then value=tags.artist..', '..value end
+                        if #value<=8192 then tags[field]=value end
+                    end
+                end
+                pos=stop+1
+            end
+        end
+        if not f:seek('set',finish) then return end
+        if flag>=128 then
+            local frame=f:read(2)
+            if not comments or not frame or #frame<2 or frame:byte(1)~=255 or math.floor(frame:byte(2)/2)~=124 then return end
+            return tags
         end
     end
-    if #paths==0 then return false end
-    X.scan_stage='tags';X.scan_tag_done=0;X.scan_tag_total=#paths;X.invalidate()
-    local batch_size=250
-    local batch_idx=0
-    local failed=false
-    local unsaved_tags=false
-    local cursor=1
-    local function run_batch()
-        if cursor>#paths then
-            X.cover_cache={};X.thumb_paths={}
-            if not failed then
-                X.library.tag_repair_pending=nil
-                if upgrade_album_order then X.library.album_order_revision=1 end
-            end
-            local saved_ok=X.save_library()
-            X.scan_finish(not saved_ok and 'Library index could not be saved' or failed and 'Some music tags could not be read' or summary,failed and 'Music tag scan incomplete' or nil)
-            return
+end
+
+local function read_native_flac(entry)
+    local file=entry.path
+    if not file:lower():match('%.flac$') then return end
+    local info=utils.file_info(file)
+    if not info or not info.is_file or not info.mtime or not info.size then return end
+    local signature=table.concat({info.size,info.mtime,'flac-v1'},':')
+    -- mpv exposes whole seconds on some systems. For a file scanned
+    -- immediately after an edit, recheck the metadata before trusting it.
+    if entry.fingerprint==signature then return false end
+    local f=io.open(file,'rb')
+    if not f then return end
+    local ok,tags=pcall(read_flac_blocks,f)
+    f:close()
+    if not ok or not tags then return end
+    if info.mtime>=os.time()-1 or type(entry.fingerprint)=='string' and entry.fingerprint:sub(1,#signature+1)==signature..':' then
+        local h=5381
+        for _,field in ipairs({'title','artist','album','year','track','disc','duration','has_art'}) do
+            local value=tostring(tags[field] or '')..'\0'
+            for i=1,#value do h=(h*33+value:byte(i))%4294967296 end
         end
-        local stop_i=math.min(#paths,cursor+batch_size-1)
-        local slice={}
-        for i=cursor,stop_i do
-            local file=paths[i]
-            local cached=media_table[X.key(file)]
-            slice[#slice+1]={path=file,fingerprint=not force and cached and cached.album_order_read and cached.fingerprint or nil}
+        local recent=signature..':'..string.format('%08x',h)
+        if entry.fingerprint==recent then
+            if info.mtime>=os.time()-1 then return false end
+            -- Promote the unchanged entry without discarding cached tags.
+            return {partial=true,fingerprint=signature}
         end
-        cursor=stop_i+1
-        batch_idx=batch_idx+1
-        local function accept_batch(data,err,stop)
-            if type(data)=='table' and type(data.media)=='table' then
-                if (tonumber(data.errors) or 0)>0 then failed=true end
-                for file,tags in pairs(data.media) do
-                    local key=X.key(file)
-                    local record=media_table[key] or {}
-                    if tags.partial then
-                        record.fingerprint=nil;record.fast_sig=nil
-                    else
-                        for _,field in ipairs({'title','artist','album','year','disc','track','has_art','fast_sig','duration'}) do record[field]=nil end
-                    end
-                    for field,value in pairs(tags) do
-                        if field~='partial' and value~='' then record[field]=value end
-                    end
-                    media_table[key]=record
-                    unsaved_tags=true
-                end
-                -- Publish the new catalog once at completion; batch checkpoints save tags only.
-            else
-                failed=true
-                mp.msg.warn('KAIRO music tag batch failed: '..tostring(err or 'invalid response'))
-                if stop then cursor=#paths+1 end
-            end
-            X.scan_tag_done=stop_i
-            if unsaved_tags and batch_idx%4==0 then unsaved_tags=not X.save_library(true) end
-            X.invalidate()
-            mp.add_timeout(.01,run_batch)
-        end
-        if package.config:sub(1,1)~='\\' then probe_batch(slice,accept_batch);return end
-        local manifest=path('~~/kairo-scan-'..os.time()..'-'..math.floor(mp.get_time()*1000)..'-'..math.random(100000,999999)..'.json')
-        local encoded=utils.format_json({files=slice})
-        local f=encoded and io.open(manifest,'wb')
-        if not f then X.scan_finish('Files indexed; music tags could not be read','Music tag scan could not be started');return end
-        local ok=f:write(encoded);local closed=f:close()
-        if not ok or not closed then os.remove(manifest);X.scan_finish('Files indexed; music tags could not be read','Music tag scan could not be started');return end
-        X.scan_manifest=manifest
-        local code=[=[ [Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false)
+        if info.mtime>=os.time()-1 then signature=recent end
+    end
+    tags.fingerprint=signature
+    local encoded=utils.format_json(tags)
+    if not encoded or not utils.parse_json(encoded) then return end
+    return tags
+end
+
+local function read_windows_tools(slice,direct,accept_batch)
+    local manifest=path('~~/kairo-scan-'..os.time()..'-'..math.floor(mp.get_time()*1000)..'-'..math.random(100000,999999)..'.json')
+    local encoded=utils.format_json({files=slice})
+    local f=encoded and io.open(manifest,'wb')
+    local ok=f and f:write(encoded)
+    local closed=f and f:close()
+    if not ok or not closed then
+        if f then os.remove(manifest) end
+        accept_batch({media=direct,errors=#slice,unread={slice[1].path}})
+        return
+    end
+    X.scan_manifest=manifest
+    local code=[=[ [Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false)
 $ErrorActionPreference='Stop'
 $manifest=]=]..X.psquote(manifest)..[=[;
 $job=Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
 $items=@($job.files)
 $tags=@{}
-$errors=0
+$unread=New-Object 'System.Collections.Generic.List[string]'
 function Read-KairoFFmetadata([string]$text){
     $text=$text.Replace("`r`n","`n")
     if(!$text.StartsWith(";FFMETADATA1`n")){return $null}
@@ -372,7 +403,7 @@ try {
             foreach($entry in @(@('title','title'),@('artist','artist'),@('album','album'),@('year','year'),@('date','year'),@('track','track'),@('tracknumber','track'),@('disc','disc'),@('discnumber','disc'),@('partofset','disc'))){
                 $value=$native.($entry[0]);if($value){$key=$entry[1];$tag[$key]=[string]$value}
             }
-            if(!$read){$errors++;continue}
+            if(!$read){$unread.Add($file);continue}
             if($native_read){
                 $tag.album_order_read=$true
                 if(!$tag.track){$tag.track='0'}
@@ -380,20 +411,130 @@ try {
                 $tag.fingerprint=$signature
             } else {
                 $tag.partial=$true
-                if($probe -or $ffmpeg){$errors++}
+                if($probe -or $ffmpeg){$unread.Add($file)}
                 else {$tag.album_order_read=$true;$tag.fingerprint=$signature}
             }
             $tags[$file]=$tag
-        } catch {$errors++}
+        } catch {$unread.Add($file)}
     }
 } catch {throw}
-ConvertTo-Json -InputObject @{media=$tags;errors=$errors} -Depth 6 -Compress
+ConvertTo-Json -InputObject @{media=$tags;errors=$unread.Count;unread=$unread.ToArray()} -Depth 6 -Compress
 ]=]
-        X.ps(code,function(ok2,out,err)
-            os.remove(manifest);X.scan_manifest=nil
-            local data=ok2 and utils.parse_json(out)
-            accept_batch(data,err)
-        end)
+    X.ps(code,function(ok2,out,err)
+        os.remove(manifest);X.scan_manifest=nil
+        local data=ok2 and utils.parse_json(out)
+        if not data or type(data.media)~='table' then
+            data={media={},errors=#slice}
+            data.unread={slice[1].path}
+            mp.msg.warn('KAIRO music tag batch failed: '..tostring(err or 'invalid response'))
+        end
+        for file,tags in pairs(direct) do data.media[file]=tags end
+        accept_batch(data,err)
+    end)
+end
+
+-- Keep ordinary FLAC batches in-process. Yield between files and send
+-- only unsupported layouts and other formats to the Windows tools.
+local function read_windows_batch(slice,done)
+    local direct,external,index={},{},1
+    local function step()
+        local start=mp.get_time()
+        while index<=#slice do
+            local entry=slice[index]
+            local tags=read_native_flac(entry)
+            if tags==nil then external[#external+1]=entry
+            elseif tags then direct[entry.path]=tags end
+            index=index+1
+            if index<=#slice and mp.get_time()-start>=.004 then mp.add_timeout(0,step);return end
+        end
+        if #external==0 then done({media=direct,errors=0})
+        else read_windows_tools(external,direct,done) end
+    end
+    step()
+end
+
+function X.scan_tags(files,cap,summary,upgrade_album_order,check_changes,force)
+    if prefs.library_read_tags=='no' then return false end
+    local paths={}
+    local media_table=X.library.media or {}
+    for i=1,#files do
+        local p=files[i]
+        if type(p)=='string' and audio_exts[p:lower():match('%.([^%.\\/]+)$') or ''] then
+            local key=X.key(p)
+            local cached=media_table[key]
+            if check_changes or not (cached and cached.album_order_read and (cached.fingerprint or cached.fast_sig)) then
+                paths[#paths+1]=p
+                if #paths>=cap then break end
+            end
+        end
+    end
+    if #paths==0 then return false end
+    X.scan_stage='tags';X.scan_tag_done=0;X.scan_tag_total=#paths;X.invalidate()
+    local batch_size=250
+    local batch_idx=0
+    local failed=false
+    local first_failed
+    local unsaved_tags=false
+    local cursor=1
+    local function run_batch()
+        if cursor>#paths then
+            X.cover_cache={};X.thumb_paths={}
+            if not failed then
+                X.library.tag_repair_pending=nil
+                if upgrade_album_order then X.library.album_order_revision=1 end
+            end
+            local saved_ok=X.save_library()
+            local warning='Some music tags could not be read'
+            if first_failed then
+                local name=first_failed:match('[^/\\]+$') or first_failed
+                warning=(X.ui_text and X.ui_text(warning) or warning)..' · '..name
+                if X.activity_log then X.activity_log('Library',warning) end
+            end
+            X.scan_finish(not saved_ok and 'Library index could not be saved' or failed and warning or summary,failed and 'Music tag scan incomplete' or nil)
+            return
+        end
+        local stop_i=math.min(#paths,cursor+batch_size-1)
+        local slice={}
+        for i=cursor,stop_i do
+            local file=paths[i]
+            local cached=media_table[X.key(file)]
+            slice[#slice+1]={path=file,fingerprint=not force and cached and cached.album_order_read and cached.fingerprint or nil}
+        end
+        cursor=stop_i+1
+        batch_idx=batch_idx+1
+        local function accept_batch(data,err,stop)
+            if type(data)=='table' and type(data.media)=='table' then
+                if (tonumber(data.errors) or 0)>0 then
+                    failed=true
+                    first_failed=first_failed or (data.unread and data.unread[1])
+                end
+                for file,tags in pairs(data.media) do
+                    local key=X.key(file)
+                    local record=media_table[key] or {}
+                    if tags.partial then
+                        record.fingerprint=nil;record.fast_sig=nil
+                    else
+                        for _,field in ipairs({'title','artist','album','year','disc','track','has_art','fast_sig','duration'}) do record[field]=nil end
+                    end
+                    for field,value in pairs(tags) do
+                        if field~='partial' and value~='' then record[field]=value end
+                    end
+                    media_table[key]=record
+                    unsaved_tags=true
+                end
+                -- Publish the new catalog once at completion; batch checkpoints save tags only.
+            else
+                failed=true
+                mp.msg.warn('KAIRO music tag batch failed: '..tostring(err or 'invalid response'))
+                if stop then cursor=#paths+1 end
+            end
+            X.scan_tag_done=stop_i
+            if unsaved_tags and batch_idx%4==0 then unsaved_tags=not X.save_library(true) end
+            X.invalidate()
+            mp.add_timeout(.01,run_batch)
+        end
+        if package.config:sub(1,1)~='\\' then probe_batch(slice,accept_batch);return end
+        read_windows_batch(slice,accept_batch)
     end
     run_batch()
     return true

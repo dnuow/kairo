@@ -62,6 +62,7 @@ dofile(modules..'/system/subprocess.lua')
 if os.getenv('TEST_SHELL_FAULT') then
     local original=X.ps
     X.ps=function(code,callback)
+        print('WINDOWS TAG READER')
         local fault=[[function Get-KairoTestShell {throw 'Shell metadata reader unavailable'}
 ]]
         if os.getenv('TEST_SHELL_FAULT')=='property' or os.getenv('TEST_SHELL_FAULT')=='empty' or os.getenv('TEST_SHELL_FAULT')=='duration' then
@@ -219,6 +220,10 @@ class LibraryRescan(unittest.TestCase):
             write_track("01.flac", original_title, "Original artist")
             write_track("02.flac", "Second")
             write_track("03.flac", None)
+            # A leading ID3 tag requires the external reader. Keep testing
+            # tool discovery and mixed batches alongside ordinary FLACs.
+            wrapped = folder / "wrapped.flac"
+            wrapped.write_bytes(b"ID3\x04\x00\x00\x00\x00\x00\x00" + (folder / "01.flac").read_bytes())
             if ffmpeg_fallback:
                 unknown_duration = bytearray((folder / "01.flac").read_bytes())
                 unknown_duration[21] &= 0xF0
@@ -289,6 +294,8 @@ class LibraryRescan(unittest.TestCase):
             self.assertIn(offline, index["files"])
             self.assertEqual(index["media"][key(offline)], {"title": "Offline track"})
             if os.name == "nt" and not posix_reader:
+                self.assertIn(":flac-v1", index["media"][first]["fingerprint"])
+                first = key(str(wrapped))
                 previous = index["media"][first]["fingerprint"]
                 suffix = ":ffmpeg-v2" if ffmpeg_fallback else ":ffprobe-v8"
                 self.assertTrue(previous.endswith(suffix))
@@ -297,8 +304,51 @@ class LibraryRescan(unittest.TestCase):
                 index["media"][first]["title"] = "Legacy cached title"
                 state.write_text(json.dumps(index), encoding="utf-8")
                 index = scan()
-                self.assertEqual(index["media"][first]["title"], "Renamed on disk")
+                self.assertEqual(index["media"][first]["title"], original_title)
                 self.assertEqual(index["media"][first]["fingerprint"], previous)
+
+    @unittest.skipUnless(os.name == "nt", "Windows FLAC recovery")
+    def test_flac_recovery_without_windows_readers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "music"
+            folder.mkdir()
+            state = Path(tmp) / "index.json"
+            good = folder / "01 - sample.flac"
+            cover = Path(tmp) / "cover.png"
+            subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=16x16",
+                            "-frames:v", "1", str(cover)], check=True)
+            subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
+                            "-i", str(cover), "-map", "0:a", "-map", "1:v", "-t", "1", "-c:v", "copy",
+                            "-disposition:v", "attached_pic", "-metadata", "TITLE=Olá 日本語",
+                            "-metadata", "ARTIST=Band", "-metadata", "ALBUM=Album",
+                            "-metadata", "TRACKNUMBER=1/12", "-metadata", "DATE=2014",
+                            "-metadata", "UNSYNCEDLYRICS=line one\nline two", str(good)], check=True)
+            script = Path(tmp) / "scan.lua"
+            script.write_text(HARNESS.replace("if X.scan_busy then return end",
+                                               "if X.scan_busy then return end;print(msg)"), encoding="utf-8")
+            env = dict(os.environ, TEST_STATE=str(state), TEST_MUSIC=str(folder),
+                       TEST_TEMP=tmp, TEST_MODULES=str(ROOT / "kairo-modules/system"),
+                       TEST_SHELL_FAULT="create", TEST_HIDE_PATH_PROBE="1", TEST_HIDE_PATH_FFMPEG="1")
+            command = [MPV, "--no-config", "--idle=yes", "--vo=null", "--ao=null", "--script=" + str(script)]
+            for _ in range(2):
+                proc = subprocess.run(command, env=env, timeout=20, check=True, capture_output=True)
+                self.assertNotIn(b"WINDOWS TAG READER", proc.stdout + proc.stderr)
+            tags = json.loads(state.read_bytes())["media"][good.as_posix().lower()]
+            self.assertEqual((tags["title"], tags["artist"], tags["album"], tags["track"], tags["year"]),
+                             ("Olá 日本語", "Band", "Album", "1/12", "2014"))
+            self.assertTrue(tags["has_art"])
+            self.assertIn(":flac-v1", tags["fingerprint"])
+            self.assertAlmostEqual(tags["duration"], 1, places=2)
+            (folder / "broken.flac").write_bytes(b"fLaC\x00\x00\x00\x22")
+            proc = subprocess.run(command, env=env, timeout=20, capture_output=True)
+            self.assertEqual(proc.returncode, 1)
+            self.assertIn(b"WINDOWS TAG READER", proc.stdout + proc.stderr)
+            self.assertIn(b"broken.flac", proc.stdout + proc.stderr)
+            rescanned = json.loads(state.read_bytes())["media"][good.as_posix().lower()]
+            # The short-lived same-second fingerprint can settle between scans.
+            self.assertIn(":flac-v1", rescanned.pop("fingerprint"))
+            tags.pop("fingerprint")
+            self.assertEqual(rescanned, tags)
 
     def test_failed_tags_keep_files_and_previous_metadata(self):
         self.check_failed_tags(False)
@@ -309,7 +359,7 @@ class LibraryRescan(unittest.TestCase):
             root = Path(tmp)
             folder = root / "music"
             folder.mkdir()
-            track = folder / "track.flac"
+            track = folder / "track.wav"
             subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=8000:cl=mono",
                             "-t", "0.1", "-metadata", "title=Recovered", str(track)], check=True)
             key = str(track).replace("\\", "/").lower()
@@ -375,11 +425,8 @@ class LibraryRescan(unittest.TestCase):
             index = json.loads(state.read_text(encoding="utf-8"))
             self.assertEqual({key(file) for file in index["files"]}, {key(good), key(bad)})
             self.assertEqual(index["media"][key(bad)], previous)
-            if empty_shell:
-                self.assertNotIn(key(good), index["media"])
-            else:
-                self.assertGreater(index["media"][key(good)]["duration"], 0)
-                self.assertNotIn("title", index["media"][key(good)])
+            self.assertGreater(index["media"][key(good)]["duration"], 0)
+            self.assertNotIn("title", index["media"][key(good)])
 
 
 if __name__ == "__main__":
