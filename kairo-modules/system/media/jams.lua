@@ -1159,6 +1159,7 @@ local function host_tick(r)
             r.seek=true
         else
             if epoch==r.epoch and r.watch then
+                if p and not X.watch_source_identity(p) and X.jam_send_layouts then X.jam_send_layouts(r,p,ffmpeg) end
                 local feedback=result and result.watch_feedback
                 X.watch_sync_feedback(r,feedback)
                 if not direct and type(feedback)=='table' and X.watch_quality_sample(r,{kind='guest',epoch=tostring(r.epoch),

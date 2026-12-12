@@ -174,13 +174,17 @@ local function subtitles_apply(s)
         local key=role=='primary' and 'sid' or 'secondary-sid'
         local delay=role=='primary' and watch.sub_delay or watch.secondary_sub_delay
         local track=subtitles[role]
-        local text=subtitle_document(role,track,offset+finite(delay,0))
+        local adjusted=offset+finite(delay,0)
+        local layout,shift
+        if X.watch_layout then layout,shift=X.watch_layout(s,role,track,adjusted) end
+        put(s,role=='primary' and 'sub-delay' or 'secondary-sub-delay',shift or 0)
+        local text=layout or subtitle_document(role,track,adjusted)
         local previous=s.roles[role]
         if not text then subtitle_remove(s,role);put(s,key,'no')
         elseif not previous or previous.text~=text or previous.host_id~=track.id then
             local uri='memory://'..text
             local format=gp('demuxer-lavf-format','')
-            mp.set_property('demuxer-lavf-format','webvtt')
+            mp.set_property('demuxer-lavf-format',layout and 'ass' or 'webvtt')
             local ok=mp.commandv('sub-add',uri,'auto',track.title or 'Subtitles',track.lang or '')
             mp.set_property('demuxer-lavf-format',format)
             if ok then
@@ -315,7 +319,7 @@ local function apply_state(s,force)
     end
     for key,property in pairs(subtitle_properties) do
         local value=watch[key]
-        if value~=nil then put(s,property,key:match('_delay$') and 0 or value) end
+        if value~=nil and not key:match('_delay$') then put(s,property,value) end
     end
     subtitles_apply(s)
     s.applying=false
@@ -408,7 +412,7 @@ function X.watch_playback_update(r,received)
     local reload=s.url~=url or s.direct~=direct or (direct and s.item~=item)
     if r.link_failed and reload then s.presented=false end
     if reload then
-        r.link_failed=nil;s.direct_errors=0;s.video_seen=nil
+        r.link_failed=nil;r.link_reason=nil;s.direct_errors=0;s.video_seen=nil
     elseif direct and r.link_failed then return
     elseif direct and s.loaded and not s.video_seen then
         local selected=false

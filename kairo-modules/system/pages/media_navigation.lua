@@ -405,11 +405,20 @@ local function cache_online_meta(url,entry)
     X.wake('background')
 end
 
+-- Playlist children can be playing without ever entering Recent streams.
+-- Never promote transient room links or media-server URLs into this cache.
+local function active_stream()
+    local url=X.online_media_url(gp('path',''))
+    if url and stream_url(url) and not (X.watch_native_guest and X.watch_native_guest())
+        and not (X.media_server_is_uri and X.media_server_is_uri(url)) then return url end
+end
+
 local function stream_art_keys()
     local urls,hashes={},{}
     local function keep(url)
         if stream_url(url) then urls[url]=true;hashes[X.hash(url)]=true end
     end
+    keep(active_stream())
     for _,item in ipairs(history) do keep(item.path) end
     for _,item in ipairs(X.online.history) do keep(type(item)=='table' and item.url or item) end
     for url,favorite in pairs((X.library or {}).favorites or {}) do if favorite then keep(url) end end
@@ -442,7 +451,7 @@ local function run_online_request()
     local request=table.remove(online_requests,1)
     local url=request.url
     local function retained()
-        if request.presence and X.online_media_url(gp('path',''))==url then return true end
+        if active_stream()==url then return true end
         if ((X.library or {}).favorites or {})[url] then return true end
         local bookmarks=X.bookmarks or {}
         for _,p in ipairs({url,'ytdl://'..url}) do
@@ -480,7 +489,7 @@ local function run_online_request()
         local dest=stream_art_path(X.hash(url))
         local temp=dest..'.'..utils.getpid()..'.part'
         local curl=package.config:sub(1,1)=='\\' and 'curl.exe' or 'curl'
-        mp.command_native_async({name='subprocess',playback_only=false,args={curl,'-fsSL','--max-time','12',
+        mp.command_native_async({name='subprocess',playback_only=false,args={curl,'--disable','--create-dirs','-fsSL','--max-time','12',
             '--max-filesize','4194304','--proto','=http,https','--proto-redir','=http,https','-o',temp,'--',image}},function(success,result)
             local info=success and result and result.status==0 and utils.file_info(temp)
             if info and (info.size or 0)>0 and info.size<=4194304 and not X.quitting and retained() then
@@ -502,10 +511,11 @@ local function request_online_meta(url,art,presence)
         if presence then pending.presence=true end
         return
     end
-    if #online_requests>=24 then return end
+    local playing=active_stream()==url
+    if #online_requests>=24 and not playing then return end
     local request={url=url,art=art,presence=presence}
     online_pending[url]=request
-    online_requests[#online_requests+1]=request
+    if playing then table.insert(online_requests,1,request) else online_requests[#online_requests+1]=request end
     run_online_request()
 end
 
@@ -538,7 +548,7 @@ function X.online_display(url,fallback,request)
         end
     end
     local now=os.time()
-    local fetch_art=wants_art and not art and (entry.cached_art or now-(tonumber(entry.art_checked) or 0)>86400)
+    local fetch_art=wants_art and not art and (entry.cached_art or now-(tonumber(entry.art_checked) or 0)>(url==active_stream() and 300 or 86400))
     local fetch_info=(not known_title or type(entry.audio)~='boolean') and now-(tonumber(entry.checked) or 0)>86400
     if fetch_art or fetch_info then request_online_meta(url,fetch_art) end
     return title,art
@@ -722,6 +732,7 @@ function X.draw_url_entry()
     soft(x+8,y+h-43,w-16,{{'取消','Cancel',X.url_cancel},{'消去','Clear',function() if not X.inline_setting then X.url_focus() end;if X.settings_clear_text then X.settings_clear_text() end end},{e.append and '追加' or '再生',e.append and 'Add to queue' or 'Play',function() X.url_submit() end}})
 end
 function X.online_loaded()
+    X.online.last_error=nil
     X.online_pending=nil
     local url=(gp('path','') or ''):gsub('^ytdl://','')
     if not stream_url(url) then return end
@@ -736,7 +747,8 @@ function X.online_loaded()
     end
     X.online_display(url,nil,true)
 end
-function X.online_failed(e)
+function X.online_failed(e,reason)
+    if reason then X.online_pending=nil;X.online.last_error=reason;X.invalidate();return end
     if not X.online_pending then return end;X.online_pending=nil
     X.online.last_error=tostring(e.error or 'Could not open URL');X.online.last_error=X.online.last_error:gsub('[\r\n]',' '):sub(1,240);X.invalidate()
 end

@@ -30,6 +30,115 @@ local function selected(role)
     end
 end
 
+-- Share only the selected ASS script. Keep font attachments, comments and
+-- project metadata local. The ordinary cue feed remains available throughout.
+local layout_limit=2*1024*1024
+local curl=package.config:sub(1,1)=='\\' and 'curl.exe' or 'curl'
+local function layout_text(raw)
+    if type(raw)~='string' or #raw>layout_limit or raw:find('%z') then return end
+    local lines,section,count={'[Script Info]'},'',0
+    for line in raw:gsub('^\239\187\191',''):gmatch('[^\r\n]+') do
+        if #line>32768 then return end
+        if line:sub(1,1)=='[' then
+            section=line:lower()
+            if section=='[v4+ styles]' or section=='[v4 styles]' or section=='[events]' then
+                lines[#lines+1]=line
+            end
+        elseif section=='[script info]' then
+            local key=line:match('^([%a ]+):')
+            if key and (key=='ScriptType' or key=='WrapStyle' or key=='ScaledBorderAndShadow'
+                or key:match('^PlayRes[XY]$') or key:match('^LayoutRes[XY]$')) then lines[#lines+1]=line end
+        elseif section=='[v4+ styles]' or section=='[v4 styles]' then
+            if line:match('^Style:') or line:match('^Format:') then lines[#lines+1]=line end
+        elseif section=='[events]' then
+            if line:match('^Dialogue:') then count=count+1;lines[#lines+1]=line
+            elseif line:match('^Format:') then lines[#lines+1]=line end
+        end
+    end
+    if count>0 and count<=15000 then return table.concat(lines,'\n')..'\n' end
+end
+
+local function layout_job(args,callback)
+    return mp.command_native_async({name='subprocess',args=args,playback_only=false,
+        capture_stdout=true,capture_stderr=true,capture_size=layout_limit+1},function(ok,res)
+        callback(ok and res and res.status==0 and res.stdout or nil)
+    end)
+end
+
+local function transfer(r,role,id,callback,body)
+    local args={curl,'--disable','--fail','--silent','--globoff','--max-time','15',
+        '--max-filesize',tostring(layout_limit),'--header','X-Kairo-Subtitle: '..id}
+    local file
+    if body then
+        local win=package.config:sub(1,1)=='\\'
+        local dir=os.getenv(win and 'TEMP' or 'TMPDIR') or (win and path('~~/') or '/tmp')
+        file=utils.join_path(dir,'kairo-layout-'..utils.getpid()..'-'..role..'-'..math.random(100000000)..'.ass')
+        if utils.file_info(file) then return end
+        local f=io.open(file,'wb')
+        if not f then return end
+        local ok=f:write(body)
+        if not f:close() or not ok then os.remove(file);return end
+        args[#args+1]='--upload-file';args[#args+1]=file
+    end
+    args[#args+1]=r.url..'/layout/'..r.state.epoch..'/'..role
+    return layout_job(args,function(raw)
+        if file then os.remove(file) end
+        callback(raw)
+    end)
+end
+
+function X.jam_send_layouts(r,file,ffmpeg)
+    if not file or not r.state.epoch or r.state.epoch=='' then return end
+    for _,role in ipairs({'primary','secondary'}) do
+        local bank=banks[role]
+        local track=bank and selected(role)
+        if track and track.id==bank.id and (track.codec=='ass' or track.codec=='ssa') then
+            local source=track.external and track['external-filename'] or file
+            local index=track.external and 0 or track['ff-index']
+            if not bank.extracting and type(index)=='number' and type(source)=='string'
+                and not source:find('://',1,true) and not source:match('^[/\\][/\\]') then
+                bank.extracting=true
+                local args={ffmpeg(),'-nostdin','-v','error','-protocol_whitelist','file','-i',source,
+                    '-map','0:'..index,'-map_metadata','-1','-c:s','copy','-fs',tostring(layout_limit+1),'-f','ass','pipe:1'}
+                bank.job=layout_job(args,function(raw)
+                    bank.job=nil
+                    if banks[role]==bank then bank.layout=layout_text(raw) end
+                end)
+            end
+            if bank.layout and not bank.job and (bank.tries or 0)<3 then
+                bank.tries=(bank.tries or 0)+1
+                bank.job=transfer(r,role,track.id,function(reply)
+                    bank.job=nil
+                    if reply then bank.layout=nil end
+                end,bank.layout)
+            end
+        end
+    end
+end
+
+function X.watch_layout(s,role,track,offset)
+    local r=s.room
+    s.layouts=s.layouts or {}
+    if not track or type(r.state.layouts)~='table' or r.state.layouts[role]~=track.id then
+        s.layouts[role]=nil;return
+    end
+    local entry=s.layouts[role]
+    if not entry or entry.id~=track.id or entry.item~=s.item then
+        entry={id=track.id,item=s.item,tries=0};s.layouts[role]=entry
+    end
+    if not entry.raw and not entry.job and entry.tries<3 and mp.get_time()>=(entry.retry or 0) then
+        entry.tries=entry.tries+1
+        entry.job=transfer(r,role,track.id,function(raw)
+            entry.job=nil;entry.retry=mp.get_time()+1
+            entry.raw=layout_text(raw)
+        end)
+    end
+    if not entry.raw then return end
+    -- Preserve relative animation timings, including signs already on screen
+    -- when the host seeks. The player applies the source-to-stream offset.
+    return entry.raw,offset/1000
+end
+
 local function clear()
     banks={};owner=nil;identity=nil
     if timer then timer:kill();timer=nil end

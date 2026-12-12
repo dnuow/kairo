@@ -806,7 +806,7 @@ if os.getenv('JAM_SUBTITLE_PROBE')=='1' or os.getenv('JAM_WATCH_PROBE')=='1' or 
                 mp.commandv(unpack(value))
             end
         end
-        local names={'path','time-pos','demuxer-start-time','sid','secondary-sid','sub-text',
+        local names={'path','time-pos','demuxer-start-time','sid','secondary-sid','sub-text','sub-text/ass',
             'secondary-sub-text','sub-start','sub-end','secondary-sub-start','secondary-sub-end',
             'sub-visibility','secondary-sub-visibility','sub-delay','secondary-sub-delay',
             'sub-pos','secondary-sub-pos','pause','speed','save-position-on-quit','user-data/kairo-watch-interactive',

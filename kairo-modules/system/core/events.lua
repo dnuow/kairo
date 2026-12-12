@@ -27,7 +27,45 @@ function X.quit()
     if X.jam_shared_title and X.jam_shared_title(gp('path')) then mp.commandv('quit')
     else mp.commandv('quit-watch-later') end
 end
+local playback_errors={
+    {{'429','too many requests'},'リクエストが多すぎます (429)','Too many requests (429). Try again later'},
+    {{'private video','private track','members-only'},'非公開または会員限定です','Private or members-only media'},
+    {{'certificate verify failed','tls handshake','ssl certificate'},'安全な接続に失敗しました。時計を確認してください','Secure connection failed. Check the system clock'},
+    {{'getaddrinfo','resolve host','name resolution','name or service not known'},'サイト名を解決できません (DNS)','Could not resolve the site address (DNS)'},
+    {{'timed out','timeout'},'接続がタイムアウトしました','Connection timed out. Try again'},
+    {{'connection refused','connection reset','network is unreachable'},'サイトに接続できません','Could not connect to the site'},
+    {{'403 forbidden','http error 403'},'アクセスが拒否されました (403)','Site denied access (403)'},
+    {{'http error 404','404 not found'},'リンク先が見つかりません (404)','Media not found (404). Check the link'},
+    {{'unsupported url'},'未対応のリンクです','Unsupported link. Check the site and URL'},
+    {{'format is not available','no video formats'},'形式がありません。画質を自動にしてください','Format unavailable. Try Automatic quality'},
+    {{'video unavailable','track unavailable','has been removed'},'メディアが利用できません','Media is unavailable or was removed'},
+    {{'failed to launch','not found or not executable','could not find yt-dlp'},'yt-dlp を起動できません','Could not start yt-dlp. Check installation'},
+    {{'challenge solving failed','javascript runtime'},'yt-dlp と Deno を確認してください','YouTube verification failed. Check yt-dlp and Deno'},
+}
+local media_error
+if mp.enable_messages then
+    mp.enable_messages('error')
+    mp.register_event('log-message',function(event)
+        if event.prefix~='ytdl_hook' then return end
+        local text=(event.text or ''):lower()
+        if text:find('geo restriction',1,true) or text:find('not available in your country',1,true) then
+            media_error=X.language_text('この地域では再生できません','This media is unavailable in your region')
+        elseif text:find('drm protected',1,true) then
+            media_error=X.language_text('DRM保護されたメディアです','This media is protected by DRM')
+        elseif text:find('sign in to confirm',1,true) then
+            media_error=X.language_text('サイトでログイン認証が必要です','The site requires sign-in verification')
+        elseif not media_error then
+            for _,rule in ipairs(playback_errors) do
+                for _,part in ipairs(rule[1]) do
+                    if text:find(part,1,true) then media_error=X.language_text(rule[2],rule[3]);return end
+                end
+            end
+        end
+    end)
+end
+
 mp.register_event('start-file',function()
+    media_error=nil
     if X.processing_start_file then X.processing_start_file() end
     X.cancel_menu_pause()
     X.preview_wait=nil;X.preview_interruptions=0
@@ -46,7 +84,16 @@ mp.register_event('file-loaded',function()
     if X.processing_media_loaded then X.processing_media_loaded() end
 end)
 mp.register_event('end-file',function(event)
-    if event.reason=='error' and not (X.watch_native_guest and X.watch_native_guest()) then X.activity_log('Playback','Could not open media') end
+    if event.reason~='error' then return end
+    if X.watch_native_guest and X.watch_native_guest() then
+        local r=X.jam_room()
+        if r and media_error then
+            r.link_reason=media_error
+            X.activity_log('Watch Together',media_error)
+        end
+    else
+        X.activity_log('Playback',media_error or 'Could not open media')
+    end
 end)
 mp.register_event('end-file',function(e)
     if X.watch_native_guest and X.watch_native_guest() then
@@ -54,7 +101,7 @@ mp.register_event('end-file',function(e)
         if e.reason=='quit' then X.begin_shutdown() end
         return
     end
-    X.cancel_menu_pause();X.loading_media=nil;X.buffering=false;X.music_visualizer_full=nil;if X.timeline_sheet_stop then X.timeline_sheet_stop() end;if X.integration_track_end then X.integration_track_end() end; if e.reason=='quit' then X.begin_shutdown() end;X.osd_event=nil;X.osd_seek_pending=nil;X.media_loaded=false;X.music_session=false;if not X.quitting then X.visualizer_restore() end;X.audio_only=false;X.capture_progress(e.reason=='eof');if X.progress_dirty then X.save_progress() end;X.playing=nil;if current and e.reason=='eof' then current.pos=0 end;save_history();current=nil;if e.reason=='error' then if X.online_failed then X.online_failed(e) end;pending=nil;toast('Could not open media') end end)
+    X.cancel_menu_pause();X.loading_media=nil;X.buffering=false;X.music_visualizer_full=nil;if X.timeline_sheet_stop then X.timeline_sheet_stop() end;if X.integration_track_end then X.integration_track_end() end; if e.reason=='quit' then X.begin_shutdown() end;X.osd_event=nil;X.osd_seek_pending=nil;X.media_loaded=false;X.music_session=false;if not X.quitting then X.visualizer_restore() end;X.audio_only=false;X.capture_progress(e.reason=='eof');if X.progress_dirty then X.save_progress() end;X.playing=nil;if current and e.reason=='eof' then current.pos=0 end;save_history();current=nil;if e.reason=='error' then if X.online_failed then X.online_failed(e,media_error) end;pending=nil;toast(media_error or 'Could not open media') end end)
 mp.register_event('shutdown',function()
     if mode=='settings' then X.remember_settings_tab() end
     if X.integration_shutdown then X.integration_shutdown() end;X.begin_shutdown();X.sound_stop();if X.scan_manifest then os.remove(X.scan_manifest) end
@@ -114,6 +161,21 @@ mp.observe_property('osd-dimensions','native',function()
     render(now,w,h)
     if X.wake then X.wake('resize') end
 end)
+-- Sliders, keyboard shortcuts, wheel and media keys share the same level.
+-- Ignore the initial observation so a fresh launch still honors mpv.conf.
+local previous_volume,volume_timer=gn('volume',nil),nil
+mp.observe_property('volume','number',function(_,value)
+    if not value or value==previous_volume or X.quitting then return end
+    previous_volume=value
+    if stored.volume==value then return end
+    stored.volume=value
+    if volume_timer then volume_timer:kill() end
+    volume_timer=mp.add_timeout(.6,function()
+        volume_timer=nil
+        if not X.quitting then save_prefs() end
+    end)
+end)
+
 for _,key in ipairs({'pause','volume','speed','mute','fullscreen','window-maximized','sub-delay','audio-delay'}) do mp.observe_property(key,'native',function(k,v) if k=='pause' or k=='speed' then X.timeline_anchor=nil;X.timeline_visual=nil elseif k=='fullscreen' or k=='window-maximized' then local now=mp.get_time();X.clear_images();X.resize_until=math.max(X.resize_until or 0,now+.25);X.active_until=math.max(X.active_until or 0,X.resize_until+.05) end;if k~='window-maximized' then playback_osd(k,v) end;dirty=true;if X.wake then X.wake((k=='fullscreen' or k=='window-maximized') and 'resize' or 'background') end end) end
 
 mp.register_event('video-reconfig',function() if X.processing_media_loaded then X.processing_media_loaded() end end)

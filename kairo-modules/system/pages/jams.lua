@@ -299,7 +299,7 @@ local function watch_room_details(r,x,y,w)
     local direct=r.direct_url or r.state and r.state.direct_url
     if direct and r.link_failed then
         button('jam-link-retry',x+10,top+9,quality_w,31,'再試行','Retry link',function() X.watch_retry_link(r) end)
-        X.label(x+13,top+55,tr('動画リンクを再生できません','Could not play the video link'),11,C.pearl,4,EN,{x+10,top+43,x+w-10,top+67},false,true)
+        X.label(x+13,top+55,r.link_reason or tr('動画リンクを再生できません','Could not play the video link'),11,C.pearl,4,EN,{x+10,top+43,x+w-10,top+67},false,true)
         X.label(x+13,top+74,tr('ホストに「動画を配信」を依頼してください','Ask the host to select Stream video in Room'),10,C.mute,4,EN,{x+10,top+65,x+w-10,top+85},false,true)
         return
     elseif direct and r.role=='host' then

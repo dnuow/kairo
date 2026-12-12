@@ -71,6 +71,7 @@ Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour,
 Style: Default,sans-serif,20,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,1,0,8,10,10,10,1
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 1,0:00:00.00,0:00:30.00,Default,,0,0,0,,{\\an7\\pos(48,25)}Shop sign
 Dialogue: 0,0:00:00.00,0:00:30.00,Default,,0,0,0,,{\\i1}Secondary opening 日本語{\\i0}
 Dialogue: 0,0:00:30.00,0:01:00.00,Default,,0,0,0,,Secondary middle 日本語
 Dialogue: 0,0:01:00.00,0:02:00.00,Default,,0,0,0,,Secondary ending 日本語
@@ -112,6 +113,19 @@ Dialogue: 0,0:01:00.00,0:02:00.00,Default,,0,0,0,,Secondary ending 日本語
             return state
         return wait_until(ready, f"native subtitle roles: {primary!r}, {secondary!r}", timeout)
 
+    def test_sign_layout_preserves_position_and_simultaneous_dialogue(self):
+        with tempfile.TemporaryDirectory(prefix="kairo-ass-") as tmp:
+            with self.sharing(Path(tmp), {"sid": 2, "secondary-sid": "no"}) as (host, guest, url, _):
+                wait_until(lambda: api(url + "/state").get("layouts", {}).get("primary") == 2, "ASS available", 15)
+                def positioned():
+                    probe = read_json(guest / "subtitle-state-1") or {}
+                    text = probe.get("sub-text/ass", "")
+                    return "Secondary opening" in text and r"\pos(48,25)" in text
+                wait_until(positioned, "native ASS sign position with dialogue", 10)
+                marker(host / "select-tracks", {"sid": 1})
+                self.subtitles(guest, "Primary opening", None)
+                self.assertNotIn("layouts", api(url + "/state"))
+
     def test_both_embedded_roles_and_external_switch_keep_independent_settings(self):
         with tempfile.TemporaryDirectory(prefix="kairo-watch-subtitles-") as tmp:
             with self.sharing(Path(tmp)) as (host, guest, url, _):
@@ -134,7 +148,9 @@ Dialogue: 0,0:01:00.00,0:02:00.00,Default,,0,0,0,,Secondary ending 日本語
                 probe = self.subtitles(guest, "External opening", "Secondary opening 日本語")
                 def settings_applied():
                     value = read_json(guest / "subtitle-state-1") or {}
-                    return value if (value.get("sub-delay") == 0 and value.get("secondary-sub-delay") == 0
+                    clock = api(url + "/state")["clock"]
+                    shift = (clock["offset"] - clock["source_start"] - 500) / 1000 - value.get("demuxer-start-time", 0)
+                    return value if (value.get("sub-delay") == 0 and abs(value.get("secondary-sub-delay", 0) - shift) < .002
                                      and value.get("sub-pos") == 83 and value.get("secondary-sub-pos") == 12
                                      and value.get("secondary-sub-visibility") is False) else None
                 probe = wait_until(settings_applied, "independent native subtitle timing and placement")

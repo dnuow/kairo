@@ -81,6 +81,19 @@ do
     assert(title=='Resolved track' and art.path==jpg and art.preview_shape=='music-cover')
     assert(X.favorites_rows()[1].title=='Resolved track' and #requests==2 and online.metadata[url].cached_art)
     X.query='resolved track';assert(#X.favorites_rows()==1);X.query='missing';assert(#X.favorites_rows()==0);X.query=nil
+    local old_gp,old_hash=gp,X.hash
+    local playing='https://soundcloud.com/artist/playlist-child'
+    gp=function(k,v) return k=='path' and 'ytdl://'..playing or old_gp(k,v) end
+    X.hash=function(p) return p==playing and 'abcdef' or old_hash(p) end
+    file_ready=false
+    X.online_display(playing,nil,true)
+    assert(#requests==3,'A playing playlist child needs artwork without a history entry')
+    requests[3].finish(true,{status=0,stdout='fixture response'})
+    requests[4].finish(true,{status=0})
+    local _,playing_art=X.online_display(playing,nil,true)
+    assert(playing_art and playing_art.path==jpg and X.online.metadata[playing].cached_art)
+    gp,X.hash=old_gp,old_hash
+    requests[3],requests[4]=nil,nil
     local bookmark='ytdl://'..url
     local saved_bookmarks={[bookmark]={{name='Saved moment',time=42}}}
     local old_read,old_write=read,write
