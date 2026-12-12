@@ -107,20 +107,37 @@ def build_navigation():
             # Reconstruct the three slider inlays from the neutral master.
             # The old difference mask also picked up the brushed black panel.
             mask = bytearray(mask)
+            sliders = []
             start = SOURCE_TILES.index(8) * size * size
             for j in range(size * size):
                 x = (j % size + .5) * 80 / size
                 y = (j // size + .5) * 80 / size
-                distance = min(max(abs(x - cx) - 6.6, abs(y - cy) - 5.5)
-                               for cx, cy in ((22, 47), (40, 29), (58, 42)))
+                cx, cy = min(((22, 47), (40, 29), (58, 42)),
+                             key=lambda p: max(abs(x - p[0]) - 6.6, abs(y - p[1]) - 5.5))
+                distance = max(abs(x - cx) - 6.6, abs(y - cy) - 5.5)
                 # The three polished rails share their knobs' accent. Limit
                 # coverage to the raised metal, including on the small mips.
                 rail = max(min(abs(x - cx) for cx in (22, 40.4, 58.8)) - 1.35,
                            abs(y - 41.5) - 24)
+                knob = distance <= rail
                 distance = min(distance, rail)
                 strength = max(0, min(1, .5 - distance * size / 80))
                 gray = original[5 * stride + (start + j) * 4]
-                mask[start + j] = round(245 * strength * max(0, min(1, (gray - 65) / 45)))
+                mask[start + j] = 0
+                strength *= max(0, min(1, (gray - 65) / 45))
+                if not strength:
+                    continue
+                # Sample the star's painted face, stopping short of its rim.
+                # Each knob gets a central glint. Run the same gradient along
+                # the rails so the ends fall into shadow against the plate.
+                dx = (x - cx) / 6.6 if knob else (y - 41.5) / 27
+                dy = (y - cy) / 5.5 if knob else 0
+                sx = int((40 + 14 * dx) * size / 80)
+                sy = int((40 + 8 * dy) * size / 80)
+                ref = 4 * (FAVORITES_TILE * size * size + sy * size + sx)
+                # Keep the engraving and glints of the original metal.
+                relief = max(-18, min(30, (gray - (150 if knob else 205)) * .32))
+                sliders.append((4 * (start + j), ref, strength, relief))
             # Precompute the changes once per size, including antialiased edges.
             pixels = []
             for i, strength in enumerate(mask):
@@ -129,8 +146,7 @@ def build_navigation():
                 pos = i * 4
                 b, g, r, a = original[5*stride+pos:5*stride+pos+4]
                 gray = (r + g + b) / (3 * a)
-                favorite = i // (size * size) in (FAVORITES_TILE, SOURCE_TILES.index(8))
-                # Use the same pearl finish for the star and slider inlays.
+                favorite = i // (size * size) == FAVORITES_TILE
                 light = inlay_light(gray)
                 if favorite:
                     light += 0.15 * (0.70 - gray)
@@ -147,6 +163,11 @@ def build_navigation():
                         for c, tint in enumerate(star if favorite else channels):
                             change = alpha * coverage * scale * (lift + tint)
                             base[pos+c] = max(0, min(alpha, round(base[pos+c] + change)))
+                    for pos, ref, strength, relief in sliders:
+                        for c in range(3):
+                            metal = base[pos+c]
+                            paint = base[ref+c] + relief * scale
+                            base[pos+c] = max(0, min(base[pos+3], round(metal + strength * (paint - metal))))
                     # The silver clapperboard is byte-identical across all
                     # hues. Store it once in the neutral bank at every size.
                     start = SOURCE_TILES.index(5) * size * size * 4
