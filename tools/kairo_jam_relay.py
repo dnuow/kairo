@@ -428,7 +428,7 @@ class Handler(BaseHTTPRequestHandler):
             data = json.dumps(data, ensure_ascii=True).encode("ascii")
         connection_tokens = {token.strip().lower() for value in self.headers.get_all("Connection", [])
                              for token in value.split(",")}
-        keep_alive = (status == 200 and self.command == "GET" and getattr(self, "hls_response", False)
+        keep_alive = (status == 200 and self.command == "GET" and getattr(self, "reusable_response", False)
                       and self.request_version == "HTTP/1.1" and not self.close_connection
                       and "close" not in connection_tokens and "Content-Length" not in self.headers
                       and "Transfer-Encoding" not in self.headers)
@@ -504,6 +504,7 @@ class Handler(BaseHTTPRequestHandler):
         parts = self.path.split("?")[0].split("/")
         if (parts[:2] == ["", "share"] and self.server.guest_only and self.command == "GET"
                 and hasattr(self.server, "library")):
+            self.reusable_response = len(parts) == 6 and parts[4] not in ("list", "ping")
             return self.server.library.serve(parts[2:])
         if parts[:3] != ["", "api", "jams"]:
             raise RequestError(404)
@@ -780,7 +781,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "GET" and not host:
             data = room.playlist if name == PLAYLIST else room.segments.get(name)
             if data:
-                self.hls_response = True
+                self.reusable_response = True
                 return 200, data, "application/vnd.apple.mpegurl" if name == PLAYLIST else "video/mp2t"
         raise RequestError(404)
 
@@ -803,7 +804,7 @@ class Handler(BaseHTTPRequestHandler):
         room.segments = segments
 
     def handle_api(self):
-        self.hls_response = False
+        self.reusable_response = False
         self.response_headers = {}
         try:
             self.send_payload(*self.dispatch())

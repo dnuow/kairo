@@ -161,10 +161,20 @@ class Library:
         self.track = 0
         self.current = 1
         self.visitors = {}
+        self.remaining = {}
+        self.closing = False
+        self.standalone = False
         self.sent = 0
         self.rate = Rate()
         self.guard = threading.Lock()
         self.slots = threading.BoundedSemaphore(6)
+
+    def end_share(self):
+        # Keep the authenticated control path alive briefly after revoking data.
+        with self.guard:
+            self.closing = True
+            self.sources = {}
+            return any(time.monotonic()-v < 10 for v in self.visitors.values())
 
     def serve(self, route):
         if len(route) != 4 or not hmac.compare_digest(self.key, route[0]):
@@ -176,10 +186,16 @@ class Library:
             self.visitors = {k: v for k, v in self.visitors.items() if time.monotonic()-v < 30}
             if len(self.visitors) >= 32 and visitor not in self.visitors:
                 return 429, {}
+            if self.closing:
+                return 410, {}
             self.visitors[visitor] = time.monotonic()
+            self.remaining = {k: v for k, v in self.remaining.items() if k in self.visitors}
+            if self.standalone and ident == "ping" and re.fullmatch("[0-9]{1,16}", block):
+                self.remaining[visitor] = min(MAX_FILES * MAX_SIZE, int(block))
+                return 200, {}
         sources = self.sources
         if ident == "list" and block == "0":
-            return 200, {"track": self.track, "current": self.current, "files": [
+            return 200, {"heartbeat": self.standalone, "track": self.track, "current": self.current, "files": [
                 {"id": k, "name": p.name, "size": st.st_size} for k, (p, st) in sources.items()]}
         if ident not in sources or not re.fullmatch("[0-9]{1,7}", block):
             return 404, {}
@@ -235,11 +251,28 @@ class Download:
         self.paused = False
         self.priority = None
         self.blocks = set()
+        self.pending = {}
+        self.window = 1
         self.result = dict(file, status="Queued", done=0, speed=0, mode=mode)
         self.temp = None
         self.lock = threading.Condition()
         self.key = secrets.token_hex(20)
         self.thread = service.pool.submit(self.run)
+
+    def request(self, i, pos, count):
+        # Only the writer touches the output file. Bound memory and readahead
+        # even when the player jumps to a distant range.
+        if i not in self.pending:
+            if len(self.pending) >= self.window:
+                self.pending.pop(max(self.pending)).cancel()
+            self.pending[i] = self.service.fetchers.submit(self.service.get, self.file["id"], i, BLOCK+32)
+        cursor = pos
+        while len(self.pending) < self.window and cursor < count:
+            if cursor not in self.pending and cursor not in self.blocks:
+                self.pending[cursor] = self.service.fetchers.submit(
+                    self.service.get, self.file["id"], cursor, BLOCK+32)
+            cursor += 1
+        return self.pending.pop(i).result()
 
     def work(self):
         total = self.file["size"]
@@ -268,8 +301,10 @@ class Download:
                         i = self.priority if self.priority is not None and self.priority not in self.blocks else pos
                         self.priority = None
                 try:
-                    status, payload = self.service.get(self.file["id"], i, BLOCK+32)
-                    if status in (404, 409, 416):
+                    status, payload = self.request(i, pos, count)
+                    if self.cancelled:
+                        return
+                    if status in (404, 409, 410, 416):
                         self.result.update(status="Share ended or changed", speed=0)
                         return
                     if status != 200:
@@ -283,10 +318,15 @@ class Download:
                         self.result.update(status="Invalid media header", speed=0)
                         return
                 except (OSError, http.client.HTTPException):
+                    self.window = max(1, self.window//2)
                     self.result.update(status="Reconnecting", speed=0)
                     time.sleep(1)
                     continue
+                # Validate block zero before allowing any other block onto the wire.
+                self.window = min(4, self.window + 1)
                 self.service.rate.charge(len(data), lambda: self.cancelled)
+                if self.cancelled:
+                    return
                 out.seek(i*BLOCK)
                 if out.write(data) != len(data):
                     raise OSError
@@ -329,6 +369,9 @@ class Download:
         except OSError:
             self.result.update(status="Cannot save file", speed=0)
         finally:
+            for future in self.pending.values():
+                future.cancel()
+            self.pending.clear()
             if self.cancelled or self.result["status"] != "Complete":
                 self.clean()
 
@@ -406,6 +449,16 @@ class Transfers:
         self.invite = invite
         self.jobs = {}
         self.pool = ThreadPoolExecutor(max_workers=3)
+        self.fetchers = ThreadPoolExecutor(max_workers=4)
+        self.local = threading.local()
+        self.connections = set()
+        self.connection_lock = threading.Lock()
+        self.standalone = False
+        self.heartbeat = False
+        self.ended = False
+        self.last_contact = time.monotonic()
+        self.sample_time = self.last_contact
+        self.last_sent = self.speed = 0
         self.rate = Rate()
         self.listener = secrets.token_hex(12)
         self.stop = threading.Event()
@@ -418,34 +471,69 @@ class Transfers:
         self.thread.start()
 
     def get(self, ident, block, limit):
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+        control = ident in ("list", "ping")
+        conn = None if control else getattr(self.local, "conn", None)
+        if conn is None:
+            conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5 if ident == "ping" else 20)
+        self.local.conn = None
+        with self.connection_lock:
+            self.connections.discard(conn)
         try:
             conn.request("GET", f"/share/{self.token}/{self.listener}/{ident}/{block}")
             result = conn.getresponse()
             data = result.read(limit+1)
-            if len(data) > limit:
+            if len(data) > limit or result.length:
                 raise OSError
+            if result.status == 200:
+                self.last_contact = time.monotonic()
+                if not control and not result.will_close:
+                    with self.connection_lock:
+                        if not self.stop.is_set():
+                            self.connections.add(conn)
+                            self.local.conn = conn
             return result.status, data
         finally:
-            conn.close()
+            if self.local.conn is None:
+                conn.close()
+
+    def disconnected(self, message):
+        self.message = message
+        self.files = {}
+        self.ended = True
+        for job in self.jobs.values():
+            if job.result["status"] != "Complete":
+                job.cancel()
 
     def refresh(self):
         try:
-            status, data = self.get("list", 0, 2_000_000)
-            if status == 404:
+            if self.heartbeat:
+                remaining = sum(j.file["size"]-j.result["done"] for j in self.jobs.values()
+                                if not j.paused and not j.thread.done())
+                status, data = self.get("ping", remaining, 4096)
+            else:
+                status, data = self.get("list", 0, 2_000_000)
+            if status == 410 and self.standalone:
+                return self.disconnected("Sender ended sharing")
+            if status == 404 and not self.standalone:
                 self.files = {}
                 self.message = "No originals shared"
             elif status != 200:
                 raise OSError
             else:
-                self.files, self.track, self.current = manifest(data)
+                if not self.heartbeat:
+                    self.files, self.track, self.current = manifest(data)
+                    self.heartbeat = self.standalone and json.loads(data).get("heartbeat") is True
                 self.message = "Connected" if self.files else "No originals shared"
         except (OSError, http.client.HTTPException, ValueError, TypeError, KeyError, RecursionError):
+            if self.standalone and time.monotonic()-self.last_contact >= 25:
+                return self.disconnected("Sender unreachable")
             self.message = "Reconnecting"
 
     def update(self, config):
+        self.standalone = config.get("standalone") is True
         limit = max(0, min(int(config.get("limit", 0)), 1048576))*1024
         if self.library:
+            self.library.standalone = self.standalone
             self.library.rate.limit = limit
             if config.get("key"):
                 self.library.key = config["key"]
@@ -456,7 +544,10 @@ class Transfers:
                 self.library.sources = {}
                 self.selection = None
                 approved = set(config["approved"]) if "approved" in config else None
-                self.library.sources = publish(paths, config.get("folder"), approved)
+                sources = publish(paths, config.get("folder"), approved)
+                with self.library.guard:
+                    if not self.library.closing:
+                        self.library.sources = sources
                 self.selection = paths
             self.message = "Sharing" if self.library.sources else "No files shared"
             return
@@ -483,9 +574,14 @@ class Transfers:
         if self.library:
             s = self.library
             with s.guard:
-                active = sum(time.monotonic()-v < 30 for v in s.visitors.values())
+                now = time.monotonic()
+                active = sum(now-v < 10 for v in s.visitors.values())
+                remaining = sum(s.remaining.get(k, 0) for k, v in s.visitors.items() if now-v < 10)
+                if now-self.sample_time >= 1:
+                    self.speed = int((s.sent-self.last_sent)/(now-self.sample_time))
+                    self.sample_time, self.last_sent = now, s.sent
             return dict(message=self.message, invite=self.invite, recipients=active,
-                        sent=s.sent, count=len(s.sources))
+                        sent=s.sent, count=len(s.sources), speed=self.speed, remaining=remaining)
         results = []
         for job in self.jobs.values():
             row = job.result.copy()
@@ -494,7 +590,7 @@ class Transfers:
                 if job.mode in ("Original quality", "Download first"):
                     row["url"] = f"http://127.0.0.1:{self.player.server_port}/{job.key}"+Path(job.file["name"]).suffix
             results.append(row)
-        return dict(message=self.message, files=list(self.files.values()), track=self.track, current=self.current, jobs=results)
+        return dict(message=self.message, ended=self.ended, files=list(self.files.values()), track=self.track, current=self.current, jobs=results)
 
     def run(self):
         self.selection = None
@@ -504,12 +600,12 @@ class Transfers:
                 if not self.config.exists():
                     continue
                 raw = self.config.read_bytes()
-                if last != raw:
+                if last != raw and not self.ended:
                     self.update(json.loads(raw))
                     last = raw
-                if not self.library and time.monotonic() >= refresh:
+                if not self.library and not self.ended and time.monotonic() >= refresh:
                     self.refresh()
-                    refresh = time.monotonic()+5
+                    refresh = time.monotonic()+(1.5 if self.heartbeat else 5)
                 data = json.dumps(self.snapshot(), ensure_ascii=True)
                 if previous != data and not self.stop.is_set():
                     temp = self.progress.with_suffix(".pending")
@@ -532,6 +628,11 @@ class Transfers:
         for job in list(self.jobs.values()):
             job.cancel()
         self.pool.shutdown(wait=False, cancel_futures=True)
+        self.fetchers.shutdown(wait=False, cancel_futures=True)
+        with self.connection_lock:
+            for conn in self.connections:
+                conn.close()
+            self.connections.clear()
         if self.player:
             self.player.shutdown()
             self.player.server_close()

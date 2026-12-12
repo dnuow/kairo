@@ -350,6 +350,11 @@ def serve_pipe(command, port, args, stop_file, cancelled, status, owner_alive, i
                     if not announced and time.monotonic() >= initial_deadline:
                         raise TimeoutError("Iroh did not start")
                 cancelled.wait(.15)
+            if (stopping() and owner and args.transfers and args.transfers.standalone
+                    and owner.library.end_share() and proc.poll() is None):
+                # The next authenticated heartbeat receives 410. Never wait on
+                # receiver acknowledgements or keep serving media after Stop.
+                time.sleep(2.5)
         if not announced and time.monotonic() >= initial_deadline:
             raise TimeoutError("Iroh did not start")
         if not stopping():

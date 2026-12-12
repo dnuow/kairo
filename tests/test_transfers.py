@@ -70,6 +70,45 @@ class TransferTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 manifest(json.dumps({"files": [duplicate, duplicate]}))
 
+    def test_standalone_lifetime(self):
+        with tempfile.TemporaryDirectory() as d, Relay(("127.0.0.1", 0)) as owner, \
+                Relay(("127.0.0.1", 0), guest_of=owner) as server, run_server(server) as port:
+            root = Path(d)
+            lib = server.library = Library()
+            lib.standalone = True
+            song = root/"song.flac"
+            song.write_bytes(b"fLaC"+bytes(1024))
+            lib.sources = publish([song])
+            guest = Transfers(root/"guest.json", port, token=lib.key)
+            try:
+                guest.update({"standalone": True})
+                guest.refresh()
+                self.assertTrue(guest.heartbeat)
+                real = guest.get
+                def down(*args):
+                    raise ConnectionResetError
+                guest.get = down
+                guest.refresh()
+                self.assertTrue(guest.files)
+                self.assertFalse(guest.ended)
+                guest.get = real
+                guest.refresh()
+                self.assertEqual(guest.message, "Connected")
+                key = next(iter(guest.files))
+                self.assertTrue(lib.end_share())
+                self.assertEqual(guest.get(key, 0, BLOCK+32)[0], 410)
+                guest.refresh()
+                self.assertTrue(guest.snapshot()["ended"])
+                self.assertFalse(guest.files)
+                guest.ended = False
+                guest.get = down
+                guest.last_contact = time.monotonic()-26
+                guest.refresh()
+                self.assertEqual(guest.message, "Sender unreachable")
+                self.assertTrue(guest.ended)
+            finally:
+                guest.close()
+
     def test_transfers(self):
         with tempfile.TemporaryDirectory() as d, Relay(("127.0.0.1", 0)) as owner, \
                 Relay(("127.0.0.1", 0), guest_of=owner) as server, run_server(server) as port:
