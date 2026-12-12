@@ -25,9 +25,9 @@
       "sha256": "b801c8d677ef9701149e05cf98f28b82a56832dd67c94d96d36d25d063b1b353"
     },
     "kairo-jams-peer.exe": {
-      "bytes": 12456056,
+      "bytes": 12459759,
       "mode": "0777",
-      "sha256": "03c3225a28d967e905197de8d8b8284f40771b6d5e90a61a27560bdcaf83bd80"
+      "sha256": "6d0ac1eb3a1697f2814dc93edb402ba3f3a364bd1755537c17f166aecde30c5d"
     }
   },
   "libc": [
@@ -37,23 +37,23 @@
   "platform": "windows-x86_64",
   "python": "3.12.10",
   "source_files": {
-    ".github/workflows/build-jams-peer.yml": "9bc0f27861350878a7872d808006ebc82839c715dcb91308955461cce463a4d7",
+    ".github/workflows/build-jams-peer.yml": "f0f58c19b3132fc8fa070deeb12437766f06be263f5102b9f29d84808fae1dbe",
     "tools/build_jams_peer.py": "f5468ff65ce270d1e6e3ad3b603012d4d44d0623f6ac8c1fb126f17a6ce78806",
     "tools/jams-worker/relay.mjs": "67c0658315970005389e45d257380fb628ea4d5a18f2365d773c09bb67ecf714",
-    "tools/kairo_jam_relay.py": "4fc222d98a483b4b00335fd81927872c4a7d00d045837f8a48f4079478d62161",
+    "tools/kairo_jam_relay.py": "ea8f058ae6bb1444258b781274f0e8de909b9bf047270f5177f7dc466b9e7f26",
     "tools/kairo_jams_peer.py": "b92cfcf255b6c312fdf3cc55dcd6bd82f304645ad078d133e9711410db050c63",
-    "tools/kairo_media_proxy.py": "58b5e606a3ce84a42d611fe82e12814a0caafe1739c49001eca48d5cf40b06d8",
+    "tools/kairo_media_proxy.py": "d2592e0eb1f5dfcf0465d768ac76d853542ead2e0d887cbaafe9eab6b81adb31",
     "tools/kairo_media_servers.py": "f823767c6fbf0c0802cd8403839fae09dc15f43d1849d557b9e2cbc5d60f1b8c",
-    "tools/kairo_transfers.py": "aa86b3b0e4b0a358ec9b876b90bcff1f055569a54a3cd07289c50a93d70544a1"
+    "tools/kairo_transfers.py": "d14d1645de424e8edf3265a344b3713da318ced3e909c69a18124793d86af2d4"
   },
   "source_repository": "dnuow/kairo",
-  "source_revision": "0d3b88d961ab0013d4fd50cecc33e331466fe981",
-  "source_tree": "d2be67dcdda4e63e8305583bd004d422ab410369",
+  "source_revision": "fce6578083cc466e3eaa9e60a3e2799c4179fea3",
+  "source_tree": "0ece72c33160ce09f19bbf3fc6b17870d838d73b",
   "transport": {
     "archive": "dumbpipe-v0.40.3-windows-x86_64.zip",
     "sha256": "9dfb34cd7f5a453e6e13c33b03965de47eaaf31329347010dea8b14db0b02627",
     "version": "v0.40.3"
   },
   "workflow_attempt": "1",
-  "workflow_run": "48963997850"
+  "workflow_run": "48982332223"
 }
