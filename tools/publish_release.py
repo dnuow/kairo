@@ -420,13 +420,37 @@ def verify_public(args: argparse.Namespace) -> None:
     print("All six public downloads match the staged checksums")
 
 
+def prepare_draft() -> None:
+    """Run locally with gh before dispatch so the maintainer owns the draft."""
+    if os.environ.get("GITHUB_ACTIONS"):
+        raise RuntimeError("Prepare the draft locally as the release maintainer")
+    version = (ROOT / "VERSION").read_text(encoding="ascii").strip()
+    branch = "release/" + version
+    source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    remote = subprocess.check_output(
+        ["gh", "api", f"repos/{REPOSITORY}/git/ref/heads/{branch}", "--jq", ".object.sha"],
+        text=True).strip()
+    if remote != source:
+        raise RuntimeError("Push and verify the release branch first")
+    payload = {"tag_name": "v" + version, "target_commitish": source, "draft": True,
+               "name": "KAIRO " + version, "body": release_notes(version, source)}
+    subprocess.run(["gh", "api", f"repos/{REPOSITORY}/releases", "--method", "POST",
+                    "--input", "-", "--jq", ".author.login, .html_url"],
+                   input=json.dumps(payload).encode(), check=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("wait-main", "stage", "smoke", "publish", "verify-public"))
-    parser.add_argument("--state", type=Path, required=True)
+    parser.add_argument("command", choices=("prepare-draft", "wait-main", "stage", "smoke", "publish", "verify-public"))
+    parser.add_argument("--state", type=Path)
     parser.add_argument("--assets", type=Path)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    if args.command == "prepare-draft":
+        prepare_draft()
+        return
+    if args.state is None:
+        parser.error("--state is required for release jobs")
     if args.command == "wait-main":
         wait_for_default_source()
     elif args.command == "stage":
