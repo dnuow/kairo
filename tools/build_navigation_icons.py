@@ -1,6 +1,12 @@
 """Prefilter KAIRO's original Universal navigation artwork for small displays."""
 
 import argparse
+import zlib
+
+if __package__:
+    from .build_utility_icons import inlay_color, inlay_light
+else:
+    from build_utility_icons import inlay_color, inlay_light
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageFilter
@@ -11,6 +17,7 @@ OUTPUT = ROOT / "kairo-modules" / "system" / "assets" / "navigation-icons-v2.bgr
 SOURCE_PIXELS = 128
 SOURCE_STRIDE = SOURCE_PIXELS ** 2 * 4
 SOURCE_TILES = (0, 1, 4, 21, 22, 23, 8, 5, 25, 2, 3)
+FAVORITES_TILE = SOURCE_TILES.index(25)
 SIZES = (24, 34, 40, 56, 80)
 
 
@@ -28,24 +35,108 @@ def resize_tile(source, size):
     return Image.merge("RGBA", (*rgb, alpha)).tobytes("raw", "BGRA")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("bank", type=Path, help="The original r5.9-navigation/assets/icons/Universal directory")
-    args = parser.parse_args()
+def original_bank(bank):
     sources = []
     for hue in range(13):
         for dark in range(2):
             for opacity in range(50, 101, 10):
-                file = args.bank / f"{hue}-{dark}-{opacity}.bgra"
+                file = bank / f"{hue}-{dark}-{opacity}.bgra"
                 data = file.read_bytes()
                 if len(data) != 27 * SOURCE_STRIDE:
                     raise ValueError(f"Unexpected Universal bank size: {file}")
                 sources.append([data[i * SOURCE_STRIDE:(i + 1) * SOURCE_STRIDE] for i in SOURCE_TILES])
+    return b"".join(resize_tile(source, size) for size in SIZES
+                    for bank in sources for source in bank)
+
+
+SOURCE = ROOT / "tools" / "icon-artwork" / "navigation.bgra.z"
+
+
+def extract_source(atlas):
+    """Preserve the exact monochrome tiles and recover accent coverage from the original red/cyan pair."""
+    result = bytearray()
+    offset = 0
+    for size in SIZES:
+        stride = size * size * 4 * len(SOURCE_TILES)
+        def bank(index):
+            start = offset + index * stride
+            return atlas[start:start + stride]
+        red, cyan, gray = bank(5), bank(77), bank(149)
+        for i in range(0, stride, 4):
+            alpha = gray[i + 3]
+            if not alpha:
+                result.append(0)
+                continue
+            # Ignore rounding noise on static silver (including Video profiles).
+            delta = max(abs(red[i+c] - cyan[i+c]) for c in range(3))
+            coverage = min(220, round(max(0, delta - 2) * 1750 / alpha))
+            result.append(coverage)
+        result.extend(atlas[offset + 144*stride:offset + 156*stride])
+        offset += 156 * stride
+    if offset != len(atlas):
+        raise ValueError("Unexpected original navigation atlas size")
+    SOURCE.write_bytes(zlib.compress(result, 9))
+
+
+def build_navigation():
+    data = zlib.decompress(SOURCE.read_bytes())
+    offset = 0
+    tables = [bytes(round(c * opacity / 100) for c in range(256))
+              for opacity in range(50, 101, 10)]
     with OUTPUT.open("wb") as atlas:
         for size in SIZES:
-            for bank in sources:
-                for source in bank:
-                    atlas.write(resize_tile(source, size))
+            count = size * size * len(SOURCE_TILES)
+            stride = count * 4
+            mask = data[offset:offset + count]
+            offset += count
+            original = data[offset:offset + 12 * stride]
+            offset += 12 * stride
+            # Precompute the changes once per size, including antialiased edges.
+            pixels = []
+            for i, strength in enumerate(mask):
+                if not strength:
+                    continue
+                pos = i * 4
+                b, g, r, a = original[5*stride+pos:5*stride+pos+4]
+                gray = (r + g + b) / (3 * a)
+                favorite = i // (size * size) == FAVORITES_TILE
+                # Soften the menu star's faceted highlights inside its inlay.
+                light = inlay_light(gray)
+                if favorite:
+                    light += 0.15 * (0.70 - gray)
+                pixels.append((pos, strength / 255, light - gray, favorite))
+            for hue in range(12):
+                channels = inlay_color(hue)
+                star = inlay_color(hue, favorite=True)
+                for dark in range(2):
+                    start = (5 + 6*dark) * stride
+                    base = bytearray(original[start:start + stride])
+                    scale = 0.75 if dark else 1
+                    for pos, coverage, lift, favorite in pixels:
+                        alpha = base[pos + 3]
+                        for c, tint in enumerate(star if favorite else channels):
+                            change = alpha * coverage * scale * (lift + tint)
+                            base[pos+c] = max(0, min(alpha, round(base[pos+c] + change)))
+                    for table in tables:
+                        atlas.write(base.translate(table))
+            for dark in range(2):
+                start = (5 + 6*dark) * stride
+                for table in tables:
+                    atlas.write(original[start:start + stride].translate(table))
+    if offset != len(data):
+        raise ValueError("Invalid navigation source")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("bank", nargs="?", type=Path, help="Reimport original r5.9-navigation/assets/icons/Universal")
+    parser.add_argument("--original-atlas", type=Path, help="Reimport the unmodified navigation-icons-v2.bgra")
+    args = parser.parse_args()
+    if args.bank:
+        extract_source(original_bank(args.bank))
+    elif args.original_atlas:
+        extract_source(args.original_atlas.read_bytes())
+    build_navigation()
 
 
 if __name__ == "__main__":

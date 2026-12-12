@@ -114,7 +114,16 @@ function X.abort_thumbnail()
     if job.input then os.remove(job.input) end
     if job.resume_batch then job.resume_batch() end
 end
+-- UI, Discord and Jam requests share one retry budget per cover.
+function X.cover_ready_to_retry(p)
+    local deadline=X.cover_retry and X.cover_retry[p]
+    return type(deadline)=='number' and mp.get_time()>=deadline
+end
+
 function X.make_thumb(item,p)
+    if not X.busy and X.failed[p] and item.preview_shape=='music-cover' and X.cover_ready_to_retry(p) then
+        X.failed[p]=nil;X.cover_retry[p]=true
+    end
     if X.busy or X.failed[p] then return end
     X.thumb_serial=X.thumb_serial+1
     local nw,nh=X.thumb_dims(item)
@@ -130,7 +139,9 @@ function X.make_thumb(item,p)
         X.thumb_job=nil;X.busy=false
         if ok and res and res.status==0 and X.thumb_ok(job.temp..'.tmp',nw,nh) then
             os.remove(p);X.thumb_state[p]=os.rename(job.temp..'.tmp',p) and true or false
-            if X.thumb_state[p] then X.info_cache[p]=nil;X.cache_touch(p,nw,nh);X.cache_prune() else mark_failed(p) end
+            if X.thumb_state[p] then
+                if X.cover_retry then X.cover_retry[p]=nil end
+                X.info_cache[p]=nil;X.cache_touch(p,nw,nh);X.cache_prune() else mark_failed(p) end
         else mark_failed(p);os.remove(job.temp..'.tmp');if item.preview_shape=='music-cover' then X.cover_retry=X.cover_retry or {};if not X.cover_retry[p] then X.cover_retry[p]=mp.get_time()+30 end end end
         dirty=true;if X.wake then X.wake('background') end
         if job.resume_batch then job.resume_batch() end
@@ -290,8 +301,7 @@ function X.sync_thumbs(blocked)
                             if ok and ret then X.shown[id]=key else wanted[id]=nil end
                         end
                     end
-                elseif not X.failed[t.path] or t.item.preview_shape=='music-cover' and X.cover_retry and type(X.cover_retry[t.path])=='number' and mp.get_time()>=X.cover_retry[t.path] then
-                    if X.failed[t.path] then X.failed[t.path]=nil;X.cover_retry[t.path]=true end
+                elseif not X.failed[t.path] or t.item.preview_shape=='music-cover' and X.cover_ready_to_retry(t.path) then
                     requests[#requests+1]={item=t.item,path=t.path,priority=t.item.preview_time~=nil and 300 or t.item.path==X.priority_path and 200 or 100-i}
                 end
             end

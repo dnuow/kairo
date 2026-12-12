@@ -157,7 +157,7 @@ local function lobby_card(row,i,x,y,w,h,stacked,watch)
     local group_height=well+(alternate and 70 or 54)
     local iy=math.floor(y+(h-(stacked and well or group_height))/2)
     bevel(ix,iy,well,well,C.deep,mix(C.panel,C.chrome,.20),0)
-    icon(ix+well/2,iy+well/2,row.icon or (i==1 and (watch and 'chapter' or 'music') or 'online'),C.pearl,C.deep)
+    icon(ix+well/2,iy+well/2,row.icon or (i==1 and (watch and 'watch-together' or 'jams') or 'link'),C.pearl,C.deep)
 
     local tx=stacked and ix+well+16 or x+w/2
     local ty=stacked and y+(alternate and h/2-20 or h/2-12) or iy+well+16
@@ -190,7 +190,7 @@ function X.draw_sharing()
     for i=1,2 do
         local item=rows[i]
         local card={j=i==1 and 'メディアを送る' or 'メディアを受け取る',e=item.title,
-            icon=i==1 and 'browser' or 'online',explanation=item.sub,fn=item.fn}
+            icon=i==1 and 'send-media' or 'receive-media',explanation=item.sub,fn=item.fn}
         lobby_card(card,i,cx+(stacked and 0 or (i-1)*(card_w+gap)),
             cy+(stacked and (i-1)*(card_h+gap) or 0),card_w,card_h,stacked,false)
     end
@@ -198,9 +198,10 @@ function X.draw_sharing()
     local buttons=#rows-1
     local pitch=(width+6)/buttons
     back_button(x+12,foot,pitch-6)
+    local glyphs={['Send folder']='browser',Transfers='transfers',Settings='settings',['Room sharing']=X.sharing_room_icon()}
     for i=3,#rows do
         local item=rows[i]
-        local glyph=({['Send folder']='browser',Transfers='queue',Settings='settings',['Room sharing']='online'})[item.title]
+        local glyph=glyphs[item.title]
         button('row'..i,x+12+(i-2)*pitch,foot,pitch-6,36,item.title,item.title,item.fn,sel==i,i,nil,nil,nil,glyph)
     end
 end
@@ -330,7 +331,7 @@ local function watch_room_details(r,x,y,w)
     bevel(x,top,w,86,mix(C.panel,C.deep,.43),C.deep,0)
     local direct=r.direct_url or r.state and r.state.direct_url
     if direct and r.link_failed then
-        button('jam-link-retry',x+10,top+9,quality_w,31,'再試行','Retry link',function() X.watch_retry_link(r) end)
+        button('jam-link-retry',x+10,top+9,quality_w,31,'再試行','Retry link',function() X.watch_retry_link(r) end,false,nil,nil,nil,nil,'link')
         X.label(x+13,top+55,r.link_reason or tr('動画リンクを再生できません','Could not play the video link'),11,C.pearl,4,EN,{x+10,top+43,x+w-10,top+67},false,true)
         X.label(x+13,top+74,tr('ホストに「動画を配信」を依頼してください','Ask the host to select Stream video in Room'),10,C.mute,4,EN,{x+10,top+65,x+w-10,top+85},false,true)
         return
@@ -491,7 +492,8 @@ function X.draw_jams()
     local top,foot=y+56,y+h-46
     if r and r.transport and X.share_room then
         button('jam-originals',left,top,math.min(178,width*.34),29,'共有',watch and 'Playback source' or 'Share originals',
-            function() X.share_room(r) end)
+            function() X.share_room(r) end,false,nil,nil,nil,nil,
+            r.role=='host' and 'send-media' or 'receive-media')
         top=top+34
     end
     sel=clamp(sel,1,math.max(1,#rows))

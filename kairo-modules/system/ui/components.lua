@@ -1,6 +1,6 @@
 function names(j,e)
     if prefs.language=='Português' then return '\1'..X.pt_text(e),nil,EN,EN end
-    if prefs.language=='English only' then return '\1'..e,nil,EN,JP end
+    if prefs.language=='English only' or j==e then return '\1'..e,nil,EN,JP end
     if prefs.language=='Japanese only' then return '\1'..j,nil,JP,EN end
     if prefs.language=='EN / JP' then return '\1'..e,'\1'..j,EN,JP end
     return '\1'..j,'\1'..e,JP,EN
@@ -75,14 +75,14 @@ function X.button_face(id,x,y,w,h,focus,opacity,minimum_highlight)
     local fg,sub=X.key_face(x,y+sink,w,h,math.max(minimum_highlight or 0,a),opacity)
     return fg,sub,sink
 end
-function X.icon_button_label(icon_name,x,y,w,h,label,fg,compact)
+function X.icon_button_label(icon_name,x,y,w,h,label,fg,compact,skip_bitmap)
     local size=math.min(16,h-5)
-    local label_width=not compact and X.text_width(label,10,EN) or 0
+    local label_width=not skip_bitmap and not compact and X.text_width(label,10,EN) or 0
     local group_width=size+5+label_width
     local labeled=not compact and group_width<=w-8
     local cx=x+w/2
     local clip={x+3,y,x+w-3,y+h}
-    if compact or labeled then
+    if not skip_bitmap and (compact or labeled) then
         local ix=labeled and cx-group_width/2+size/2 or cx
         if X.ui_icon(icon_name,ix,y+h/2,size,fg=='000000',fg) then
             if labeled then X.label(ix+size/2+5,y+h/2,label,10,fg,4,EN,clip,false,true) end

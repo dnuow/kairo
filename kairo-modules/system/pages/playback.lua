@@ -81,12 +81,16 @@ function X.transport_button(id,x,y,w,h,kind,fn)
     if fn then hit(id,x,y,w,h,fn) end
 end
 
-local function header_button(id,x,y,w,h,j,e,fn)
+local function header_button(id,x,y,w,h,j,e,fn,glyph,label_width)
     local fg,sub,sink=X.button_face(id,x,y,w,h,false,100)
     local first,second,face,other=names(j,e)
     local clip={x+3,y,x+w-3,y+h}
-    if second and h>=20 then X.label(x+w/2,y+h*.32+sink,first,11,fg,5,face,clip);X.label(x+w/2,y+h*.76+sink,second,9,sub,5,other,clip)
-    else X.label(x+w/2,y+h/2+sink,first,11,fg,5,face,clip) end
+    local cx=x+w/2
+    if glyph and label_width+29<=w and X.ui_icon(glyph,cx-(label_width+5)/2,y+h/2+sink,16,fg=='000000',fg) then
+        cx=cx+10.5
+    end
+    if second and h>=20 then X.label(cx,y+h*.32+sink,first,11,fg,5,face,clip);X.label(cx,y+h*.76+sink,second,9,sub,5,other,clip)
+    else X.label(cx,y+h/2+sink,first,11,fg,5,face,clip) end
     if fn then hit(id,x,y,w,h,fn) end
 end
 
@@ -123,8 +127,9 @@ draw_panel=function()
         local first,second,face,other=names(j,e)
         local label_width=math.max(X.text_width(first,11,face),second and X.text_width(second,9,other) or 0)
         local ww=math.max(bw,math.ceil(label_width)+18)
+        if bx-ww>=90 then ww=math.max(ww,math.ceil(label_width)+34) end
         local wx=bx-6-ww
-        header_button('panel-watch-together',wx,4,ww,header_h-8,j,e,function() X.jam_open(true) end)
+        header_button('panel-watch-together',wx,4,ww,header_h-8,j,e,function() X.jam_open(true) end,'watch-together',label_width)
         title_right=wx-8
     end
     X.label(14,header_h/2,guest and (track and track.title or X.language_text('動画を待っています','Waiting for video')) or gp('media-title','KAIRO'),15,C.pearl,4,'KAIRO_MEDIA',{12,0,title_right,header_h},false,true,opacity<60 and C.black or nil)

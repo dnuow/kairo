@@ -245,9 +245,9 @@ local function draw_tabs(x,y,w,h)
     local active=(mode==folder_page and search_page) or (mode==transfer_page and downloads_page) or mode
     if mode==search_page and not S.configured then active=connection_page end
     local tabs={
-        {search_page,'検索','Search',S.configured},
-        {downloads_page,'ダウンロード','Downloads',S.config~=nil},
-        {connection_page,'接続','Connection',true},
+        {search_page,'検索','Search',S.configured,'search'},
+        {downloads_page,'ダウンロード','Downloads',S.config~=nil,'transfers'},
+        {connection_page,'接続','Connection',true,'link'},
     }
     for i,tab in ipairs(tabs) do
         local left=math.floor(x+(i-1)*(w+6)/#tabs+.5)
@@ -255,7 +255,7 @@ local function draw_tabs(x,y,w,h)
         local id='soulseek-action-tab-'..i
         if tab[4] then
             button(id,left,y,right-left,h,tab[2],tab[3],function() switch_page(tab[1]) end,
-                false,nil,1,nil,active==tab[1] and .50 or nil)
+                false,nil,1,nil,active==tab[1] and .50 or nil,tab[5])
         else
             bevel(left,y,right-left,h,C.panel,C.deep,1)
             X.label((left+right)/2,y+h/2,X.language_text(tab[2],tab[3]),10,C.mute,5,EN,
@@ -364,7 +364,7 @@ local function draw_rows(rows,left,top,width,body)
         elseif mode==search_page and S.query=='' then msg='Search for an artist or album, then open a result to browse the peer folder.' end
         if msg then
             local downloads=mode==downloads_page
-            X.empty_pane(left,top,width,body,downloads and 'browser' or 'search',
+            X.empty_pane(left,top,width,body,downloads and 'transfers' or 'search',
                 downloads and X.language_text('ダウンロードはありません','No downloads yet') or X.language_text('検索','Search'),X.ui_text(msg))
         end
     end
@@ -614,7 +614,7 @@ function X.draw_soulseek()
                 if batch_action=='pause' or batch_action=='resume' then
                     local pause=batch_action=='pause'
                     actions[#actions+1]={pause and '一括停止' or '一括再開',pause and 'Pause batch' or 'Resume batch',
-                        function() X.soulseek_control_transfer(job,nil,batch_action) end,false,'nav','soulseek-action-batch'}
+                        function() X.soulseek_control_transfer(job,nil,batch_action) end,false,'nav','soulseek-action-batch',pause and 'pause' or 'play'}
                 end
                 actions[#actions+1]={'転送の管理','Manage transfers',function() open_transfer_menu(job) end,
                     false,'nav','soulseek-action-manage','dots'}

@@ -552,7 +552,7 @@ function X.draw_browser()
             X.language_text('ライブラリを作成','Build your library'),
             X.language_text('フォルダを追加するか、メディアサーバーに接続します。','Add a folder or connect a media server.'))
         button('library-add-folder',cx-bw-4,by,bw,34,'フォルダ追加','Add folder',X.add_folder,false,nil,1,nil,.28)
-        button('library-servers',cx+4,by,bw,34,'メディアサーバー','Media servers',X.media_servers_open)
+        button('library-servers',cx+4,by,bw,34,'メディアサーバー','Media servers',X.media_servers_open,false,nil,nil,nil,nil,'server')
     elseif X.library_soulseek_query(data) then
         local width=math.min(224,rw-24)
         local center=rx+rw/2

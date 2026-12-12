@@ -416,7 +416,7 @@ local function draw_rows(rows,left,top,width,height,empty)
         local title=mode=='media-server-browser' and X.language_text('サーバーのライブラリ','Server library')
             or mode=='media-server-discover' and 'UPnP / DLNA' or X.language_text('サーバーを追加','Add server')
         if S.error or S.loading then title=tr(empty) end
-        X.empty_pane(left,top,width,height,'online',title,not S.error and not S.loading and tr(empty) or nil)
+        X.empty_pane(left,top,width,height,'server',title,not S.error and not S.loading and tr(empty) or nil)
     end
     for j=1,math.min(count,#rows-offset) do
         local index=offset+j
@@ -431,15 +431,20 @@ local function draw_rows(rows,left,top,width,height,empty)
         local more_width=entry.actions and 26 or 0
         local reserve=math.max(28,action_width+more_width+(more_width>0 and 5 or 0))
         local tx=rx+11
-        if entry.item then
+        if (entry.source or mode=='media-server-discover') and rw-reserve>160
+            and X.ui_icon('server',rx+23,ry+rh/2,math.min(30,rh-6),selected,fg) then
+            tx=rx+46
+        elseif entry.item then
             local ax,ay=rx+8,ry+5
             local edge=rh-10
             local kind=entry.item.kind
             local aw=kind=='video' and math.floor(edge*16/9+.5) or edge
             rect(ax,ay,aw,edge,C.deep);rect(ax,ay,aw,1,C.line)
-            icon(ax+aw/2,ay+edge/2,kind=='audio' and 'music' or kind=='video' and 'chapter'
-                or kind=='playlist' and 'playlist' or 'file',muted,C.deep,edge-8)
-            if entry.thumb then X.thumb(entry.thumb,ax+1,ay+1,aw-2,edge-2,entry.card_shape) end
+            local available=entry.thumb and X.thumb(entry.thumb,ax+1,ay+1,aw-2,edge-2,entry.card_shape)
+            if not available then
+                icon(ax+aw/2,ay+edge/2,kind=='audio' and 'music' or kind=='video' and 'chapter'
+                    or kind=='playlist' and 'playlist' or 'file',muted,C.deep,edge-8)
+            end
             tx=ax+aw+10
         end
         X.label(tx,ry+rh*.34,entry.title,13,fg,4,'KAIRO_MEDIA_EN',{tx-2,ry,rx+rw-reserve-10,ry+rh*.65},false,true)

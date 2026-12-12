@@ -757,7 +757,7 @@ local function share_cover(r,track,p)
         source=X.thumb_path(item)
         local w,h=X.thumb_dims(item)
         if not X.thumb_ok(source,w,h) then
-            if not X.busy and not X.failed[source] then item.jam_artwork=true;X.make_thumb(item,source) end
+            if not X.busy and (not X.failed[source] or X.cover_ready_to_retry(source)) then item.jam_artwork=true;X.make_thumb(item,source) end
             return
         end
         raw=w..'x'..h

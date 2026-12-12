@@ -117,7 +117,9 @@ function X.draw_online_deck()
     bevel(px,py,pw,ph,mix(C.panel,C.deep,.25),C.deep,1)
     if X.optical_sheen then X.optical_sheen(px+1,py+1,pw-2,24,.38) end
     rect(px,py,pw,2,C.jade)
-    txt(px+12,py+13,X.language_text('ストリーム URL','STREAM URL'),9,C.jade,4,EN,nil,false,true)
+    local stream_left=px+12
+    if X.ui_icon('link',px+19,py+13,15,false,C.pearl) then stream_left=px+31 end
+    txt(stream_left,py+13,X.language_text('ストリーム URL','STREAM URL'),9,C.jade,4,EN,nil,false,true)
     local yt_ok=X.online and X.online.bin~=nil
     local yt_lbl=(X.online and X.online.status) or X.language_text('未確認','Not checked')
     txt(px+pw-12,py+13,yt_lbl,9,yt_ok and C.mute or C.amber,6,NUM,{px+140,py+4,px+pw-12,py+22},false,true)
@@ -147,7 +149,7 @@ function X.draw_online_deck()
     local by=py+66;local bh=26
     local ph1=focused('online-play-btn',false);local fg1=X.key_face(px+12,by,play_w,bh,ph1 and .92 or .34)
     rect(px+12,by+bh-1,play_w,1,C.jade)
-    txt(px+12+play_w/2,by+bh/2,'▶  '..X.language_text('再生','Play URL'),10,fg1,5,EN,nil,false,true)
+    X.icon_button_label('play',px+12,by,play_w,bh,X.language_text('再生','Play URL'),fg1,false)
     hit('online-play-btn',px+12,by,play_w,bh,function() online_deck_submit(false) end)
     local qx=px+12+play_w+8
     local fg2,_,q_sink=X.button_face('online-queue-btn',qx,by,queue_w,bh,false,nil,.16)
@@ -206,6 +208,8 @@ function X.draw_online_deck()
         local remove_w=math.max(56,math.ceil(X.text_width(remove_label,10,EN))+28)
         local remove_x=x+w-26-remove_w
         local queue_x=remove_x-6-queue_w
+        -- Leave the feature shortcuts visible even on tall history lists.
+        local row_icons=X.utility_icons_fit(2*math.min(cap,#items))
         for j=1,cap do local idx=offset+j;local it=items[idx];if it then
             local ry=body_y+4+(j-1)*rh;local ch=rh-4
             local hot=hover_id=='online-item-'..idx or hover_id=='online-item-q-'..idx
@@ -237,7 +241,7 @@ function X.draw_online_deck()
             local function action(id,bx,bw,text,icon_name,fn)
                 local by=ry+math.floor((ch-24)/2)
                 local ink,_,sink=X.button_face(id,bx,by,bw,24,false,nil,.18)
-                X.icon_button_label(icon_name,bx,by+sink,bw,24,text,ink,false)
+                X.icon_button_label(icon_name,bx,by+sink,bw,24,text,ink,false,not row_icons)
                 hit(id,bx,by,bw,24,fn,idx)
             end
             action('online-item-q-'..idx,queue_x,queue_w,queue_label,'queue',function() X.online_load(it.url,true) end)
@@ -247,10 +251,10 @@ function X.draw_online_deck()
     end
     X.role_soft(x+10,y+h-44,w-20,{
         {'戻る','Back',back,false,'nav'},
-        {'メディアサーバー','Media servers',X.media_servers_open,false,'nav'},
+        {'メディアサーバー','Media servers',X.media_servers_open,false,'nav',icon='server'},
         {'Soulseek','Soulseek',X.soulseek_open,false,'nav'},
-        {'一緒に観る','Watch Together',function() X.jam_open(true) end,false,'nav'},
-        {'ジャム','Jams',X.jam_open,false,'nav'}
+        {'一緒に観る','Watch Together',function() X.jam_open(true) end,false,'nav',icon='watch-together'},
+        {'ジャム','Jams',X.jam_open,false,'nav',icon='jams'}
     })
 end
 
@@ -355,14 +359,14 @@ function X.draw_playlist_deck()
     end end
     X.scrollbar('scroll-list',x+w-9,y+top,h-66-top,#data,count,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.max(offset+1,math.min(#data,offset+count))) end)
     if total==0 then
-        local actions={{'戻る','Back',back,false,'nav'},{'プレイリスト','Playlists',function() set_mode('saved-playlists') end,false,'nav'},{'ファイル追加','Add files',function() open_media('queue') end,false,'primary'},{'URL 追加','Add URL',function() X.online_prompt(true) end,false,'primary'}}
+        local actions={{'戻る','Back',back,false,'nav'},{'プレイリスト','Playlists',function() set_mode('saved-playlists') end,false,'nav'},{'ファイル追加','Add files',function() open_media('queue') end,false,'primary'},{'URL 追加','Add URL',function() X.online_prompt(true) end,false,'primary',icon='link'}}
         if X.can_restore_sync_queue() then
             table.insert(actions,2,{'キューを復元','Restore queue',function() set_mode('sync-resume') end,false,'primary'})
         end
         X.role_soft(x+10,y+h-44,w-20,actions)
         return
     end
-    X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',function() if X.playlist_remove_mode then X.playlist_remove_mode=nil;dirty=true else back() end end,false,'nav'},{'プレイリスト','Playlists',function() set_mode('saved-playlists') end,false,'nav'},{'ファイル追加','Add files',function() open_media('queue') end,false,'primary'},{'URL 追加','Add URL',function() X.online_prompt(true) end,false,'primary'}})
+    X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',function() if X.playlist_remove_mode then X.playlist_remove_mode=nil;dirty=true else back() end end,false,'nav'},{'プレイリスト','Playlists',function() set_mode('saved-playlists') end,false,'nav'},{'ファイル追加','Add files',function() open_media('queue') end,false,'primary'},{'URL 追加','Add URL',function() X.online_prompt(true) end,false,'primary',icon='link'}})
 end
 
 function X.favorites_rows()
@@ -399,9 +403,9 @@ function X.draw_favorites_deck()
     local bar_y=y+52;local bar_h=28
     local tabs={{'All','すべて','All'},{'Music','音楽','Music'},{'Videos','動画','Videos'},{'Online','オンライン','Online'}}
     local queue_label=X.language_text('全追加','Queue all')
-    local play_label='▶ '..X.language_text('全再生','Play all')
+    local play_label=X.language_text('全再生','Play all')
     local qw=math.min(math.floor((w-24)*.32),math.max(78,math.ceil(X.text_width(queue_label,10,EN))+28))
-    local pw=math.min(math.floor((w-24)*.32),math.max(72,math.ceil(X.text_width(play_label,9,EN,false))+18))
+    local pw=math.min(math.floor((w-24)*.32),math.max(72,math.ceil(X.text_width(play_label,10,EN,false))+30))
     local actions_width=#filtered>0 and qw+pw+14 or 0
     local tab_items,wrapped=filter_tab_layout(tabs,counts,w-24,actions_width+118)
     local tx=x+12
@@ -437,7 +441,7 @@ function X.draw_favorites_deck()
         rx_r=rx_r-6-pw
         local phot=hover_id=='fav-play-all';local pfg=X.key_face(rx_r,controls_y,pw,bar_h,phot and .90 or .30)
         rect(rx_r,controls_y+bar_h-1,pw,1,C.jade)
-        X.label(rx_r+pw/2,controls_y+bar_h/2,play_label,9,pfg,5,EN,{rx_r+4,controls_y,rx_r+pw-4,controls_y+bar_h},false,true)
+        X.icon_button_label('play',rx_r,controls_y,pw,bar_h,play_label,pfg,false)
         hit('fav-play-all',rx_r,controls_y,pw,bar_h,function()
             if X.jam_music_media and X.jam_music_media() then
                 local paths={}
@@ -506,7 +510,7 @@ function X.draw_favorites_deck()
     local soft_items={{'戻る','Back',back,false,'nav'}}
     if cur_p~='' then
         local is_f=X.favorite_current_active and X.favorite_current_active()
-        soft_items[#soft_items+1]={'現在メディア',is_f and '★ Unfavorite current' or '☆ Favorite current',function() X.favorite(cur_p);dirty=true end,is_f,'primary'}
+        soft_items[#soft_items+1]={'現在メディア',is_f and 'Unfavorite current' or 'Favorite current',function() X.favorite(cur_p);dirty=true end,is_f,'primary',icon=is_f and 'favorite-on' or 'favorite-off'}
     end
     X.role_soft(x+10,y+h-44,w-20,soft_items)
 end
@@ -604,7 +608,7 @@ function X.draw_bookmarks_deck()
         end,idx)
     end end
     X.scrollbar('scroll-bm',x+w-9,y+top,available,#items,count,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.min(#items,offset+count)) end)
-    local action=cur_p~='' and {'クイック追加','Quick bookmark',X.bookmark_quick,false,'primary'}
+    local action=cur_p~='' and {'クイック追加','Quick bookmark',X.bookmark_quick,false,'primary',icon='bookmark-add'}
         or {'ファイル','Open media',function() open_media() end,false,'primary'}
     X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',back,false,'nav'},action})
 end

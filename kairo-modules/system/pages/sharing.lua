@@ -7,11 +7,19 @@ local function label(x,y,w,text,sz,color,right,bold)
 end
 
 local glyphs={
-    ['Copy invite']='copy',['Stop sharing']='stop',['Transfers']='queue',
+    ['Copy invite']='copy',['Stop sharing']='stop',['Transfers']='transfers',
     ['Add another file']='file',['Show in folder']='browser',['Pause']='pause',
     ['Resume']='play',['Remove from transfers']='trash',['Cancel transfer']='stop',
-    ['Start sharing']='online',['Disconnect']='stop',
+    ['Start sharing']='send-media',['Disconnect']='stop',
+    ['Accept all']='receive-media',['Accept file']='receive-media',['Save remaining']='receive-media',
+    ['Share this track']='send-media',['Share this album']='send-media',['Share original video']='send-media',
+    ['Get this track']='receive-media',['Get this album']='receive-media',['Download first']='receive-media',
+    ['Original quality']='receive-media',['Find on Soulseek']='search',['Save to']='browser',
 }
+function X.sharing_room_icon()
+    local room=X.jam_room()
+    return room and (room.watch and 'watch-together' or 'jams') or 'transfers'
+end
 local function key(rows,i,x,y,w,h,primary)
     local r=rows[i]
     button('row'..i,x,y,w,h,r.title,r.title,r.fn,sel==i,i,nil,nil,primary and .74 or nil,glyphs[r.title])
@@ -58,7 +66,7 @@ local function destination(rows,x,y,w,i)
     rect(x,y,w,34,C.deep)
     label(x+11,y+17,85,'Save to',13,C.jade)
     if open then
-        button('share-open',right-103,y+3,99,28,'Open folder','Open folder',open,false,nil,nil,nil,nil,'browser')
+        button('share-open',right-103,y+3,99,28,'Open folder','Open folder',open,false)
         right=right-103
     end
     local path=rows.folder or 'Choose before the first download'
@@ -68,8 +76,7 @@ local function destination(rows,x,y,w,i)
         if tail and tail~=path and X.text_width(path,12,EN,false)>max then path='…  /  '..tail end
     end
     label(x+77,y+17,max,path,12,open and C.pearl or C.mute)
-    button(id,x+w-btn-3,y+3,btn,28,change,change,rows.choose,i and sel==i,i,nil,nil,open and 0 or .20,not open and 'browser' or nil)
-    hit(id,x,y,right-x,34,rows.choose,i)
+    button(id,x+w-btn-3,y+3,btn,28,change,change,rows.choose,i and sel==i,i,nil,nil,open and 0 or .20)
 end
 X.share_destination=destination
 
@@ -128,19 +135,6 @@ local function file_row(r,i,x,y,w,h,send,host)
     end
     local ink=X.button_face(id,x+w-action,y+3,action-4,h-6,sel==i,nil,send and not r.excluded and .46 or nil)
     local center=x+w-action/2-2
-    -- Repeated controls use vector marks so large offers never consume the
-    -- bitmap slots reserved for navigation and player controls.
-    local width=X.text_width(text,12,EN,false)
-    if width+29<action and (text=='Save' or text=='Complete' or text=='Included') then
-        local gx=center-width/2-3
-        if text=='Save' then
-            polygon(gx,mid,{-1,-6,1,-6,1,-1,5,-1,0,4,-5,-1,-1,-1},ink)
-            rect(gx-5,mid+5,10,1,ink)
-        else
-            polygon(gx,mid,{-6,0,-4,-2,-1,1,4,-5,6,-3,-1,5},ink)
-        end
-        center=center+8
-    end
     X.label(center,mid,text,12,ink,5,EN,{x+w-action+2,y,x+w-6,y+h},false,true)
     if send or job then hit(id,x,y,w,h,r.fn,i)
     else hit(id,x+w-action,y,action,h,r.fn,i) end
@@ -162,7 +156,7 @@ local function files(rows,x,y,w,foot)
         stat=(data.recipients or 0)..' connected'
     elseif n==0 or send and not controls.primary then title=status.title;stat=nil
     elseif data.message and data.message~='Connected' then title=data.message end
-    mast(x,y,w,title,detail,stat,send and 'browser' or 'online')
+    mast(x,y,w,title,detail,stat,(send or host) and 'send-media' or 'receive-media')
     y=y+60
     if controls.folder then
         destination(rows,x,y,w,controls.folder)
@@ -193,7 +187,7 @@ local function files(rows,x,y,w,foot)
     else
         X.list_geometry=nil
         local mid=(y+foot)/2
-        icon(x+w/2,mid-8,host and 'browser' or 'online',C.mute,C.deep,42)
+        icon(x+w/2,mid-8,(send or host) and 'send-media' or 'receive-media',C.mute,C.deep,42)
     end
     local extra=controls.add or controls.transfers
     local unit=math.min(128,(w-18)/4.4)
@@ -216,13 +210,13 @@ local function activity(rows,x,y,w,foot)
     local note=rows[1] and rows[1].kind=='empty' and 'Send or receive media to get started' or settings and 'Choose where files go and how much bandwidth to use'
         or detail and 'Completed files stay on disk' or room and 'Only share originals with people you trust'
         or 'Select a transfer to pause, resume or find a saved file'
-    mast(x,y,w,heading,note,nil,settings and 'settings' or 'online')
+    mast(x,y,w,heading,note,nil,settings and 'settings' or room and X.sharing_room_icon() or 'transfers')
     y=y+62
     if mode=='sharing-transfers' then destination(rows,x,y,w);y=y+42 end
     button('soft1',x,foot,math.min(130,w/3),36,'戻る','Back',back)
     if #rows==0 or rows[1].kind=='empty' then
         local mid=(y+foot)/2
-        icon(x+w/2,mid-33,'browser',C.mute,C.deep,42)
+        icon(x+w/2,mid-33,'transfers',C.mute,C.deep,42)
         X.label(x+w/2,mid+3,'No transfers',16,C.pearl,5,EN,nil,false,true)
         X.label(x+w/2,mid+25,'Sends and downloads will appear here',11,C.mute,5,EN,nil,false,true)
         return
@@ -258,9 +252,9 @@ local function activity(rows,x,y,w,foot)
         if read_only or r.progress or r.kind=='upload' then
             label(px,top+pitch/2,aside-7,value,14,C.jade,true)
         else
-            button(id,px,top+pitch/2-16,aside,32,value,value,r.fn,sel==i,i,nil,nil,value=='ON' and .72 or nil,glyphs[r.title] or r.title=='Download folder' and 'browser')
+            button(id,px,top+pitch/2-16,aside,32,value,value,r.fn,sel==i,i,nil,nil,value=='ON' and .72 or nil,glyphs[r.title])
         end
-        if not read_only then hit(id,x,top,width,pitch,r.fn,i) end
+        if not read_only and r.title~='Download folder' then hit(id,x,top,width,pitch,r.fn,i) end
     end
 end
 

@@ -28,7 +28,8 @@ local compact_names={'stop','trash','search','queue','copy','refresh','dots',
     'play','pause','prev','next','ff','rew','repeat','repeat-one','shuffle',
     'audio','sub','chapter','fullscreen','windowed','info','bookmark-add','filter'}
 local tinted_names={'stop','queue','copy','favorite-on',
-    'play','pause','prev','next','ff','rew','repeat','repeat-one','shuffle'}
+    'play','pause','prev','next','ff','rew','repeat','repeat-one','shuffle','sub',
+    'info','bookmark-add','filter','fullscreen'}
 local compact_tiles,compact_tinted={},{}
 for i,name in ipairs(compact_names) do compact_tiles[name]=i-1 end
 for i,name in ipairs(tinted_names) do compact_tinted[name]=i-1 end
@@ -47,9 +48,8 @@ end
 local compact_art=prefiltered_atlas('control-icons-v6.bgra',{12,16,20,24,32,44,64},
     (neutral_start+#compact_names)*2*6)
 local nav_art=prefiltered_atlas('navigation-icons-v2.bgra',{24,34,40,56,80},13*2*6*nav_count)
-local function prefiltered_icon(atlas,choice,x,y,size,max_target)
+local function prefiltered_icon(atlas,choice,x,y,size)
     local target=size*(X.osd_w or W)/W
-    if max_target and target>max_target then return false end
     local file=icon_path('~~/kairo-modules/system/assets/'..atlas.name)
     if X.icon_files[file]==nil then
         local info=utils.file_info(file)
@@ -64,18 +64,29 @@ local function prefiltered_icon(atlas,choice,x,y,size,max_target)
         offset=atlas.offsets[mip]+choice*pixels*pixels*4,pixels=pixels,square=true}
     return true
 end
+local sharing_tiles={transfers=0,link=1,server=2,['send-media']=3,['receive-media']=4,jams=5,['watch-together']=6}
+local sharing_count=7
+local sharing_art=prefiltered_atlas('sharing-icons-v1.bgra',{16,24,36,56},sharing_count*13*2*6)
 local icon_limit=20
+local utility_limit=icon_limit-8
+-- Reserve space before drawing a repeated column, never midway through it.
+function X.utility_icons_fit(count,reserved)
+    return #X.icons+count<=(reserved and icon_limit-reserved or utility_limit)
+end
 local last_color,last_mode,tone
 local function metal_icon(name,x,y,size,foreground,unlit,style)
     local extension=control_tiles[name]~=nil
     local tile=extension and control_tiles[name] or tiles[name]
     local outlined=unlit and (name=='repeat' or name=='shuffle')
-    local stamp=style=='control' and compact_tiles[outlined and name..'-off' or name]
+    local stamp=(style=='control' or not nav_tiles[name]) and compact_tiles[outlined and name..'-off' or name]
     local nav=not stamp and nav_tiles[name]
-    if not tile and not stamp then return false end
+    local sharing=sharing_tiles[name]
+    if not tile and not stamp and not sharing then return false end
     -- Leave space for transport icons after repeated utility actions, and keep
     -- all icons clear of the artwork overlays which start at ID 21.
-    local limit=stamp and not tile and name~='stop' and icon_limit-8 or icon_limit
+    local limit=stamp and not tile and name~='stop' and utility_limit or icon_limit
+    -- Music checks the entire remove column against its transport budget first.
+    if mode=='music' and name=='trash' then limit=icon_limit end
     if #X.icons>=limit then return false end
     local color=rgb(C.jade)
     if color~=last_color or prefs.icon_color~=last_mode then
@@ -96,10 +107,17 @@ local function metal_icon(name,x,y,size,foreground,unlit,style)
     local preferred_opacity=tonumber(prefs.icon_opacity) or 100
     local opacity=clamp(math.floor(preferred_opacity/10+.5)*10,50,100)
     local hue=unlit and 12 or tone
+    if sharing then
+        local choice=((hue*sharing_count+sharing)*2+dark)*6+(opacity-50)/10
+        if prefiltered_icon(sharing_art,choice,x,y,size) then return true end
+        local fallback={transfers='queue',link='online',server='online',['send-media']='browser',
+            ['receive-media']='online',jams='music',['watch-together']='chapter'}
+        return metal_icon(fallback[name],x,y,size,foreground,unlit,'control')
+    end
     if nav then
-        -- At larger sizes the 128px original is already close to native size.
+        -- Retain the themed artwork above 88 px too. Legacy banks are optional.
         local choice=((hue*2+dark)*6+(opacity-50)/10)*nav_count+nav
-        if prefiltered_icon(nav_art,choice,x,y,size,88) then return true end
+        if prefiltered_icon(nav_art,choice,x,y,size) then return true end
     end
     if stamp then
         local tinted=compact_tinted[name]

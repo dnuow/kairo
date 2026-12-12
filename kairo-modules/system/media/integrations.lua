@@ -315,7 +315,7 @@ function X.discord_local_artwork(kind,p)
     local item,thumb,w,h
     if server then
         item=X.media_server_playback_art(p)
-        if not item then return nil,'No local artwork' end
+        if not item then return nil,'No server cover available' end
         item.discord_artwork=kind
         thumb=X.thumb_path(item);w,h=X.thumb_dims(item)
     elseif shared then
@@ -342,7 +342,14 @@ function X.discord_local_artwork(kind,p)
     end
     if not discord_ready() then return nil,'Waiting for Discord' end
     if not X.thumb_ok(thumb,w,h) then
-        if shared or X.failed[thumb] then return nil,'No local artwork' end
+        if shared then return nil,'No local artwork' end
+        if X.failed[thumb] then
+            if not server then return nil,'No local artwork' end
+            if not X.cover_ready_to_retry(thumb) then
+                if type((X.cover_retry or {})[thumb])=='number' then return nil,'Waiting to retry server cover' end
+                return nil,'Could not load server cover'
+            end
+        end
         if not X.busy then X.make_thumb(item,thumb) end
         return nil,'Waiting for artwork'
     end

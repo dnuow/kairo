@@ -401,7 +401,7 @@ local function music_header(p,guest)
     txt(16,5,'K A I R O',22,C.pearl,7,THIN,nil,false,false,C.pearl,nil,.35);txt(18,30,X.language_text('音楽','MUSIC SYSTEM'),9,C.mute,7,EN,nil,false,false,C.mute,nil,.20)
     if W>=800 and X.header_clock then X.header_clock(0,3,W) end
     local bw=math.min(100,(W-180)/3)
-    music_button('music-jams',W-p-3*bw-10,8,bw,32,guest and 'ルーム' or 'ジャム',guest and 'Room' or 'Jams',X.jam_open)
+    music_button('music-jams',W-p-3*bw-10,8,bw,32,guest and 'ルーム' or 'ジャム',guest and 'Room' or 'Jams',X.jam_open,false,'jams')
     music_button('music-settings',W-p-2*bw-5,8,bw,32,'設定','Settings',function() X.open_settings('Music') end)
     music_button('music-menu',W-p-bw,8,bw,32,'メニュー','Menu',home)
 end
@@ -500,7 +500,7 @@ function X.draw_music()
             cover_item={path=absolute(file),duration=0,silent_preview=true,preview_shape='music-cover'}
         end
         if cover_item then
-            cover=X.thumb_cached(X.thumb_path(cover_item),320,320);X.thumb(cover_item,ax+inset,ay+inset,cover_size,cover_size)
+            cover=X.thumb(cover_item,ax+inset,ay+inset,cover_size,cover_size)
         end
     end
     if cover_item then
@@ -663,7 +663,11 @@ function X.draw_music()
         X.music_queue_geometry={x=g.qx,y=g.qy,w=g.qw,h=qh,count=cap,total=#rows,top=q_top,pitch=rowh,offset=off}
         local reorder=not q_open and #rows>1
         if guest then reorder=editable and not q_open and movable>1 end
-        for i=off+1,math.min(off+cap,#rows) do
+        -- Treat the remove column as one group so scrolling never mixes icon styles.
+        local visible=math.min(cap,#rows-off)
+        local transport=guest and (interactive and 3 or 0) or 7
+        local use_bitmaps=X.utility_icons_fit(visible,transport)
+        for i=off+1,off+visible do
             local v=rows[i]
             local y=q_top+(i-off-1)*rowh
             local active=guest and v.current or not guest and not idle() and (v.real_index==index or v.current)
@@ -678,7 +682,7 @@ function X.draw_music()
                 right=right-width
                 local action_id=id..'-remove'
                 local fg,_,sink=X.button_face(action_id,right,y,width,height,false,nil,.17)
-                X.icon_button_label('trash',right,y+sink,width,height,label,fg,compact)
+                X.icon_button_label('trash',right,y+sink,width,height,label,fg,compact,not use_bitmaps)
                 hit(action_id,right,y,width,height,function()
                     X.music_queue_focus=true;X.music_queue_selected=i
                     X.music_queue_action(v.id,'remove')
@@ -806,7 +810,7 @@ function X.draw_music()
     if not wide_actions then
         footer[#footer+1]={'アルバム','Albums',function() X.open_library();X.nav_to(X.nav_index('albums')) end}
         footer[#footer+1]={'楽曲情報','Details',function() set_mode('music-details') end}
-        if has_media_options then footer[#footer+1]={'メディア操作','Media options',media_options,icon='dots'} end
+        if has_media_options then footer[#footer+1]={'メディア操作','Media options',media_options} end
     end
     local footer_w=guest and math.min(W-2*p,138*#footer+4*(#footer-1)) or W-2*p
     local footer_x=guest and W-p-footer_w or p
@@ -844,7 +848,7 @@ function X.draw_music()
             X.label(W/2,by-7,hint,10,C.pearl,5,EN,{p,cy+size,W-p,by},false,true)
         end
     end
-    for i,v in ipairs(footer) do music_button(v.id or 'music-action'..i,footer_x+(i-1)*(bw2+4),by,bw2,24,v[1],v[2],v[3],false,v.icon) end
+    for i,v in ipairs(footer) do music_button(v.id or 'music-action'..i,footer_x+(i-1)*(bw2+4),by,bw2,24,v[1],v[2],v[3]) end
     if X.music_cover_zoom and cover_item then
         X.thumbs={};X.icons={};hits={}
         rect(0,0,W,H,C.black,'28')

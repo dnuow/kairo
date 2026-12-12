@@ -132,48 +132,19 @@ def release_for_tag(tag: str) -> dict | None:
 
 
 def release_notes(version: str, source: str) -> str:
-    return f"""## What's new in this 0.6.16 refresh
+    return f"""## Media Sharing
 
-- Media server songs use server covers in Now Playing, Jams and Discord, following your upload settings. Last.fm can use the server’s artist, title and duration when the stream omits them.
-- Discord artwork uploads retry once after a temporary HTTP 412 response. Rejected uploads show the HTTP status code.
-- KAIRO remembers volume changes made with the mouse wheel, keyboard and sliders. SoundCloud playlist tracks can load covers without a Recent streams entry.
-- Online Media and the Activity log now distinguish regional restrictions, sign-in requests, DRM and common network failures when the player reports the cause.
-- Music Jam guests can use Discord Rich Presence and Last.fm with their own settings. Scrobbling counts listening time and excludes pauses and buffering.
-- Playing a guest selection puts it immediately after the previous song and keeps upcoming tracks in order. **Add to queue** still appends.
-- Jam guests can use **Get this album** to search Soulseek without leaving playback. **Find track** appears when the album tag is missing.
-- Both guest Add track buttons open the Music section of the Library. Guests can see their playback codec, sample rate and bitrate when available. Discord uses the shared cover when music cover uploads are enabled and retries temporary network errors.
-- Windows retries a temporary file lock during Jam startup. Jams and Watch Together give clearer feedback when a helper is missing, blocked or slow to start.
-- Choose Aubergine, Midnight Gold, Petrol or Ochre under **Settings > Appearance > Color theme**.
+- Send a file or folder directly from KAIRO. Review the selection, copy an invite and keep KAIRO open while your friend downloads. Stop sharing to close the session. Pause and resume work within a session. If the session ends, completed files stay on disk and unfinished downloads must restart.
+- Recipients can preview covers, choose a download folder, save individual files or accept the full selection. Transfers shows progress, speed and time remaining. Sharing settings include a bandwidth limit and automatic Library import.
+- Music Jams and Watch Together can share original media with the host’s permission. Both players should update before using these features.
+- Downloads check media headers and verify each block before writing it. Parallel requests help keep large files moving on higher-latency connections. Only accept files from people you trust.
 
-## Watch Together in the player
+## Library and interface
 
-- Local video keeps a larger buffer for playback interruptions. A failed web video retries with a compatible format. Guests can retry the link in Room, or the host can select **Stream video** for the current video.
-- Guests watch in the main KAIRO window with the source timeline, fullscreen, and read-only audio and subtitle selections. **Room** opens invitations, connection status, and sharing quality.
-- The host controls play/pause, source position, speed, previous/next, audio selection, and both subtitle tracks. Volume, mute, fullscreen, output device, and video processing stay personal.
-- Primary and secondary text subtitles can appear together. For local video, both players should update to keep ASS sign placement, animation and timing. The room receives the selected script’s dialogue and layout. Fonts stay local. Older clients and oversized scripts fall back to plain text. Bitmap subtitles are unsupported.
-- Eligible public online videos play from the source on each PC while the room synchronizes playback. Site approval carries forward to future rooms. Local files use the shared stream.
-- **Auto** starts with up to 1080p, the source frame rate, CRF 18, a 48 Mbps video ceiling, and 192 kbps AAC. It responds to repeated buffering with lower tiers and bitrate limits, then recovers gradually during stable playback. High, Balanced, Low, and Economy remain available as fixed choices.
-
-## Music Jams
-
-- Public online tracks from eligible music sites play from the source. Prepared copies can start streaming before the full transfer and seek in the same player. Guests can prefetch the next track.
-- Music Jams use the regular Music screen with shared artwork, lyrics, and queue. Interactive guests can drag or remove played, current and upcoming tracks. Select local audio in the Library to play it for everyone, or choose **Add to queue** to keep listening during transfer. KAIRO preserves the source audio.
-- Fixed a Windows issue where long metadata on a guest-added M4A could stall playback updates and cause the Jam to expire.
-
-## Web playback and processing
-
-- Timeline dragging shows the requested position immediately and coalesces seeks instead of repeatedly flushing web playback for every pointer move.
-- Authenticated server previews reuse the active playback proxy. Protected web previews use a temporary, scoped session with the current resolved input, without saving credentials or running another site extraction for each hover.
-- Video profiles reapply after file loading settles. Processing status distinguishes selected settings from shader passes that are actually executing; original-image comparison and custom shader choices remain available.
-
-## Library and design
-
-- UPnP discovery checks local network adapters. Add a whole server or folder to the Library, or download individual files to a configurable folder.
-- Windows music scans limit FFprobe and FFmpeg reads. Partial results preserve cached tags, and rescanning retries files when the preferred reader was unavailable.
-- Discord Rich Presence can reuse public album artwork from Bandcamp streams.
-- Portuguese labels cover the room's playback controls, both subtitle menus, quality choices, and Library scan warnings.
-- Music and Queue reuse unchanged rows while playback advances. The Library offers direct folder and server setup, and the Music screen shows Jam permissions, mute state and queue activity.
-- Music Jams and Watch Together retain separate lobbies. The existing metallic controls, themes, Matrix presentation choices, Music layout, and manual queue order are preserved.
+- KAIRO reads FLAC tags directly and batches metadata reads for common audio and video formats. It reuses cached covers and avoids redundant Library writes.
+- On Windows, folder pickers accept pasted paths. Press **Ctrl+L** in File Browser to focus the path.
+- New Universal icons follow the active theme. Sharing controls use centered labels and separate folder actions.
+- Media server covers can retry after a temporary failure in Jams and Discord.
 
 ## Updating
 
@@ -183,7 +154,7 @@ Existing installations can use **Settings → System → Sync from GitHub**, or 
 
 **Settings → System → KAIRO version** shows the version and exact source revision of this package. Each native helper is checked against its recorded source inputs before packaging.
 
-The release gates cover Windows and Linux installers, real renderer processing, and upgrading from 0.6.15. Public relay capacity and each participant's connection still determine sustainable video quality.
+The release gates cover Windows and Linux installers, real renderer processing, and upgrading from 0.6.16. Public relay capacity and each participant's connection still determine sustainable video quality.
 
 All six downloads are listed in **SHA256SUMS.txt**. Source: [{source[:12]}](https://github.com/{REPOSITORY}/commit/{source}).
 

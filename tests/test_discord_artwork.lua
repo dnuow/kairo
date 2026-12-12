@@ -478,6 +478,32 @@ do
     f.advance(1);f.presence();check(#f.jobs==3,'public lookup retries after the bounded cache interval')
 end
 
+do
+    local f=fixture()
+    local X=f.env.X
+    f.path='kairo-media://home/track'
+    X.media_server_is_uri=function() return true end
+    X.media_server_playback_art=function() return {path='server-cover',preview_shape='music-cover',
+        server_art={source='home',cover='art'}} end
+    local thumb_path=X.thumb_path
+    load_module('media/preview_cache',f.env)
+    X.thumb_path=thumb_path
+    f.files[f.thumb]=nil
+    local count,respond=0
+    X.media_server_request=function(_,cb) count=count+1;respond=cb;return count end
+    local function status() return select(2,X.discord_local_artwork('music',f.path)) end
+    status();check(count==1,'Discord requests server cover in background')
+    respond(nil)
+    f.advance(29)
+    check(status()=='Waiting to retry server cover' and count==1,'Failed server fetch respects delay')
+    f.advance(2);status();status()
+    check(count==2,'One shared retry without visible artwork')
+    respond(nil);f.advance(60)
+    check(status()=='Could not load server cover' and count==2,'No endless server cover requests')
+    X.media_server_playback_art=function() end
+    check(status()=='No server cover available','Missing server metadata is distinct from a failed request')
+end
+
 -- The visible-page pruner must leave RPC-owned work alone, while its existing
 -- treatment of unrelated UI thumbnails remains unchanged.
 for _,case in ipairs({{mode='clean',thumbnails='yes'},{mode='library',thumbnails='yes'},
