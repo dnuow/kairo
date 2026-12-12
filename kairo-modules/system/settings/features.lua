@@ -13,7 +13,7 @@ function X.feature_changed(key)
     if key:match('^eq_') then X.apply_eq() end
     if key=='normalization' then X.normalize_apply() end
     if key=='color_theme' then X.palette_apply() end
-    if key=='menu_gpu' and X.menu_gpu_reset then X.menu_gpu_reset(true);X.wake() end
+    if key=='menu_gpu' and X.menu_gpu_reset then X.menu_gpu_reset(true);if X.clear_measure_cache then X.clear_measure_cache() end;X.wake() end
     if key=='idle_saving' or key=='ui_refresh' then X.wake() end
     if key=='cache_limit_mb' or key=='cache_max_days' then X.cache_prune(true) end
     if key=='panel_mode' or key=='panel_height' then X.apply_video_margins(mode) end

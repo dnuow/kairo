@@ -47,7 +47,7 @@ API HRESULT km_prime(int w,int h) {
     if(!menu) return S_FALSE;
     auto& m=*menu;
     m.prepared.reset();
-    if(!w || !h) return S_OK;
+    if(!w || !h || (m.canvas && m.canvas->shown)) return S_OK;
     if(w<1 || h<1 || w>8192 || h>8192 || w*h>4194304 || km_ready(w,h)!=S_OK) return S_FALSE;
     auto f=std::make_shared<ClientFrame>();
     f->window=m.hwnd; f->width=w; f->height=h;
@@ -89,11 +89,12 @@ API HRESULT km_transition_hz(int w,int h,const RECT* boxes,int count,int ms,int 
     ClientFrame fresh;
     const bool cached=prepared && prepared->width==w && prepared->height==h &&
         InterlockedCompareExchange(&prepared->ready,0,0)==1;
-    if(kind!=Press && !cached && !fresh.read(m.hwnd,w,h)) return S_FALSE;
+    bool retained=m.canvas && m.canvas->shown && m.canvas->width==w && m.canvas->height==h;
+    if(kind!=Press && !retained && !cached && !fresh.read(m.hwnd,w,h)) return S_FALSE;
     auto& frame=cached ? *prepared : fresh;
     // A minimized or protected swap chain can return a blank surface.
     auto pixels=static_cast<unsigned*>(frame.pixels);
-    bool populated=kind==Press;
+    bool populated=kind==Press || retained;
     for(int i=0;i<w*h && !populated;i+=113) populated=(pixels[i]&0xffffffu)!=0;
     if(!populated || km_ready(w,h)!=S_OK) return S_FALSE;
     ComPtr<IDCompositionVisual2> group;
@@ -102,7 +103,7 @@ API HRESULT km_transition_hz(int w,int h,const RECT* boxes,int count,int ms,int 
         auto& r=boxes[i];
         const int width=r.right-r.left,height=r.bottom-r.top;
         ComPtr<IDCompositionSurface> surface;
-        CHECK(m.desktop->CreateSurface(width,height,DXGI_FORMAT_B8G8R8A8_UNORM,DXGI_ALPHA_MODE_IGNORE,&surface));
+        CHECK(m.desktop->CreateSurface(width,height,DXGI_FORMAT_B8G8R8A8_UNORM,retained && kind!=Press ? DXGI_ALPHA_MODE_PREMULTIPLIED : DXGI_ALPHA_MODE_IGNORE,&surface));
         POINT origin{};
         ComPtr<ID2D1DeviceContext> dc;
         CHECK(surface->BeginDraw(nullptr,IID_PPV_ARGS(&dc),&origin));
@@ -111,6 +112,17 @@ API HRESULT km_transition_hz(int w,int h,const RECT* boxes,int count,int ms,int 
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE));
         HRESULT copied=S_OK;
         if(kind==Press) dc->Clear(D2D1::ColorF(0u,1.f));
+        else if(retained){
+            dc->SetUnitMode(D2D1_UNIT_MODE_PIXELS);
+            auto source=D2D1::RectF(float(r.left),float(r.top),float(r.right),float(r.bottom));
+            auto dest=D2D1::RectF(float(origin.x),float(origin.y),float(origin.x+width),float(origin.y+height));
+            dc->Clear(D2D1::ColorF(0u,0.f));
+            dc->DrawBitmap(m.canvas->bitmap.Get(),&dest,1.f,D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,&source,nullptr);
+            if(m.canvas->captions){
+                auto point=D2D1::Point2F(float(origin.x),float(origin.y));
+                dc->DrawImage(m.canvas->captions.Get(),&point,&source);
+            }
+        }
         else copied=dc->CreateBitmap(D2D1::SizeU(width,height),pixels+r.top*w+r.left,w*4,props,&bitmap);
         if(bitmap && SUCCEEDED(copied)) {
             dc->SetUnitMode(D2D1_UNIT_MODE_PIXELS);
@@ -150,7 +162,9 @@ API HRESULT km_transition_hz(int w,int h,const RECT* boxes,int count,int ms,int 
     CHECK(fade->End(lead+ms/1000.,0.f));
     CHECK(effect->SetOpacity(fade.Get()));
     CHECK(group->SetEffect(effect.Get()));
-    CHECK(m.scene->AddVisual(group.Get(),kind==Press, nullptr));
+    // Fade the old page underneath the live icon and cover subtree. A
+    // press is the only tint that must also cover the artwork itself.
+    CHECK(m.scene->AddVisual(group.Get(),kind==Press,m.root.Get()));
     available->layer=group;
     available->until=GetTickCount64()+ms+30;
     return m.desktop->Commit();
@@ -214,7 +228,7 @@ API HRESULT km_loader(float x,float y,float sx,float sy,unsigned ink,unsigned mu
         }
         CHECK(group->AddVisual(v.Get(),TRUE,nullptr));
     }
-    CHECK(m.scene->AddVisual(group.Get(),TRUE,nullptr));
+    CHECK(m.scene->AddVisual(group.Get(),TRUE,m.root.Get()));
     m.loader=group;
     return m.desktop->Commit();
 }

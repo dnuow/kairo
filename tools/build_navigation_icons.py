@@ -100,6 +100,11 @@ def build_navigation():
                 y = (j // size + .5) * 80 / size
                 distance = min(max(abs(x - cx) - 6.6, abs(y - cy) - 5.5)
                                for cx, cy in ((22, 47), (40, 29), (58, 42)))
+                # The three polished rails share their knobs' accent. Limit
+                # coverage to the raised metal, including on the small mips.
+                rail = max(min(abs(x - cx) for cx in (22, 40.4, 58.8)) - 1.35,
+                           abs(y - 41.5) - 24)
+                distance = min(distance, rail)
                 strength = max(0, min(1, .5 - distance * size / 80))
                 gray = original[5 * stride + (start + j) * 4]
                 mask[start + j] = round(245 * strength * max(0, min(1, (gray - 65) / 45)))

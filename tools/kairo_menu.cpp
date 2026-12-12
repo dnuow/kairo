@@ -63,7 +63,11 @@ struct Cell {
 struct Metrics {
     unsigned hits{},uploads{},prefetched{},panels{},hovers{},submits{},bytes{},limit{},built{},reused{},prepared{};
 };
+namespace canvas { struct Canvas; }
 struct Menu {
+    std::shared_ptr<canvas::Canvas> canvas;
+    ComPtr<IDCompositionVisual2> pictures[64];
+    bool picturesDirty{};
     Metrics stats{};
     Cell cells[64];
     unsigned cellBytes{};
@@ -265,6 +269,7 @@ API HRESULT km_gradient_cached(unsigned index,float x,float y,float w,float h,un
 API HRESULT km_end() {
     if(!menu || !menu->dc) return E_UNEXPECTED;
     menu->stats.submits++;
+    menu->picturesDirty=false;
     menu->dc.Reset();
     CHECK(menu->surface->EndDraw());
     return menu->desktop->Commit();
@@ -367,7 +372,7 @@ API HRESULT km_entry(int width,int height,unsigned color,int ms,int classic) {
     CHECK(fade->End(.45,0.f));
     CHECK(effect->SetOpacity(fade.Get()));
     CHECK(curtain->SetEffect(effect.Get()));
-    CHECK(m.scene->AddVisual(curtain.Get(),TRUE,nullptr));
+    CHECK(m.scene->AddVisual(curtain.Get(),TRUE,m.root.Get()));
     m.entry=curtain;
     return m.desktop->Commit();
 }
@@ -409,6 +414,7 @@ API int km_prepare(unsigned key,const wchar_t* path) {
     SubmitThreadpoolWork(job->work);
     return 1;
 }
-#include "kairo_motion.h"
 #include "kairo_panels.h"
+#include "kairo_canvas.h"
+#include "kairo_motion.h"
 #include "kairo_cells.h"

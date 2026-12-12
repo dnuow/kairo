@@ -42,7 +42,10 @@ local ids,sequence={},0
 local meter,release_timer,loader_key
 local next_key=0
 local ready,visible,metrics
+local pictures={}
 local function stop()
+    if X.canvas_live then X.icon_retry=true end
+    X.canvas_live=nil;pictures={}
     if release_timer then release_timer:kill();release_timer=nil end
     if visible then X.icon_retry=true end
     visible,ready,loader_key=nil,nil,nil
@@ -61,7 +64,13 @@ local function hide()
 end
 function X.menu_gpu_reset(retry)
     if X.clear_blends then X.clear_blends();X.prime_motion(false);X.motion_loader() end
-    if retry then stop();failed=nil;return end
+    if retry or X.quitting or X.tray_hidden then stop();failed=nil;return end
+    -- Invalidate retained pictures even when an updated file keeps its name.
+    if native and native.picture and native.pictures_end then
+        for id in pairs(pictures) do native.picture(id,0,0,0,0,0,0,0,nil,0) end
+        pictures={}
+        native.pictures_end()
+    end
     if visible then native.km_panels_end(1);visible=nil end
     hide()
 end
@@ -84,6 +93,10 @@ local function enabled()
             int km_transition_hz(int,int,const int*,int,int,int,double);
             int km_transition(int,int,const int*,int,int,int);
             int km_prime(int,int);
+            float km_width(int,int,int,int,const unsigned short*,const char*,const char*,int,int);
+            int km_canvas(int,int,int,int,const unsigned short*,const char*,unsigned,const char*,unsigned);
+            int km_picture(unsigned,int,int,int,int,int,int,int,const unsigned short*,int);
+            int km_pictures_end(void);
             int km_loader(float,float,float,float,unsigned,unsigned);
             int km_entry(int,int,unsigned,int,int);
             int km_panels_end(int);
@@ -113,6 +126,12 @@ local function enabled()
         pcall(function() lib.timed_blend=lib.library.km_transition_hz end)
         pcall(function() lib.loader=lib.library.km_loader end)
         pcall(function() lib.patch=lib.library.km_patch end)
+        pcall(function()
+            lib.pictures_end=lib.library.km_pictures_end
+            lib.picture=lib.library.km_picture
+            lib.width=lib.library.km_width
+            lib.canvas=lib.library.km_canvas
+        end)
         native=lib
         metrics=ffi.new('KMMetrics')
     end
@@ -350,6 +369,62 @@ local function device_ready()
     end
     return ready
 end
+function X.canvas_width(text,size,family,bold)
+    if prefs.menu_gpu~='yes' or not X.osd_w or not X.osd_h or not W or not H
+        or not device_ready() or not native.width then return end
+    local width=native.width(X.osd_w,X.osd_h,W,H,font,family,text,size,bold and 1 or 0)
+    if width>=0 then return width end
+end
+local function canvas_clear()
+    if native and native.canvas and X.canvas_live then
+        native.canvas(0,0,0,0,nil,'',0,'',0)
+    end
+    X.canvas_live=nil
+end
+function X.compose_canvas(payload,front,sw,sh)
+    local last=X.canvas_live
+    if prefs.menu_gpu~='yes' or X.resize_until or (payload=='' and not front)
+        or not device_ready() or not native.canvas then
+        canvas_clear();return false
+    end
+    front=front or ''
+    if last and last.body==payload and last.front==front and last.w==W and last.h==H
+        and last.sw==sw and last.sh==sh then return true,false end
+    local status=native.canvas(sw,sh,W,H,font,payload,#payload,front,#front)
+    if status~=0 then
+        canvas_clear()
+        if status~=1 then disable(status);X.icon_retry=true end
+        return false
+    end
+    if not last then mp.msg.verbose('Native canvas active') end
+    X.canvas_live={body=payload,front=front,w=W,h=H,sw=sw,sh=sh}
+    return true,true
+end
+function X.canvas_picture(id,key,file,offset,x,y,w,h,nw,nh,stride)
+    if not X.canvas_live or not native or not native.picture or id>63 then return false end
+    local old=pictures[id]
+    if old and old.key==key then old.live=true;return true end
+    local result=native.picture(id,x,y,w,h,nw,nh,stride or nw*4,wide(file),offset or 0)
+    if result==1 then
+        -- A timeline sheet can be retired during a hover. Keep the rest
+        -- of the page accelerated while the replacement frame is prepared.
+        return true
+    end
+    if result~=0 then disable(result);X.icon_retry=true;return false end
+    pictures[id]={key=key,live=true}
+    return true
+end
+local function finish_pictures()
+    if not native or not native.picture or not native.pictures_end then return end
+    for id,item in pairs(pictures) do
+        if item.live and X.canvas_live then item.live=false
+        else
+            native.picture(id,0,0,0,0,0,0,0,nil,0)
+            pictures[id]=nil
+        end
+    end
+    if native.pictures_end()~=0 then stop();X.icon_retry=true end
+end
 function X.motion_loader(x,y)
     if not x or not device_ready() or not native.loader then
         if loader_key and native and native.loader then native.loader(0,0,0,0,0,0) end
@@ -372,7 +447,7 @@ function X.prime_motion(enable)
     if prime_timer then prime_timer:kill();prime_timer=nil end
     if not native or not native.prime then return end
     native.prime(0,0)
-    if not enable then return end
+    if not enable or X.canvas_live then return end
     local page=mode
     prime_timer=mp.add_timeout(X.motion_ms()/1000+.055,function()
         prime_timer=nil
@@ -472,6 +547,7 @@ function X.menu_gpu_abort_frame()
     ready=nil
 end
 function X.menu_gpu_sync()
+    finish_pictures()
     if visible then
         if native.km_panels_end(0)~=0 then stop() end
         visible=cells_used
@@ -485,8 +561,8 @@ function X.menu_gpu_sync()
         meter=nil
         if native.km_meter(0,0,0,0,0,0)~=0 then stop();X.icon_retry=true end
     end
-    if (visible or loader_key or blend_timer) and release_timer then release_timer:kill();release_timer=nil
-    elseif not visible and not active and not loader_key and not blend_timer and native and not release_timer and native.km_metrics(metrics)==1 then
+    if (X.canvas_live or visible or loader_key or blend_timer) and release_timer then release_timer:kill();release_timer=nil
+    elseif not X.canvas_live and not visible and not active and not loader_key and not blend_timer and native and not release_timer and native.km_metrics(metrics)==1 then
         release_timer=mp.add_timeout(8,stop)
     end
 end
@@ -553,7 +629,7 @@ function X.upload_cover_grid(list,wanted,sw,sh)
     local size=w*h*4
     if size<=0 or size>12*1024*1024 then return false end
     if gpu_grid(list,key,left,top,w,h) then X.menu_gpu_used=true;return true end
-    if gpu_only then return false end
+    if gpu_only or X.canvas_live then return false end
     if X.shown[slot]==key then wanted[slot]=key;return true end
     if size>capacity then plane=ffi.new('uint8_t[?]',size);capacity=size
     else ffi.fill(plane,size) end

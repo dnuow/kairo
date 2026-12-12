@@ -304,7 +304,7 @@ function X.sync_thumbs(blocked)
                     if grid and not t.direct and off==0 and not t.stride and (t.item.preview_shape=='library-square'
                         or prefs.menu_gpu=='yes' and (t.item.preview_shape=='library-frame' or t.item.preview_shape=='library-poster')) then
                         grid[#grid+1]={id=id,key=key,path=t.path,x=x,y=y,w=nw,h=nh,dw=dw,dh=dh}
-                    else
+                    elseif not (X.canvas_picture and X.canvas_picture(id,key,t.path,off,x,y,dw,dh,nw,nh,t.stride)) then
                         wanted[id]=key
                     end
                     if wanted[id] and X.shown[id]~=key then
@@ -324,8 +324,10 @@ function X.sync_thumbs(blocked)
     end
     if grid and #grid>0 and not X.upload_cover_grid(grid,wanted,sw,sh) then
         for _,t in ipairs(grid) do
-            wanted[t.id]=t.key
-            if X.shown[t.id]~=t.key then
+            if not (X.canvas_picture and X.canvas_picture(t.id,t.key,t.path,0,t.x,t.y,t.dw,t.dh,t.w,t.h)) then
+                wanted[t.id]=t.key
+            end
+            if wanted[t.id] and X.shown[t.id]~=t.key then
                 upload_library_bitmap(t.id,t.key,{'overlay-add',tostring(t.id),tostring(t.x),tostring(t.y),t.path,'0',
                     'bgra',tostring(t.w),tostring(t.h),tostring(t.w*4),tostring(t.dw),tostring(t.dh)})
             end

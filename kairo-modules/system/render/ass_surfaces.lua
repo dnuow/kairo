@@ -301,10 +301,13 @@ local function measure(value,size,family,weight,scale)
         local ok,b=pcall(function() return measure_overlay:update() end)
         if ok and type(b)=='table' and type(b.x1)=='number' then return b.x1 end
     end
-    local startpos=measure_marker[signature]
-    if startpos==nil then startpos=bounds('|') or false;measure_marker[signature]=startpos end
-    local endpos=startpos and bounds(value..'|');local width
-    if endpos and startpos then width=math.max(0,endpos-startpos) end
+    local width=X.canvas_width and X.canvas_width(escape(value),size,family,weight)
+    if not width then
+        local startpos=measure_marker[signature]
+        if startpos==nil then startpos=bounds('|') or false;measure_marker[signature]=startpos end
+        local endpos=startpos and bounds(value..'|')
+        if endpos and startpos then width=math.max(0,endpos-startpos) end
+    end
     if not width then
         width=0;for ch in value:gmatch('[%z\1-\127\194-\244][\128-\191]*') do
             local ratio=#ch>1 and 1 or ch:match('[ilI1%.,:;|!]') and .29 or ch:match('[MW@]') and .82 or ch==' ' and .31 or .52

@@ -309,6 +309,9 @@ render=function(now,sw,sh)
     -- update. Otherwise the next property query can wait behind presentation.
     local grid_first=mode=='library' and prefs.menu_gpu=='yes' and X.menu_gpu_active=='covers'
         and not resizing and not perf_report and not X.popup_image_bounds
+    local native_scene,native_changed
+    if X.compose_canvas then native_scene,native_changed=X.compose_canvas(payload,foreground,sw,sh) end
+    if native_scene then payload='';foreground=nil end
     if grid_first then X.sync_thumbs(false) end
     local changed=payload~=last_payload or W~=last_width or H~=last_height
     local base_changed=changed
@@ -334,6 +337,7 @@ render=function(now,sw,sh)
             changed=true
         end
     else clear_front() end
+    if native_changed then changed=true end
     if native_entry then
         if X.music_entry_layer(ms) then
             -- The compositor owns this fade. Keep normal dirty/hover updates,

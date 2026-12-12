@@ -200,6 +200,7 @@ function X.sync_icons(blocked,sw,sh)
         -- Hover buttons can be inserted before the footer in draw order.
         -- Reserve every unchanged bitmap before reusing any of its slots.
         local previous,pending={},{}
+        local direct=X.canvas_live and X.canvas_picture and {}
         local sprites=X.menu_gpu_icons and prefs.menu_gpu=='yes' and mode~='library' and mode~='music'
             and mode~='clean' and not X.exit_scene and {}
         for id,key in pairs(X.icon_shown) do previous[key]=id end
@@ -216,6 +217,7 @@ function X.sync_icons(blocked,sw,sh)
                 and y<math.ceil(popup[4]*sh/H) and y+h>math.floor(popup[2]*sh/H)
             if not covered then
                 local key=table.concat({t.file,t.offset or 0,t.pixels or 128,x,y,w,h,sw,sh},':')
+                if direct then direct[#direct+1]={icon=t,key=key,x=x,y=y,w=w,h=h} end
                 if sprites then sprites[#sprites+1]={icon=t,key=key,x=x,y=y,w=w,h=h} end
                 local id=previous[key]
                 if id then
@@ -227,6 +229,14 @@ function X.sync_icons(blocked,sw,sh)
         end
         if sprites and X.menu_gpu_icons(sprites,sw,sh) then
             pending,wanted={},{}
+        elseif direct then
+            pending,wanted={},{}
+            for i,p in ipairs(direct) do
+                local t=p.icon;local n=t.pixels or 128
+                if not X.canvas_picture(i-1,p.key,t.file,t.offset,p.x,p.y,p.w,p.h,n,n) then
+                    pending[#pending+1]=p
+                end
+            end
         end
         local id=0
         for _,p in ipairs(pending) do
