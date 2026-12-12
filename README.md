@@ -4,6 +4,18 @@ A keyboard and mouse interface for [mpv](https://mpv.io/) on Windows and Linux, 
 
 Play local and web media, send original files with Media Sharing, share music with Jams and video with Watch Together, keep a listening history on Last.fm, and show what you're playing with Discord Rich Presence.
 
+## [What's new in 0.6.19](https://github.com/dnuow/kairo/releases/tag/v0.6.19)
+
+| Windows menus in Rosewood | Appearance and live preview |
+| :---: | :---: |
+| ![Rosewood home screen with accent-colored sliders on the Settings icon](docs/screenshots/rosewood-home.png) | ![Rosewood palette, Metallic surfaces and a live Music tile preview](docs/screenshots/rosewood-appearance.png) |
+
+- **Windows rendering.** Turn on **Settings → Interface → Menu hardware acceleration** to draw menus, text, artwork and transitions on the GPU. Turn it off to return to software menus without restarting. Large album grids now load missing covers in the background on the accelerated path.
+- **Colors.** Choose **Settings → Appearance → Color theme → Random** to generate a palette. The active colors appear in the preview. Open **Color presets** to save a combination you like. **Shuffle presets** picks an existing theme instead.
+- **Shared rooms.** Move between a music Jam and Watch Together without sending another invite. Hosts can let guests add YouTube links and local videos to the queue.
+
+[Download and install](#download-and-install) or open **Settings → System → Sync from GitHub** in KAIRO.
+
 ## Playback
 
 ![KAIRO playing Tsukihi Phoenix, Part 4, with Watch Together in the top playback bar](docs/screenshots/playback.png)
@@ -50,9 +62,9 @@ Run the installer for the components you need. Installation is per user and does
 
 | Package | Included |
 | :--- | :--- |
-| `KAIRO-Setup.exe` | KAIRO, mpv, FFmpeg, yt-dlp, Deno, shaders, icon banks, and fonts |
-| `KAIRO-Setup-Lite.exe` | KAIRO, mpv, shaders, icon banks, and fonts |
-| `KAIRO-Setup-UI-Only.exe` | KAIRO, shaders, icon banks, and fonts for an existing mpv installation |
+| [`KAIRO-Setup.exe`](https://github.com/dnuow/kairo/releases/latest/download/KAIRO-Setup.exe) | KAIRO, mpv, FFmpeg, yt-dlp, Deno, shaders, icon banks, and fonts |
+| [`KAIRO-Setup-Lite.exe`](https://github.com/dnuow/kairo/releases/latest/download/KAIRO-Setup-Lite.exe) | KAIRO, mpv, shaders, icon banks, and fonts |
+| [`KAIRO-Setup-UI-Only.exe`](https://github.com/dnuow/kairo/releases/latest/download/KAIRO-Setup-UI-Only.exe) | KAIRO, shaders, icon banks, and fonts for an existing mpv installation |
 
 The font bundle contains 33 font files across four families: M PLUS 1p, Zen Kaku Gothic New, D-DIN, and IBM Plex Sans. The full installer includes the tools used by online playback and media-processing features; Lite and UI Only users can supply those tools separately.
 
@@ -60,7 +72,7 @@ Existing `mpv.conf` and `input.conf` files are preserved by default. Keep the co
 
 ### Linux
 
-The bundled helper targets glibc-based Linux on x86-64. Install mpv with your distribution's package manager, download `KAIRO-Linux.tar.gz`, and run:
+The bundled helper targets glibc-based Linux on x86-64. Install mpv with your distribution's package manager, download [`KAIRO-Linux.tar.gz`](https://github.com/dnuow/kairo/releases/latest/download/KAIRO-Linux.tar.gz), and run:
 
 ```bash
 tar -xzf KAIRO-Linux.tar.gz
@@ -118,13 +130,13 @@ Choose **Receive media**, paste the invite and check **Save to** before download
 
 **Transfers** lets you pause and resume while connected. Keep both players open until the transfer finishes. Active standalone downloads retry for up to 90 seconds after losing contact. After a longer interruption, rejoin and choose **Resume** in the same folder. KAIRO checks saved blocks against the sender before continuing. Room transfers and temporary playback remain session-only. Only accept files from people you trust.
 
-Both new themes are available under **Settings → Appearance → Color theme**.
-
 ### Jams and Watch Together
 
 Open **Music player → Jams → Start Jam**, then share the invite privately. Friends choose **Join Jam** in the music lobby. Turn on **Interactive** to let guests control playback, share tracks and move or remove any available song, including the current one. **Add track** opens the regular Library. Select a local song to play it for everyone after transfer, or choose **Add to queue** to keep listening to the current track. **Back to Jam** returns to Music. Guests use the full Music layout with shared artwork, track details, queue, lyrics pane, and transport bar. With Interactive off, playback and queue changes are disabled while personal volume remains available. Lyrics use the guest’s enabled lyrics lookup.
 
 For video, choose **Watch Together** in the top playback bar, then **Start watching** in its own lobby. Friends choose **Online media → Watch Together → Join room**. Guests watch in the main KAIRO window with the normal playback bar, source timeline, fullscreen, keyboard controls, and audio/subtitle menus. **Room** opens invitations, connection status, and quality.
+
+Hosts can choose **Watch Together** in a Jam or **Switch to Jam** in a video room. In Watch Together, turn on **Guest videos** to let friends contribute YouTube links or share local videos. Keep the sender connected while sharing a local file. Everyone should update to 0.6.19 before switching modes.
 
 Play/pause, seeking, speed, previous/next, audio, and both subtitle tracks follow the room. The host controls playback for the room. Volume, mute, fullscreen, and processing stay personal. A brief readiness wait and bounded clock correction help keep seekable video aligned. Leaving restores the guest's previous local queue and position paused.
 
