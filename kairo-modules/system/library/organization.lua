@@ -60,6 +60,9 @@ function X.library_root_actions(root)
         {title='Open folder on disk',sub=root,fn=return_to_library(function() X.open_folder(root) end)},
         {title='Rescan this root',sub=root,fn=return_to_library(function() X.scan(root) end),value='↻'},
     }
+    if X.share_selection then
+        rows[#rows+1]={title='Share folder',sub='Review media in this folder and its subfolders',fn=function() X.share_selection({root},true) end}
+    end
     if prefs.library_read_tags~='no' then
         rows[#rows+1]={title='Refresh metadata',sub=root,fn=return_to_library(function()
             local files={}
@@ -131,7 +134,9 @@ function X.context_rows(popup_mode)
         action(is_album and 'Play album' or 'Play collection','',function() X.collection_queue(r,true) end)
         action(is_album and 'Queue album' or 'Queue collection','',function() X.collection_queue(r,false) end)
     end
-    if not remote and (r.path or r.members) and X.share_selection then
+    if r.folder_path and not remote and X.share_selection then
+        action('Share folder','Review media in this folder and its subfolders',function() X.share_selection({r.folder_path},true) end)
+    elseif not remote and (r.path or r.members) and X.share_selection then
         action(r.members and 'Share collection' or 'Share file','Send original media by private invite',function()
             X.share_selection(r.members or {r.path})
         end)

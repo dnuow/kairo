@@ -16,6 +16,9 @@ local function size(n)
     if n>=1048576 then return string.format('%.1f MiB',n/1048576) end
     return string.format('%.0f KiB',n/1024)
 end
+local function summary(count,total)
+    return count..(count==1 and ' file' or ' files')..'  ·  '..size(total)
+end
 local function send(s)
     if not s or not s.stem then return end
     s.config.limit=options.limit or 0;s.config.current=s.current
@@ -123,13 +126,13 @@ end
 local function show(s,page)
     view=s;set_mode(page or 'sharing-files');sel=1;offset=0;refresh()
 end
-local function standalone(files,folder,invite)
+local function standalone(files,approved,invite)
     local host=not invite
     if host and outgoing or invite and incoming then toast('End the existing share first');return end
     local exe=path('~~/kairo-modules/system/assets/kairo-jams-peer'..(win and '.exe' or ''))
     serial=(serial or 0)+1
     local stem=path('~~/.kairo-transfer-'..utils.getpid()..'-'..os.time()..'-'..serial)
-    local s=register({stem=stem,host=host,config={paths=files,folder=folder}})
+    local s=register({stem=stem,host=host,config={paths=files,approved=approved}})
     if host then outgoing=s else incoming=s end
     local args={exe,host and 'host' or 'guest','--owner',tostring(utils.getpid()),'--status',stem..'.json'}
     if invite then args[#args+1]='--ticket';args[#args+1]=invite:gsub('^KS1%-','KJ2-') end
@@ -157,14 +160,42 @@ function X.share_room(r,search)
     if s then s.search=search;show(s) elseif search then search() end
 end
 function X.share_open() show(nil,'sharing') end
-local selection={}
+-- Resolve the folder locally before opening any peer connection. Only
+-- the checked paths and their review stamps go to the sending peer.
+local function review(files,folder)
+    serial=(serial or 0)+1
+    local request=path('~~/.kairo-review-'..utils.getpid()..'-'..os.time()..'-'..serial..'.json')
+    local exe=path('~~/kairo-modules/system/assets/kairo-jams-peer'..(win and '.exe' or ''))
+    local body=utils.format_json({paths=files,folder=folder})
+    local f=body and io.open(request,'wb')
+    if not f then toast('Could not check selected files');return end
+    local written=f:write(body)
+    if not f:close() or not written then os.remove(request);toast('Could not check selected files');return end
+    local s={checking=true,files={}}
+    show(s,'sharing-send')
+    mp.command_native_async({name='subprocess',args={exe,'--share-preview',request},playback_only=false,
+        capture_stdout=true,capture_stderr=true,capture_size=8*1024*1024},function(ok,res)
+        os.remove(request)
+        if view~=s or mode~='sharing-send' then return end
+        local result=ok and res and res.status==0 and utils.parse_json(res.stdout or '')
+        s.checking=false
+        if not result or type(result.files)~='table' then
+            s.error=result and result.error or 'Could not check selected files'
+        else
+            s.files=result.files
+            if #s.files==0 then s.error='No supported media found' end
+        end
+        refresh()
+    end)
+end
 function X.share_selection(files,folder)
-    selection={}
+    if outgoing then toast('End the existing share first');return end
+    local selection={}
     for _,p in ipairs(files) do
         if type(p)=='string' and not p:match('^%a[%w+.-]*://') then selection[#selection+1]=p end
     end
     if #selection==0 then toast('Select local media');return end
-    show({folder=folder},'sharing-send')
+    review(selection,folder)
 end
 local function destination(fn)
     X.folder_dialog('Save shared media',function(dir)
@@ -264,7 +295,7 @@ local function host_rows(rows,s)
         end,'Copy')
     end
     local jam=X.jam_room()
-    if s==outgoing and jam and jam.role=='guest' and not jam.watch and not s.config.folder then
+    if s==outgoing and jam and jam.role=='guest' and not jam.watch then
         row(rows,'Offer originals in this Jam','Include this invite when adding one of these tracks',function()
             if s.advertise==jam then s.advertise=nil else s.advertise=jam end
             refresh()
@@ -303,12 +334,19 @@ local function receive_rows(rows,s)
         if s.search then row(rows,'Find on Soulseek','Search for the current music',s.search) end
     end
     if #files==0 then row(rows,s.data.message,r and 'The owner must allow original downloads' or 'Waiting for the sender') end
-    if not r then row(rows,'Disconnect','Cancel unfinished downloads',function() stop(s);back() end) end
+    if not r then
+        if #files>0 then
+            local total=0
+            for _,file in ipairs(files) do total=total+file.size end
+            row(rows,'Review shared media','Only save files from someone you trust',nil,summary(#files,total))
+        end
+        row(rows,#files>0 and not next(s.config.jobs or {}) and 'Decline' or 'Disconnect','Disconnect and cancel unfinished downloads',function() stop(s);back() end)
+    end
     row(rows,'Transfers','Check progress, pause or cancel',function() show(s,'sharing-transfers') end)
     row(rows,'Save to',options.folder or 'Choose folder',function() destination() end,'Change')
-    if not r and #files>1 then row(rows,'Download all','Save all shared media',function() download(s,files) end,#files..' files') end
+    if not r and #files>1 then row(rows,'Accept all','Download all shared media',function() download(s,files) end,#files..' files') end
     for _,file in ipairs(files) do
-        row(rows,file.name,'Save original file',function() download(s,{file}) end,size(file.size))
+        row(rows,file.name,r and 'Save original file' or 'Accept and save this file',function() download(s,{file}) end,size(file.size))
     end
 end
 function X.sharing_rows()
@@ -325,15 +363,32 @@ function X.sharing_rows()
     if mode=='sharing-settings' then preferences(rows)
     elseif mode=='sharing-transfers' then transfers(rows)
     elseif mode=='sharing-send' and s then
-        row(rows,'Start sharing','Anyone with the invite can download these originals',function()
-            standalone(selection,s.folder)
-        end,s.folder and 'Folder' or #selection..' files')
-        if not s.folder then row(rows,'Add another file','Include another original',function()
-            X.file_dialog('Add media','Media|*.*',false,function(file)
-                if file and file~='' then table.insert(selection,file);refresh() end
+        if s.checking then
+            row(rows,'Checking media','Review files before starting a connection')
+        else
+            local paths,approved,total={},{},0
+            for _,file in ipairs(s.files) do
+                if not file.skip then
+                    paths[#paths+1]=file.path;approved[#approved+1]=file.stamp
+                    total=total+file.size
+                end
+            end
+            if #paths>0 then
+                row(rows,'Start sharing','Anyone with the invite can save the selected originals',function()
+                    standalone(paths,approved)
+                end,summary(#paths,total))
+            else row(rows,s.error or 'Select files to share','Only supported audio and video can be shared') end
+            row(rows,'Add another file','Select a file below to include or exclude it',function()
+                X.file_dialog('Add media','Media|*.*',false,function(file)
+                    if file and file~='' and view==s then paths[#paths+1]=file;review(paths,false) end
+                end)
             end)
-        end) end
-        for _,file in ipairs(selection) do row(rows,X.basename(file),s.folder and 'Includes media in subfolders' or X.dirname(file)) end
+            for _,file in ipairs(s.files) do
+                row(rows,X.basename(file.path),X.dirname(file.path),function()
+                    file.skip=not file.skip;refresh()
+                end,file.skip and 'Excluded' or '✓  '..size(file.size))
+            end
+        end
     elseif mode=='sharing-job' and s and sessions[s.stem] then
         for _,job in ipairs(s.data.jobs or {}) do
             local req=s.config.jobs and s.config.jobs[job.id]
