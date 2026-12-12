@@ -89,6 +89,19 @@ local function perf_finish()
         {'GPU pass total',gpu_summary()},
         {'Video decoder',gp('hwdec-current','—')},
     }
+    local gpu=X.menu_gpu_stats and X.menu_gpu_stats()
+    if gpu then
+        local function delta(k)
+            local before=p.gpu0 and p.gpu0[k] or 0
+            return tostring(gpu[k]<before and gpu[k] or gpu[k]-before)
+        end
+        data[#data+1]={'Tile cache (MiB)',string.format('%.1f / %d',gpu.bytes/1048576,gpu.limit/1048576)}
+        data[#data+1]={'Texture hits / uploads',delta('hits')..' / '..delta('uploads')}
+        data[#data+1]={'Preloaded covers',delta('prefetched')}
+        data[#data+1]={'Button faces built',delta('panels')}
+        data[#data+1]={'GPU hover transitions',delta('hovers')}
+        data[#data+1]={'Grid / seek draws',delta('submits')}
+    end
     local lines={string.format('KAIRO / UI diagnostic (%.1f s) | Budget %s | Active intervals %d',elapsed,perf_ms(p.budget),#p.intervals)}
     for _,row in ipairs(data) do lines[#lines+1]=row[1]..' '..row[2] end
     lines[#lines+1]=string.format('Catalog: %d records, last build %.1f ms | Preview worker active: %s',
@@ -102,7 +115,7 @@ end
 function perf_toggle()
     if perf_report then perf_report=nil;dirty=true;return end
     if perf then perf_finish();return end
-    perf={start=mp.get_time(),cost={},intervals={},updates=0,sizes=0,starts={},last_drop=dropped(),budget=1000*X.refresh_interval()}
+    perf={gpu0=X.menu_gpu_stats and X.menu_gpu_stats(),start=mp.get_time(),cost={},intervals={},updates=0,sizes=0,starts={},last_drop=dropped(),budget=1000*X.refresh_interval()}
     toast('UI test / 8 s: open an album, resize or browse')
     X.wake()
     perf_timer=mp.add_timeout(8,perf_finish)
@@ -111,7 +124,7 @@ function draw_perf_report()
     local r=perf_report
     if not r then return end
     hits={};X.icons={};X.thumbs={}
-    local w,h=math.min(W-24,834),math.min(H-24,380)
+    local w,h=math.min(W-24,834),math.min(H-24,#r.data>14 and 455 or 380)
     local x,y=(W-w)/2,(H-h)/2
     rect(0,0,W,H,C.black,'50',true)
     rect(x-1,y-1,w+2,h+2,C.edge)
@@ -120,7 +133,7 @@ function draw_perf_report()
     X.label(x+14,y+6,X.language_text('性能診断 / UI 診断','UI DIAGNOSTIC'),17,C.pearl,7,JP,{x+12,y+4,x+w-160,y+36},false,true)
     txt(x+w-14,y+13,string.format('%.1f s   /   %s %s',r.elapsed,X.ui_text('UI budget'),r.budget),13,C.jade,9,EN)
     local cw=(w-32)/2
-    local pitch=(h-135)/7
+    local pitch=(h-135)/math.ceil(#r.data/2)
     for i,v in ipairs(r.data) do
         local rx=x+12+((i-1)%2)*(cw+8)
         local ry=y+47+math.floor((i-1)/2)*pitch

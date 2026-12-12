@@ -186,13 +186,27 @@ function X.visualizer_graph(kind,aid)
 end
 function X.visualizer_restore()
     if X.visualizer_owned then
-        if gp('lavfi-complex','')==X.visualizer_owned then mp.set_property('lavfi-complex',X.visualizer_previous or '') end
-        X.visualizer_owned=nil;if X.apply_video_margins then X.apply_video_margins(mode) end
+        if gp('lavfi-complex','')==X.visualizer_owned then
+            if not mp.set_property('lavfi-complex',X.visualizer_previous or '') then
+                toast('Visualizer could not be stopped')
+                return
+            end
+            -- mpv hands the audio track to lavfi and can leave aid=no on detach.
+            -- Restore that exact track only while the original file is still loaded.
+            if X.media_loaded and X.visualizer_input and gp('path')==X.visualizer_file and not gn('aid') then
+                -- The option may still equal the previous id even though the
+                -- active track is gone. Force an actual selection change.
+                mp.set_property('aid','no')
+                if not mp.set_property('aid',tostring(X.visualizer_input)) then toast('Could not restore audio track') end
+            end
+        end
+        X.visualizer_owned,X.visualizer_input,X.visualizer_file=nil,nil,nil
+        if X.apply_video_margins then X.apply_video_margins(mode) end
     end
 end
 function X.visualizer_apply()
     if not X.audio_only or prefs.music_mode=='no' and not X.music_session and mode~='music' or prefs.visualizer=='Off' then X.visualizer_restore();dirty=true;return end
-    local aid=gn('aid')
+    local aid=gn('aid') or (X.visualizer_owned and X.visualizer_input)
     if not aid then for _,t in ipairs(mp.get_property_native('track-list') or {}) do if t.type=='audio' then aid=t.id;break end end end
     if not aid then return end
     local old=gp('lavfi-complex','')
@@ -201,7 +215,7 @@ function X.visualizer_apply()
     if not graph or graph==old then return end
     if not X.visualizer_owned then X.visualizer_previous=old end
     local ok=mp.set_property('lavfi-complex',graph)
-    if ok then X.visualizer_owned=graph;if X.apply_video_margins then X.apply_video_margins(mode) end else toast('Visualizer could not be started') end
+    if ok then X.visualizer_owned=graph;X.visualizer_input=aid;X.visualizer_file=gp('path');if X.apply_video_margins then X.apply_video_margins(mode) end else toast('Visualizer could not be started') end
     dirty=true
 end
 function X.visualizer_cycle()

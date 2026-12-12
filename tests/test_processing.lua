@@ -172,6 +172,23 @@ do
     if setfenv then local chunk=assert(loadfile(source));setfenv(chunk,env);chunk()
     else assert(loadfile(source,'t',env))() end
     local X=env.X
+    local props={path='track.flac',aid=2,['lavfi-complex']=''}
+    local configured=2
+    env.gp=function(k) return props[k] end
+    env.gn=env.gp
+    env.mp.set_property=function(k,v)
+        if k=='aid' then
+            if configured~=tonumber(v) then configured=tonumber(v);props.aid=configured end
+        else props[k]=v;props.aid=nil end
+        return true
+    end
+    X.media_loaded=true;X.audio_only=true
+    for _,name in ipairs({'Spectrum','Mirror','Stereo'}) do
+        env.prefs.visualizer=name;X.visualizer_apply()
+        check(not props.aid and X.visualizer_input==2,'Graph owns selected track')
+        env.prefs.visualizer='Off';X.visualizer_apply()
+        check(props.aid==2 and props['lavfi-complex']=='','Restore the original audio track on every detach')
+    end
     check(X.visualizer_graph('Off',2)==nil,'Off has no filter graph')
     for quality,size in pairs({Balanced='768x192',High='1280x320'}) do
         env.prefs.visualizer_quality=quality

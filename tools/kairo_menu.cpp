@@ -6,11 +6,47 @@
 #include <dcomp.h>
 #include <wrl/client.h>
 #include <memory>
+#include <dwrite_3.h>
+#include <dxgi1_4.h>
+#include <algorithm>
+#pragma comment(lib,"dwrite.lib")
 using Microsoft::WRL::ComPtr;
 #define API extern "C" __declspec(dllexport)
 #define CHECK(call) do { HRESULT result=(call); if(FAILED(result)) return result; } while(0)
 
+struct Panel {
+    ComPtr<IDCompositionVisual2> base,lit;
+    ComPtr<IDCompositionEffectGroup> fade;
+    unsigned key{};
+    int x{},y{};
+    bool hot{},shown{};
+};
+struct Metrics {
+    unsigned hits{},uploads{},prefetched{},panels{},hovers{},submits{},bytes{},limit{};
+};
 struct Menu {
+    Metrics stats{};
+    Panel panels[12];
+    bool panelDirty{};
+    unsigned liveMask{};
+    ComPtr<IDWriteFactory3> fonts;
+    ComPtr<IDWriteFontCollection1> bundled;
+    ComPtr<IDXGIAdapter3> adapter;
+    ULONGLONG budgetCheck{};
+    void budget() {
+        auto now=GetTickCount64();
+        if(now<budgetCheck) return;
+        budgetCheck=now+2000;
+        DXGI_QUERY_VIDEO_MEMORY_INFO info{};
+        unsigned limit=24;
+        if(adapter && SUCCEEDED(adapter->QueryVideoMemoryInfo(0,DXGI_MEMORY_SEGMENT_GROUP_LOCAL,&info)) && info.Budget) {
+            auto freeMB=(info.Budget-std::min(info.Budget,info.CurrentUsage))>>20;
+            limit=freeMB<128 ? 8 : freeMB<384 ? 16 : freeMB<1024 ? 24 : 36;
+        }
+        stats.limit=limit<<20;
+        device->SetMaximumTextureMemory(stats.limit);
+        trim(0);
+    }
     HWND hwnd{};
     ComPtr<ID3D11Device> gpu;
     ComPtr<ID2D1Device> device;
@@ -23,8 +59,17 @@ struct Menu {
     ComPtr<IDCompositionSurface> surface;
     ComPtr<ID2D1DeviceContext> dc;
     int width{},height{};
-    struct Tile { unsigned key{}; unsigned long long used{}; ComPtr<ID2D1Bitmap1> image; };
-    Tile tiles[48]; // bounded cache, released on exit or mode change
+    struct Tile { unsigned key{}, bytes{}; unsigned long long used{}; ComPtr<ID2D1Bitmap1> image; };
+    Tile tiles[64];
+    void trim(unsigned extra) {
+        while(stats.bytes+extra>stats.limit && stats.bytes) {
+            Tile* oldest=nullptr;
+            for(auto& t:tiles) if(t.key && (!oldest || t.used<oldest->used)) oldest=&t;
+            if(!oldest) break;
+            stats.bytes-=oldest->bytes;
+            *oldest=Tile{};
+        }
+    }
     unsigned long long stamp{};
     struct Ramp { unsigned top{},bottom{}; ComPtr<ID2D1LinearGradientBrush> brush; };
     Ramp ramps[3];
@@ -39,6 +84,9 @@ struct Menu {
         ComPtr<IDXGIDevice> dx;
         CHECK(gpu.As(&dx));
         CHECK(D2D1CreateDevice(dx.Get(),nullptr,&device));
+        ComPtr<IDXGIAdapter> base;
+        if(SUCCEEDED(dx->GetAdapter(&base))) base.As(&adapter);
+        budget();
         CHECK(DCompositionCreateDevice2(device.Get(),IID_PPV_ARGS(&desktop)));
         CHECK(desktop->CreateTargetForHwnd(hwnd,TRUE,&target));
         CHECK(desktop->CreateVisual(&visual));
@@ -75,7 +123,7 @@ static BOOL CALLBACK find_window(HWND h,LPARAM data) {
     }
     return TRUE;
 }
-API HRESULT km_begin(int sw,int sh,int x,int y,int w,int h) {
+API HRESULT km_ready(int sw,int sh) {
     HWND window=menu ? menu->hwnd : nullptr;
     if(!window) EnumWindows(find_window,reinterpret_cast<LPARAM>(&window));
     RECT r{};
@@ -88,7 +136,12 @@ API HRESULT km_begin(int sw,int sh,int x,int y,int w,int h) {
         if(!menu) return E_OUTOFMEMORY;
         CHECK(menu->init(window));
     }
-    return menu->begin(x,y,w,h);
+    menu->budget();
+    return menu->gpu->GetDeviceRemovedReason();
+}
+API HRESULT km_begin(int sw,int sh,int x,int y,int w,int h) {
+    auto hr=km_ready(sw,sh);
+    return hr==S_OK ? menu->begin(x,y,w,h) : hr;
 }
 API HRESULT km_tile(unsigned key,int x,int y,int dw,int dh,int w,int h,const void* data) {
     if(!menu || !menu->dc || !key || w<=0 || h<=0 || w>512 || h>512) return E_INVALIDARG;
@@ -100,13 +153,21 @@ API HRESULT km_tile(unsigned key,int x,int y,int dw,int dh,int w,int h,const voi
     if(slot->key!=key) {
         if(!data) return S_FALSE; // request one upload on cache miss
         auto& tile=*slot;
-        tile.image.Reset();
+        unsigned bytes=unsigned(w*h)*4;
+        menu->stats.bytes-=tile.bytes;
+        tile=Menu::Tile{};
+        menu->trim(bytes);
         auto props=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
         CHECK(menu->dc->CreateBitmap(D2D1::SizeU(w,h),data,4*w,&props,&tile.image));
         tile.key=key;
-    }
+        tile.bytes=bytes;
+        menu->stats.bytes+=bytes;
+        menu->stats.uploads++;
+        if(!dw) menu->stats.prefetched++;
+    } else if(dw) menu->stats.hits++;
     slot->used=++menu->stamp;
+    if(!dw) return S_OK;
     auto dest=D2D1::RectF(float(x),float(y),float(x+dw),float(y+dh));
     menu->dc->DrawBitmap(slot->image.Get(),&dest,1.f,D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,nullptr,nullptr);
     return S_OK;
@@ -131,6 +192,7 @@ API HRESULT km_gradient_cached(unsigned index,float x,float y,float w,float h,un
 }
 API HRESULT km_end() {
     if(!menu || !menu->dc) return E_UNEXPECTED;
+    menu->stats.submits++;
     menu->dc.Reset();
     CHECK(menu->surface->EndDraw());
     return menu->desktop->Commit();
@@ -193,3 +255,8 @@ API HRESULT km_hide() {
     return menu->desktop->Commit();
 }
 API void km_close() { menu.reset(); }
+API int km_metrics(Metrics* out) {
+    if(!menu || !out) return 0;
+    *out=menu->stats; return 1;
+}
+#include "kairo_panels.h"

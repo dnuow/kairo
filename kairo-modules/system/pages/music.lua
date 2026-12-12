@@ -339,7 +339,15 @@ local function heading(x,y,w,j,e,detail,actions)
 end
 local function pane_body(x,y,w,h,transparent)
     if h<=2 then return end
-    X.shadow(x,y,w,h,X.bevel_shadow_strength())
+    local strength=X.bevel_shadow_strength()
+    local key,first
+    if surface_cache and not X.resize_until and not X.music_entering then
+        key=table.concat({'music-pane',x,y,w,h,shift or 0,transparent and 1 or 0,strength,
+            C.panel,C.deep,C.black,C.edge,C.line,prefs.material,prefs.color_theme,prefs.gradient_quality},':')
+        if surface_cache[key] then add(surface_cache[key]);return end
+        first=#layers
+    end
+    X.shadow(x,y,w,h,strength)
     if not transparent then
         local top,bottom=X.material(mix(C.panel,C.deep,.22),C.deep)
         grad(x+1,y+1,w-2,h-2,top,bottom)
@@ -348,6 +356,7 @@ local function pane_body(x,y,w,h,transparent)
     rect(x,y+h-1,w,1,C.line)
     rect(x,y+1,1,h-2,C.line)
     rect(x+w-1,y+1,1,h-2,C.line)
+    if key then surface_store(key,first) end
 end
 local function music_button(id,x,y,w,h,j,e,fn,selected,icon_name)
     button(id,x,y,w,h,j,e,fn,selected,nil,nil,nil,nil,icon_name)

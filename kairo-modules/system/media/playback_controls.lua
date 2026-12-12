@@ -54,7 +54,6 @@ function X.control_set(id,x)
     if id=='speed-control' then value=math.floor(value*20+.5)/20 end
     if id=='speed-control' and X.watch_command and X.watch_command('speed',value*1000) then dirty=true;return end
     mp.set_property_number(g.property,value)
-    if id=='volume-control' then stored.volume=value end
     dirty=true
 end
 function X.panel_controls(x,y,available,compact)

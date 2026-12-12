@@ -2,7 +2,14 @@ hist, saved = read(hp), read(pp)
 history={}
 for _,v in ipairs(hist) do if type(v)=='table' and type(v.path)=='string' then history[#history+1]=v end end
 prefs=type(saved.ui)=='table' and saved.ui or {}
-stored=type(saved.options)=='table' and saved.options or {}
+-- mp.utils preserves the JSON array marker on a decoded []. String keys
+-- added to that table disappear on serialization. Always rebuild as a map.
+stored={}
+if type(saved.options)=='table' then
+    for k,v in pairs(saved.options) do
+        if type(k)=='string' then stored[k]=v end
+    end
+end
 -- Initial values and the corresponding Settings reset values share this table.
 release_ui_defaults={
     -- Playback and music

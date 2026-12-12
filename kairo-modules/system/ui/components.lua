@@ -143,6 +143,11 @@ function X.draw_remove_button(x,y,w,hot)
     X.icon_button_label('trash',x,y,w,20,X.language_text('削除','Del'),fg,w<50)
 end
 function button(id,x,y,w,h,j,e,fn,focus,index,depth,opacity,minimum_highlight,icon_name)
+    if X.menu_gpu_button and not icon_name and (not opacity or opacity>=100)
+        and X.menu_gpu_button(id,x,y,w,h,j,e,focus,minimum_highlight) then
+        hit(id,x,y,w,h,fn,index)
+        return
+    end
     local fg,sub,sink=X.button_face(id,x,y,w,h,focus,opacity,minimum_highlight)
     button_labels(x,y,w,h,j,e,fg,sub,sink,opacity,icon_name)
     hit(id,x,y,w,h,fn,index)

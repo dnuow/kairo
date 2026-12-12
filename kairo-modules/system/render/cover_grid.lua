@@ -40,8 +40,12 @@ end
 local native,failed,active,signature,declared
 local ids,sequence={},0
 local meter,release_timer
+local controls,count,next_key={},0,0
+local ready,visible,metrics
 local function stop()
     if release_timer then release_timer:kill();release_timer=nil end
+    if visible then X.icon_retry=true end
+    visible,ready,count=nil,nil,0
     if native then native.km_close() end
     meter=nil
     active,signature=nil,nil
@@ -56,7 +60,9 @@ local function hide()
     release_timer=mp.add_timeout(8,stop)
 end
 function X.menu_gpu_reset(retry)
-    if retry then stop();failed=nil else hide() end
+    if retry then stop();failed=nil;return end
+    if visible then native.km_panels_end(1);visible=nil end
+    hide()
 end
 local function disable(result)
     stop()
@@ -69,6 +75,13 @@ local function enabled()
         or perf_report or gp('current-vo','')~='gpu-next' then return false end
     if not native then
         if not declared then ffi.cdef[[
+            typedef struct {unsigned top,bottom,edge,foot,ink;} KMFace;
+            typedef struct {int x,y,w,h;float size;unsigned key;KMFace normal,hot;} KMControl;
+            typedef struct {unsigned hits,uploads,prefetched,panels,hovers,submits,bytes,limit;} KMMetrics;
+            int km_ready(int,int);
+            int km_panel(unsigned,const KMControl*,const unsigned short*,const unsigned short*,const unsigned short*,int,float);
+            int km_panels_end(int);
+            int km_metrics(KMMetrics*);
             int km_begin(int,int,int,int,int,int);
             int km_tile(unsigned,int,int,int,int,int,int,const void*);
             int km_gradient_cached(unsigned,float,float,float,float,unsigned,unsigned);
@@ -81,12 +94,14 @@ local function enabled()
         if not file or not file:match('^%a:[/\\]') then return disable('missing module path') end
         local loaded,lib=pcall(function()
             local dll=ffi.load(file)
-            return {km_begin=dll.km_begin,km_tile=dll.km_tile,km_gradient=dll.km_gradient_cached,
+            return {km_ready=dll.km_ready,km_panel=dll.km_panel,km_panels_end=dll.km_panels_end,
+                km_metrics=dll.km_metrics,km_begin=dll.km_begin,km_tile=dll.km_tile,km_gradient=dll.km_gradient_cached,
                 km_meter=dll.km_meter,km_hide=dll.km_hide,
                 km_end=dll.km_end,km_close=dll.km_close,library=dll}
         end)
         if not loaded then return disable(lib) end
         native=lib
+        metrics=ffi.new('KMMetrics')
     end
     return true
 end
@@ -107,6 +122,34 @@ local function finish(key)
     X.menu_gpu_active=active
     return true
 end
+function X.menu_gpu_stats()
+    if not native or native.km_metrics(metrics)==0 then return end
+    local s=metrics
+    return {hits=s.hits,uploads=s.uploads,prefetched=s.prefetched,panels=s.panels,
+        hovers=s.hovers,submits=s.submits,bytes=s.bytes,limit=s.limit}
+end
+
+-- Speculate only on already-generated covers with spare texture capacity.
+local function warm(current)
+    if not X.prefetch_thumbs or #X.prefetch_thumbs==0 or native.km_metrics(metrics)==0 then return end
+    local deadline=mp.get_time()+.0008
+    local free=metrics.limit-metrics.bytes
+    for _,item in ipairs(X.prefetch_thumbs) do
+        if mp.get_time()>deadline then break end
+        local p=X.thumb_path(item)
+        local w,h=X.thumb_dims(item)
+        local n=w*h*4
+        if p and not current[p] and n<=free and w<=512 and h<=512 and X.thumb_cached(p,w,h) then
+            local id=ids[p]
+            if not id then sequence=sequence+1;id=sequence end
+            current[p]=id
+            if native.km_tile(id,0,0,0,0,w,h,nil)==1 then
+                input=input or ffi.new('uint8_t[?]',512*512*4+1)
+                if read_tile(p,n) then return native.km_tile(id,0,0,0,0,w,h,input) end
+            end
+        end
+    end
+end
 local function gpu_grid(list,key,left,top,w,h,kind)
     if not enabled() then return false end
     if signature==key then return true end
@@ -124,6 +167,10 @@ local function gpu_grid(list,key,left,top,w,h,kind)
             result=native.km_tile(id,t.x,t.y,t.dw,t.dh,t.w,t.h,input)
         end
         if result~=0 then return disable(result) end
+    end
+    if not kind then
+        local result=warm(current)
+        if result and result~=0 then return disable(result) end
     end
     -- Retain recently scrolled-off rows for reverse scrolling.
     for source,id in pairs(ids) do
@@ -197,13 +244,95 @@ function X.menu_gpu_meter(x,y,ink)
     X.meter_used=true
     return true
 end
+local function wide(text)
+    local buf=ffi.new('unsigned short[?]',#text+1)
+    if ffi.C.MultiByteToWideChar(65001,8,text,-1,buf,#text+1)>0 then return buf end
+end
+local function color(c)
+    local bgr=rgb(c)
+    return tonumber(bgr:sub(5,6)..bgr:sub(3,4)..bgr:sub(1,2),16)
+end
+local function face(out,q)
+    local a=mix(mix(C.panel,C.chrome,.22),C.lcd,q)
+    local b=mix(C.deep,mix(C.chrome,C.lcd,.66),q)
+    out.ink=color(X.legible(mix(a,b,.5)))
+    a,b=X.material(a,b)
+    local strength=(tonumber(prefs.bevel_strength) or 50)/50
+    out.edge=color(mix(a,C.pearl,clamp(.22*strength,0,.78)))
+    out.foot=color(mix(b,C.black,clamp(.28*strength,0,.85)))
+    if prefs.material~='Matte' then
+        a=mix(a,C.pearl,clamp(strength*(prefs.material=='Glass' and .16 or .08),0,.3))
+    end
+    out.top,out.bottom=color(a),color(b)
+end
+local music={['music-albums']=true,['music-details']=true,['music-settings']=true,
+    ['music-menu']=true,['pane-queue']=true,['pane-lyrics']=true}
+local font,family
+function X.menu_gpu_button(id,x,y,w,h,j,e,focus,q)
+    if type(id)~='string' or count>=12 or prefs.menu_gpu~='yes' then return end
+    if mode=='music' then
+        if not music[id] and not id:match('^music%-action%d+$') then return end
+    elseif mode=='home' or mode=='library' then
+        if not id:match('^soft%d+$') then return end
+    else return end
+    if X.music_entering or X.music_cover_zoom or X.popup_image_bounds or X.library_popup
+        or X.exit_scene or (shift or 0)~=0 or ready==false then return end
+    local text,sub,f=names(j,e)
+    if sub or f~=EN then return end
+    local name,bold=X.font_face(f,false)
+    if bold or name~='Zen Kaku Gothic New' then return end
+    if ready==nil then
+        ready=false
+        if not enabled() then return end
+        local status=native.km_ready(X.osd_w,X.osd_h)
+        if status==1 then return end
+        if status~=0 then return disable(status) end
+        font=font or wide(path('~~/fonts/ZenKakuGothicNew-Regular.ttf'):gsub('/','\\'))
+        family=family or wide(name)
+        if not font or not family then return end
+        ready=true
+    end
+    local sx,sy=X.osd_w/W,X.osd_h/H
+    local left,top=math.floor(x*sx+.5),math.floor(y*sy+.5)
+    local width,height=math.floor((x+w)*sx+.5)-left,math.floor((y+h)*sy+.5)-top
+    local size=math.floor(clamp(math.floor(h*.39),11,14)*(tonumber(prefs.text_scale) or 100)/100+.5)*sy*.72
+    local key=table.concat({text,width,height,size,q or 0,C.panel,C.chrome,C.deep,C.pearl,C.lcd,C.black,
+        prefs.color_theme or '',prefs.material or '',prefs.bevel_strength or 50},':')
+    local item=controls[count]
+    if not item or item.key~=key then
+        local label=wide(text:gsub('^\1',''))
+        if not label then return end
+        local box=ffi.new('KMControl')
+        next_key=next_key+1
+        box.w,box.h,box.size,box.key=width,height,size,next_key
+        face(box.normal,q or 0);face(box.hot,1)
+        item={key=key,box=box,label=label}
+        controls[count]=item
+    end
+    item.box.x,item.box.y=left,top+(X.press_feedback(id)>.35 and 1 or 0)
+    local status=native.km_panel(count,item.box,font,family,item.label,focused(id,focus) and 1 or 0,X.motion_ms()/1000)
+    if status==1 then return end
+    if status~=0 then return disable(status) end
+    count=count+1
+    visible=true
+    return true
+end
 function X.menu_gpu_sync()
+    if visible then
+        if native.km_panels_end(0)~=0 then stop() end
+        visible=count>0
+    end
+    ready,count=nil,0
     if X.meter_waiting and active=='seek' and X.menu_gpu_used then X.icon_retry=true end
     X.meter_waiting=nil
     if active and not X.menu_gpu_used then hide()
     elseif meter and not X.meter_used then
         meter=nil
         if native.km_meter(0,0,0,0,0,0)~=0 then stop();X.icon_retry=true end
+    end
+    if visible and release_timer then release_timer:kill();release_timer=nil
+    elseif not visible and not active and native and not release_timer and native.km_metrics(metrics)==1 then
+        release_timer=mp.add_timeout(8,stop)
     end
 end
 mp.register_event('shutdown',stop)

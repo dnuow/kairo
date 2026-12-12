@@ -85,6 +85,7 @@ function X.card_image(v,x,y,w,h)
     elseif v.card_icon then icon(x+w/2,y+h/2,v.card_icon,C.mute,C.deep,math.floor(math.min(42,dw*.55,dh*.55)))
     else txt(x+w/2,y+h/2,v.path and 'MEDIA' or 'COLLECTION',10,C.mute,5,EN) end
 end
+local previous_first=0
 local function preload_album_covers(data,first,last)
     if prefs.thumbnails~='yes' or X.scan_stage=='files' or not idle() and not gb('pause',false) then return end
     local function add_cover(row)
@@ -95,9 +96,11 @@ local function preload_album_covers(data,first,last)
             X.prefetch_thumbs[#X.prefetch_thumbs+1]=item
         end
     end
+    local forward=first>=previous_first
+    previous_first=first
     for distance=1,4 do
-        add_cover(data[last+distance])
-        add_cover(data[first-distance])
+        add_cover(data[forward and last+distance or first-distance])
+        add_cover(data[forward and first-distance or last+distance])
     end
 end
 
