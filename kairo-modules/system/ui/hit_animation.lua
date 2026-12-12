@@ -3,12 +3,33 @@ function contains(b,x,y) return x>=b.x and x<b.x+b.w and y>=b.y and y<b.y+b.h en
 function X.pointer_target(x,y)
     for _,target in ipairs(hits) do if contains(target,x,y) then return target end end
 end
+-- Keep settled values cheap. Only controls in flight need a clock.
 function tween(id,target,rate)
     if X.anim_seen then X.anim_seen[id]=true end
-    local old=anim[id]; if old==nil then old=target end
-    if old==target then anim[id]=target;return target end
+    local state=anim[id]
+    if state==nil or state==target then anim[id]=target;return target end
+    local moving=type(state)=='table'
+    local old=moving and state.value or state
     local a=X.settings_search_edit and 0 or X.motion_ms()
     if a<=0 then anim[id]=target; return target end
+    if prefs.motion_style=='Fluid' and not rate then
+        local now=X.frame_time or mp.get_time()
+        if not moving or state.target~=target then
+            -- Reverse from the last drawn shade. A short crossing should
+            -- unwind quickly, even when the prior UI tick was long ago.
+            local span=moving and math.max(.35,math.sqrt(math.abs(target-old))) or 1
+            local duration=a*.001*span
+            state={from=old,target=target,duration=duration,
+                start=now-math.min(X.refresh_interval(),duration*.12)}
+            anim[id]=state
+        end
+        local t=clamp((now-state.start)/state.duration,0,1)
+        if t>=1 then anim[id]=target;return target end
+        -- Respond immediately, then ease into the final shade at zero speed.
+        state.value=state.from+(target-state.from)*t*(1+t*(1-t))
+        active_animation=true
+        return state.value
+    end
     local speed=rate or (prefs.motion_style=='Classic' and 3.6 or 5.2)
     local k=1-math.exp(-math.max(.001,motion)*speed/(a/1000))
     local v=old+(target-old)*k
@@ -27,6 +48,9 @@ end
 function X.press_feedback(id)
     local p=X.pressed_control;if not p or p.id~=id or p.mode~=mode then return 0 end
     local duration=math.min(110,X.motion_ms());if duration<=0 then return 0 end
-    local t=clamp((mp.get_time()-p.time)/(duration/1000),0,1)
-    if t>=1 then return 0 end;active_animation=true;return (1-t)^2
+    local t=clamp(((X.frame_time or mp.get_time())-p.time)/(duration/1000),0,1)
+    if t>=1 then return 0 end
+    active_animation=true
+    if prefs.motion_style=='Fluid' then return (1-t)^2*(1+2*t) end
+    return (1-t)^2
 end

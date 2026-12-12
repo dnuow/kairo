@@ -153,11 +153,11 @@ local function grad_translucent_abs(px,py,iw,ih,a,b,steps,qop)
     end
     band(start,bottom,last_color)
 end
-function grad(x,y,w,h,a,b,steps,opacity)
+function grad(x,y,w,h,a,b,steps,opacity,continuous)
     local px,py=math.floor(x+.5),math.floor(y+shift+.5)
     local iw,ih=math.floor(x+w+.5)-px,math.floor(y+shift+h+.5)-py
     if iw<=0 or ih<=0 then return end
-    local qop=opacity and opacity<100 and (math.floor(opacity/12.5+.5)*12) or nil
+    local qop=opacity and opacity<100 and (continuous and opacity or math.floor(opacity/12.5+.5)*12) or nil
     if qop then grad_translucent_abs(px,py,iw,ih,a,b,steps,qop);return end
     local key='g2:'..iw..':'..ih..':'..a..':'..b..':'..tostring(steps)..':'..tostring(qop)..':'..prefs.gradient_quality..':'..prefs.color_theme
     local template=surface_cache[key]
@@ -187,10 +187,10 @@ function X.optical_sheen(x,y,w,h,strength)
 end
 function X.hover_coat(x,y,w,h,hi_top,hi_bot,a,accent)
     if a<=.01 or w<=2 or h<=2 then return end
-    local q=math.floor(clamp(a,0,1)*8+.5)*12
+    local q=math.floor(clamp(a,0,1)*100+.5)
     if q<=0 then return end
-    if q>=96 then grad(x,y,w,h,hi_top,hi_bot)
-    else grad(x,y,w,h,hi_top,hi_bot,14,q) end
+    if q>=100 then grad(x,y,w,h,hi_top,hi_bot)
+    else grad(x,y,w,h,hi_top,hi_bot,14,q,true) end
 end
 function txt(x,y,s,size,c,align,face,clip,bold,plain,outline,no_wrap,outline_width,etch)
     if s==nil or s=='' then return end

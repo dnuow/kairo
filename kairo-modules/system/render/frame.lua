@@ -41,6 +41,8 @@ local function scene_y(line)
 end
 function X.exit_draw(now)
     local e=X.exit_scene;if not e then return false end
+    -- Navigation and waking the UI can consume most of a short exit.
+    e.start=e.start or now
     local s=e.scene;local t=clamp((now-e.start)/e.duration,0,1)
     if t>=1 or s.w~=W or s.h~=H or s.sw~=X.osd_w or s.sh~=X.osd_h or X.resize_until then X.exit_scene=nil;return false end
     local a=prefs.motion_style=='Classic' and t or t*t*(3-2*t)
@@ -53,7 +55,15 @@ function X.exit_draw(now)
     for i,line in ipairs(s.lines) do
         if i==1 and s.mode~='panel' and (line:find('\\1a&H48&',1,true) or line:find('\\1a&H44&',1,true)) then
             add((line:gsub('\\1a&H4[48]&','\\1a&H'..string.format('%02X',math.floor(68+(255-68)*a+.5))..'&',1)))
-        else add(scene_shift(line,distance(scene_y(line)))) end
+        else
+            -- Only the split playback bars need per-line classification.
+            if s.mode=='panel' then
+                s.rows=s.rows or {}
+                s.rows[i]=s.rows[i] or scene_y(line)
+            end
+            local dy=distance(s.rows and s.rows[i])
+            add(dy==0 and line or scene_shift(line,dy))
+        end
     end
     for _,kind in ipairs({'icons','thumbs'}) do
         for _,v in ipairs(s[kind]) do
@@ -90,11 +100,20 @@ render=function(now,sw,sh)
     X.popup_image_bounds=nil
     layers={};hits={};X.scrollbars={};X.thumbs={};X.prefetch_thumbs={};X.icons={};active_animation=false;X.anim_seen={}
     if (is_idle and mode~='clean') or X.full_app_presentation() then rect(0,0,W,H,X.theme_background(),nil,true) end
-    local ms=X.motion_ms();local t=ms<=0 and 1 or clamp((now-opened)/(ms/1000),0,1);local ease=prefs.motion_style=='Classic' and t or 1-(1-t)^4
+    X.frame_time=now
+    local ms=X.motion_ms()
+    local pending=X.open_pending or (last_overlay_mode==nil and mode=='home')
+    local opening=pending and not resizing and ms>0 and not X.full_app_presentation()
+    local t=opening and 0 or ms<=0 and 1 or clamp((now-opened)/(ms/1000),0,1)
+    local ease=prefs.motion_style=='Classic' and t or t*(1+t*(1-t))
     local native_entry=mode=='music' and X.music_entering and not X.music_fade_start
         and not resizing and ms>0 and X.music_entry_layer and X.music_entry_layer(-1)
     if native_entry then X.music_entering=false end
-    shift=(mode=='clean' or mode=='panel' or mode=='music' or X.full_app_presentation()) and 0 or math.floor((1-ease)*math.min(6,math.max(0,(H-420)/10))+.5)
+    shift=0
+    if not resizing and t<1 and mode~='clean' and mode~='music' and not X.full_app_presentation() then
+        local travel=mode=='panel' and 12 or math.min(10,math.max(0,(H-420)/10))
+        shift=math.floor((1-ease)*travel+.5)
+    end
     if mode=='equalizer' then X.draw_equalizer() elseif mode=='profiles' then X.draw_profiles() elseif mode=='music' then X.draw_music() elseif mode=='home' then draw_home() elseif mode=='settings' or mode=='setting-search' then draw_settings() elseif mode=='palette-color' then X.draw_palette_color() elseif mode=='font-preview' then X.draw_font_preview() elseif mode=='text-entry' then X.draw_text_entry() elseif mode=='setting-info' then X.draw_setting_info() elseif mode=='update-confirm' then X.draw_update_confirm() elseif list_names[mode] then draw_list() elseif mode=='confirm' then draw_confirm() elseif mode=='panel' then draw_panel() end
     if mode=='music' and X.music_entering and not resizing then
         -- Start the fallback clock after the expensive first layout.
@@ -107,7 +126,7 @@ render=function(now,sw,sh)
         else X.music_entering=false;X.music_fade_start=nil;X.icon_retry=true end
     end
     for id in pairs(anim) do if not X.anim_seen[id] then anim[id]=nil end end
-    X.anim_seen=nil
+    X.anim_seen=nil;X.frame_time=nil
     local leaving=mode=='clean' and X.exit_draw(now)
     local scene_count=(mode~='clean' and not resizing and not perf_report) and #layers or nil
     X.opening=t<1;shift=0
@@ -139,7 +158,7 @@ render=function(now,sw,sh)
             rect(bx,by,3,bh,mix(C.line,C.jade,.30+phase*.70),nil,true)
         end
         local pct=tonumber(X.buffer_pct)
-        local lbl=X.buffering and (X.language_text('バッファ中','Buffering')..(pct and pct>=0 and pct<100 and ('  '..math.floor(pct)..'%') or '…')) or X.language_text('読込中…','Loading…')
+        local lbl=X.buffering and (X.language_text('繝舌ャ繝輔ぃ荳ｭ','Buffering')..(pct and pct>=0 and pct<100 and ('  '..math.floor(pct)..'%') or '窶ｦ')) or X.language_text('隱ｭ霎ｼ荳ｭ窶ｦ','Loading窶ｦ')
         txt(lx+36,ly+15,lbl,11,C.pearl,4,EN,{lx+34,ly+2,lx+lw-10,ly+26},false,true,nil,true,nil,C.black)
         local track_x,track_y,track_w=lx+14,ly+29,lw-28
         rect(track_x,track_y,track_w,2,mix(C.deep,C.line,.55),nil,true)
@@ -218,6 +237,11 @@ render=function(now,sw,sh)
     if not grid_first then X.sync_thumbs(perf_report~=nil or resizing) end
     X.sync_icons(perf_report~=nil or resizing,sw,sh)
     if X.menu_gpu_sync then X.menu_gpu_sync() end
+    -- Count travel from the first submitted layout, including cold menus.
+    if pending then
+        X.open_pending=nil
+        if opening then opened=mp.get_time();active_animation=true end
+    end
     if native_entry then
         if not X.music_entry_layer(ms) then
             X.music_entry_layer(0);X.music_entering=true;X.icon_retry=true

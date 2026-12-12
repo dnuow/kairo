@@ -89,7 +89,7 @@ set_mode=function(m,restoring,forward)
         X.exit_scene=nil
         local scene=X.last_scene;local ms=X.motion_ms()
         if m=='clean' and ms>0 and scene and scene.mode==mode and not X.resize_until and not perf_report then
-            X.exit_scene={scene=scene,start=mp.get_time(),duration=ms/1000}
+            X.exit_scene={scene=scene,duration=ms/1000}
         else X.clear_images() end
         if X.thumb_job and (m=='clean' or mode=='library' or (mode=='panel' and X.thumb_job.item and X.thumb_job.item.preview_time~=nil)) then X.abort_thumbnail() end
     end
@@ -111,6 +111,7 @@ set_mode=function(m,restoring,forward)
     local keep_home_sel=(m=='home' and X.home_last_sel) or nil
     X.collection_focus=nil
     if mode=='music' and X.music_entry_layer then X.music_entry_layer(0) end
+    X.open_pending=m~=mode and m~='clean' and m~='music' and X.motion_ms()>0
     X.music_fade_start=nil
     X.music_entering=m=='music' and mode~='music' and X.motion_ms()>0
     mode=m;if X.watch_keybindings then X.watch_keybindings() end;if X.update_library_right_binding then X.update_library_right_binding() end;X.invalidate();sel=keep_home_sel or 1;offset=0;opened=mp.get_time();last_input=opened;anim={};hits={};hover_id=nil;dirty=true

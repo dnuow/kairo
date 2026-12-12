@@ -116,7 +116,7 @@ draw_panel=function()
         X.playback_surface(x0,y0,w0,h0,C.panel,C.deep,opacity)
     end
     -- The header is a separate surface, using the exact same opacity as the dock.
-    local old_shift=shift;shift=0
+    local old_shift=shift;shift=-old_shift
     local header_h=X.playback_header_height()
     X.playback_surface(0,0,W,header_h,C.panel,C.deep,opacity)
     rect(0,header_h-1,W,1,C.edge,X.alpha(opacity))
@@ -181,9 +181,9 @@ draw_panel=function()
         end
     end
     X.track_thumb(tx,sy,tw,9,progress)
-    X.seek_geometry=seekable and {x=tx,w=tw,y=sy,duration=duration} or nil
+    X.seek_geometry=seekable and {x=tx,w=tw,y=sy+shift,duration=duration} or nil
     if seekable then hit('seek',tx-5,sy-10,tw+10,26,function(x) X.seek_at(x,true) end) end
-    if duration>0 and (X.drag or (mx>=tx-5 and mx<=tx+tw+5 and my>=sy-10 and my<=sy+16)) then
+    if duration>0 and (X.drag or (mx>=tx-5 and mx<=tx+tw+5 and my>=sy+shift-10 and my<=sy+shift+16)) then
         local time=X.drag and X.seek_preview or clamp((mx-tx)/tw,0,1)*duration
         local px=clamp(mx-72,12,math.max(12,W-156))
         local py=y-132

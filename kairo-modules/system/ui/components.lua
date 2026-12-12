@@ -60,11 +60,11 @@ local function button_labels(x,y,w,h,j,e,fg,subfg,press_sink,opacity,icon_name)
         X.label(text_x,qy,q,qsize,subfg,5,g,clip,false,false,sub_outline,true,nil,subfg~='000000' and dark_etch or nil)
     end
 end
--- Buttons use eleven quantized levels. Reuse the RGB calculations for
+-- Share RGB calculations at the actual rendered intensity for
 -- every matching face in the frame, especially repeated queue controls.
 local faces,owner={},nil
 function X.key_face(x,y,w,h,amount,opacity)
-    local q=amount<=.01 and 0 or amount>=.99 and 1 or math.floor(amount*10+.5)/10
+    local q=clamp(amount,0,1)
     if owner~=layers then owner=layers;faces={} end
     local colors=faces[q]
     if not colors then
@@ -158,8 +158,8 @@ function button(id,x,y,w,h,j,e,fn,focus,index,depth,opacity,minimum_highlight,ic
     local amount=math.max(minimum_highlight or 0,tween(id,focused(id,focus) and 1 or 0))
     local sink=not X.settings_search_edit and X.press_feedback(id)>.35 and 1 or 0
     local key
-    if not icon_name and surface_cache and not X.resize_until then
-        amount=math.floor(amount*10+.5)/10
+    -- Avoid evicting settled buttons with transient shades and positions.
+    if not icon_name and surface_cache and not X.resize_until and shift==0 and type(anim[id])~='table' then
         local f,b=X.font_face(EN,false)
         local g,k=X.font_face(JP,false)
         key=table.concat({'button',j or '',e or '',x,y,w,h,shift,sink,amount,opacity or 100,
