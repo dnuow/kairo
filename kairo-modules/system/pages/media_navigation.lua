@@ -563,12 +563,14 @@ function X.recent_entries(filter,query)
     local now=os.time()
     for _,item in ipairs(history) do
         local p=item.path or ''
-        local web=item.web or p:match('^https?://')~=nil
+        local server=X.media_server_is_uri and X.media_server_is_uri(p)
+        local web=server or item.web or p:match('^https?://')~=nil
         local kind
         if web then
             counts.Online=counts.Online+1
             local audio=item.audio
-            if type(audio)~='boolean' and stream_url(p) then
+            if server and type(audio)~='boolean' then audio=X.media_server_metadata(p).kind=='audio' end
+            if not server and type(audio)~='boolean' and stream_url(p) then
                 local meta=online_meta(p)
                 audio=meta.audio
                 if resolve and type(audio)~='boolean' and now-(tonumber(meta.checked) or 0)>86400 then
@@ -583,10 +585,10 @@ function X.recent_entries(filter,query)
         if kind then counts[kind]=counts[kind]+1 end
         if filter=='All' or filter==kind or filter=='Online' and web then
             local title=item.title or (web and p:match('^https?://([^/]+)')) or p
-            if web then title=X.online_display(p,title,false) end
+            if web and not server then title=X.online_display(p,title,false) end
             if query=='' or (tostring(title)..' '..p):lower():find(query,1,true) then
                 local progress=clamp((tonumber(item.pos) or 0)/math.max(1,tonumber(item.duration) or 0),0,1)
-                rows[#rows+1]={item=item,is_web=web,kind=kind,title=title,progress=progress}
+                rows[#rows+1]={item=item,is_web=web,is_server=server,kind=kind,title=title,progress=progress}
             end
         end
     end

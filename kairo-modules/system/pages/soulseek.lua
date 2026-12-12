@@ -126,6 +126,9 @@ local function open_transfer_menu(job,file)
         end)
     end
     if not remote then
+        if S.config and S.config.managed and job.folder and utils.file_info(job.folder) then
+            option('Share on Soulseek',function() X.soulseek_share_folder(job.folder) end)
+        end
         option('Open album folder',function()
             if utils.file_info(job.folder) then X.open_folder(job.folder)
             else X.soulseek_show_download_folder() end
@@ -168,8 +171,17 @@ function X.soulseek_rows()
         local folder=S.folder
         for _,file in ipairs(folder.files) do
             local item=file
-            rows[#rows+1]={title=item.name,sub=item.ext:upper()..'  ·  '..size(item.size),
-                path=item.filename,key='Download',fn=function() X.soulseek_download(folder,{item}) end}
+            local queued=folder.queued and folder.queued[item.filename]
+            local display=item.name:gsub('%.%w+$','')
+            local track,rest=display:match('^(%d%d?%d?)[%s%.%-_]+(.+)$')
+            if track and tonumber(track)==#rows+1 and rest then display=rest end
+            rows[#rows+1]={title=item.name,display=display,sub=item.ext:upper()..'  ·  '..size(item.size),
+                format=item.ext:upper(),bytes=size(item.size),duration=item.duration,queued=queued,
+                path=item.filename,key=queued and 'Queued' or S.sending==item.filename and 'Loading…' or 'Download',
+                fn=function()
+                    if queued then X.soulseek_open_downloads()
+                    elseif not S.queueing then X.soulseek_download(folder,{item},true) end
+                end}
         end
     elseif mode==search_page and S.configured then
         for _,group in ipairs(S.visible_results) do
@@ -181,6 +193,8 @@ function X.soulseek_rows()
                 or found.queue_length and (X.ui_text('Peer queue')..' '..found.queue_length)
             rows[#rows+1]={title=found.title,sub=found.username..'  ·  '..#found.files..' '..X.ui_text(#found.files==1 and 'match' or 'matches')..'  ·  '..table.concat(formats,' / ')
                     ..(availability and ('  ·  '..availability) or ''),
+                peer=found.username,codec=table.concat(formats,' / '),free=found.free_slot,slot=availability,
+                matches=#found.files..' '..X.ui_text(#found.files==1 and 'match' or 'matches'),
                 path=found.folder,key='View folder',fn=function() X.soulseek_open_folder(found) end}
         end
     end
@@ -214,7 +228,7 @@ local function draw_search_field(x,y,w,h)
     local text_w=w-clear_w
     if not X.inline_field(search_row,x+3,y+2,text_w-5,h-4,true) then
         local text=value~='' and value or X.ui_text('Search by artist or album')
-        X.label(x+10,y+h/2,text,12,value~='' and C.pearl or C.mute,4,EN,{x+8,y,x+text_w-5,y+h},false,true)
+        X.label(x+10,y+h/2,text,15,value~='' and C.pearl or C.mute,4,EN,{x+8,y,x+text_w-5,y+h},false,true)
     end
     hit(id,x,y,text_w,h,function(px)
         if active then X.text_field_click(X.inline_setting.geometry,px) else X.soulseek_search_prompt() end
@@ -241,6 +255,13 @@ local function switch_page(target)
     if target==downloads_page then X.soulseek_open_downloads()
     elseif target==connection_page then set_mode(connection_page);X.soulseek_check_connection() end
 end
+local function control(id,x,y,w,h,text,fn,active,sz)
+    local fg,_,sink=X.button_face(id,x,y,w,h,false,nil,active and .73 or .21)
+    local clip={x+4,y,x+w-4,y+h}
+    X.label(x+w/2,y+h/2+sink,text,sz or 14,fg,5,EN,clip,false,true)
+    if active then rect(x+2,y+h-2,w-4,2,C.jade) end
+    hit(id,x,y,w,h,fn)
+end
 local function draw_tabs(x,y,w,h)
     local active=(mode==folder_page and search_page) or (mode==transfer_page and downloads_page) or mode
     if mode==search_page and not S.configured then active=connection_page end
@@ -254,8 +275,7 @@ local function draw_tabs(x,y,w,h)
         local right=math.floor(x+i*(w+6)/#tabs+.5)-6
         local id='soulseek-action-tab-'..i
         if tab[4] then
-            button(id,left,y,right-left,h,tab[2],tab[3],function() switch_page(tab[1]) end,
-                false,nil,1,nil,active==tab[1] and .50 or nil,tab[5])
+            control(id,left,y,right-left,h,X.language_text(tab[2],tab[3]),function() switch_page(tab[1]) end,active==tab[1],15)
         else
             bevel(left,y,right-left,h,C.panel,C.deep,1)
             X.label((left+right)/2,y+h/2,X.language_text(tab[2],tab[3]),10,C.mute,5,EN,
@@ -355,16 +375,57 @@ local function view_mode()
 end
 local function cycle_view()
     prefs.soulseek_view=({List='Details',Details='Compact',Compact='List'})[view_mode()] or 'List'
-    save_prefs();offset=0;dirty=true
+    S.align_selection=true;save_prefs();dirty=true
+end
+-- Row count and presentation are independent. A smaller window temporarily
+-- caps the requested count without losing the user's larger-window preference.
+local function density(body)
+    local key=mode==folder_page and 'soulseek_folder_rows' or 'soulseek_result_rows'
+    local view=view_mode()
+    local available=math.max(1,body-8)
+    local maximum=math.max(1,math.floor(available/24))
+    local automatic=math.max(1,math.floor(available/(view=='Compact' and 25 or view=='Details' and 41 or 34)))
+    local wanted=tonumber(prefs[key])
+    local count=clamp(math.floor(wanted or automatic),math.min(3,maximum),maximum)
+    return key,count,maximum,math.min(view=='Details' and 54 or 46,available/count),not wanted
+end
+local function row_controls(x,y,width,body,total)
+    local key,count,maximum,_,auto=density(body)
+    local minimum=math.min(3,maximum)
+    local function change(n)
+        prefs[key]=n
+        offset=clamp(offset,0,math.max(0,total-(n or count)))
+        sel=clamp(sel,1,math.max(total,1))
+        S.align_selection=true
+        save_prefs();dirty=true
+    end
+    local step=math.min(31,math.floor(width*.20))
+    local function adjust(id,left,delta,sign)
+        if count+delta>=minimum and count+delta<=maximum then
+            control('soulseek-action-'..id,left,y,step,28,sign,function() change(count+delta) end,false,20)
+        else
+            rect(left,y,step,28,C.deep)
+            X.label(left+step/2,y+14,sign,19,C.mute,5,EN)
+        end
+    end
+    local auto_w=math.floor(width*.29)
+    local field=width-step*2-auto_w-12
+    rect(x,y,field,28,C.deep)
+    X.label(x+field/2,y+14,X.ui_text('Rows')..'  '..count,14,C.pearl,5,EN,{x+1,y,x+field-1,y+28},false,true)
+    adjust('less',x+field+3,-1,'−')
+    adjust('more',x+field+step+6,1,'+')
+    control('soulseek-action-auto',x+width-auto_w,y,auto_w,28,X.ui_text('Auto'),function() change(nil) end,auto,13)
 end
 local function draw_rows(rows,left,top,width,body)
     bevel(left,top,width,body,mix(C.panel,C.deep,.28),C.deep,1)
     local view=(mode==search_page or mode==folder_page) and view_mode() or 'List'
-    local pitch=view=='Details' and 63 or view=='Compact' and 32 or 46
-    local count=math.max(1,math.floor((body-8)/pitch))
+    local _,count,_,pitch=density(body)
+    if mode~=folder_page and mode~=search_page then
+        pitch=46;count=math.max(1,math.floor((body-8)/pitch))
+    end
     sel=clamp(sel,1,math.max(1,#rows))
     offset=clamp(offset,0,math.max(0,#rows-count))
-    if input_mode=='keyboard' then X.scroll_selection(#rows,count) end
+    if input_mode=='keyboard' or S.align_selection then X.scroll_selection(#rows,count);S.align_selection=nil end
     X.list_geometry={x=left,y=top,w=width,h=body,mode=mode,count=count}
     if #rows==0 then
         local msg
@@ -383,23 +444,71 @@ local function draw_rows(rows,left,top,width,body)
         local rx,ry,rw=left+5,top+4+(j-1)*pitch,width-18
         local rh=math.min(pitch-3,body-8)
         local selected=sel==i
-        local amount=tween(id,focused(id,selected) and .72 or selected and .25 or 0)
-        local fg,muted=X.key_face(rx,ry,rw,rh,amount)
-        if selected then rect(rx+1,ry+2,2,rh-4,C.jade) end
-        local separate=v.key and mode~=search_page and mode~=downloads_page
-        local reserve=v.key and math.min(rw*.40,math.max(75,X.text_width(X.ui_text(v.key),10,EN,false)+25)) or 0
-        local right=rx+rw-reserve-8
-        if view=='Compact' then
-            local split=rx+math.floor((right-rx)*.55)
-            X.label(rx+9,ry+rh/2,v.title,12,fg,4,'KAIRO_MEDIA_EN',{rx+6,ry,split-5,ry+rh},false,true)
-            X.label(split,ry+rh/2,v.sub,11,muted,4,EN,{split,ry,right,ry+rh},false,true)
+        local browsing=mode==search_page or mode==folder_page
+        local fg,muted
+        if browsing then
+            local hot=focused(id,selected)
+            local active=selected or hot
+            local bg=mix(C.deep,C.chrome,i%2==0 and .22 or .08)
+            if active then bg=mix(bg,C.jade,hot and .26 or .16) end
+            rect(rx,ry,rw,rh,bg)
+            rect(rx,ry+rh,rw,1,C.line)
+            if selected then rect(rx,ry,3,rh,C.jade) end
+            fg=C.pearl;muted=active and C.jade or mix(C.mute,C.pearl,.32)
         else
-            local detail=view=='Details'
-            X.label(rx+10,ry+(detail and 13 or rh*.33),v.title,14,fg,4,'KAIRO_MEDIA_EN',{rx+8,ry,right,ry+rh},false,true)
-            X.label(rx+10,ry+(detail and 31 or rh*.73),v.sub,11,muted,4,EN,{rx+8,ry,right,ry+rh},false,true)
-            if detail then
-                X.label(rx+10,ry+47,v.path or '',11,muted,4,'KAIRO_MEDIA_EN',{rx+8,ry+35,right,ry+rh},false,true)
+            local amount=tween(id,focused(id,selected) and .72 or selected and .25 or 0)
+            fg,muted=X.key_face(rx,ry,rw,rh,amount)
+            if selected then rect(rx+1,ry+2,2,rh-4,C.jade) end
+        end
+        local separate=v.key and mode~=search_page and mode~=downloads_page
+        local reserve=v.key and math.min(rw*.35,math.max(91,X.text_width(X.ui_text(v.key),14,EN,false)+26)) or 0
+        local right=rx+rw-reserve-10
+        if browsing then
+            local mid=ry+rh/2
+            local first=rx+10
+            if rw>=465 then
+                X.label(first,mid,('%02d'):format(i),11,selected and C.jade or C.mute,4,NUM,{rx,ry,first+34,ry+rh},false,true)
+                first=first+36
             end
+            local detail=view=='Details' and rh>=36 and mode==search_page and v.path and v.path~=''
+            local two=mode==search_page and rh>=34 and view~='Compact'
+            local split=right-math.min(mode==folder_page and 178 or 295,(right-first)*.47)
+            if mode==search_page and rw>=535 then
+                local space=right-first
+                local peer=first+space*.44
+                local matches=first+space*.64
+                local codec=first+space*.77
+                local slot=first+space*.87
+                local function field(x,edge,text,color,sz)
+                    X.label(x,mid,text,sz or 13,color,4,EN,{x,ry,edge-5,ry+rh},false,true)
+                end
+                X.label(first,detail and ry+rh*.29 or mid,v.title,15,fg,4,'KAIRO_MEDIA_EN',{first,ry,peer-7,ry+rh},false,true)
+                if detail then X.label(first,ry+rh*.74,v.path,12,muted,4,'KAIRO_MEDIA_EN',{first,ry,peer-7,ry+rh},false,true) end
+                field(peer,matches,v.peer,muted)
+                field(matches,codec,v.matches,fg)
+                field(codec,slot,v.codec,muted)
+                field(slot,right,v.slot or '—',v.free and C.jade or C.mute,12)
+            elseif mode==folder_page and rw>=430 then
+                local show_time=view=='Details' and v.duration and rw>=565
+                local meta=math.min(show_time and 236 or 174,(right-first)*.44)
+                split=right-meta
+                X.label(first,mid,rw>=465 and v.display or v.title,14,fg,4,'KAIRO_MEDIA_EN',{first,ry,split-6,ry+rh},false,true)
+                if show_time then X.label(split,mid,clock(v.duration),12,muted,4,NUM,{split,ry,split+meta*.30,ry+rh},false,true) end
+                local format_x=show_time and split+meta*.30 or split
+                X.label(format_x,mid,v.format,12,muted,4,EN,{format_x,ry,split+meta*.60,ry+rh},false,true)
+                X.label(right-6,mid,v.bytes,12,fg,6,NUM,{split+meta*.46,ry,right,ry+rh},false,true)
+            else
+                local edge=two and not detail and right or split-6
+                X.label(first,two and ry+rh*.29 or mid,v.title,two and 14 or 13,fg,4,'KAIRO_MEDIA_EN',{first,ry,edge,ry+rh},false,true)
+                if detail then
+                    X.label(first,ry+rh*.74,v.path,11,muted,4,'KAIRO_MEDIA_EN',{first,ry,split-6,ry+rh},false,true)
+                end
+                local sx=two and not detail and first or split
+                X.label(sx,two and not detail and ry+rh*.74 or mid,v.sub,12,muted,4,EN,{sx,ry,right,ry+rh},false,true)
+            end
+        else
+            X.label(rx+10,ry+rh*.33,v.title,14,fg,4,'KAIRO_MEDIA_EN',{rx+8,ry,right,ry+rh},false,true)
+            X.label(rx+10,ry+rh*.73,v.sub,12,muted,4,EN,{rx+8,ry,right,ry+rh},false,true)
         end
         if v.progress then
             rect(rx+4,ry+rh-3,rw-8,2,C.deep)
@@ -409,13 +518,20 @@ local function draw_rows(rows,left,top,width,body)
             if separate then
                 local action='soulseek-row-action'..i
                 local ax=rx+rw-reserve-4
-                local bfg,_,sink=X.button_face(action,ax,ry+4,reserve,rh-8,false,nil,.24)
-                if v.key=='Actions' then X.icon_button_label('dots',ax,ry+4+sink,reserve,rh-8,X.ui_text(v.key),bfg,false)
-                else X.label(ax+reserve/2,ry+rh/2+sink,X.ui_text(v.key),10,bfg,5,EN,{ax+5,ry,ax+reserve-5,ry+rh},false,true) end
-                if mode==transfer_page then transfer_anchors[v.remote]={x=ax,y=ry+4,w=reserve,h=rh-8} end
-                hit(action,ax,ry+1,reserve+4,rh-2,function() sel=i;v.fn() end,i)
+                local bh=math.min(26,rh-2)
+                local by=ry+(rh-bh)/2
+                local bfg,_,sink=X.button_face(action,ax,by,reserve,bh,false,nil,v.queued and .55 or .24)
+                if v.key=='Actions' then X.icon_button_label('dots',ax,by+sink,reserve,bh,X.ui_text(v.key),bfg,false)
+                else X.label(ax+reserve/2,ry+rh/2+sink,X.ui_text(v.key),14,bfg,5,EN,{ax+5,ry,ax+reserve-5,ry+rh},false,true) end
+                if mode==transfer_page then transfer_anchors[v.remote]={x=ax,y=by,w=reserve,h=bh} end
+                hit(action,ax,by,reserve,bh,function() sel=i;v.fn() end,i)
+            elseif mode==search_page then
+                local bh=math.min(25,rh-2)
+                local ax=rx+rw-reserve-4
+                local ink=X.key_face(ax,ry+(rh-bh)/2,reserve,bh,selected and .68 or .23)
+                X.label(ax+reserve/2,ry+rh/2,X.ui_text(v.key)..'   ›',13,ink,5,EN,{ax+2,ry,ax+reserve-2,ry+rh},false,true)
             else
-                X.label(rx+rw-9,ry+rh/2,X.ui_text(v.key)..'  ›',10,fg,6,EN,{right+4,ry,rx+rw-6,ry+rh},false,true)
+                X.label(rx+rw-9,ry+rh/2,X.ui_text(v.key)..'  ›',12,fg,6,EN,{right+4,ry,rx+rw-6,ry+rh},false,true)
             end
         end
         hit(id,rx,ry,rw-(separate and reserve+4 or 0),rh,function()
@@ -441,7 +557,7 @@ local function draw_filters(x,y,w)
     local label=X.ui_text(selected)
     local label_x=x+10
     if X.ui_icon('filter',x+16,y+h/2,15,fg=='000000',fg) then label_x=x+28 end
-    X.label(label_x,y+h/2,label,11,fg,4,EN,{label_x,y,x+fw-22,y+h},false,true)
+    X.label(label_x,y+h/2,label,14,fg,4,EN,{label_x,y,x+fw-22,y+h},false,true)
     X.label(x+fw-12,y+h/2,open and '▴' or '▾',10,fg,5,EN,{x+fw-22,y,x+fw-3,y+h},false,true)
     hit(id,x,y,fw,h,function()
         if open then X.dropdown=nil;dirty=true;return end
@@ -456,10 +572,10 @@ local function draw_filters(x,y,w)
         X.dropdown={row=format_picker,x=x,y=y,w=fw,h=h,items=items,sel=index,offset=0,vis=#items}
         dirty=true
     end)
-    button('soulseek-action-availability',x+fw+6,y,aw,h,'空きスロットのみ','Free slots only',function()
+    control('soulseek-action-availability',x+fw+6,y,aw,h,X.ui_text('Free slots only'),function()
         X.soulseek_filter(selected,not S.free_slot)
-    end,false,nil,1,nil,S.free_slot and .60 or .18)
-    button('soulseek-action-view',x+w-vw,y,vw,h,'表示 · '..X.ui_text(view_mode()),'View · '..X.ui_text(view_mode()),cycle_view)
+    end,S.free_slot)
+    control('soulseek-action-view',x+w-vw,y,vw,h,X.ui_text('View')..'  ·  '..X.ui_text(view_mode()),cycle_view)
     if X.dropdown and X.dropdown.row==format_picker then
         X.dropdown.x,X.dropdown.y,X.dropdown.w,X.dropdown.h=x,y,fw,h
     end
@@ -468,15 +584,19 @@ local function draw_share_confirmation()
     local selected=S.share_selection or ''
     local remove=selected==''
     local value=remove and (S.config and S.config.share or '') or selected
-    local w,h=X.menu_size(625,209,225)
+    local w,h=X.menu_size(655,266,300)
     local x,y=frame(w,h,'フォルダーの共有','Folder sharing')
     local left,width=x+14,w-28
     local title=remove and 'Stop sharing this folder?' or 'Share this folder on Soulseek?'
     X.label(left+7,y+69,X.ui_text(title),14,C.pearl,4,EN,{left,y+52,left+width,y+84},true,true)
     local status=remove and 'Files will stay on your computer.'
         or 'Soulseek peers can browse and download files in this folder and its subfolders.'
-    local ly=y+88
+    local ly=y+91
     local bottom=y+h-55
+    if not remove then
+        X.label(left+7,bottom-11,X.ui_text('This replaces any folder already shared by KAIRO on Soulseek.'),13,C.jade,4,EN,{left,bottom-23,left+width,bottom},false,true)
+        bottom=bottom-24
+    end
     for _,line in ipairs(X.wrap_readable(value,width-14,12,EN,false)) do
         if ly+14>bottom-50 then break end
         X.label(left+7,ly,line,12,C.pearl,7,EN,{left,ly,left+width,ly+14},false,true)
@@ -579,7 +699,7 @@ function X.draw_soulseek()
     transfer_anchors={}
     local connect=mode==connection_page or (mode==search_page and not S.configured)
     local first_use=connect and not S.config and S.managed_setup
-    local w,h=X.menu_size(860,first_use and 256 or connect and 367 or 463,first_use and 282 or connect and 417 or 670)
+    local w,h=X.menu_size(890,first_use and 256 or connect and 367 or 510,first_use and 282 or connect and 417 or 670)
     local x,y=frame(w,h,'ソウルシーク','Soulseek')
     local left,width=x+12,w-24
     local footer_y=y+h-44
@@ -650,24 +770,77 @@ function X.draw_soulseek()
             if not S.queueing and not S.folder.loading and S.folder.group then
                 actions[#actions+1]={'再読込','Refresh',function() X.soulseek_open_folder(S.folder.group) end}
             end
+            local function remaining()
+                if S.queueing then return end
+                local pending={}
+                for _,item in ipairs(S.folder.files) do
+                    if not (S.folder.queued and S.folder.queued[item.filename]) then
+                        pending[#pending+1]=item
+                    end
+                end
+                if #pending==0 then X.soulseek_open_downloads()
+                else X.soulseek_download(S.folder,pending) end
+            end
             if S.folder.complete then
                 status=status or S.folder.username..'  ·  '..tracks(#S.folder.files)..'  ·  '..(S.folder.remote or '')
-                actions[#actions+1]={'フォルダーをダウンロード','Download folder',function()
-                    if not S.queueing then X.soulseek_download(S.folder,S.folder.files) end
-                end,false,'primary'}
+                actions[#actions+1]={'フォルダーをダウンロード','Download folder',remaining,false,'primary'}
             elseif not S.folder.loading and #S.folder.files>0 then
-                actions[#actions+1]={'一致した曲を保存','Save matches',function()
-                    if not S.queueing then X.soulseek_download(S.folder,S.folder.files) end
-                end}
+                actions[#actions+1]={'一致した曲を保存','Save matches',remaining}
             end
         end
-        X.deck_heading(left,heading_y,width,heading or '',heading or '',#rows)
-        local top=heading_y+25
+        local top=heading_y+((mode==search_page or mode==folder_page) and 32 or 25)
         if status then
-            X.label(left+8,top+11,X.ui_text(status),10,C.mute,4,EN,{left+8,top,left+width-8,top+22},false,true)
-            top=top+22
+            local edge=left+width-8
+            local line=22
+            if mode==folder_page and S.folder and width>=500 then
+                local pos
+                for i,result in ipairs(S.visible_results) do
+                    if result==S.folder.group or result.key and S.folder.group and result.key==S.folder.group.key then pos=i;break end
+                end
+                if pos and #S.visible_results>1 then
+                    line=31
+                    edge=edge-176
+                    local function step(id,delta,bx,jp,en)
+                        local target=S.visible_results[pos+delta]
+                        if target and not S.queueing then
+                            button('soulseek-action-'..id,bx,top+3,84,24,jp,en,function()
+                                local parent=X.ui_stack[#X.ui_stack]
+                                if parent and parent.mode==search_page then
+                                    parent.sel=pos+delta
+                                    parent.offset=math.max(0,parent.sel-1)
+                                end
+                                sel=1;offset=0;X.collection_focus=nil
+                                X.soulseek_open_folder(target)
+                            end)
+                        else
+                            X.label(bx+42,top+15,X.language_text(jp,en),11,C.mute,5,EN,{bx,top,bx+84,top+line},false,true)
+                        end
+                    end
+                    step('previous',-1,edge+10,'‹ 前へ','‹ '..X.ui_text('Previous'))
+                    step('next',1,edge+98,'次へ ›',X.ui_text('Next')..' ›')
+                end
+            end
+            X.label(left+8,top+line/2,X.ui_text(status),12,C.mute,4,EN,{left+8,top,edge,top+line},false,true)
+            top=top+line
         end
-        draw_rows(rows,left,top,width,math.max(10,footer_y-8-top))
+        local body=math.max(10,footer_y-8-top)
+        local controls=(mode==folder_page or mode==search_page) and math.min(233,math.floor(width*.48)) or 0
+        draw_rows(rows,left,top,width,body)
+        local range=#rows
+        if controls>0 then
+            row_controls(left+width-controls,heading_y,controls,body,#rows)
+            if #rows>0 and width>465 then
+                range=('%d–%d / %d'):format(offset+1,math.min(#rows,offset+X.list_geometry.count),#rows)
+            end
+        end
+        if controls>0 then
+            local right=left+width-controls-6
+            local reserve=math.min(115,(right-left)*.38)
+            grad(left,heading_y,right-left,28,C.chrome,C.deep)
+            rect(left,heading_y,3,28,C.jade)
+            X.label(left+11,heading_y+14,heading or '',15,C.pearl,4,EN,{left+9,heading_y,right-reserve,heading_y+28},false,true)
+            X.label(right-10,heading_y+14,tostring(range),14,C.jade,6,NUM,{right-reserve,heading_y,right-7,heading_y+28},false,true)
+        else X.deck_heading(left,heading_y,width,heading or '',heading or '',range) end
     end
     local gap=6
     local action_w=math.min(188,math.floor((w-20-gap*(#actions-1))/#actions))

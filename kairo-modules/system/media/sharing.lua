@@ -151,10 +151,13 @@ local function publish_room(s,paths,track,automatic)
     s.config={key=old.key,paths=paths,track=track or 0}
     s.current=paths and 1 or 0
     if not send(s) then s.config=old;s.current=current;return end
+    s.indexing=nil
     s.automatic=automatic
+    s.room_notice=nil
+    s.revoking=not paths and mp.get_time()+5 or nil
     s.pending=paths and mp.get_time()+5 or nil
     s.raw=nil
-    if not automatic then notify(paths and 'Preparing originals…' or 'Sharing stopped') end
+    if not automatic and paths then notify('Preparing originals…') end
     return true
 end
 local function local_original(r)
@@ -184,11 +187,17 @@ local function follow(s)
     if s.skipped~=id then publish_room(s,{file},id,true) end
 end
 local function load_status(s)
+    if s.revoking and mp.get_time()>s.revoking then
+        s.revoking=nil;s.room_notice='Could not update sharing controls'
+        notify(s.room_notice);refresh()
+    end
     if s.pending and mp.get_time()>s.pending then
         s.pending=nil
         if (s.data.count or 0)==0 then
             s.config.paths=nil;s.skipped=s.config.track
-            send(s);notify('Could not share this file')
+            s.room_notice='Could not share this file';send(s);notify(s.room_notice)
+        else
+            refresh()
         end
     end
     local file=io.open(s.stem..'.progress','rb')
@@ -202,7 +211,11 @@ local function load_status(s)
         s.logged_route=data.route
         X.activity_log('Media Sharing',(s.host and 'Upload' or 'Download')..' ('..data.route..')')
     end
-    if s.pending and (data.count or 0)>0 then
+    if s.revoking and data.count==0 then
+        s.revoking=nil;s.room_notice='Sharing stopped'
+        if not s.automatic then notify(s.room_notice) end
+    end
+    if s.pending and data.count and data.count>0 and data.count==#s.config.paths then
         s.pending=nil;notify('Originals available')
     end
     if s.video_sender and not s.sent_video and data.invite and data.count==1 then
@@ -663,13 +676,18 @@ local function preferences(rows)
     for _,key in ipairs({'host_music','host_video','guest_music'}) do permission(rows,key) end
     row(rows,'Download folder',options.folder or 'Choose before the first download',function() destination() end,'Change')
     row(rows,'Add downloads to Library','Index completed files automatically',function()
-        options.import=not options.import;write(settings_path,options);refresh()
+        local old=options.import
+        options.import=not old
+        if write(settings_path,options)==false then options.import=old;toast('Could not update sharing controls') end
+        refresh()
     end,options.import and 'ON' or 'OFF')
     row(rows,'Transfer speed limit','KiB/s per connection group. Enter 0 for unlimited',function()
         X.text_input('Transfer limit in KiB/s',tostring(options.limit or 0),function(v)
             local n=tonumber(v)
             if not n or n<0 or n>1048576 or n~=math.floor(n) then toast('Enter 0 to 1048576');return end
-            options.limit=n;write(settings_path,options)
+            local old=options.limit;options.limit=n
+            if write(settings_path,options)==false then options.limit=old;toast('Could not update sharing controls');return end
+            refresh()
             for _,s in pairs(sessions) do send(s) end
         end)
     end,(options.limit or 0)>0 and size(options.limit*1024)..'/s' or 'Unlimited')
@@ -678,6 +696,12 @@ local function host_rows(rows,s)
     local r=s.room
     if not r then rows.kind='host';rows.offered=s.offered or {};rows.session=s.data;rows.status=upload_status(s.data) end
     if r then
+        local count=s.data.count or 0
+        rows.room_state=s.indexing and 'Loading…' or s.pending and 'Preparing originals…'
+            or s.revoking and 'Stopping…' or s.room_notice
+            or count>0 and 'Originals available' or 'No files shared'
+        rows.active=count>0 and s.config.paths and not s.pending and not s.revoking
+        rows.transfer_count=ui(rows.room_state)
         local file,id=local_original(r)
         if file and id then
             local function allow(paths)
@@ -688,17 +712,22 @@ local function host_rows(rows,s)
                 publish_room(s,paths,id)
             end
             local selected=s.config.paths and s.current and s.current>0 and s.config.paths[s.current]==file
+            local album_selected=selected and #s.config.paths>1
             row(rows,r.watch and 'Share original video' or 'Share this track',X.basename(file),function()
+                if album_selected then allow({file});return end
                 if selected then
                     s.skipped=id
                     publish_room(s,nil)
                 else allow({file}) end
-            end,selected and 'Revoke' or 'Allow')
+            end,album_selected and 'Track only' or selected and 'Revoke' or 'Allow')
             if not r.watch then
-                row(rows,'Share this album','Allow everyone in this Jam to save the original tracks',function()
+                row(rows,'Share this album',album_selected and metric('%s files',#s.config.paths) or 'Allow everyone in this Jam to save the original tracks',function()
+                    if album_selected then s.skipped=id;publish_room(s,nil);return end
                     if s.indexing then return end
-                    s.indexing=true;refresh()
+                    local request={}
+                    s.indexing=request;refresh()
                     X.index_records(function()
+                        if s.indexing~=request then return end
                         s.indexing=nil;refresh()
                         if r~=X.jam_room() or s~=r.sharing then return end
                         local album=X.library_album_for_track(file)
@@ -710,7 +739,7 @@ local function host_rows(rows,s)
                         if #files==1 then notify('No other tracks in this album');return end
                         allow(files)
                     end)
-                end,s.indexing and 'Loading…' or 'Allow album')
+                end,s.indexing and 'Loading…' or album_selected and 'Revoke' or 'Allow album')
             end
         elseif not (r.state and r.state.original_offer) then
             row(rows,'Original unavailable','Only the owner can share a local file')
@@ -728,13 +757,19 @@ local function host_rows(rows,s)
             refresh()
         end,s.advertise==jam and 'ON' or 'OFF')
     end
-    row(rows,s.pending and 'Preparing originals…' or s.data.message,metric('%s files',s.data.count or 0)..'  ·  '..metric('%s connected',s.data.recipients or 0),nil,size(s.data.speed)..'/s  ·  '..size(s.data.sent))
-    if not r or s.config.paths or (s.data.count or 0)>0 then
+    row(rows,rows.room_state or s.data.message,metric('%s files',s.data.count or 0)..'  ·  '..metric('%s connected',s.data.recipients or 0),nil,size(s.data.speed)..'/s  ·  '..size(s.data.sent))
+    if not r or s.indexing or s.config.paths or (s.data.count or 0)>0 and not s.revoking then
         row(rows,'Stop sharing','Revoke access to all selected originals',function()
             if r then
+                if not publish_room(s,nil) then return end
                 r.downloads_paused=true
-                if options[policy(r)] then options[policy(r)]=false;write(settings_path,options) end
-                publish_room(s,nil)
+                local key=policy(r)
+                if options[key] then
+                    options[key]=false
+                    if write(settings_path,options)==false then
+                        options[key]=true;notify('Could not update sharing controls')
+                    end
+                end
             else stop(s);back() end
         end,'Stop','stop')
     end

@@ -378,6 +378,21 @@ function X.dropdown_open_for_row(r)
     if rect_info then X.dropdown_open(r,rect_info.x,rect_info.y,rect_info.w,rect_info.h);return true end
     return false
 end
+local function control_face(cy,ch,index,id,bx,bw,active,label,fn,fg)
+    local chot=hover_id==id
+    local yy=math.floor(cy-ch/2+.5)
+    local ink=X.key_face(bx,yy,bw,ch,tween(id,active and 1 or (chot and .4 or 0)))
+    ink=fg or ink
+    X.label(bx+bw/2,yy+math.floor(ch/2+.5),label,11,ink,5,EN,{bx+4,yy,bx+bw-4,yy+ch},active,false,nil,true,nil,ink~='000000' and C.black or nil)
+    hit(id,bx,yy,bw,ch,fn,index)
+end
+
+function X.setting_switch(i,cx,cy,width,ch,on,choose,index)
+    local half=width/2
+    control_face(cy,ch,index,'off'..i,cx,half-2,not on,prefs.language=='Japanese only' and '無効' or (prefs.language=='Português' and 'NÃO' or 'OFF'),function() choose('no') end)
+    control_face(cy,ch,index,'on'..i,cx+half+2,half-2,on,prefs.language=='Japanese only' and '有効' or (prefs.language=='Português' and 'SIM' or 'ON'),function() choose('yes') end)
+end
+
 function X.draw_choice_dropdown(fx,fy,fw,fh)
     local d=X.dropdown;if not d then return end
     local items=d.items or {};if #items==0 then X.dropdown=nil;return end
@@ -524,26 +539,16 @@ draw_settings=function()
         local kind=X.setting_kind(r)
         local function adjust(d) select();change(r,d) end
         local function choose(v) select();X.setting_choose(r,v) end
-        local function control_face(id,bx,bw,active,label,fn,fg)
-            local chot=hover_id==id
-            local yy=math.floor(cy-ch/2+.5)
-            local ink=X.key_face(bx,yy,bw,ch,tween(id,active and 1 or (chot and .4 or 0)))
-            ink=fg or ink
-            X.label(bx+bw/2,yy+math.floor(ch/2+.5),label,11,ink,5,EN,{bx+4,yy,bx+bw-4,yy+ch},active,false,nil,true,nil,ink~='000000' and C.black or nil)
-            hit(id,bx,yy,bw,ch,fn)
-        end
         if kind=='boolean' then
-            local on=X.setting_value(r)=='yes';local half=(control-12)/2
-            control_face('off'..i,cx,half-2,not on,prefs.language=='Japanese only' and '無効' or (prefs.language=='Português' and 'NÃO' or 'OFF'),function() choose('no') end)
-            control_face('on'..i,cx+half+2,half-2,on,prefs.language=='Japanese only' and '有効' or (prefs.language=='Português' and 'SIM' or 'ON'),function() choose('yes') end)
+            X.setting_switch(i,cx,cy,control-12,ch,X.setting_value(r)=='yes',choose)
         elseif kind=='number' then
             local b=math.min(26,math.floor(control*.22));local vw=control-2*b-12
             local yy=math.floor(cy-ch/2+.5)
-            control_face('minus'..i,cx,b,false,'−',function() adjust(-1) end)
+            control_face(cy,ch,nil,'minus'..i,cx,b,false,'−',function() adjust(-1) end)
             rect(cx+b+3,yy,vw-6,ch,C.deep);rect(cx+b+3,yy,vw-6,1,C.black,'60');rect(cx+b+3,yy+ch-1,vw-6,1,C.line)
             if not X.inline_field(r,cx+b+3,yy,vw-6,ch) then txt(cx+b+vw/2,cy,displayval(r),12,C.lcd,5,NUM) end
             hit('value'..i,cx+b+3,yy,vw-6,ch,function(px) select();X.setting_value_click(r,px) end)
-            control_face('plus'..i,cx+b+vw,b,false,'+',function() adjust(1) end)
+            control_face(cy,ch,nil,'plus'..i,cx+b+vw,b,false,'+',function() adjust(1) end)
         elseif kind=='choice' then
             local bw=control-12;local chot=hover_id=='value'..i;local yy=math.floor(cy-ch/2+.5)
             local is_open=X.dropdown and X.dropdown.row==r
@@ -567,7 +572,7 @@ draw_settings=function()
                 local value=empty_text and X.language_text('未設定','None') or raw_val
                 if r.e=='Randomize theme' then value=X.language_text('プリセットをシャッフル','Shuffle presets')
                 elseif value=='> ' or value=='>' then value=X.language_text('開く','Open') end
-                control_face('action'..i,cx,bw,false,value,function() select();if filtering then results[i].fn() end;X.setting_select(r) end,empty_text and C.mute or nil)
+                control_face(cy,ch,nil,'action'..i,cx,bw,false,value,function() select();if filtering then results[i].fn() end;X.setting_select(r) end,empty_text and C.mute or nil)
             end
         elseif r.keybind then
             local bw=control-12;local yy=math.floor(cy-ch/2+.5)

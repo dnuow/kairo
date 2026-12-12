@@ -63,6 +63,9 @@ function X.library_root_actions(root)
     if X.share_selection then
         rows[#rows+1]={title='Share folder',sub='Review media in this folder and its subfolders',fn=function() X.share_selection({root},true) end}
     end
+    if X.soulseek_share_folder then
+        rows[#rows+1]={title='Share on Soulseek',sub=root,fn=function() X.soulseek_share_folder(root) end}
+    end
     if prefs.library_read_tags~='no' then
         rows[#rows+1]={title='Refresh metadata',sub=root,fn=return_to_library(function()
             local files={}
@@ -136,6 +139,9 @@ function X.context_rows(popup_mode)
     end
     if r.folder_path and not remote and X.share_selection then
         action('Share folder','Review media in this folder and its subfolders',function() X.share_selection({r.folder_path},true) end)
+        if X.soulseek_share_folder then
+            action('Share on Soulseek',r.folder_path,function() X.soulseek_share_folder(r.folder_path) end)
+        end
     elseif not remote and (r.path or r.members) and X.share_selection then
         action(r.members and 'Share collection' or 'Share file','Send original media by private invite',function()
             X.share_selection(r.members or {r.path})

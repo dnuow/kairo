@@ -156,7 +156,8 @@ local function draw_home_matrix()
         if hot then rect(rx+8,by,2,ch,C.jade) end
         local tx=rx+18
         local title,art=entry.title,nil
-        if entry.is_web then title,art=X.online_display(item.path,title,true) end
+        if entry.is_server then art=X.recent_server_art(item)
+        elseif entry.is_web then title,art=X.online_display(item.path,title,true) end
         if prefs.thumbnails=='yes' and (not entry.is_web or art) then
             local is_music=entry.kind=='Music'
             local tw,th=is_music and 46 or 76,is_music and 46 or 43
@@ -168,7 +169,7 @@ local function draw_home_matrix()
             tx=rx+22+tw
         end
         txt(tx,by+7,title,portrait and 14 or 12,fg,7,'KAIRO_MEDIA_EN',{tx,by+2,rx+rw-14,by+26},false,true)
-        local tag=entry.is_web and X.language_text('ウェブ','WEB') or (entry.kind=='Music' and X.language_text('音楽','AUDIO') or X.language_text('動画','VIDEO'))
+        local tag=entry.is_web and not entry.is_server and X.language_text('ウェブ','WEB') or (entry.kind=='Music' and X.language_text('音楽','AUDIO') or X.language_text('動画','VIDEO'))
         txt(tx,by+27,tag..'  ·  '..clock(item.pos)..' / '..clock(item.duration),9,subfg,7,NUM,{tx,by+24,rx+rw-14,by+42},false,true)
         X.recent_progress(tx,by+46,rx+rw-18-tx,entry.progress)
         hit('recent'..i,rx+8,by,rw-16,ch,function() recent(item) end)

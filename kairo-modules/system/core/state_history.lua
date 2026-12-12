@@ -67,6 +67,7 @@ record_recent=function(p,web,server)
     if server then
         local meta=X.media_server_metadata(p)
         item.server=true;item.title=meta.title;item.artist=meta.artist;item.album=meta.album
+        if meta.cover then item.cover=meta.cover;item.cover_scope=meta.cover_scope end
     end
     table.insert(history,1,item); current=item; trim_history(); X.defer_playback_save()
     dirty=true

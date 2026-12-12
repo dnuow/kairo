@@ -673,7 +673,8 @@ function X.draw_history_deck()
         if not rm_on and (hot or sel_here) then rect(x+12,by,2,ch,C.jade) end
         local ix=x+22
         local title,art=entry.title,nil
-        if entry.is_web then title,art=X.online_display(it.path,title,true) end
+        if entry.is_server then art=X.recent_server_art(it)
+        elseif entry.is_web then title,art=X.online_display(it.path,title,true) end
         if (not entry.is_web or art) and prefs.thumbnails=='yes' then
             local is_sq=entry.kind=='Music'
             local th=math.min(44,ch-8);local tw=math.floor(th*(is_sq and 1 or 16/9))
@@ -683,7 +684,7 @@ function X.draw_history_deck()
             rect(ix,ty,tw,th,C.black)
             X.thumb(titem,ix,ty,tw,th,is_sq and 'music-cover' or nil)
             ix=ix+tw+12
-        elseif entry.is_web then
+        elseif entry.is_web and not entry.is_server then
             local bw_tag=56;local ty=by+math.floor((ch-22)/2)
             rect(ix,ty,bw_tag,22,C.deep);rect(ix,ty,bw_tag,1,C.line)
             txt(ix+bw_tag/2,ty+11,online_source_tag(it.path),8,C.jade,5,NUM,nil,true,true)
@@ -692,7 +693,7 @@ function X.draw_history_deck()
         local right_pad=rm_on and 210 or 168
         txt(ix,by+7,title,13,fg,7,'KAIRO_MEDIA_EN',{ix,by+2,x+w-right_pad,by+26},sel_here and not rm_on,true)
         local kind_lbl=not entry.kind and X.language_text('ウェブ','WEB') or (entry.kind=='Music' and X.language_text('音楽','AUDIO') or X.language_text('動画','VIDEO'))
-        local sub_txt=kind_lbl..'   ·   '..(entry.is_web and online_host(it.path) or X.basename(X.dirname(it.path)))
+        local sub_txt=kind_lbl..'   ·   '..(entry.is_server and (it.artist or it.album or X.ui_text('Media servers')) or entry.is_web and online_host(it.path) or X.basename(X.dirname(it.path)))
         txt(ix,by+27,sub_txt,9,subfg,7,EN,{ix,by+24,x+w-right_pad,by+ch-4},false,true)
         local right_x=rm_on and (x+w-62) or (x+w-22)
         txt(right_x,by+11,clock(it.pos)..' / '..clock(it.duration),10,fg,9,NUM,{right_x-138,by+4,right_x+4,by+28})

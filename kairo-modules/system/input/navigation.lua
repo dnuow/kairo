@@ -83,6 +83,8 @@ set_mode=function(m,restoring,forward)
         if X.clear_blends then X.clear_blends() end
         if X.media_servers_leave then X.media_servers_leave(m) end
         if mode=='soulseek-sign-in' then X.soulseek.sign_in=nil end
+        if mode=='soulseek-connection' and m~='soulseek-sign-in' then X.soulseek.requested_share=nil end
+        if mode=='soulseek-share' then X.soulseek.share_selection=nil end
         if mode=='global-search' then X.search_request=nil end
         if mode=='playlist' then X.playlist_view=nil end
         if mode=='music' then X.music_queue_cache=nil;X.music_queue_last=nil end

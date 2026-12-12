@@ -75,7 +75,8 @@ function X.media_server_metadata(uri)
     for _,item in ipairs(history or {}) do
         if item.path==uri then
             return remember_metadata(uri,{title=item.title,kind=item.audio and 'audio' or 'video',
-                artist=item.artist,album=item.album,duration=item.duration})
+                artist=item.artist,album=item.album,duration=item.duration,cover=item.cover},
+                type(item.cover_scope)=='string' and item.cover_scope:match('^%w+$') or nil)
         end
     end
     local saved=(X.library.favorite_metadata or {})[uri]
@@ -204,6 +205,32 @@ function X.media_server_resolve(uri,callback)
         result.header_fields=headers
         result.title=remember_metadata(uri,result).title
         callback(result)
+    end)
+end
+
+-- Older history entries only carry the portable item URI. Resolve artwork
+-- for visible cards, one at a time, without saving stream URLs or headers.
+local looking_up=false
+local retry_after=setmetatable({},{__mode='k'})
+function X.recent_server_art(item)
+    if prefs.thumbnails~='yes' or prefs.library_covers=='no' then return end
+    local uri=item.path
+    local art=X.media_server_playback_art(uri)
+    if art then return art end
+    if looking_up or (retry_after[item] or 0)>mp.get_time() then return end
+    looking_up=true
+    retry_after[item]=mp.get_time()+300
+    X.media_server_resolve(uri,function(result)
+        looking_up=false
+        local cover=result and cover_id(result.cover)
+        if cover and item.path==uri then
+            local meta=remember_metadata(uri,{cover=cover})
+            item.cover=cover
+            item.cover_scope=meta.cover_scope
+            if X.defer_playback_save then X.defer_playback_save() end
+        end
+        dirty=true
+        if X.wake then X.wake('background') end
     end)
 end
 

@@ -208,45 +208,73 @@ local function files(rows,x,y,w,foot)
     if controls.stop then key(rows,controls.stop,right-unit,foot,unit,36) end
 end
 
+local function permission(id,x,cy,w,on,fn,i)
+    X.setting_switch('share'..id,x,cy,w,28,on,function(value)
+        if (value=='yes')~=on then fn() end
+    end,i)
+end
+
+local function action(id,x,y,w,value,active,fn,i)
+    local fg,_,sink=X.button_face(id,x,y,w,30,false,nil,active and .78 or .22)
+    X.label(x+w/2,y+15+sink,ui(value),15,fg,5,EN,{x+7,y,x+w-7,y+30},false,true)
+    hit(id,x,y,w,30,fn,i)
+end
+
 local function preferences_grid(rows,x,y,w,foot)
     local gap=12
     local col=(w-gap)/2
-    local pitch=(foot-y-54)/3
+    local pitch=(foot-y-61)/3
     offset=0
+    local enabled=0
+    for i=1,3 do if rows[i].value=='ON' then enabled=enabled+1 end end
     for side=0,1 do
         local left=x+side*(col+gap)
-        grad(left,y,col,40,C.chrome,C.deep)
-        rect(left,y,3,40,C.jade)
-        label(left+14,y+20,col-28,ui(side==0 and 'Room permissions' or 'Downloads'),17,C.pearl)
+        local title=side==0 and 'Room permissions' or 'Downloads'
+        local summary=side==0 and (enabled..' / 3') or ui(rows[6].value)
+        grad(left,y,col,47,C.chrome,C.deep)
+        rect(left,y,3,47,C.jade)
+        icon(left+29,y+23,side==0 and 'jams' or 'transfers',C.pearl,C.deep,30)
+        local reserve=side==0 and 54 or math.min(col*.33,121)
+        label(left+52,y+23,col-reserve-58,ui(title),18,C.pearl)
+        label(left+col-reserve,y+23,reserve-12,summary,13,C.jade,true)
         for k=1,3 do
             local i=side*3+k
             local r=rows[i]
-            local top=y+45+(k-1)*pitch
+            local top=y+53+(k-1)*pitch
             local id='row'..i
             local hot=focused(id,sel==i)
-            local bg=hot and mix(C.deep,C.jade,.16) or C.deep
+            local toggle=r.value=='ON' or r.value=='OFF'
             local on=r.value=='ON'
-            rect(left,top,col,pitch-5,bg)
-            rect(left,top,col,1,C.line)
+            local bg=mix(C.deep,C.jade,hot and .17 or on and .075 or 0)
+            grad(left,top,col,pitch-5,mix(bg,C.chrome,.24),bg)
+            rect(left,top,col,1,hot and C.jade or C.line)
             if hot or on then rect(left,top,3,pitch-5,C.jade) end
-            local bw=math.min(col*.36,119)
-            local bx=left+col-bw-12
+            local bw=math.min(col*.36,148)
+            local bx=left+col-bw-13
             local mid=top+(pitch-5)/2
-            label(left+13,mid-16,col-bw-36,ui(r.title),15,C.pearl,false,true)
             local text=r.title=='Download folder' and rows.folder and r.sub or ui(r.sub)
-            local lines=X.wrap_readable and X.wrap_readable(text,col-26,12,EN,false) or {text}
-            for j=1,math.min(2,#lines) do label(left+13,mid+10+(j-1)*14,col-26,lines[j],12,C.mute) end
-            button(id,bx,mid-31,bw,30,jp(r.value),r.value,r.fn,sel==i,i,nil,nil,on and .72 or nil)
+            local lines=X.wrap_readable and X.wrap_readable(text,col-bw-40,13,EN,false) or {text}
+            local extra=#lines>1 and pitch>=76
+            local title_y=mid-(extra and 16 or 10)
+            label(left+14,title_y,col-bw-33,ui(r.title),16,C.pearl)
+            for j=1,extra and 2 or 1 do
+                label(left+14,title_y+22+(j-1)*15,col-bw-38,lines[j],13,mix(C.mute,C.pearl,.25))
+            end
+            if toggle then permission(id,bx,mid,bw,on,r.fn,i)
+            else action(id,bx,mid-15,bw,r.value,false,r.fn,i) end
             hit(id,left,top,col,pitch-5,r.fn,i)
         end
     end
     button('soft1',x,foot,130,36,'戻る','Back',back)
-    label(x+144,foot+18,w-144,ui('Only share originals with people you trust'),12,C.mute,true)
+    if X.soulseek_share_folder then
+        action('soft2',x+140,foot+3,172,'Share on Soulseek',false,function() X.soulseek_share_folder() end)
+    end
+    label(x+324,foot+18,w-324,ui('Only share originals with people you trust'),13,C.mute,true)
 end
 
 local function activity(rows,x,y,w,foot)
     local settings=mode=='sharing-settings'
-    X.sharing_grid=settings and w>=746 and foot-y>=335 and #rows==6
+    X.sharing_grid=settings and w>=746 and foot-y>=280 and #rows==6
     if X.sharing_grid then preferences_grid(rows,x,y,w,foot);return end
     local detail=mode=='sharing-job'
     local room=mode=='sharing-files'
@@ -256,6 +284,9 @@ local function activity(rows,x,y,w,foot)
         or 'Select a transfer to pause, resume or find a saved file'
     mast(x,y,w,heading,rows.transfer_status or note,rows.transfer_count,
         settings and 'settings' or room and X.sharing_room_icon() or 'transfers')
+    if rows.room_state then
+        rect(x,y+52,w,2,rows.active and C.jade or C.line)
+    end
     if rows.transfer_ratio then
         rect(x,y+52,w,2,C.line)
         rect(x,y+52,math.floor(w*rows.transfer_ratio),2,C.jade)
@@ -283,10 +314,12 @@ local function activity(rows,x,y,w,foot)
         local id='row'..i
         local hot=focused(id,sel==i)
         local read_only=r.kind=='info' or detail and r.kind=='transfer'
-        local aside=r.progress and not detail and 75 or math.min(w*.36,read_only and 225 or 172)
+        local aside=r.progress and not detail and 75 or math.min(w*.36,read_only and 225 or room and 128 or 172)
         local px=x+width-aside-6
         local value=r.value~='' and r.value or (read_only and '' or detail and r.title or 'Open')
-        if hot and not read_only then
+        if room and (value=='Revoke' or value=='ON') then
+            rect(x,top,width,pitch,mix(C.deep,C.jade,hot and .24 or .12))
+        elseif hot and not read_only then
             rect(x,top,width,pitch,mix(C.deep,C.jade,.20))
             rect(x,top,3,pitch,C.jade)
         end
@@ -304,10 +337,14 @@ local function activity(rows,x,y,w,foot)
             rect(x+12,top+pitch-5,width-24,3,C.chrome)
             rect(x+12,top+pitch-5,math.floor((width-24)*clamp(r.progress,0,1)),3,C.jade)
         end
-        if read_only or r.progress or r.kind=='upload' then
+        if value=='OFF' or value=='ON' then
+            permission(id,px,top+pitch/2,aside,value=='ON',r.fn,i)
+        elseif room and not read_only and not r.progress and r.kind~='upload' then
+            action(id,px,top+pitch/2-15,aside,value,value=='Revoke',r.fn,i)
+        elseif read_only or r.progress or r.kind=='upload' then
             label(px,top+pitch/2,aside-7,ui(value),14,C.jade,true)
         else
-            button(id,px,top+pitch/2-16,aside,32,jp(value),value,r.fn,sel==i,i,nil,nil,value=='ON' and .72 or nil)
+            button(id,px,top+pitch/2-16,aside,32,jp(value),value,r.fn,sel==i,i,nil,nil,(value=='ON' or value=='Revoke') and .72 or nil)
         end
         if not read_only and r.title~='Download folder' then hit(id,x,top,width,pitch,r.fn,i) end
     end
@@ -316,7 +353,7 @@ end
 function X.draw_shared_files()
     X.share_visible={}
     local rows=X.sharing_rows()
-    local w,h=X.menu_size(890,510,660)
+    local w,h=X.menu_size(890,mode=='sharing-settings' and 418 or mode=='sharing-files' and rows.room_state and 462 or 510,660)
     local title=list_names[mode][2]
     local x,y=frame(w,h,X.translations and X.translations[title] or title,title)
     sel=clamp(sel,1,math.max(1,#rows))

@@ -115,7 +115,8 @@ local function audio_files(files,prefix)
             local ext=X.library_audio_extension(name)
             local filename=prefix and folder=='' and (prefix..'\\'..name) or file.filename
             if ext and not seen[filename] then
-                output[#output+1]={filename=filename,size=file.size,name=name,ext=ext}
+                output[#output+1]={filename=filename,size=file.size,name=name,ext=ext,
+                    duration=type(file.length)=='number' and file.length>0 and file.length<604800 and file.length or nil}
                 seen[filename]=true
             end
         end
@@ -403,17 +404,36 @@ function X.soulseek_apply_share()
     end)
 end
 
-function X.soulseek_choose_share(remove)
+function X.soulseek_choose_share(remove,folder)
     local c=S.config
     if not c or not c.managed or not S.configured or S.changing_share then return end
+    local origin=mode
     local function confirm(selected)
-        if selected==nil or mode~='soulseek-connection' or S.config~=c then return end
+        if selected==nil or mode~=origin or S.config~=c then return end
         S.share_selection=selected
         set_mode('soulseek-share')
         if input_mode=='keyboard' then X.collection_focus='soft1' end
     end
     if remove then confirm('')
+    elseif folder then confirm(folder)
     else X.folder_dialog('Choose folder to share on Soulseek',confirm,c.share or c.dir) end
+end
+function X.soulseek_share_folder(folder)
+    if S.changing_share then notify('Updating downloads…');return end
+    if folder then
+        local info=utils.file_info(folder)
+        if not info or not info.is_dir then notify('Folder unavailable');return end
+    end
+    if not S.configured then reload_config() end
+    if S.config and not S.config.managed then
+        notify('Shared folders managed by slskd');return
+    end
+    if S.configured then X.soulseek_choose_share(false,folder);return end
+    if not S.managed_setup then notify('Shared folders managed by slskd');return end
+    S.requested_share={folder=folder}
+    set_mode('soulseek-connection')
+    if S.config and not S.config.signed_out then X.soulseek_connect()
+    else notify('Sign in to Soulseek to continue') end
 end
 refresh_folder=function(c,callback)
     request(c,'GET','/options',nil,function(data,err)
@@ -478,6 +498,11 @@ function X.soulseek_connect(sign_in,login)
         end
         X.activity_log('Soulseek',S.configured and 'Connected to Soulseek' or S.connection_status or 'Sign-in cancelled')
         submit_library_query()
+        if S.configured and S.requested_share and mode=='soulseek-connection' then
+            local request=S.requested_share
+            S.requested_share=nil
+            X.soulseek_choose_share(false,request.folder)
+        end
         repaint()
     end,login)
     repaint()
@@ -517,16 +542,19 @@ function X.soulseek_open(query)
     if not S.config and S.managed_setup and input_mode=='keyboard' then X.collection_focus='soulseek-action-sign-in' end
 end
 function X.soulseek_open_folder(group)
-    S.folder={title=group.title,username=group.username,remote=group.folder,files=group.files,complete=false}
+    local previous=mode=='soulseek-folder' and S.folder and S.folder.group==group and S.folder
+    S.folder={title=group.title,username=group.username,remote=group.folder,
+        files=previous and previous.files or group.files,complete=false,queued=previous and previous.queued or {}}
     local view=S.folder
-    set_mode('soulseek-folder')
+    view.group=group
+    if not previous then set_mode('soulseek-folder') end
     local c=S.config
     if not c or not group.folder then
         view.status='Only search matches are available'
         repaint()
         return
     end
-    view.loading=true;view.group=group
+    view.loading=true
     view.status='Reading peer folder…'
     request(c,'POST','/users/'..escape_segment(group.username)..'/directory',{directory=group.folder},function(data,err)
         if view~=S.folder then return end
@@ -566,7 +594,7 @@ function X.soulseek_open_folder(group)
             if selected then
                 for i,file in ipairs(rows) do if file.filename==selected then sel=i;break end end
             end
-            offset=0
+            S.align_selection=true
         end
         repaint()
     end)
@@ -599,7 +627,7 @@ local function external_destination(dir,name)
     end
 end
 
-function X.soulseek_download(view,files)
+function X.soulseek_download(view,files,stay)
     local c=S.config
     if not S.configured or S.signing_out or S.queueing or S.changing_folder or S.transfer_busy or #files==0 then return end
     if not c or not c.dir then notify('Set the slskd download folder first');return end
@@ -614,10 +642,11 @@ function X.soulseek_download(view,files)
     if not destination then notify(connection_errors[16]);return end
     local payload={}
     for _,file in ipairs(files) do payload[#payload+1]={filename=file.filename,size=file.size} end
+    S.sending=stay and files[1].filename or nil
     S.queueing=true;repaint()
     local body={username=view.username,files=payload,options={destination=destination}}
     local function queued(root,relative,data,err)
-        S.queueing=false
+        S.queueing=false;S.sending=nil;repaint()
         local batch=type(data)=='table' and data.batch
         local rejected={}
         local failures=type(data)=='table' and type(data.failures)=='table' and #data.failures or 0
@@ -636,7 +665,11 @@ function X.soulseek_download(view,files)
         for _,file in ipairs(files) do job.expected[file.filename]=file.size end
         local stored=save_job(job)
         if stored then notify(failures>0 and 'Some files could not be queued' or 'Queued in Soulseek') end
-        if mode=='soulseek-folder' and view==S.folder then X.soulseek_open_downloads() end
+        if stay and stored then
+            view.queued=view.queued or {}
+            view.queued[files[1].filename]=true
+            repaint()
+        elseif mode=='soulseek-folder' and view==S.folder then X.soulseek_open_downloads() end
     end
     if c.managed then
         local encoded=utils.format_json(body)
