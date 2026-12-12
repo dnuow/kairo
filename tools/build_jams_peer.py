@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import socket
 import subprocess
@@ -150,6 +151,30 @@ def check_media_proxy(exe):
             thread.join(timeout=2)
 
 
+def sign_windows(file):
+    """Opt-in Authenticode for a provisioned Windows build machine."""
+    thumbprint = os.environ.get("KAIRO_SIGN_THUMBPRINT", "").strip().upper()
+    if not thumbprint:
+        print("No KAIRO_SIGN_THUMBPRINT configured. Building unsigned.", flush=True)
+        return
+    if not re.fullmatch("[0-9A-F]{40}", thumbprint):
+        raise ValueError("Expected a Windows code signing certificate thumbprint")
+    if platform.system() != "Windows":
+        raise RuntimeError("Windows certificate store required")
+    timestamp = os.environ.get("KAIRO_TIMESTAMP_URL", "")
+    if urlsplit(timestamp).scheme != "https" or not urlsplit(timestamp).hostname:
+        raise ValueError("Set KAIRO_TIMESTAMP_URL to an HTTPS RFC 3161 timestamp service")
+    sdk = Path(os.environ["ProgramFiles(x86)"])/"Windows Kits"/"10"/"bin"
+    tools = sorted(sdk.glob("*/x64/signtool.exe"))
+    if not tools:
+        raise RuntimeError("Windows SDK SignTool missing")
+    # /sha1 identifies the certificate. Both the file and timestamp use SHA-256.
+    subprocess.run([str(tools[-1]), "sign", "/sha1", thumbprint, "/fd", "SHA256",
+                    "/tr", timestamp, "/td", "SHA256", str(file)], check=True, timeout=180)
+    subprocess.run([str(tools[-1]), "verify", "/pa", "/all", "/tw", str(file)],
+                   check=True, timeout=90)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
@@ -181,6 +206,8 @@ def main():
                     "--specpath", str(scratch), "--add-binary", f"{tool}:.",
                     str(ROOT / "kairo_jams_peer.py")], check=True)
     exe = out / ("kairo-jams-peer.exe" if system == "Windows" else "kairo-jams-peer")
+    if system == "Windows":
+        sign_windows(exe)
     subprocess.run([str(exe), "--help"], check=True)
     with tempfile.TemporaryDirectory(prefix="kairo-media-check-") as config:
         request = json.dumps({"action": "list", "config_dir": config})

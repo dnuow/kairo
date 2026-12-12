@@ -126,6 +126,8 @@ jobs:
           & $compiler "/DStageDir=$stage" "/DVariant=$env:VARIANT" "/O$output" installer/KairoSetup.iss
           if ($LASTEXITCODE) { throw 'Installer compilation failed' }
           if (-not (Test-Path -LiteralPath (Join-Path $output $env:PACKAGE))) { throw 'Expected installer was not built' }
+          python -c "from pathlib import Path; from tools.build_jams_peer import sign_windows; import sys; sign_windows(Path(sys.argv[1]))" (Join-Path $output $env:PACKAGE)
+          if ($LASTEXITCODE) { throw 'Windows signing or verification failed' }
       - uses: actions/upload-artifact@v4
         with:
           name: release-windows-${{ matrix.variant }}

@@ -71,6 +71,10 @@ Normal KAIRO playback shortcuts work in the room. Space/P controls play/pause; L
 
 ## Connections
 
+For a seekable stream the host normally waits for 600 ms of buffered video. Each distinct underrun adds 300 ms of recovery margin up to 1.5 seconds. Stable playback removes one step every 20 seconds. After four seconds of waiting, the extra margin is released. The existing eight-second ceiling and live playback behavior are unchanged. The room shows how many guests are ready and the minimum buffer. Guests can see their buffer, state-request round trip and signed position error relative to the expected room clock. A positive value means the guest is ahead.
+
+Music Jams can stage the next local item first when joining late in a track. During a pause, a guest with an announced next copy can start preparing it before the current listener is ready. Only the current and next copies are retained.
+
 The public relays are shared, rate-limited, and intended for development and testing. They have no uptime guarantee. A short delivery gap can play through the current buffer. If the connection stays down, the guest reconnects and returns to the stream. The room times out after 90 seconds.
 
 On Windows the bundled Iroh transport runs from a stable path under `%LOCALAPPDATA%\KAIRO\transports`.
@@ -101,3 +105,9 @@ python -m unittest discover -s tests -p test_jams.py -v
 ```
 
 `tools/kairo_jam_relay.py` also supports standalone loopback tests. Developers can set `KAIRO_JAMS_RELAY` to that test origin to run the original HTTP transport.
+
+## Windows build signing
+
+Windows builds can use Authenticode when the build account has a trusted code signing certificate with a private key in its personal certificate store and Windows SDK SignTool installed. Set KAIRO_SIGN_THUMBPRINT to its 40-digit certificate thumbprint and KAIRO_TIMESTAMP_URL to the HTTPS RFC 3161 timestamp endpoint on the signing machine. Keep the private key outside the repository. The helper builder signs before recording hashes. The release workflow signs compiled Windows installers before staging checksums. Both operations run SignTool verification and stop on errors if a thumbprint is configured.
+
+Unprovisioned machines still build unsigned packages. The standard GitHub runners currently have no publisher certificate configured. The third-party Iroh transport is verified against the pinned archive digest and retains its upstream signature status.
