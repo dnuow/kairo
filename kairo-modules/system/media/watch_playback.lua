@@ -59,7 +59,7 @@ local function target_position(s,now)
     local value=finite(clock.presentation_position,finite(state.track and state.track.position,0))/1000
     if clock.paused~=true and state.status=='playing' and not s.room.offline then
         value=value+clamp((now or mp.get_time())-(s.received_at or mp.get_time())
-            +finite(state.state_age_ms,0)/1000,0,2)*watch_speed(s)
+            +finite(state.state_age_ms,0)/1000+(s.transit or 0),0,2)*watch_speed(s)
     end
     local duration=finite(state.track and state.track.duration,0)/1000
     return duration>0 and clamp(value,0,duration) or math.max(0,value)
@@ -399,7 +399,13 @@ end
 function X.watch_playback_update(r,received)
     local s=active
     if not s or s.room~=r then return end
-    if received or not s.received_at then s.received_at=mp.get_time() end
+    if received or not s.received_at then
+        s.received_at=mp.get_time()
+        -- Estimate one-way transit without comparing clocks across machines.
+        -- Smooth jitter and cap the effect of isolated slow requests.
+        local sample=clamp(finite(r.state_roundtrip,0)*.5,0,.55)
+        s.transit=s.transit and s.transit*.7+sample*.3 or sample
+    end
     local state=r.state or {}
     local epoch=type(state.epoch)=='string' and state.epoch:match('^[1-9]%d*$') and state.epoch
     local link,site
@@ -567,8 +573,17 @@ function X.watch_playback_feedback(r)
     local duration=finite(r.state.track.duration,0)/1000
     local remaining=position and math.max(0,duration-position) or duration
     local aligned=position and (r.state.clock and r.state.clock.paused~=true or math.abs(position-target_position(s))<.45)
+    -- Keep enough media for the release message to cross a slow relay.
+    -- Do not raise the normal playback threshold or prolong a stalled hold.
+    local reserve=.6
+    if r.state.status=='buffering' and not s.direct then
+        s.refill_start=s.refill_start or mp.get_time()
+        if mp.get_time()-s.refill_start<3 then
+            reserve=math.max(.6,math.min(2.2,5*(s.transit or 0)))
+        end
+    else s.refill_start=nil end
     local ready=s.loaded and not s.loading and not s.pending_seek and position~=nil and aligned and not starved and not gb('seeking',false)
-        and (buffer>=.6 or duration>0 and remaining<=buffer+.15 or gb('eof-reached',false))
+        and (buffer>=reserve or duration>0 and remaining<=buffer+.15 or gb('eof-reached',false))
     r.watch_health={buffer=buffer,drift=position and (position-target_position(s)) or nil,
         starved=starved,ready=ready,epoch=s.epoch}
     return {epoch=s.epoch,track_id=r.state.track.id,original=s.original and s.loaded and true or nil,ready=ready,buffer_ms=math.floor(math.min(buffer,60)*1000+.5),

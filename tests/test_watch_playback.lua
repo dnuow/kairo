@@ -152,6 +152,19 @@ do
 end
 
 do
+    local f=fixture();f.room.state_roundtrip=.8;f:load()
+    local _,_,position=f.X.watch_media()
+    assert(math.abs(position-34.6)<.01,'Include response transit at the actual playback speed')
+    f.room.state.status='buffering';f.room.state.clock.paused=true
+    f.room.state.clock.presentation_position=34600
+    assert(not f.X.watch_playback_feedback(f.room).ready,'Slow relay needs a refill before release')
+    f.props['demuxer-cache-duration']=2.2
+    assert(f.X.watch_playback_feedback(f.room).ready,'Release once the slow route has sufficient reserve')
+    f.props['demuxer-cache-duration']=1.2;f.now=f.now+3.1
+    assert(f.X.watch_playback_feedback(f.room).ready,'A slow refill cannot extend the bounded wait')
+end
+
+do
     local f=fixture();f:load()
     local room,track,position,duration=f.X.watch_media()
     assert(room==f.room and track.id==4 and position==34 and duration==120)
