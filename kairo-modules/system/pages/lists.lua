@@ -1342,7 +1342,7 @@ function X.draw_file_browser()
     end
     local pbx=rx+rw-path_btn_w-3
     local path_ink=X.key_face(pbx,y+55,path_btn_w,22,hover_id=='file-path' and .82 or 0)
-    local prompt=X.language_text('パス入力','Path…')..(rw>=440 and '   Ctrl+L' or '')
+    local prompt=X.language_text('パス入力','Path…')
     X.label(pbx+path_btn_w/2,y+66,prompt,11,path_ink,5,EN,{pbx+2,y+53,pbx+path_btn_w-2,y+79},false,true)
     hit('file-path',pbx,y+52,path_btn_w+3,28,X.file_browser_go)
 
