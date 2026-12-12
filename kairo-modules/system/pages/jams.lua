@@ -200,7 +200,8 @@ function X.draw_sharing()
     back_button(x+12,foot,pitch-6)
     for i=3,#rows do
         local item=rows[i]
-        button('row'..i,x+12+(i-2)*pitch,foot,pitch-6,36,item.title,item.title,item.fn,sel==i,i)
+        local glyph=({['Send folder']='browser',Transfers='queue',Settings='settings',['Room sharing']='online'})[item.title]
+        button('row'..i,x+12+(i-2)*pitch,foot,pitch-6,36,item.title,item.title,item.fn,sel==i,i,nil,nil,nil,glyph)
     end
 end
 

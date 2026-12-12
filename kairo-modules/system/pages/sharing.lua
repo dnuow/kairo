@@ -6,9 +6,15 @@ local function label(x,y,w,text,sz,color,right,bold)
         {x-1,y-sz,x+w+1,y+sz},bold,true)
 end
 
+local glyphs={
+    ['Copy invite']='copy',['Stop sharing']='stop',['Transfers']='queue',
+    ['Add another file']='file',['Show in folder']='browser',['Pause']='pause',
+    ['Resume']='play',['Remove from transfers']='trash',['Cancel transfer']='stop',
+    ['Start sharing']='online',['Disconnect']='stop',
+}
 local function key(rows,i,x,y,w,h,primary)
     local r=rows[i]
-    button('row'..i,x,y,w,h,r.title,r.title,r.fn,sel==i,i,nil,nil,primary and .74 or nil)
+    button('row'..i,x,y,w,h,r.title,r.title,r.fn,sel==i,i,nil,nil,primary and .74 or nil,glyphs[r.title])
 end
 
 local function viewport(x,y,w,h,total,pitch,base,passive)
@@ -52,7 +58,7 @@ local function destination(rows,x,y,w,i)
     rect(x,y,w,34,C.deep)
     label(x+11,y+17,85,'Save to',13,C.jade)
     if open then
-        button('share-open',right-103,y+3,99,28,'Open folder','Open folder',open)
+        button('share-open',right-103,y+3,99,28,'Open folder','Open folder',open,false,nil,nil,nil,nil,'browser')
         right=right-103
     end
     local path=rows.folder or 'Choose before the first download'
@@ -62,7 +68,7 @@ local function destination(rows,x,y,w,i)
         if tail and tail~=path and X.text_width(path,12,EN,false)>max then path='…  /  '..tail end
     end
     label(x+77,y+17,max,path,12,open and C.pearl or C.mute)
-    button(id,x+w-btn-3,y+3,btn,28,change,change,rows.choose,i and sel==i,i,nil,nil,open and 0 or .20)
+    button(id,x+w-btn-3,y+3,btn,28,change,change,rows.choose,i and sel==i,i,nil,nil,open and 0 or .20,not open and 'browser' or nil)
     hit(id,x,y,right-x,34,rows.choose,i)
 end
 X.share_destination=destination
@@ -121,7 +127,21 @@ local function file_row(r,i,x,y,w,h,send,host)
         rect(x,y+h-2,math.floor(w*clamp(job.done/job.size,0,1)),2,C.jade)
     end
     local ink=X.button_face(id,x+w-action,y+3,action-4,h-6,sel==i,nil,send and not r.excluded and .46 or nil)
-    X.label(x+w-action/2-2,mid,text,12,ink,5,EN,{x+w-action+2,y,x+w-6,y+h},false,true)
+    local center=x+w-action/2-2
+    -- Repeated controls use vector marks so large offers never consume the
+    -- bitmap slots reserved for navigation and player controls.
+    local width=X.text_width(text,12,EN,false)
+    if width+29<action and (text=='Save' or text=='Complete' or text=='Included') then
+        local gx=center-width/2-3
+        if text=='Save' then
+            polygon(gx,mid,{-1,-6,1,-6,1,-1,5,-1,0,4,-5,-1,-1,-1},ink)
+            rect(gx-5,mid+5,10,1,ink)
+        else
+            polygon(gx,mid,{-6,0,-4,-2,-1,1,4,-5,6,-3,-1,5},ink)
+        end
+        center=center+8
+    end
+    X.label(center,mid,text,12,ink,5,EN,{x+w-action+2,y,x+w-6,y+h},false,true)
     if send or job then hit(id,x,y,w,h,r.fn,i)
     else hit(id,x+w-action,y,action,h,r.fn,i) end
 end
@@ -238,7 +258,7 @@ local function activity(rows,x,y,w,foot)
         if read_only or r.progress or r.kind=='upload' then
             label(px,top+pitch/2,aside-7,value,14,C.jade,true)
         else
-            button(id,px,top+pitch/2-16,aside,32,value,value,r.fn,sel==i,i,nil,nil,value=='ON' and .72 or nil)
+            button(id,px,top+pitch/2-16,aside,32,value,value,r.fn,sel==i,i,nil,nil,value=='ON' and .72 or nil,glyphs[r.title] or r.title=='Download folder' and 'browser')
         end
         if not read_only then hit(id,x,top,width,pitch,r.fn,i) end
     end
