@@ -72,6 +72,7 @@ Style: Default,sans-serif,20,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 Dialogue: 1,0:00:00.00,0:00:30.00,Default,,0,0,0,,{\\an7\\pos(48,25)}Shop sign
+Dialogue: 2,0:00:00.00,0:00:30.00,Default,,0,0,0,,{\\an9\\move(290,50,180,80)\\frz12\\clip(95,15,310,140)}Moving sign
 Dialogue: 0,0:00:00.00,0:00:30.00,Default,,0,0,0,,{\\i1}Secondary opening 日本語{\\i0}
 Dialogue: 0,0:00:30.00,0:01:00.00,Default,,0,0,0,,Secondary middle 日本語
 Dialogue: 0,0:01:00.00,0:02:00.00,Default,,0,0,0,,Secondary ending 日本語
@@ -120,7 +121,8 @@ Dialogue: 0,0:01:00.00,0:02:00.00,Default,,0,0,0,,Secondary ending 日本語
                 def positioned():
                     probe = read_json(guest / "subtitle-state-1") or {}
                     text = probe.get("sub-text/ass", "")
-                    return "Secondary opening" in text and r"\pos(48,25)" in text
+                    return all(tag in text for tag in ("Secondary opening", r"\pos(48,25)",
+                        r"\an9", r"\move(290,50,180,80)", r"\frz12", r"\clip(95,15,310,140)"))
                 wait_until(positioned, "native ASS sign position with dialogue", 10)
                 marker(host / "select-tracks", {"sid": 1})
                 self.subtitles(guest, "Primary opening", None)

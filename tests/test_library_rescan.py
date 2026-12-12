@@ -157,7 +157,7 @@ class LibraryRescan(unittest.TestCase):
                            TEST_CAPTURE_POWERSHELL=str(captured))
                 try:
                     subprocess.run([MPV, "--no-config", "--idle=yes", "--vo=null", "--ao=null",
-                                    "--log-file=" + str(log), "--script=" + str(script)],
+                                    "--osc=no", "--load-scripts=no", "--log-file=" + str(log), "--script=" + str(script)],
                                    env=env, check=True, timeout=10)
                 except subprocess.TimeoutExpired:
                     detail = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else "<no mpv log>"

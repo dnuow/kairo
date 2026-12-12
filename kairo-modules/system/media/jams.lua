@@ -1019,7 +1019,12 @@ local function share_track_copy(r,id,next_id,paths)
     r.copy_sent=r.copy_sent or {}
     for track in pairs(r.copy_sent) do if track~=id and track~=next_id then r.copy_sent[track]=nil end end
     if r.copy_upload then return end
-    local chosen=id and not r.copy_sent[id] and id or next_id
+    -- Near the end of a song, stage the next local track before a late
+    -- current-track copy. Keep one uploader and the two-track memory limit.
+    local duration=gn('duration',0)
+    local near_end=duration>0 and duration-gn('time-pos',0)<=20
+    local chosen=near_end and next_id and not r.copy_sent[next_id] and next_id
+        or id and not r.copy_sent[id] and id or next_id
     if not chosen or r.copy_sent[chosen] then return end
     r.copy_sent[chosen]=true
     local source=local_audio(paths[chosen],true)
@@ -1061,7 +1066,10 @@ local function download_track_copy(r,state)
     end
     for id in pairs(r.copy_retry) do if id~=track and id~=next_id then r.copy_retry[id]=nil end end
     if r.copy_download or type(announced)~='table' then return end
-    if not r.listener_ready then return end
+    -- During a deliberate pause there is no live playback to compete with.
+    -- Warm only the next item, never start another player to do so.
+    local warming=state.status=='paused' and next_id and not r.offline
+    if not r.listener_ready and not warming then return end
     local function size_for(id)
         local size=id and tonumber(announced[tostring(id)])
         if not size or size<32 or size>MAX_MUSIC_COPY_BYTES or r.music_copies[id]
@@ -1070,7 +1078,7 @@ local function download_track_copy(r,state)
     end
     -- Fill the next queue slot first if the current song is already streaming.
     local id=next_id and size_for(next_id) and next_id
-    if not id and not r.music_copy_remote and size_for(track) then id=track end
+    if not id and not warming and not r.music_copy_remote and size_for(track) then id=track end
     local size=size_for(id)
     if not size then return end
     copy_serial=copy_serial+1

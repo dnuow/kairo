@@ -569,6 +569,8 @@ function X.watch_playback_feedback(r)
     local aligned=position and (r.state.clock and r.state.clock.paused~=true or math.abs(position-target_position(s))<.45)
     local ready=s.loaded and not s.loading and not s.pending_seek and position~=nil and aligned and not starved and not gb('seeking',false)
         and (buffer>=.6 or duration>0 and remaining<=buffer+.15 or gb('eof-reached',false))
+    r.watch_health={buffer=buffer,drift=position and (position-target_position(s)) or nil,
+        starved=starved,ready=ready,epoch=s.epoch}
     return {epoch=s.epoch,track_id=r.state.track.id,original=s.original and s.loaded and true or nil,ready=ready,buffer_ms=math.floor(math.min(buffer,60)*1000+.5),
         position=math.floor(math.max(0,position or target_position(s))*1000+.5),starved=starved}
 end

@@ -227,4 +227,26 @@ do
         'Published runway never overrides a deliberate user pause')
 end
 
+do
+    local f=fixture();local r=f.room
+    f.X.watch_sync_reset(r)
+    f.X.watch_sync_feedback(r,feedback(true,false))
+    f.X.watch_sync_feedback(r,feedback(false,true))
+    f.X.watch_sync_feedback(r,feedback(false,true))
+    assert(r.watch_sync.target_ms==900,'Count one stall once')
+    local partial=feedback(true,false);partial.min_buffer_ms=700
+    f.X.watch_sync_feedback(r,partial)
+    assert(f.props.pause,'Do not resume on a thin refill after a stall')
+    f.X.watch_sync_feedback(r,feedback(true,false))
+    assert(not f.props.pause)
+    f.X.watch_sync_feedback(r,feedback(false,true))
+    assert(r.watch_sync.target_ms==1200)
+    f.now=6;f.X.watch_sync_feedback(r,partial)
+    assert(not f.props.pause,'Release extra reserve before the hard timeout')
+    f.now=28;f.X.watch_sync_feedback(r,feedback(true,false))
+    assert(r.watch_sync.target_ms==900)
+    f.now=50;f.X.watch_sync_feedback(r,feedback(true,false))
+    assert(r.watch_sync.target_ms==600)
+end
+
 print('Watch clock: readiness, held-frame alignment, starvation, bounded waits, live streams and pause ownership passed')

@@ -84,6 +84,7 @@ function X.watch_sync_reset(r)
     local s=state(r)
     if not s then return end
     s.feedback=nil;s.resume_ready=nil;s.aligned=false;s.retry_after=nil
+    s.pressure=0;s.starving=false;s.last_stall=nil;s.target_ms=600
     s.held=not r.direct_url and not s.paused and not is_live(r) and (r.guest_count or 0)>0
     s.wait_started=s.held and mp.get_time() or nil
     pause(r,s.paused or s.held)
@@ -118,7 +119,25 @@ function X.watch_sync_feedback(r,feedback)
         if (feedback.count or 0)>0 then s.last_guest=now end
     end
     local remaining=math.max(0,gn('duration',0)-gn('time-pos',0))
-    local buffer_required=remaining>0 and math.min(600,math.max(0,remaining*1000-100)) or 600
+    -- Raise the recovery target once per actual underrun, not once per
+    -- poll of the same stall. A stable connection gradually returns to 600 ms.
+    if guests==0 then s.pressure=0;s.starving=false;s.last_stall=nil
+    elseif matching and not s.paused then
+        if feedback.starved==true and not s.starving then
+            s.starving=true;s.last_stall=now
+            s.pressure=math.min(3,(s.pressure or 0)+1)
+        elseif feedback.starved~=true and (feedback.ready or 0)>=guests then
+            s.starving=false
+            if s.last_stall and now-s.last_stall>=20 and not s.held then
+                s.pressure=math.max(0,(s.pressure or 0)-1);s.last_stall=now
+            end
+        end
+    end
+    local target=600+300*(s.pressure or 0)
+    -- Never extend the existing eight-second wait for the extra reserve.
+    if s.held and s.wait_started and now-s.wait_started>=4 then target=600 end
+    local buffer_required=remaining>0 and math.min(target,math.max(0,remaining*1000-100)) or target
+    s.target_ms=buffer_required
     local ready=matching and (feedback.count or 0)>=guests and (feedback.ready or 0)>=guests
         and feedback.starved~=true and (feedback.min_buffer_ms or 0)>=buffer_required
     if ready and (s.held or s.paused) then

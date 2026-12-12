@@ -283,6 +283,21 @@ local function display(x,y,w,h,track,status,room,guest_count)
     X.label(x+16,y+h-26,main,25,C.lcd,4,track and 'KAIRO_MEDIA_EN' or EN,{x+16,y+35,title_right,y+h-8},false,true)
 end
 
+local function watch_health(r)
+    if r.role=='host' then
+        local sync=r.watch_sync
+        local report=sync and sync.feedback
+        if not report or (r.guest_count or 0)==0 then return end
+        return string.format('%d/%d ready  ·  %.1f s buffered  ·  %.1f s target',
+            report.ready or 0,r.guest_count,(report.min_buffer_ms or 0)/1000,(sync.target_ms or 600)/1000)
+    end
+    local report=r.watch_health
+    if not report or report.epoch~=r.listen_epoch then return end
+    local status=report.starved and 'Buffering' or report.ready and 'Ready' or 'Loading'
+    local drift=report.drift and string.format('  ·  %+.0f ms sync',report.drift*1000) or ''
+    return string.format('%s  ·  %.1f s buffered  ·  %.0f ms round trip',status,report.buffer,(r.state_roundtrip or 0)*1000)..drift
+end
+
 local function watch_quality_text(r)
     local quality=r.state and r.state.quality
     if not quality then return tr('共有映像を準備中','Preparing shared video') end
@@ -352,7 +367,7 @@ local function watch_room_details(r,x,y,w)
     X.label(x+13,top+55,direct and tr('各プレーヤーで元の動画を再生','Play the source on each player') or watch_quality_text(r),
         11,C.mute,4,EN,{x+10,top+43,x+w-10,top+67},false,true)
     X.label(x+13,top+74,direct and r.role=='host' and tr('リンクが開けない場合は配信します','Stream this video if a guest cannot open the link') or live and tr('再開すると全員がライブ位置に戻ります','Resume returns everyone to the live edge')
-        or r.role=='host' and tr('通常の再生バーで操作できます','Use the normal playback controls') or '',10,C.mute,4,EN,
+        or not direct and watch_health(r) or r.role=='host' and tr('通常の再生バーで操作できます','Use the normal playback controls') or '',10,C.mute,4,EN,
         {x+10,top+65,x+w-10,top+85},false,true)
 end
 
