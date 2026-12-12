@@ -192,9 +192,35 @@ local function damage(list,left,top,w,h)
         return {l,t,r,b}
     end
 end
+-- A cold row can contain several 576 KiB files. Feed the existing bounded
+-- native worker one visible tile at a time. Only the latest viewport may
+-- request a repaint. A failed read gets one normal retry on the next draw.
+local pending_grid,resolved_grid
+local function fill_visible(key,queue)
+    pending_grid=queue
+    local cursor=1
+    local function pump()
+        if queue~=pending_grid or key~=signature or active~='covers' or not native
+            or mode~='library' or X.quitting or X.tray_hidden then return end
+        if native.km_prepare(0,nil)==1 then mp.add_timeout(.002,pump);return end
+        while cursor<=#queue do
+            local item=queue[cursor];cursor=cursor+1
+            if native.km_prepare(item.id,wide(item.path))==1 then
+                mp.add_timeout(.002,pump);return
+            end
+        end
+        pending_grid=nil;resolved_grid=key
+        signature=nil;prior=nil;dirty=true;X.wake('background')
+    end
+    pump()
+end
 local function gpu_grid(list,key,left,top,w,h,kind)
     if not enabled() then return false end
     if signature==key then return true end
+    local deferred={}
+    local can_defer=not kind and #list>=10 and resolved_grid~=key
+    resolved_grid=nil
+    if pending_grid then pending_grid=nil;prior=nil end
     local box=damage(list,left,top,w,h)
     if box then
         local hr=native.patch(X.osd_w,X.osd_h,left,top,w,h,box[1]-left,box[2]-top,box[3]-left,box[4]-top)
@@ -209,7 +235,10 @@ local function gpu_grid(list,key,left,top,w,h,kind)
         current[source]=id
         if not box or (t.x<box[3] and t.y<box[4] and t.x+t.dw>box[1] and t.y+t.dh>box[2]) then
             local result=native.km_tile(id,t.x,t.y,t.dw,t.dh,t.w,t.h,nil)
-            if result==1 then
+            if result==1 and can_defer and t.w==384 and t.h==384 and t.dw<=192 and t.dh<=192 then
+                deferred[#deferred+1]={id=id,path=t.path}
+                result=0
+            elseif result==1 then
                 input=input or ffi.new('uint8_t[?]',512*512*4+1)
                 if not read_tile(t.path,t.w*t.h*4,t.offset) then stop();return false end
                 result=native.km_tile(id,t.x,t.y,t.dw,t.dh,t.w,t.h,input)
@@ -225,7 +254,8 @@ local function gpu_grid(list,key,left,top,w,h,kind)
     if not finish(key) then return false end
     if perf and box then perf.patches=(perf.patches or 0)+1 end
     prior={list=list,key=key,x=left,y=top,w=w,h=h,sw=X.osd_w,sh=X.osd_h}
-    if not kind and list[1].dw<=192 and list[1].dh<=192 and (X.grid_pressure or 0)<3 then
+    if #deferred>0 then fill_visible(key,deferred)
+    elseif not kind and list[1].dw<=192 and list[1].dh<=192 and (X.grid_pressure or 0)<3 then
         warm(key,X.prefetch_thumbs)
     end
     return true

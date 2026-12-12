@@ -396,7 +396,7 @@ API int km_prepare(unsigned key,const wchar_t* path) {
     }
     LONG state=InterlockedCompareExchange(&job->state,0,0);
     if(state==1) return 1;
-    if(state==2 && menu->stats.bytes+sizeof(job->pixels)<=menu->stats.limit) {
+    if(state==2) { // Visible rows may evict the least recently used tile.
         if(km_tile(job->key,0,0,0,0,192,192,job->pixels)==S_OK) menu->stats.prepared++;
     }
     InterlockedExchange(&job->state,0);
