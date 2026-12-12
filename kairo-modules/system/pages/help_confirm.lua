@@ -1,6 +1,6 @@
 function clear_history()
     local old,old_current,old_pending=history,current,pending
-    history={};current=nil;pending=nil
+    history={};current=nil;pending=nil;X.history_candidate=nil
     if not save_history() then history,current,pending=old,old_current,old_pending;return end
     X.online_cleanup()
     os.remove(hp..'.bak');os.remove(hp..'.tmp');back();X.history_clear_origin=nil;toast(X.language_text('履歴を消去しました','History cleared'))

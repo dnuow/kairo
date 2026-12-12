@@ -65,6 +65,7 @@ if mp.enable_messages then
 end
 
 mp.register_event('start-file',function()
+    X.history_candidate=nil
     media_error=nil
     if X.processing_start_file then X.processing_start_file() end
     X.cancel_menu_pause()
@@ -84,6 +85,7 @@ mp.register_event('file-loaded',function()
     if X.processing_media_loaded then X.processing_media_loaded() end
 end)
 mp.register_event('end-file',function(event)
+    X.history_candidate=nil
     if event.reason~='error' then return end
     if X.watch_native_guest and X.watch_native_guest() then
         local r=X.jam_room()
@@ -112,7 +114,7 @@ mp.register_event('shutdown',function()
     X.abort_thumbnail();if X.timeline_sheet_shutdown then X.timeline_sheet_shutdown() end;write(path('~~/kairo-cache-index.json'),X.cache_index);X.flush_playback_tags();update_current();if X.progress_dirty then X.save_progress() end;save_history();save_prefs()
     if X.relaunch_when_saved then X.relaunch_when_saved() end
 end)
-mp.observe_property('time-pos','number',function(_,v) if v then local r,_,position=X.watch_media();X.play_pos=r and position or v;if current then current.pos=v end;X.timeline_changed() end end)
+mp.observe_property('time-pos','number',function(_,v) if v then local r,_,position=X.watch_media();X.play_pos=r and position or v;if X.history_candidate then X.history_candidate.sample(v) end;if current then current.pos=v end;X.timeline_changed() end end)
 mp.observe_property('duration','number',function(_,v) if v then local r,_,_,duration=X.watch_media();X.play_duration=r and duration or v;if current then current.duration=v end;dirty=true;X.wake('background') end end)
 function X.update_window_title()
     local room=X.jam_room and X.jam_room()
@@ -153,7 +155,7 @@ mp.observe_property('secondary-sid','native',function() dirty=true end)
 mp.observe_property('eof-reached','bool',function(_,reached)
     if reached then X.cancel_menu_pause() end
 end)
-mp.observe_property('paused-for-cache','bool',function(_,v) X.preview_buffer_changed(v) end)
+mp.observe_property('paused-for-cache','bool',function(_,v) if X.history_candidate then X.history_candidate.at=nil end;X.preview_buffer_changed(v) end)
 mp.observe_property('cache-buffering-state','number',function(_,v) X.buffer_pct=v;if X.buffering then dirty=true end end)
 mp.observe_property('osd-dimensions','native',function()
     if X.quitting then return end
@@ -180,9 +182,9 @@ mp.observe_property('volume','number',function(_,value)
     end)
 end)
 
-for _,key in ipairs({'pause','volume','speed','mute','fullscreen','window-maximized','sub-delay','audio-delay'}) do mp.observe_property(key,'native',function(k,v) if k=='pause' or k=='speed' then X.timeline_anchor=nil;X.timeline_visual=nil elseif k=='fullscreen' or k=='window-maximized' then local now=mp.get_time();X.clear_images();X.resize_until=math.max(X.resize_until or 0,now+.25);X.active_until=math.max(X.active_until or 0,X.resize_until+.05) end;if k~='window-maximized' then playback_osd(k,v) end;dirty=true;if X.wake then X.wake((k=='fullscreen' or k=='window-maximized') and 'resize' or 'background') end end) end
+for _,key in ipairs({'pause','volume','speed','mute','fullscreen','window-maximized','sub-delay','audio-delay'}) do mp.observe_property(key,'native',function(k,v) if k=='pause' or k=='speed' then if X.history_candidate then X.history_candidate.at=nil end;X.timeline_anchor=nil;X.timeline_visual=nil elseif k=='fullscreen' or k=='window-maximized' then local now=mp.get_time();X.clear_images();X.resize_until=math.max(X.resize_until or 0,now+.25);X.active_until=math.max(X.active_until or 0,X.resize_until+.05) end;if k~='window-maximized' then playback_osd(k,v) end;dirty=true;if X.wake then X.wake((k=='fullscreen' or k=='window-maximized') and 'resize' or 'background') end end) end
 
 mp.register_event('video-reconfig',function() if X.processing_media_loaded then X.processing_media_loaded() end end)
 
-mp.register_event('seek',function() X.timeline_anchor=nil;X.timeline_visual=nil;if X.media_loaded and not (X.watch_internal_seek and X.watch_internal_seek()) and mp.get_time()>=(X.osd_ready_at or 0) then X.osd_seek_pending=true end end)
+mp.register_event('seek',function() if X.history_candidate then X.history_candidate.at=nil end;X.timeline_anchor=nil;X.timeline_visual=nil;if X.media_loaded and not (X.watch_internal_seek and X.watch_internal_seek()) and mp.get_time()>=(X.osd_ready_at or 0) then X.osd_seek_pending=true end end)
 mp.register_event('playback-restart',function() if X.osd_seek_pending then X.osd_seek_pending=nil;if not X.drag and not (X.osd_event and X.osd_event.kind=='Chapter' and X.osd_event.expires>mp.get_time()) then local pos=gn('time-pos',0);local duration=gn('duration',0);X.osd_emit('再生位置','Seek',clock(pos),duration>0 and clamp(pos/duration,0,1) or nil) end end end)

@@ -20,7 +20,31 @@ function trim_history()
     end
     if removed_web then X.online_cleanup() end
 end
+local record_recent
+-- Only advancing playback counts. Clamp by wall time so jumping forward or
+-- resuming at a saved position cannot qualify a new history entry.
+local function sample_history(pos)
+    local item=X.history_candidate
+    if not item then return end
+    if prefs.history~='yes' then X.history_candidate=nil;return end
+    if gb('pause',false) or gb('paused-for-cache',false) or gb('seeking',false) then item.at=nil;return end
+    local now=mp.get_time()
+    local speed=math.max(.01,gn('speed',1))
+    if not item.at or pos<item.pos or pos-item.pos>(now-item.at+.3)*speed then
+        item.base,item.start,item.origin=item.played,now,pos
+    else
+        -- Compare totals for the continuous segment, allowing for timestamp jitter.
+        item.played=item.base+math.min(now-item.start,(pos-item.origin)/speed)
+    end
+    item.at,item.pos=now,pos
+    if item.played<clamp(tonumber(prefs.history_delay) or 0,0,300) then return end
+    X.history_candidate=nil
+    if absolute(gp('path','')):gsub('^ytdl://','')~=item.path then return end
+    record_recent(item.path,item.web,item.server)
+end
 function remember()
+    X.history_candidate=nil
+    current=nil
     if prefs.history~='yes' then current=nil; return end
     local p=gp('path'); if not p then return end; p=absolute(p):gsub('^ytdl://','')
     if X.jam_shared_title and X.jam_shared_title(p) then current=nil;return end
@@ -28,6 +52,14 @@ function remember()
     local web=server or p:match('^https?://[^%s]+$')~=nil
     if p:match('^%a[%w+.-]*://') and not web then current=nil; return end
     if web and p:match('^https?://[^/]*@') then current=nil;return end
+    local delay=clamp(tonumber(prefs.history_delay) or 0,0,300)
+    if delay>0 then
+        X.history_candidate={path=p,played=0,sample=sample_history,web=web,server=server}
+        return
+    end
+    record_recent(p,web,server)
+end
+record_recent=function(p,web,server)
     local item
     for i=#history,1,-1 do if history[i].path==p then item=table.remove(history,i); break end end
     item=item or {pos=0}; item.path=p; item.web=web or nil; item.title=gp('media-title',p); item.duration=gn('duration',0); item.date=os.date('%Y.%m.%d  %H:%M'); item.pos=gn('time-pos',item.pos or 0)
@@ -37,6 +69,7 @@ function remember()
         item.server=true;item.title=meta.title;item.artist=meta.artist;item.album=meta.album
     end
     table.insert(history,1,item); current=item; trim_history(); X.defer_playback_save()
+    dirty=true
 end
 mode,previous='home','home'
 sel,offset,category=1,0,1

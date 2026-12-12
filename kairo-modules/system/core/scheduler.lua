@@ -117,7 +117,19 @@ function X.timeline_frame(now,sw)
     local mark=g.duration and g.duration>0 and math.floor(pos/g.duration*g.w*sw/math.max(1,W)*2+.5) or 0
     local sec=math.floor(pos)
     local v=X.timeline_visual
-    if not v or v.mark~=mark or v.sec~=sec then X.timeline_visual={mark=mark,sec=sec};dirty=true end
+    if v and v.mark==mark and v.sec==sec and not (X.next_lyric_time and pos>=X.next_lyric_time) then return end
+    X.timeline_visual={mark=mark,sec=sec}
+    -- A moving thumb does not invalidate the queue, cover, buttons or lyrics.
+    -- An input event, second boundary or lyric cue still gets a full frame.
+    if mode=='music' and X.menu_gpu_active=='seek' and not g.jam and g.second==sec
+        and not dirty and not active_animation and not X.resize_until and not X.fs_pending
+        and not perf and not perf_report and not X.buffering and g.duration>0 and v and mark>=v.mark
+        and (not X.next_lyric_time or pos<X.next_lyric_time) then
+        local knob=math.min(11,math.floor(g.w*.25))
+        local at=math.floor((g.w-knob)*clamp(pos/g.duration,0,1)+.5)
+        if X.menu_gpu_seek(g.x,g.y,g.w,9,at,knob,true) then return end
+    end
+    dirty=true
 end
 function X.timeline_changed()
     if X.tray_hidden or (mode~='panel' and mode~='music') then

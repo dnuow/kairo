@@ -129,6 +129,7 @@ cats={
     act('録画フォルダを開く','Open recordings folder',function() X.open_recordings_folder() end)}},
  {j='履歴',e='History',rows={
     ui('履歴を記録','Record local history','history',yn,'yes'),
+    uin('履歴に追加するまでの再生秒数','Add to Recent Media after (s)','history_delay',0,300,1,0),
     uin('保存件数','History limit','history_limit',10,100,10,40),
     ui('サムネイル','Thumbnails','thumbnails',yn,'yes'),
     uin('画像抽出位置','Thumbnail position (%)','thumbnail_position',5,80,5,20),
@@ -324,7 +325,7 @@ arrange('Playback',{'Speed','Seek step (s)','Volume step','Seek while dragging',
 arrange('Interface',{'Interface language','App presentation','Pause video in menus','Interface refresh rate','Menu hardware acceleration','Animation (ms)','Reduce idle UI work','Header clock','24-hour clock','Show clock seconds','Hover controls','Auto-hide controls','Hide delay (ms)','Panel placement','Panel opacity (%)','Panel height (%)','Navigation sounds','Sound style','UI sound volume (%)','Always on top','Window border','Fullscreen'})
 arrange('Appearance',{'Color theme','Color presets','Surface material','Bevel intensity (%)','Gradient quality','Icon size','Icon coloration','Icon opacity (%)','Interface scale (%)','Density','Motion style','Timer visibility','Timer style','Live theme preview'})
 arrange('Library',{'Default view','Music browsing','Library layout','Preview size','Sort order','Media filter','Media library','Add library folder','Media servers','Media server layout','Server download location','Manage library','Rescan library','Track library progress','Resume library media','Completed at (%)','Include subfolders','Library file limit','Read music tags','Local cover art','Thumbnail engine','Preview cache limit (MB)','Preview maximum age (days)','Manage preview cache','Export library','Import library'})
-arrange('History',{'Record local history','History limit','Recent media','Clear history','Thumbnails','Thumbnail position (%)','Clear thumbnail cache'})
+arrange('History',{'Record local history','Add to Recent Media after (s)','History limit','Recent media','Clear history','Thumbnails','Thumbnail position (%)','Clear thumbnail cache'})
 local order={'Playback','Video','Audio','Subtitles','Music','Library','Sharing','History','Interface','Appearance','Typography','OSD','Keybinds','Capture','Integrations','System'}
 local sorted={};for _,name in ipairs(order) do if byname[name] then sorted[#sorted+1]=byname[name];byname[name]=nil end end
 for _,cat in ipairs(cats) do if byname[cat.e] then sorted[#sorted+1]=cat end end;cats=sorted
@@ -454,7 +455,7 @@ local function apply_settings(entries,forward,reset,allow_unavailable)
     for key in pairs(ui_values) do
         if not reset or (key~='cache_limit_mb' and key~='cache_max_days') then X.feature_changed(key) end
         if key=='history_limit' and not reset then trim_history();save_history() end
-        if key=='history' and prefs[key]=='no' then current=nil end
+        if key=='history' and prefs[key]=='no' then current=nil;X.history_candidate=nil end
     end
     if X.search_index_reset then X.search_index_reset() end
     if #entries~=1 or entries[1].row.k~='library_preview_size' then X.invalidate() end

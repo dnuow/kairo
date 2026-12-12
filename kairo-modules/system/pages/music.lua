@@ -415,6 +415,7 @@ local function draw_lyrics(lx,ly,lw,lh,file,pos,force_header,track,duration,seek
     pane_body(lx,body_y,lw,body_h)
     local pitch=math.max(23,math.floor(27*clamp(tonumber(prefs.text_scale) or 100,80,120)/100));local n=math.max(0,math.floor((body_h-5)/pitch));local active=0
     if timed then local lo,hi=1,#lines;while lo<=hi do local mid=math.floor((lo+hi)/2);if lines[mid].time<=pos then active=mid;lo=mid+1 else hi=mid-1 end end end
+    X.next_lyric_time=timed and lines[active+1] and lines[active+1].time or nil
     local first=timed and not X.lyric_manual and clamp(active-math.floor(n/2),1,math.max(1,#lines-n+1)) or clamp(1+(X.lyric_scroll or 0),1,math.max(1,#lines-n+1))
     X.music_lyric_geometry={x=lx,y=ly,w=lw,h=lh,total=#lines,count=n,timed=timed,first=first}
     if timed and X.lyric_manual then
@@ -454,6 +455,7 @@ local function guest_search(track)
 end
 
 function X.draw_music()
+    X.next_lyric_time=nil
     local guest,track,jam_pos,jam_duration=X.jam_music_media()
     local g=X.music_geometry()
     local p=g.pad
@@ -548,7 +550,12 @@ function X.draw_music()
         local format=received and received.codec or (gp('audio-codec-name','') or ''):upper()
         if (ap.samplerate or 0)>0 then format=format..'  /  '..string.format('%.1f kHz',ap.samplerate/1000) end
         if kbps>0 then format=format..'  /  '..kbps..' kbps' end
-        X.label(tx,ay+91,format,10,C.mute,7,NUM,clip,false,true)
+        -- Variable bitrate changes on nearly every update. Measure a stable
+        -- digit template once instead of allocating a libass overlay per value.
+        local template=format:gsub('%d','8')
+        local fitted,size=X.fit_text(template,math.max(0,tw-2),10,NUM,false,true)
+        if fitted==template then txt(tx,ay+91,format,size,C.mute,7,NUM,clip,false,true,nil,true)
+        else X.label(tx,ay+91,format,10,C.mute,7,NUM,clip,false,true) end
     end
     local current_path=file or ''
     local has_media_options=current_path~='' and not current_path:match('^%a[%w+.-]*://')
@@ -703,9 +710,13 @@ function X.draw_music()
             end
             if active then
                 local middle=y+height/2
-                for bar=1,3 do
-                    local bh=paused and 3 or (bar==2 and 13 or bar==1 and 8 or 6)
-                    rect(track_x+5+bar*4,middle-bh/2,2,bh,ink)
+                local still=paused or X.buffering or (guest and guest.offline)
+                if still or not X.menu_gpu_meter or X.motion_ms()<=0 or not seekable
+                    or not X.menu_gpu_meter(track_x+9,middle,ink) then
+                    for bar=1,3 do
+                        local bh=still and 3 or (bar==2 and 13 or bar==1 and 8 or 6)
+                        rect(track_x+5+bar*4,middle-bh/2,2,bh,ink)
+                    end
                 end
             else
                 X.label(track_x+7,y+height/2,string.format('%02d',v.display_index),10,muted,4,NUM,{track_x+7,y,track_x+27,y+height},false,true)
@@ -751,7 +762,7 @@ function X.draw_music()
     local sx,sw=p+72,W-p*2-144;local sy=bottom+15;local shown=X.drag and X.seek_preview or pos
     X.timer_text(p,sy+1,clock(shown),13,C.pearl,4);X.timer_text(W-p,sy+1,clock(dur),13,C.pearl,6)
     music_slider(sx,sy,sw,9,dur>0 and clamp(shown/dur,0,1) or 0,seekable,true)
-    X.seek_geometry=seekable and {x=sx,w=sw,y=sy,duration=dur,jam=guest} or nil
+    X.seek_geometry=seekable and {x=sx,w=sw,y=sy,duration=dur,jam=guest,second=math.floor(shown)} or nil
     if seekable then hit('seek',sx,sy-5,sw,19,function(px) X.seek_at(px,true) end) end
     local by=bottom+g.dock-27;local cy=bottom+34;local size=math.min(36,by-cy-7,(W-40)/12);local center=W/2;local gap=5
     local transport_left=center-2*size-1.5*gap

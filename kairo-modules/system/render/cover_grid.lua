@@ -39,15 +39,24 @@ end
 -- unsupported devices, embedded players, and recoverable device loss.
 local native,failed,active,signature,declared
 local ids,sequence={},0
+local meter,release_timer
 local function stop()
-    if native and active then native.km_close() end
+    if release_timer then release_timer:kill();release_timer=nil end
+    if native then native.km_close() end
+    meter=nil
     active,signature=nil,nil
     ids,sequence={},0
     X.menu_gpu_active=nil
 end
+local function hide()
+    if not active then return end
+    if native.km_hide()~=0 then stop();return end
+    active,signature,meter=nil,nil,nil
+    X.menu_gpu_active=nil
+    release_timer=mp.add_timeout(8,stop)
+end
 function X.menu_gpu_reset(retry)
-    stop()
-    if retry then failed=nil end
+    if retry then stop();failed=nil else hide() end
 end
 local function disable(result)
     stop()
@@ -62,15 +71,18 @@ local function enabled()
         if not declared then ffi.cdef[[
             int km_begin(int,int,int,int,int,int);
             int km_tile(unsigned,int,int,int,int,int,int,const void*);
-            int km_gradient(float,float,float,float,unsigned,unsigned);
+            int km_gradient_cached(unsigned,float,float,float,float,unsigned,unsigned);
             int km_end(void);
+            int km_hide(void);
+            int km_meter(int,int,int,int,int,unsigned);
             void km_close(void);
         ]];declared=true end
         local file=path('~~/kairo-modules/system/assets/kairo-menu.dll')
         if not file or not file:match('^%a:[/\\]') then return disable('missing module path') end
         local loaded,lib=pcall(function()
             local dll=ffi.load(file)
-            return {km_begin=dll.km_begin,km_tile=dll.km_tile,km_gradient=dll.km_gradient,
+            return {km_begin=dll.km_begin,km_tile=dll.km_tile,km_gradient=dll.km_gradient_cached,
+                km_meter=dll.km_meter,km_hide=dll.km_hide,
                 km_end=dll.km_end,km_close=dll.km_close,library=dll}
         end)
         if not loaded then return disable(lib) end
@@ -79,7 +91,8 @@ local function enabled()
     return true
 end
 local function begin(kind,x,y,w,h)
-    if active and active~=kind then stop() end
+    if release_timer then release_timer:kill();release_timer=nil end
+    if active and active~=kind then hide();if release_timer then release_timer:kill();release_timer=nil end end
     active=kind
     local result=native.km_begin(X.osd_w,X.osd_h,x,y,w,h)
     if result==1 then stop();return false end
@@ -111,6 +124,10 @@ local function gpu_grid(list,key,left,top,w,h,kind)
             result=native.km_tile(id,t.x,t.y,t.dw,t.dh,t.w,t.h,input)
         end
         if result~=0 then return disable(result) end
+    end
+    -- Retain recently scrolled-off rows for reverse scrolling.
+    for source,id in pairs(ids) do
+        if sequence-id<96 and not current[source] then current[source]=id end
     end
     ids=current
     return finish(key)
@@ -151,23 +168,44 @@ function X.menu_gpu_seek(x,y,w,h,at,knob,thumb)
     local key=table.concat({'seek',x,y,w,h,at,sx,sy,C.deep,C.chrome,C.lcd,C.jade,C.pearl},':')
     if key==signature then return true end
     if not begin('seek',l,t,width,height) then return false end
-    local function gradient(a,b,c,d,top,bottom)
-        local result=native.km_gradient(a*sx,b*sy,c*sx,d*sy,tonumber(top,16),tonumber(bottom,16))
+    local function gradient(index,a,b,c,d,top,bottom)
+        local result=native.km_gradient(index,a*sx,b*sy,c*sx,d*sy,tonumber(top,16),tonumber(bottom,16))
         if result~=0 then return disable(result) end
         return true
     end
     local center=y+math.floor(h/2)
-    if not gradient(x,center-2,w,5,C.deep,C.chrome) then return false end
-    if at>0 and not gradient(x,center-1,at+knob/2,3,C.lcd,C.jade) then return false end
-    if not gradient(x+at,y-1,knob,h+2,mix(C.lcd,C.pearl,.15),mix(C.jade,C.chrome,.62)) then return false end
+    if not gradient(0,x,center-2,w,5,C.deep,C.chrome) then return false end
+    if at>0 and not gradient(1,x,center-1,at+knob/2,3,C.lcd,C.jade) then return false end
+    if not gradient(2,x+at,y-1,knob,h+2,mix(C.lcd,C.pearl,.15),mix(C.jade,C.chrome,.62)) then return false end
     return finish(key)
 end
+function X.menu_gpu_meter(x,y,ink)
+    if not enabled() or X.music_entering or X.music_cover_zoom or X.drag or X.resize_until then return false end
+    -- The first complete seek submission establishes the hardware layer.
+    if active~='seek' then return false end
+    local sx,sy=X.osd_w/W,X.osd_h/H
+    local width,height=math.max(1,math.floor(2*sx+.5)),math.max(3,math.floor(13*sy+.5))
+    local left,top=math.floor(x*sx+.5),math.floor(y*sy-height/2+.5)
+    local gap=math.max(width+1,math.floor(4*sx+.5))
+    local key=table.concat({left,top,width,height,gap,ink},':')
+    if meter~=key then
+        local result=native.km_meter(left,top,width,height,gap,tonumber(ink,16))
+        if result~=0 then return disable(result) end
+        meter=key
+    end
+    X.meter_used=true
+    return true
+end
 function X.menu_gpu_sync()
-    if active and not X.menu_gpu_used then stop() end
+    if active and not X.menu_gpu_used then hide()
+    elseif meter and not X.meter_used then
+        meter=nil
+        if native.km_meter(0,0,0,0,0,0)~=0 then stop();X.icon_retry=true end
+    end
 end
 mp.register_event('shutdown',stop)
 function X.release_cover_grid()
-    stop()
+    if active=='covers' then stop() end
     tiles,bytes,serial={},0,0
     plane,capacity,input=nil,0,nil
 end

@@ -187,7 +187,7 @@ function X.import_rows()
                 for key in pairs(pending.data.ui) do
                     if key~='cache_limit_mb' and key~='cache_max_days' then X.feature_changed(key) end
                 end
-                if prefs.history=='no' then current=nil end
+                if prefs.history=='no' then current=nil;X.history_candidate=nil end
                 X.palette_refresh();X.palette_apply();X.apply_eq();X.normalize_apply();X.visualizer_apply()
                 local profile_ok=X.profile(prefs.av_profile,true)
                 X.apply_shader_choices(previous_shaders);X.update_font_options();X.search_index_reset()

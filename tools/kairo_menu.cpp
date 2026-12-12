@@ -16,13 +16,18 @@ struct Menu {
     ComPtr<ID2D1Device> device;
     ComPtr<IDCompositionDesktopDevice> desktop;
     ComPtr<IDCompositionTarget> target;
-    ComPtr<IDCompositionVisual2> visual;
+    ComPtr<IDCompositionVisual2> root, visual, meter;
+    ComPtr<IDCompositionSurface> bar;
+    unsigned barColor{};
+    int barWidth{},barHeight{};
     ComPtr<IDCompositionSurface> surface;
     ComPtr<ID2D1DeviceContext> dc;
     int width{},height{};
-    struct Tile { unsigned key{}; ComPtr<ID2D1Bitmap1> image; };
+    struct Tile { unsigned key{}; unsigned long long used{}; ComPtr<ID2D1Bitmap1> image; };
     Tile tiles[48]; // bounded cache, released on exit or mode change
-    unsigned next{};
+    unsigned long long stamp{};
+    struct Ramp { unsigned top{},bottom{}; ComPtr<ID2D1LinearGradientBrush> brush; };
+    Ramp ramps[3];
     ~Menu() {
         if(dc) surface->EndDraw();
         if(target) { target->SetRoot(nullptr); desktop->Commit(); }
@@ -37,7 +42,9 @@ struct Menu {
         CHECK(DCompositionCreateDevice2(device.Get(),IID_PPV_ARGS(&desktop)));
         CHECK(desktop->CreateTargetForHwnd(hwnd,TRUE,&target));
         CHECK(desktop->CreateVisual(&visual));
-        return target->SetRoot(visual.Get());
+        CHECK(desktop->CreateVisual(&root));
+        CHECK(root->AddVisual(visual.Get(),TRUE,nullptr));
+        return target->SetRoot(root.Get());
     }
     HRESULT begin(int x,int y,int w,int h) {
         if(dc || w<=0 || h<=0 || w>8192 || h>8192 || w*h>4194304) return E_INVALIDARG;
@@ -85,36 +92,104 @@ API HRESULT km_begin(int sw,int sh,int x,int y,int w,int h) {
 }
 API HRESULT km_tile(unsigned key,int x,int y,int dw,int dh,int w,int h,const void* data) {
     if(!menu || !menu->dc || !key || w<=0 || h<=0 || w>512 || h>512) return E_INVALIDARG;
-    ID2D1Bitmap1* image=nullptr;
-    for(auto& tile:menu->tiles) if(tile.key==key) { image=tile.image.Get(); break; }
-    if(!image) {
+    auto* slot=&menu->tiles[0];
+    for(auto& tile:menu->tiles) {
+        if(tile.key==key) { slot=&tile; break; }
+        if(tile.used<slot->used) slot=&tile;
+    }
+    if(slot->key!=key) {
         if(!data) return S_FALSE; // request one upload on cache miss
-        auto& tile=menu->tiles[menu->next++ % 48];
+        auto& tile=*slot;
         tile.image.Reset();
         auto props=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
         CHECK(menu->dc->CreateBitmap(D2D1::SizeU(w,h),data,4*w,&props,&tile.image));
-        tile.key=key; image=tile.image.Get();
+        tile.key=key;
     }
+    slot->used=++menu->stamp;
     auto dest=D2D1::RectF(float(x),float(y),float(x+dw),float(y+dh));
-    menu->dc->DrawBitmap(image,&dest,1.f,D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,nullptr,nullptr);
+    menu->dc->DrawBitmap(slot->image.Get(),&dest,1.f,D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,nullptr,nullptr);
     return S_OK;
 }
-API HRESULT km_gradient(float x,float y,float w,float h,unsigned top,unsigned bottom) {
-    if(!menu || !menu->dc) return E_UNEXPECTED;
-    D2D1_GRADIENT_STOP stops[]={{0,D2D1::ColorF(top)},{1,D2D1::ColorF(bottom)}};
-    ComPtr<ID2D1GradientStopCollection> colors;
-    ComPtr<ID2D1LinearGradientBrush> brush;
-    CHECK(menu->dc->CreateGradientStopCollection(stops,2,&colors));
-    CHECK(menu->dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(
-        D2D1::Point2F(x,y),D2D1::Point2F(x,y+h)),colors.Get(),&brush));
-    menu->dc->FillRectangle(D2D1::RectF(x,y,x+w,y+h),brush.Get());
+API HRESULT km_gradient_cached(unsigned index,float x,float y,float w,float h,unsigned top,unsigned bottom) {
+    if(!menu || !menu->dc || index>=3) return E_UNEXPECTED;
+    auto& ramp=menu->ramps[index];
+    if(!ramp.brush || ramp.top!=top || ramp.bottom!=bottom) {
+        D2D1_GRADIENT_STOP stops[]={{0,D2D1::ColorF(top)},{1,D2D1::ColorF(bottom)}};
+        ComPtr<ID2D1GradientStopCollection> colors;
+        CHECK(menu->dc->CreateGradientStopCollection(stops,2,&colors));
+        ramp.brush.Reset();
+        CHECK(menu->dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(
+            D2D1::Point2F(x,y),D2D1::Point2F(x,y+h)),colors.Get(),&ramp.brush));
+        ramp.top=top; ramp.bottom=bottom;
+    } else {
+        ramp.brush->SetStartPoint(D2D1::Point2F(x,y));
+        ramp.brush->SetEndPoint(D2D1::Point2F(x,y+h));
+    }
+    menu->dc->FillRectangle(D2D1::RectF(x,y,x+w,y+h),ramp.brush.Get());
     return S_OK;
 }
 API HRESULT km_end() {
     if(!menu || !menu->dc) return E_UNEXPECTED;
     menu->dc.Reset();
     CHECK(menu->surface->EndDraw());
+    return menu->desktop->Commit();
+}
+// The compositor drives the three bars without a frame callback or audio filter.
+API HRESULT km_meter(int x,int y,int w,int h,int gap,unsigned color) {
+    if(!menu || menu->dc) return E_UNEXPECTED;
+    auto& m=*menu;
+    if(w==0) {
+        if(!m.meter) return S_OK;
+        CHECK(m.root->RemoveVisual(m.meter.Get()));
+        m.meter.Reset();
+        return m.desktop->Commit();
+    }
+    if(w<1 || w>128 || h<1 || h>512) return E_INVALIDARG;
+    if(!m.bar || w!=m.barWidth || h!=m.barHeight) {
+        m.bar.Reset();
+        CHECK(m.desktop->CreateSurface(w,h,DXGI_FORMAT_B8G8R8A8_UNORM,DXGI_ALPHA_MODE_PREMULTIPLIED,&m.bar));
+        m.barWidth=w; m.barHeight=h; m.barColor=0xffffffff;
+        if(m.meter) { CHECK(m.root->RemoveVisual(m.meter.Get())); m.meter.Reset(); }
+    }
+    if(color!=m.barColor) {
+        ComPtr<ID2D1DeviceContext> paint;
+        POINT origin{};
+        CHECK(m.bar->BeginDraw(nullptr,IID_PPV_ARGS(&paint),&origin));
+        paint->Clear(D2D1::ColorF(color));
+        paint.Reset();
+        CHECK(m.bar->EndDraw());
+        m.barColor=color;
+    }
+    if(!m.meter) {
+        CHECK(m.desktop->CreateVisual(&m.meter));
+        for(int i=0;i<3;i++) {
+            ComPtr<IDCompositionVisual2> bar;
+            ComPtr<IDCompositionScaleTransform> scale;
+            ComPtr<IDCompositionAnimation> wave;
+            CHECK(m.desktop->CreateVisual(&bar));
+            CHECK(bar->SetContent(m.bar.Get()));
+            CHECK(bar->SetOffsetX(float(i*gap)));
+            CHECK(m.desktop->CreateScaleTransform(&scale));
+            CHECK(scale->SetCenterY(h*.5f));
+            CHECK(scale->SetScaleX(1.f));
+            CHECK(m.desktop->CreateAnimation(&wave));
+            CHECK(wave->AddSinusoidal(0,.63f,.35f,1.06f+i*.26f,i*119.f));
+            CHECK(scale->SetScaleY(wave.Get()));
+            CHECK(bar->SetTransform(scale.Get()));
+            CHECK(m.meter->AddVisual(bar.Get(),TRUE,nullptr));
+        }
+        CHECK(m.root->AddVisual(m.meter.Get(),TRUE,nullptr));
+    }
+    CHECK(m.meter->SetOffsetX(float(x)));
+    CHECK(m.meter->SetOffsetY(float(y)));
+    return m.desktop->Commit();
+}
+API HRESULT km_hide() {
+    if(!menu) return S_OK;
+    if(menu->dc) return E_UNEXPECTED;
+    if(menu->meter) { CHECK(menu->root->RemoveVisual(menu->meter.Get())); menu->meter.Reset(); }
+    CHECK(menu->visual->SetContent(nullptr));
     return menu->desktop->Commit();
 }
 API void km_close() { menu.reset(); }
