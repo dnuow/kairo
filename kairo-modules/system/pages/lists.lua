@@ -1427,7 +1427,7 @@ function X.draw_file_browser()
     X.role_soft(x+10,y+h-38,w-20,{
         {'戻る','Back',back,false,'nav'},
         {'上へ','Up',function() if not X.file_browser_back() then X.file_browser_scan(nil) end end,false,'nav'},
-        {'絞込','Filter',X.search,false,'mode',icon='filter'},
+        {'絞込','Filter',X.search,false,'mode'},
         {pinned and 'ピン解除' or 'ピン留め',pinned and 'Unpin folder' or 'Pin folder',X.file_browser_toggle_pin,false,'utility'}
     },30)
 end
