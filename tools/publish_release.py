@@ -134,6 +134,8 @@ def release_for_tag(tag: str) -> dict | None:
 def release_notes(version: str, source: str) -> str:
     return f"""## What's new in this 0.6.16 refresh
 
+- KAIRO remembers volume changes made with the mouse wheel, keyboard and sliders. SoundCloud playlist tracks can load covers without a Recent streams entry.
+- Online Media and the Activity log now distinguish regional restrictions, sign-in requests, DRM and common network failures when the player reports the cause.
 - Music Jam guests can use Discord Rich Presence and Last.fm with their own settings. Scrobbling counts listening time and excludes pauses and buffering.
 - Playing a guest selection puts it immediately after the previous song and keeps upcoming tracks in order. **Add to queue** still appends.
 - Jam guests can use **Get this album** to search Soulseek without leaving playback. **Find track** appears when the album tag is missing.
@@ -146,7 +148,7 @@ def release_notes(version: str, source: str) -> str:
 - Local video keeps a larger buffer for playback interruptions. A failed web video retries with a compatible format. Guests can retry the link in Room, or the host can select **Stream video** for the current video.
 - Guests watch in the main KAIRO window with the source timeline, fullscreen, and read-only audio and subtitle selections. **Room** opens invitations, connection status, and sharing quality.
 - The host controls play/pause, source position, speed, previous/next, audio selection, and both subtitle tracks. Volume, mute, fullscreen, output device, and video processing stay personal.
-- Primary and secondary text subtitles can appear together. SRT, WebVTT, and ASS content is shared as plain text; ASS styling and bitmap subtitles are not reproduced.
+- Primary and secondary text subtitles can appear together. For local video, both players should update to keep ASS sign placement, animation and timing. The room receives the selected script’s dialogue and layout. Fonts stay local. Older clients and oversized scripts fall back to plain text. Bitmap subtitles are unsupported.
 - Eligible public online videos play from the source on each PC while the room synchronizes playback. Site approval carries forward to future rooms. Local files use the shared stream.
 - **Auto** starts with up to 1080p, the source frame rate, CRF 18, a 48 Mbps video ceiling, and 192 kbps AAC. It responds to repeated buffering with lower tiers and bitrate limits, then recovers gradually during stable playback. High, Balanced, Low, and Economy remain available as fixed choices.
 

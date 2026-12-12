@@ -63,7 +63,9 @@ Live rooms disable seeking and do not wait on the seekable-room readiness barrie
 
 ### Both subtitle tracks
 
-Primary and secondary text subtitles can appear together, including embedded tracks and external text subtitles already loaded by the host. Each track has its own selection, timing, visibility, and position. Open the regular **Subtitles** menu for the host's available tracks and the second-track controls. Guests receive a small rolling text buffer; source subtitle files and server credentials stay on the host. SRT, WebVTT, and ASS content is shared as plain text. ASS styling, animation, document positioning, and bitmap subtitles are not reproduced.
+Primary and secondary text subtitles can appear together, including embedded tracks and external text subtitles already loaded by the host. Each track has its own selection, timing, visibility, and position. Open the regular **Subtitles** menu for the host's available tracks and the second-track controls. For local video, updated hosts send the selected ASS or SSA track's dialogue and layout to the room, including lines beyond the current scene. Guests render the text locally so signs can follow the picture. Fonts are not transferred, so spacing can vary. Switch off a track before hosting if you do not want to share it.
+
+The room falls back to rolling text cues for older clients, unsupported tracks or layouts over 2 MiB. SRT and WebVTT use the same text path. Bitmap subtitles are unsupported.
 
 Normal KAIRO playback shortcuts work in the room. Space/P controls play/pause; Left/Right seeks; `[`/`]` changes speed; Backspace restores normal speed. `#` cycles audio, J cycles primary subtitles, and Shift+J cycles secondary subtitles. V and Shift+V toggle visibility. Z/X adjusts primary timing by 0.1 seconds; Ctrl+Z/Ctrl+X adjusts secondary timing. Track menus show the full shared catalog. Volume and fullscreen shortcuts remain local.
 
