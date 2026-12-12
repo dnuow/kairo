@@ -6,6 +6,7 @@ end
 function tween(id,target,rate)
     if X.anim_seen then X.anim_seen[id]=true end
     local old=anim[id]; if old==nil then old=target end
+    if old==target then anim[id]=target;return target end
     local a=X.settings_search_edit and 0 or X.motion_ms()
     if a<=0 then anim[id]=target; return target end
     local speed=rate or (prefs.motion_style=='Classic' and 3.6 or 5.2)

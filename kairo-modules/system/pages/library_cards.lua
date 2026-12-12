@@ -85,8 +85,8 @@ function X.card_image(v,x,y,w,h)
     elseif v.card_icon then icon(x+w/2,y+h/2,v.card_icon,C.mute,C.deep,math.floor(math.min(42,dw*.55,dh*.55)))
     else txt(x+w/2,y+h/2,v.path and 'MEDIA' or 'COLLECTION',10,C.mute,5,EN) end
 end
-local previous_first=0
-local function preload_album_covers(data,first,last)
+local previous_first,forward=0,true
+local function preload_album_covers(data,first,last,columns)
     if prefs.thumbnails~='yes' or X.scan_stage=='files' or not idle() and not gb('pause',false) then return end
     local function add_cover(row)
         if row and row.thumb and row.art_key and row.art_key:match('^album:') then
@@ -96,15 +96,18 @@ local function preload_album_covers(data,first,last)
             X.prefetch_thumbs[#X.prefetch_thumbs+1]=item
         end
     end
-    local forward=first>=previous_first
+    if first~=previous_first then forward=first>previous_first end
     previous_first=first
-    for distance=1,4 do
-        add_cover(data[forward and last+distance or first-distance])
-        add_cover(data[forward and first-distance or last+distance])
-    end
+    local next_count=columns and prefs.menu_gpu=='yes' and math.min(8,columns) or 4
+    for distance=1,next_count do add_cover(data[forward and last+distance or first-distance]) end
+    for distance=1,math.min(4,9-next_count) do add_cover(data[forward and first-distance or last+distance]) end
 end
 
+local grid_offset
 function X.draw_cards(data,rx,y,rw,h,top_y,options)
+    -- Do not animate the previous row's focus across a page jump.
+    local jumped=not options and grid_offset~=offset
+    if not options then grid_offset=offset end
     local cols,rows
     if options then cols,rows=options.columns,options.rows else cols,rows=X.library_grid() end
     local cy0=top_y or (y+106)
@@ -112,6 +115,12 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
     local rh=avail/rows
     local tight=prefs.library_preview_size=='Dense' or prefs.library_preview_size=='Extra Dense'
     local gap=tight and 5 or 8
+    local highlight=mix(C.panel,C.jade,.28)
+    local shine=mix(C.chrome,C.lcd,.56)
+    local normal=X.legible(C.deep)
+    local muted=mix(normal,C.deep,.20)
+    local panel_key=surface_cache and not X.resize_until and table.concat({'card',C.panel,C.deep,C.black,
+        prefs.color_theme,prefs.gradient_quality,shift or 0},':')
     for j=1,cols*rows do local i=offset+j;local v=data[i];if v then
         local column=(j-1)%cols;local row=math.floor((j-1)/cols)
         local cx=math.floor(rx+column*(rw+gap)/cols+.5)
@@ -122,11 +131,18 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
         local action_id=(options and 'media-action-item-' or 'cardact')..i
         local sel_here=input_mode=='keyboard' and (options or X.browser.focus=='content') and sel==i
         local hot=hover_id==id or hover_id==action_id
+        if jumped and anim then anim[id]=nil end
         local a=tween(id,(sel_here or hot) and 1 or 0)
-        X.shadow(cx,cy,cw,ch,.65)
-        rect(cx-1,cy-1,cw+2,ch+2,C.black,'54')
-        grad(cx,cy,cw,ch,C.panel,C.deep)
-        if a>.01 then X.hover_coat(cx,cy,cw,ch,mix(C.chrome,C.lcd,.56),mix(C.panel,C.jade,.28),a*.88,C.jade) end
+        local key=panel_key and table.concat({panel_key,cx,cy,cw,ch},':')
+        if key and surface_cache[key] then add(surface_cache[key])
+        else
+            local first=key and #layers
+            X.shadow(cx,cy,cw,ch,.65)
+            rect(cx-1,cy-1,cw+2,ch+2,C.black,'54')
+            grad(cx,cy,cw,ch,C.panel,C.deep)
+            if key then surface_store(key,first) end
+        end
+        if a>.01 then X.hover_coat(cx,cy,cw,ch,shine,highlight,a*.88,C.jade) end
         rect(cx,cy,cw,2,sel_here and C.pearl or (hot and C.lcd or C.jade))
         local dense=rows>=3
         local pad=dense and 6 or 8
@@ -136,9 +152,12 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
         local content_y=cy+math.floor((full_h-th)/2)
         local title_y=content_y+th+(dense and 9 or 14)
         local value_y=content_y+th+footer_h-(dense and 17 or 22)
-        local low=mix(C.deep,mix(C.panel,C.jade,.28),a*.82)
-        local fg=X.legible(low)
-        local subfg=mix(fg,low,.20)
+        local fg,subfg=normal,muted
+        if a>.01 then
+            local low=mix(C.deep,highlight,a*.82)
+            fg=X.legible(low)
+            subfg=mix(fg,low,.20)
+        end
         if options or show_card_image(v) then
             X.card_image(v,cx+pad,content_y+pad,cw-pad*2,th)
         else
@@ -171,7 +190,7 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
         end,i)
         if not options then hits[#hits].library_row=v end
     end end
-    if not options then preload_album_covers(data,offset+1,offset+cols*rows) end
+    if not options then preload_album_covers(data,offset+1,offset+cols*rows,cols) end
 end
 
 function X.draw_coverflow(data,rx,y,rw,h,top_y)

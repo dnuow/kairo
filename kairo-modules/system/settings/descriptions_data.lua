@@ -682,7 +682,7 @@ X.setting_guidance["Interpolation"]="Has no effect while Video sync is set to au
 X.japanese_help["Interpolation"]={"映像同期が display-resample のときにディスプレイ更新に合わせてフレーム補間を行います。","映像同期が audio のままでは動作しません。GPU 負荷を抑える場合は OFF のままにしてください。"}
 
 X.descriptions["Interface refresh rate"]="Set the target refresh rate for KAIRO animations and playback controls."
-X.setting_guidance["Interface refresh rate"]="Adaptive automatically matches your monitor refresh rate (60–360 Hz) during active motion and idles when static. Never alters video playback FPS."
+X.setting_guidance["Interface refresh rate"]="Adaptive automatically matches your monitor refresh rate (30–600 Hz) during active motion and idles when static. Never alters video playback FPS."
 X.japanese_help["Interface refresh rate"]={"KAIRO のアニメーションと操作パネルの描画更新頻度を設定します。","自動追従（Adaptive）はモニターのリフレッシュレートに合わせ、静止時は省電力待機します。動画自体の FPS は変わりません。"}
 
 X.setting_guidance["Preview size"]="Dense and Extra Dense fit more titles on each page. Album tracks keep their cover and disc headings."

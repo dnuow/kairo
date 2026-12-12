@@ -273,6 +273,12 @@ end
 
 local measure_overlay,measure_cache,measure_keys,measure_next=nil,{},{},1
 local measure_marker={}
+local last_w,last_h,last_sw,last_sh
+local function update_viewport()
+    if last_w==W and last_h==H and last_sw==X.osd_w and last_sh==X.osd_h then return end
+    last_w,last_h,last_sw,last_sh=W,H,X.osd_w,X.osd_h
+    X.clear_measure_cache()
+end
 local fit_cache,fit_keys,fit_next={},{},1
 function X.release_measure_overlay()
     if measure_overlay then measure_overlay:remove();measure_overlay=nil end
@@ -282,11 +288,10 @@ function X.clear_measure_cache()
     measure_cache={};measure_keys={};measure_next=1;measure_marker={}
     fit_cache={};fit_keys={};fit_next=1
 end
-function X.text_width(value,size,face,bold)
+local function measure(value,size,family,weight,scale)
     if value=='' then return 0 end
-    if face~=THIN then size=math.max(7,math.floor(size*clamp(tonumber(prefs.text_scale) or 100,80,120)/100+.5)) end
-    local family,weight=X.font_face(face,bold)
-    local signature=table.concat({family,size,weight and 1 or 0,W,H,X.osd_w or 0,X.osd_h or 0},'\0')
+    if scale then size=math.max(7,math.floor(size*scale/100+.5)) end
+    local signature=family..'\0'..size..(weight and 'b' or 'r')
     local key=signature..'\0'..value
     local cached=measure_cache[key];if cached then return cached end
     local function bounds(text)
@@ -313,6 +318,11 @@ function X.text_width(value,size,face,bold)
     measure_cache[key]=width
     return width
 end
+function X.text_width(value,size,face,bold)
+    update_viewport()
+    local family,weight=X.font_face(face,bold)
+    return measure(value,size,family,weight,face~=THIN and clamp(tonumber(prefs.text_scale) or 100,80,120))
+end
 function X.text_boundaries(q)
     local points={0};for i=1,#q do local b=q:byte(i+1);if not b or b<128 or b>=192 then points[#points+1]=i end end;return points
 end
@@ -323,24 +333,25 @@ function X.fit_text(value,width,size,face,bold,plain,min_size)
     local minimum=math.min(size,min_size or math.max(7,math.floor(size*.78)))
     local family,weight=X.font_face(face,bold)
     local scale=face~=THIN and clamp(tonumber(prefs.text_scale) or 100,80,120) or 100
-    local fkey=table.concat({text,math.floor(width*10+.5),size,minimum,family,weight and 1 or 0,scale,W,H,X.osd_w or 0,X.osd_h or 0},'\0')
+    update_viewport()
+    local fkey=table.concat({text,math.floor(width*10+.5),size,minimum,family,weight and 1 or 0,scale},'\0')
     local fcached=fit_cache[fkey]
     if fcached then return fcached[1],fcached[2] end
     local out_text,out_size=text,size
-    local cur_w=X.text_width(text,out_size,face,bold)
+    local cur_w=measure(text,out_size,family,weight,face~=THIN and scale)
     while out_size>minimum and cur_w>width do
         out_size=out_size-1
-        cur_w=X.text_width(text,out_size,face,bold)
+        cur_w=measure(text,out_size,family,weight,face~=THIN and scale)
     end
     if cur_w>width then
         local ellipsis='…'
-        if X.text_width(ellipsis,out_size,face,bold)>width then
+        if measure(ellipsis,out_size,family,weight,face~=THIN and scale)>width then
             out_text=''
         else
             local points=X.text_boundaries(text);local lo,hi,best=1,#points,1
             while lo<=hi do
                 local mid=math.floor((lo+hi)/2)
-                if X.text_width(text:sub(1,points[mid])..ellipsis,out_size,face,bold)<=width then best=mid;lo=mid+1 else hi=mid-1 end
+                if measure(text:sub(1,points[mid])..ellipsis,out_size,family,weight,face~=THIN and scale)<=width then best=mid;lo=mid+1 else hi=mid-1 end
             end
             out_text=text:sub(1,points[best]):gsub('%s+$','')..ellipsis
         end

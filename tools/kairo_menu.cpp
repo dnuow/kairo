@@ -57,10 +57,11 @@ struct Menu {
     unsigned barColor{};
     int barWidth{},barHeight{};
     ComPtr<IDCompositionSurface> surface;
-    ComPtr<ID2D1DeviceContext> dc;
+    ComPtr<ID2D1DeviceContext> dc, uploader;
     int width{},height{};
     struct Tile { unsigned key{}, bytes{}; unsigned long long used{}; ComPtr<ID2D1Bitmap1> image; };
-    Tile tiles[64];
+    Tile tiles[192];
+    std::unique_ptr<unsigned[]> reduced;
     void trim(unsigned extra) {
         while(stats.bytes+extra>stats.limit && stats.bytes) {
             Tile* oldest=nullptr;
@@ -144,22 +145,50 @@ API HRESULT km_begin(int sw,int sh,int x,int y,int w,int h) {
     return hr==S_OK ? menu->begin(x,y,w,h) : hr;
 }
 API HRESULT km_tile(unsigned key,int x,int y,int dw,int dh,int w,int h,const void* data) {
-    if(!menu || !menu->dc || !key || w<=0 || h<=0 || w>512 || h>512) return E_INVALIDARG;
+    if(!menu || (dw && !menu->dc) || !key || w<=0 || h<=0 || w>512 || h>512) return E_INVALIDARG;
     auto* slot=&menu->tiles[0];
     for(auto& tile:menu->tiles) {
         if(tile.key==key) { slot=&tile; break; }
         if(tile.used<slot->used) slot=&tile;
     }
-    if(slot->key!=key) {
+    // Keep half-resolution copies for dense album cards. A larger view
+    // upgrades the entry on demand. Never reduce icons or non-square tiles.
+    const bool compactTile=w==384 && h==384 && dw<=192 && dh<=192;
+    if(slot->key!=key || (!compactTile && slot->bytes < unsigned(w*h)*4)) {
         if(!data) return S_FALSE; // request one upload on cache miss
+        auto context=menu->dc.Get();
+        if(!context) {
+            if(!menu->uploader) CHECK(menu->device->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE,&menu->uploader));
+            context=menu->uploader.Get();
+        }
         auto& tile=*slot;
+        if(compactTile) {
+            if(!menu->reduced) menu->reduced.reset(new(std::nothrow) unsigned[192*192]);
+            if(!menu->reduced) return E_OUTOFMEMORY;
+            auto src=static_cast<const unsigned char*>(data);
+            auto dst=menu->reduced.get();
+            for(int y0=0;y0<384;y0+=2) {
+                auto a=src+y0*384*4;
+                auto b=a+384*4;
+                for(int i=0;i<384*4;i+=8) {
+                    unsigned pixel=0;
+                    for(int c=0;c<4;c++) {
+                        unsigned sum=a[i+c]+a[i+4+c]+b[i+c]+b[i+4+c];
+                        pixel|=((sum+2)>>2)<<(8*c);
+                    }
+                    *dst++=pixel;
+                }
+            }
+            data=menu->reduced.get();
+            w=h=192;
+        }
         unsigned bytes=unsigned(w*h)*4;
         menu->stats.bytes-=tile.bytes;
         tile=Menu::Tile{};
         menu->trim(bytes);
         auto props=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
-        CHECK(menu->dc->CreateBitmap(D2D1::SizeU(w,h),data,4*w,&props,&tile.image));
+        CHECK(context->CreateBitmap(D2D1::SizeU(w,h),data,4*w,&props,&tile.image));
         tile.key=key;
         tile.bytes=bytes;
         menu->stats.bytes+=bytes;

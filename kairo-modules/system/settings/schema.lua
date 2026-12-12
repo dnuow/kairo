@@ -76,7 +76,7 @@ cats={
     ui('表示言語','Interface language','language',{'JP / EN','EN / JP','English only','Japanese only','Português'},'JP / EN'),
     ui('アプリの表示形式','App presentation','matrix_presentation',{'Hanging panel','Full window'},'Hanging panel'),
     ui('メニュー中は動画を一時停止','Pause video in menus','pause_video_in_menus',yn,'no'),
-    ui('画面更新頻度','Interface refresh rate','ui_refresh',{'Adaptive','30 FPS','60 FPS','120 FPS','144 FPS','165 FPS','240 FPS','360 FPS'},'Adaptive'),
+    ui('画面更新頻度','Interface refresh rate','ui_refresh',{'Adaptive','30 FPS','60 FPS','120 FPS','144 FPS','165 FPS','240 FPS','360 FPS','500 FPS','600 FPS'},'Adaptive'),
     uin('動作時間','Animation (ms)','motion',0,500,20,180),
     ui('省電力','Reduce idle UI work','idle_saving',yn,'yes'),
     ui('時計表示','Header clock','ui_clock',yn,'yes'),

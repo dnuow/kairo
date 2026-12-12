@@ -44,7 +44,11 @@ tick=function()
         local target=X.pointer_target(mx,my)
         local next_hover=target and target.id
         if captured then next_hover=X.drag and 'seek' or (X.eq_drag and ('eq'..X.eq_drag)) or X.palette_drag or X.control_drag or (X.scroll_drag and X.scroll_drag.id) end
-        if next_hover~=hover_id then hover_id=next_hover;dirty=true end
+        if next_hover~=hover_id then
+            if dirty or captured or active_animation or not X.menu_gpu_hover
+                or not X.menu_gpu_hover(hover_id,next_hover) then dirty=true end
+            hover_id=next_hover
+        end
     end
     if mode=='panel' then
         if X.playback_hide_blocked(captured) then last_input=now

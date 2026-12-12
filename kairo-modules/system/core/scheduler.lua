@@ -67,7 +67,7 @@ X.frame_interval=1/60
 X.display_refresh=60
 function X.refresh_target()
     local selected=tonumber(tostring(prefs.ui_refresh or "Adaptive"):match("^(%d+) FPS$"))
-    return clamp(selected or X.display_refresh or 60,30,360)
+    return clamp(selected or X.display_refresh or 60,30,600)
 end
 function X.refresh_interval() return 1/X.refresh_target() end
 X.active_until=0
@@ -80,11 +80,15 @@ function X.ui_interval(now)
     if (mode=='panel' or mode=='music') and not gb('pause',false) and not idle() then
         interval=X.refresh_interval()
         local g=X.seek_geometry
-        if prefs.ui_refresh=='Adaptive' and g and g.duration>0 and g.w>0 then
-            -- Redraw when the interpolated thumb can move half a display pixel.
+        if g and g.duration>0 and g.w>0 then
+            -- A high motion target must not busy-poll a stationary progress bar.
             local pixels=g.w*(X.osd_w or W)/math.max(1,W)
             local speed=math.max(.01,gn('speed',1))
-            interval=clamp(g.duration/(2*math.max(1,pixels)*speed),interval,.10)
+            local step=g.duration/(2*math.max(1,pixels)*speed)
+            if mode=='music' and X.menu_gpu_active=='seek' and not g.jam then
+                step=g.duration/(math.max(1,g.w)*speed)
+            end
+            interval=clamp(step,interval,.10)
         end
     end
     if X.osd_event and X.osd_event.expires>now then interval=math.min(interval,math.max(.01,X.osd_event.expires-now)) end
@@ -151,7 +155,7 @@ end
 ui_timer=mp.add_periodic_timer(X.refresh_interval(),tick)
 mp.add_key_binding('MOUSE_MOVE','pointer-move',function() X.wake('pointer') end)
 mp.observe_property('display-fps','number',function(_,fps)
-    if fps and fps>=30 and fps<=360 then
+    if fps and fps>=30 and fps<=600 then
         X.display_refresh=fps
         X.frame_interval=X.refresh_interval()
         ui_timer.timeout=X.ui_interval(mp.get_time());ui_timer:kill();ui_timer:resume()

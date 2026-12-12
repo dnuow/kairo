@@ -60,13 +60,21 @@ local function button_labels(x,y,w,h,j,e,fg,subfg,press_sink,opacity,icon_name)
         X.label(text_x,qy,q,qsize,subfg,5,g,clip,false,false,sub_outline,true,nil,subfg~='000000' and dark_etch or nil)
     end
 end
+-- Buttons use eleven quantized levels. Reuse the RGB calculations for
+-- every matching face in the frame, especially repeated queue controls.
+local faces,owner={},nil
 function X.key_face(x,y,w,h,amount,opacity)
     local q=amount<=.01 and 0 or amount>=.99 and 1 or math.floor(amount*10+.5)/10
-    local top=mix(mix(C.panel,C.chrome,.22),C.lcd,q)
-    local bottom=mix(C.deep,mix(C.chrome,C.lcd,.66),q)
-    bevel(x,y,w,h,top,bottom,1,opacity)
-    local fg=X.legible(mix(top,bottom,.5))
-    local sub=X.legible(mix(top,bottom,.75))
+    if owner~=layers then owner=layers;faces={} end
+    local colors=faces[q]
+    if not colors then
+        local top=mix(mix(C.panel,C.chrome,.22),C.lcd,q)
+        local bottom=mix(C.deep,mix(C.chrome,C.lcd,.66),q)
+        colors={top,bottom,X.legible(mix(top,bottom,.5)),X.legible(mix(top,bottom,.75))}
+        faces[q]=colors
+    end
+    bevel(x,y,w,h,colors[1],colors[2],1,opacity)
+    local fg,sub=colors[3],colors[4]
     if opacity and opacity<80 and q<.65 then return C.pearl,C.pearl end
     return fg,sub
 end

@@ -155,6 +155,11 @@ render=function(now,sw,sh)
         last_overlay_mode=mode
         if mode~='clean' then mode_switches=mode_switches+1;clean_recycled=false end
     end
+    -- Submit the independent native grid before waking mpv for the ASS
+    -- update. Otherwise the next property query can wait behind presentation.
+    local grid_first=mode=='library' and prefs.menu_gpu=='yes' and X.menu_gpu_active=='covers'
+        and not resizing and not perf_report and not X.popup_image_bounds
+    if grid_first then X.sync_thumbs(false) end
     local changed=payload~=last_payload or W~=last_width or H~=last_height
     if payload=='' and mode=='clean' and not leaving and not clean_recycled then
         clean_recycled=true
@@ -173,7 +178,7 @@ render=function(now,sw,sh)
     elseif not leaving then
         X.last_scene=nil
     end
-    X.sync_thumbs(perf_report~=nil or resizing)
+    if not grid_first then X.sync_thumbs(perf_report~=nil or resizing) end
     X.sync_icons(perf_report~=nil or resizing,sw,sh)
     if X.menu_gpu_sync then X.menu_gpu_sync() end
     if X.release_measure_overlay then X.release_measure_overlay() end

@@ -684,10 +684,11 @@ function X.draw_music()
         local visible=math.min(cap,#rows-off)
         local transport=guest and (interactive and 3 or 0) or 7
         local use_bitmaps=X.utility_icons_fit(visible,transport)
+        local local_playing=not guest and not idle()
         for i=off+1,off+visible do
             local v=rows[i]
             local y=q_top+(i-off-1)*rowh
-            local active=guest and v.current or not guest and not idle() and (v.real_index==index or v.current)
+            local active=guest and v.current or local_playing and (v.real_index==index or v.current)
             local id='music-track'..i
             local hot=hover_id==id or X.music_queue_focus and X.music_queue_selected==i
             local left,right=g.qx+4,g.qx+g.qw-17

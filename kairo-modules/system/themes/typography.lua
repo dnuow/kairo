@@ -127,6 +127,7 @@ $fonts.Dispose()
         X.update_font_options();if selected then for i,v in ipairs(X.setting_detail.values) do if v==selected then sel=i+1;offset=math.max(0,sel-6);break end end end;dirty=true;X.invalidate()
     end)
 end
+local valid_by_role={}
 function X.font_face(face,bold)
     local original=face or JP;local key
     if original=='KAIRO_TIMER' then key='font_timer';original='Segoe UI'
@@ -137,7 +138,8 @@ function X.font_face(face,bold)
     elseif original==JP or original==EN then key='font_ui' end
     local selected=key and prefs[key]
     if selected and selected==defaults[key] and X.font_scan_state=='Ready' then selected=resolved_defaults[key] or selected end
-    if selected and selected~='Original' and X.valid_font(selected) then
+    if selected and selected~='Original' and (valid_by_role[key]==selected or X.valid_font(selected)) then
+        valid_by_role[key]=selected
         original=selected
         if key=='font_ui' then if prefs.font_weight=='Bold' then bold=true elseif prefs.font_weight=='Regular' then bold=false end end
     elseif key=='font_ui' and prefs.font_weight~='Original' then

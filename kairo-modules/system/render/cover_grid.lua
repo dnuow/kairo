@@ -41,7 +41,7 @@ local native,failed,active,signature,declared
 local ids,sequence={},0
 local meter,release_timer
 local controls,count,next_key={},0,0
-local ready,visible,metrics
+local ready,visible,metrics,retained
 local function stop()
     if release_timer then release_timer:kill();release_timer=nil end
     if visible then X.icon_retry=true end
@@ -129,26 +129,31 @@ function X.menu_gpu_stats()
         hovers=s.hovers,submits=s.submits,bytes=s.bytes,limit=s.limit}
 end
 
--- Speculate only on already-generated covers with spare texture capacity.
-local function warm(current)
-    if not X.prefetch_thumbs or #X.prefetch_thumbs==0 or native.km_metrics(metrics)==0 then return end
-    local deadline=mp.get_time()+.0008
-    local free=metrics.limit-metrics.bytes
-    for _,item in ipairs(X.prefetch_thumbs) do
-        if mp.get_time()>deadline then break end
-        local p=X.thumb_path(item)
+-- Yield between cached images. The next navigation invalidates this work
+-- by changing the grid signature. Never start a decoder or evict a visible tile.
+local function warm(key,items)
+    if not items or #items==0 then return end
+    local i=0
+    local function step()
+        if active~='covers' or key~=signature or mode~='library' or X.resize_until
+            or X.quitting or X.tray_hidden or not enabled() or native.km_metrics(metrics)==0 then return end
+        local item=items[i+1]
+        if not item then return end
+        i=i+1
         local w,h=X.thumb_dims(item)
-        local n=w*h*4
-        if p and not current[p] and n<=free and w<=512 and h<=512 and X.thumb_cached(p,w,h) then
+        if w~=384 or h~=384 or metrics.limit-metrics.bytes<192*192*4 then return end
+        local p=X.thumb_path(item)
+        if p and X.thumb_cached(p,w,h) then
             local id=ids[p]
-            if not id then sequence=sequence+1;id=sequence end
-            current[p]=id
+            if not id then sequence=sequence+1;id=sequence;ids[p]=id end
             if native.km_tile(id,0,0,0,0,w,h,nil)==1 then
                 input=input or ffi.new('uint8_t[?]',512*512*4+1)
-                if read_tile(p,n) then return native.km_tile(id,0,0,0,0,w,h,input) end
+                if read_tile(p,w*h*4) and native.km_tile(id,0,0,0,0,w,h,input)~=0 then return end
             end
         end
+        if i<#items then mp.add_timeout(.004,step) end
     end
+    mp.add_timeout(.004,step)
 end
 local function gpu_grid(list,key,left,top,w,h,kind)
     if not enabled() then return false end
@@ -168,16 +173,14 @@ local function gpu_grid(list,key,left,top,w,h,kind)
         end
         if result~=0 then return disable(result) end
     end
-    if not kind then
-        local result=warm(current)
-        if result and result~=0 then return disable(result) end
-    end
     -- Retain recently scrolled-off rows for reverse scrolling.
     for source,id in pairs(ids) do
-        if sequence-id<96 and not current[source] then current[source]=id end
+        if sequence-id<192 and not current[source] then current[source]=id end
     end
     ids=current
-    return finish(key)
+    if not finish(key) then return false end
+    if not kind and list[1].dw<=192 and list[1].dh<=192 then warm(key,X.prefetch_thumbs) end
+    return true
 end
 function X.menu_gpu_icons(list,sw,sh)
     if #list==0 or #list>21 or not enabled() then return false end
@@ -273,12 +276,15 @@ function X.menu_gpu_button(id,x,y,w,h,j,e,focus,q)
     if mode=='music' then
         if not music[id] and not id:match('^music%-action%d+$') then return end
     elseif mode=='home' or mode=='library' then
-        if not id:match('^soft%d+$') then return end
+        if not id:match('^soft%d+$') and not (mode=='home' and id=='library') then return end
+    elseif mode and mode:match('^sharing') then
+        if not (id=='share-open' or id=='share-destination' or id:match('^soft%d+$')
+            or mode=='sharing-settings' and id:match('^row%d+$')) then return end
     else return end
     if X.music_entering or X.music_cover_zoom or X.popup_image_bounds or X.library_popup
         or X.exit_scene or (shift or 0)~=0 or ready==false then return end
     local text,sub,f=names(j,e)
-    if sub or f~=EN then return end
+    if sub or (f~=EN and f~=JP) then return end
     local name,bold=X.font_face(f,false)
     if bold or name~='Zen Kaku Gothic New' then return end
     if ready==nil then
@@ -313,8 +319,30 @@ function X.menu_gpu_button(id,x,y,w,h,j,e,focus,q)
     local status=native.km_panel(count,item.box,font,family,item.label,focused(id,focus) and 1 or 0,X.motion_ms()/1000)
     if status==1 then return end
     if status~=0 then return disable(status) end
+    item.id=id
     count=count+1
     visible=true
+    return true
+end
+-- Reuse the current control tree for pointer-only transitions. Keep all
+-- other input on the full path so hit targets, tooltips and layouts stay live.
+function X.menu_gpu_hover(old,new)
+    if not visible or mode~='music' or not retained or not enabled()
+        or X.music_entering or X.music_cover_zoom or X.exit_scene or X.popup_image_bounds then return end
+    local from,to=old==nil,new==nil
+    for i=0,retained-1 do
+        from=from or controls[i].id==old
+        to=to or controls[i].id==new
+    end
+    if not from or not to then return end
+    local seconds=X.motion_ms()/1000
+    for i=0,retained-1 do
+        local item=controls[i]
+        local status=native.km_panel(i,item.box,font,family,item.label,item.id==new and 1 or 0,seconds)
+        if status~=0 then return disable(status) end
+    end
+    local status=native.km_panels_end(0)
+    if status~=0 then return disable(status) end
     return true
 end
 function X.menu_gpu_sync()
@@ -322,6 +350,7 @@ function X.menu_gpu_sync()
         if native.km_panels_end(0)~=0 then stop() end
         visible=count>0
     end
+    retained=count
     ready,count=nil,0
     if X.meter_waiting and active=='seek' and X.menu_gpu_used then X.icon_retry=true end
     X.meter_waiting=nil
