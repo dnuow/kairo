@@ -202,6 +202,7 @@ function checkedState(data) {
     if (data.playback_controls === true) state.playback_controls = true;
     if (data.media_kind === "video") {
         state.media_kind = "video";
+        if (data.guest_videos === true) state.guest_videos = true;
         if ("watch" in data) state.watch = checkedWatch(data.watch);
         if ("subtitles" in data) state.subtitles = checkedSubtitles(data.subtitles);
         if ("clock" in data) {
@@ -352,13 +353,22 @@ class Room {
         this.state = state;
         this.touched = now;
         this.commands = this.commands.filter(item =>
-            item.sequence > ack && state.interactive && item.revision === state.revision);
+            item.sequence > ack && item.revision === state.revision &&
+            (["youtube", "local_video"].includes(item.action) ? state.guest_videos : state.interactive));
         return { commands: this.commands.slice(0, 1), guest_count: this.guestCount(now),
             ...(state.media_kind === 'video' ? { watch_feedback: this.watchFeedback(now) } : {}) };
     }
 
-    edit({ action, id, revision, position, settings }) {
+    edit({ action, id, revision, position, settings, video }) {
         const { interactive, revision: current, queue } = this.state;
+        if (action === "youtube" || action === "local_video") {
+            if (this.state.media_kind !== "video" || !this.state.guest_videos) throw new Invalid(403);
+            const pattern = action === "youtube" ? /^[A-Za-z0-9_-]{11}$/ : /^KS1-[A-Za-z0-9_-]{66,96}$/;
+            if (typeof video !== "string" || !pattern.test(video)) throw new Invalid(400);
+            if (revision !== current || this.commands.length || queue.length >= 120) throw new Invalid(409);
+            this.commands.push({sequence: ++this.sequence, revision, action, video});
+            return;
+        }
         if (!interactive) throw new Invalid(403);
         if (revision !== current || this.commands.length) throw new Invalid(409);
         if (this.state.media_kind === "video" && ![...PLAYBACK_ACTIONS, "settings"].includes(action)) throw new Invalid(400);

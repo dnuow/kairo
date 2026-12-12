@@ -628,7 +628,7 @@ class Handler(BaseHTTPRequestHandler):
                         room.clear_audio()
                     room.commands = [item for item in room.commands if item["sequence"] > ack
                                      and item["revision"] == state["revision"]
-                                     and (state.get("guest_videos") if item["action"] == "youtube" else state["interactive"])]
+                                     and (state.get("guest_videos") if item["action"] in ("youtube", "local_video") else state["interactive"])]
                     reply = {"commands": room.commands[:1], "guest_count": room.guest_count(now)}
                     if state.get('media_kind') == 'video':
                         reply['watch_feedback'] = room.watch_feedback(now)
@@ -720,15 +720,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def queue_change(self, room, data):
         state = room.state
-        if data.get("action") == "youtube":
+        if data.get("action") in ("youtube", "local_video"):
             if state.get("media_kind") != "video" or not state.get("guest_videos"):
                 raise RequestError(403)
             video = data.get("video")
-            if not isinstance(video, str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}", video):
+            pattern = r"KS1-[A-Za-z0-9_-]{66,96}" if data["action"] == "local_video" else r"[A-Za-z0-9_-]{11}"
+            if not isinstance(video, str) or not re.fullmatch(pattern, video):
                 raise RequestError(400)
             if data.get("revision") != state["revision"] or room.commands or len(state["queue"]) >= MAX_QUEUE:
                 raise RequestError(409)
-            return self.enqueue_command(room, {"action": "youtube", "video": video})
+            return self.enqueue_command(room, {"action": data["action"], "video": video})
         if not state["interactive"]:
             raise RequestError(403)
         if data.get("revision") != state["revision"] or room.commands:

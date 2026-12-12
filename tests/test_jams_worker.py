@@ -55,6 +55,18 @@ async function exercise() {
     const room = await create();
     check((await publish(room, state)).status === 200, 'Video state rejected');
 
+    phase('guest video permission and invite');
+    const offer = video => relay.fetch(new Request(room.guestUrl + '/queue', {method:'POST',
+        body:JSON.stringify({revision:1,action:'local_video',video})}));
+    const ticket = 'KS1-' + 'q'.repeat(70);
+    check((await offer(ticket)).status === 403, 'Guest approval bypassed');
+    const allowed = {...state,interactive:false,guest_videos:true};
+    await publish(room,allowed);
+    check((await offer('C:/video.mp4')).status === 400, 'Host file path accepted');
+    check((await offer(ticket)).status === 202, 'Local invite rejected');
+    const next = await (await publish(room,allowed)).json();
+    check(next.commands[0]?.video === ticket,'Guest invite lost');
+    await publish(room,state);
     phase('upload race');
     let pendingBody;
     const pending = put(room, '1', 's00000000.ts', new ReadableStream({
