@@ -193,7 +193,7 @@ local function finish_upload(job,url,failure,cached)
         entry={url=url,expires=cached and cached.expires or os.time()+artwork_hours*3600}
         artwork_status('Using uploaded artwork')
     else
-        entry={retry=cached and cached.retry or os.time()+300,failure=failure}
+        entry={retry=cached and cached.retry or os.time()+(job.retry_delay or 300),failure=failure}
         artwork_status(failure or 'Artwork upload failed')
     end
     artwork_cache[job.thumb]={url=entry.url,expires=entry.expires,retry=entry.retry,failure=entry.failure,
@@ -266,6 +266,7 @@ local function begin_artwork_upload(job)
                 artwork_status('Waiting for artwork')
                 return
             end
+            if http=='412' then job.retry_delay=120 end
             finish_upload(job,nil,reason);return
         end
         -- The upload API and image server can fail independently. Validate the

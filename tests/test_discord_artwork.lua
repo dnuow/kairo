@@ -326,8 +326,10 @@ do
     f.advance(14);f.presence();check(#f.jobs==2,'412 respects upload spacing')
     f.advance(1);f.presence();check(#f.jobs==3 and f.jobs[3].spec.args[1]==f.jobs[2].spec.args[1],'retry without encoding again')
     f.complete(3,true,{status=22,stdout='\n412'})
-    f.advance(16);f.presence()
+    f.advance(119);f.presence()
     check(#f.jobs==3 and f.env.X.discord_artwork_status()=='Artwork service rejected the upload (HTTP 412)','bounded retry and diagnostic')
+    f.advance(1);f.presence()
+    check(#f.jobs==4,'retry after two minutes if the rejected video is still playing')
 end
 do
     local f=fixture();f.presence();f.encode(1,true);f.complete(2,true,{status=22,stdout='\n412'})
