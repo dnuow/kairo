@@ -290,7 +290,7 @@ function X.settings_search_field(x,y,w,h,active)
     if clear_w>0 then
         local bx,by_c,bw,bh=x+w-clear_w-3,y+3,clear_w,h-6
         local chot=hover_id=='settings-search-clear'
-        local cfg=X.key_face(bx,by_c,bw,bh,chot and .85 or .14)
+        local cfg=X.key_face(bx,by_c,bw,bh,tween('settings-search-clear',chot and .85 or .14))
         txt(bx+bw/2,by_c+bh/2,'×',11,chot and C.amber or cfg,5,EN,nil,false,true)
         hit('settings-search-clear',bx,by_c,bw,bh,function() if X.settings_clear_text and not X.inline_setting then X.settings_clear_text() else X.settings_search_finish();X.settings_search_update('');X.settings_search_focus() end end)
     end
@@ -508,7 +508,7 @@ draw_settings=function()
         local function control_face(id,bx,bw,active,label,fn,fg)
             local chot=hover_id==id
             local yy=math.floor(cy-ch/2+.5)
-            local ink=X.key_face(bx,yy,bw,ch,active and 1 or (chot and .4 or 0))
+            local ink=X.key_face(bx,yy,bw,ch,tween(id,active and 1 or (chot and .4 or 0)))
             ink=fg or ink
             X.label(bx+bw/2,yy+math.floor(ch/2+.5),label,11,ink,5,EN,{bx+4,yy,bx+bw-4,yy+ch},active,false,nil,true,nil,ink~='000000' and C.black or nil)
             hit(id,bx,yy,bw,ch,fn)
@@ -562,6 +562,7 @@ draw_settings=function()
         end
         local label_w=stacked and rw or (r.system_only and rw or math.max(1,cx-31-rx))
         hit('setting'..i,rx,by,label_w,sh-4,function() select();if r.read_only then return end;if r.step or r.keybind or X.inline_setting and X.inline_setting.row==r then return end;if filtering and r.action then results[i].fn() end;X.setting_select(r) end,i)
+        if X.blend_targets then hits[#hits].paint_w=rw;hits[#hits].paint_h=sh-pad end
     end end
     X.scrollbar('scroll-settings',rx+rw+4,ry,h-154,#rows,count,offset,function(value) offset=value;if filtering then sel=clamp(sel,offset+1,math.max(offset+1,math.min(#rows,offset+count))) else settings_row=clamp(settings_row,offset+1,math.min(#rows,offset+count));X.settings_store() end end)
     X.scrollbar('scroll-categories',x+cw+15,ry,h-154,#cats,count,X.category_offset,function(value) X.category_offset=value end)

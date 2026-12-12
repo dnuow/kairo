@@ -39,12 +39,26 @@ local function scene_y(line)
     local p=line:match('\\p(%d+)}m ');local _,dy=line:match('}m (%-?%d+) (%-?%d+)')
     return y+(dy and tonumber(dy)/(2^math.max(0,(tonumber(p) or 1)-1)) or 0)
 end
+local function playback_bands()
+    local top=X.playback_header_height()+4
+    local bottom=X.playback_dock_height()+4
+    return {{x=0,y=0,w=W,h=top},{x=0,y=H-bottom,w=W,h=bottom}}
+end
 function X.exit_draw(now)
     local e=X.exit_scene;if not e then return false end
     -- Navigation and waking the UI can consume most of a short exit.
     e.start=e.start or now
     local s=e.scene;local t=clamp((now-e.start)/e.duration,0,1)
     if t>=1 or s.w~=W or s.h~=H or s.sw~=X.osd_w or s.sh~=X.osd_h or X.resize_until then X.exit_scene=nil;return false end
+    if t==0 and X.blend_controls and prefs.menu_gpu=='yes' and prefs.motion_style=='Fluid' then
+        local bars=s.mode=='panel'
+        local rects=bars and playback_bands() or s.bounds and {s.bounds}
+        if s.mode=='music' then rects={{x=0,y=0,w=W,h=H}} end
+        if rects and X.blend_controls(rects,math.floor(e.duration*1000+.5),bars and 'close_bars' or 'close_page') then
+            X.exit_scene=nil
+            return false
+        end
+    end
     local a=prefs.motion_style=='Classic' and t or t*t*(3-2*t)
     local function distance(y)
         if s.mode=='panel' then return y<H/2 and -math.ceil(s.header*a) or math.ceil(s.dock*a) end
@@ -93,12 +107,29 @@ render=function(now,sw,sh)
     layers={};hits={};X.scrollbars={};X.thumbs={};X.prefetch_thumbs={};X.icons={};active_animation=false;X.anim_seen={}
     if (is_idle and mode~='clean') or X.full_app_presentation() then rect(0,0,W,H,X.theme_background(),nil,true) end
     X.frame_time=now;X.frame_idle=is_idle
+    X.frame_bounds=nil;X.blend_press=nil
+    local gpu_motion=X.blend_controls and prefs.menu_gpu=='yes' and prefs.motion_style=='Fluid'
+        and not resizing and not perf_report and X.motion_ms()>0
+    local can_blend=gpu_motion
+        and last_overlay_mode==mode and mode~='clean' and not X.open_pending and not X.music_entering
+        and not X.drag and not X.scroll_drag and not X.control_drag and not X.music_queue_drag
+        and not X.dropdown and not X.library_popup and not X.settings_search_edit
+        and not X.blend_retry and not X.editing and not X.inline_setting and not X.dialog
+    X.blend_retry=nil
+    X.blend_targets=can_blend and {} or nil
     local ms=X.motion_ms()
     -- Shorten only the full-screen Fluid reveal, including its software fallback.
     if mode=='music' and prefs.motion_style=='Fluid' and ms>0 then
         ms=math.max(1,math.floor(ms*.65+.5))
     end
     local pending=X.open_pending or (last_overlay_mode==nil and mode=='home')
+    -- A page transition is submitted once, independent of the Lua tick.
+    local transition
+    if pending and opened~=X.no_transition and gpu_motion and last_overlay_mode and mode~='music' then
+        if mode=='panel' then transition='open_bars'
+        elseif is_idle and last_overlay_mode~='clean' then transition='page'
+        elseif mode=='home' or mode=='settings' or list_names[mode] then transition='header' end
+    end
     local opening=pending and not resizing and ms>0 and not X.full_app_presentation()
     local t=opening and 0 or ms<=0 and 1 or clamp((now-opened)/(ms/1000),0,1)
     local ease=prefs.motion_style=='Classic' and t or t*(1+t*(1-t))
@@ -106,7 +137,7 @@ render=function(now,sw,sh)
         and not resizing and ms>0 and X.music_entry_ready and X.music_entry_ready()
     if native_entry then X.music_entering=false end
     shift=0;X.title_motion=nil
-    if not resizing and t<1 and mode~='clean' and mode~='music' and not X.full_app_presentation() then
+    if not transition and opened~=X.composed_at and not resizing and t<1 and mode~='clean' and mode~='music' and not X.full_app_presentation() then
         if mode=='panel' then
             shift=math.floor((1-ease)*12+.5)
         elseif prefs.motion_style=='Fluid' and (mode=='home' or mode=='settings' or list_names[mode]) then
@@ -130,9 +161,11 @@ render=function(now,sw,sh)
     end
     for id in pairs(anim) do if not X.anim_seen[id] then anim[id]=nil end end
     X.anim_seen=nil;X.frame_time=nil;X.frame_idle=nil;X.title_motion=nil
+    local targets=X.blend_targets
+    X.blend_targets=nil
     local leaving=mode=='clean' and X.exit_draw(now)
     local scene_count=(mode~='clean' and not resizing and not perf_report) and #layers or nil
-    X.opening=t<1;shift=0
+    X.opening=t<1 and not transition and opened~=X.composed_at;shift=0
     if notice and now<notice_until then
         local message=X.ui_text(notice)
         local width=math.min(W-12,math.max(440,math.ceil(X.text_width(message,13,EN,false))+30))
@@ -144,32 +177,38 @@ render=function(now,sw,sh)
     if not notice then X.osd_draw(now) end
     if X.draw_recording_badge then X.draw_recording_badge(now) end
     local show_load=(X.buffering==true) or (X.online_pending~=nil) or (X.loading_media and (now-X.loading_media)>=.15)
+    if not show_load and X.motion_loader then X.motion_loader() end
     if show_load then
-        active_animation=true
         local lw,lh=196,38
         local lx=math.floor((W-lw)/2)
         local ly=(notice and now<notice_until) and 54 or 16
+        local native_loader=X.motion_loader and X.motion_loader(gpu_motion and lx or nil,ly)
+        if not native_loader then active_animation=true end
         rect(lx-4,ly-3,lw+8,lh+8,C.black,'64',true)
         rect(lx-1,ly-1,lw+2,lh+2,mix(C.edge,C.jade,.35),nil,true)
         bevel(lx,ly,lw,lh,mix(C.panel,C.chrome,.38),C.deep,1)
         if X.optical_sheen then X.optical_sheen(lx+1,ly+1,lw-2,math.floor(lh*.48),.55) end
-        for b=0,2 do
-            local phase=(math.sin(now*6.5-b*1.15)+1)*.5
-            local bh=4+math.floor(phase*8+.5)
-            local bx=lx+14+b*5
-            local by=ly+15-math.floor(bh/2)
-            rect(bx,by,3,bh,mix(C.line,C.jade,.30+phase*.70),nil,true)
+        if not native_loader then
+            for b=0,2 do
+                local phase=(math.sin(now*6.5-b*1.15)+1)*.5
+                local bh=4+math.floor(phase*8+.5)
+                local bx=lx+14+b*5
+                local by=ly+15-math.floor(bh/2)
+                rect(bx,by,3,bh,mix(C.line,C.jade,.30+phase*.70),nil,true)
+            end
         end
         local pct=tonumber(X.buffer_pct)
         local lbl=X.buffering and (X.language_text('繝舌ャ繝輔ぃ荳ｭ','Buffering')..(pct and pct>=0 and pct<100 and ('  '..math.floor(pct)..'%') or '窶ｦ')) or X.language_text('隱ｭ霎ｼ荳ｭ窶ｦ','Loading窶ｦ')
         txt(lx+36,ly+15,lbl,11,C.pearl,4,EN,{lx+34,ly+2,lx+lw-10,ly+26},false,true,nil,true,nil,C.black)
         local track_x,track_y,track_w=lx+14,ly+29,lw-28
         rect(track_x,track_y,track_w,2,mix(C.deep,C.line,.55),nil,true)
-        local seg_w=52
-        local pos_f=(math.sin(now*4.2)+1)*.5
-        local seg_x=track_x+math.floor((track_w-seg_w)*pos_f+.5)
-        rect(seg_x,track_y,seg_w,2,mix(C.jade,C.deep,.50),nil,true)
-        rect(seg_x+12,track_y,seg_w-24,2,C.jade,nil,true)
+        if not native_loader then
+            local seg_w=52
+            local pos_f=(math.sin(now*4.2)+1)*.5
+            local seg_x=track_x+math.floor((track_w-seg_w)*pos_f+.5)
+            rect(seg_x,track_y,seg_w,2,mix(C.jade,C.deep,.50),nil,true)
+            rect(seg_x+12,track_y,seg_w-24,2,C.jade,nil,true)
+        end
     end
     if p then
         local fraction=clamp((now-p.start)/8,0,1)
@@ -203,6 +242,44 @@ render=function(now,sw,sh)
         X.resize_check(actual_w,actual_h,mp.get_time())
         if X.menu_gpu_abort_frame then X.menu_gpu_abort_frame() end
         hits={};dirty=true;return
+    end
+    if transition then
+        local rects=transition=='open_bars' and playback_bands() or {{x=0,y=0,w=W,h=H}}
+        if transition=='header' then
+            -- Never cover the playing video with a full-window snapshot.
+            local b=X.frame_bounds
+            rects=b and {{x=b.x,y=b.y,w=b.w,h=44}} or {}
+            transition='page'
+        end
+        if X.blend_controls(rects,ms,transition) then
+            X.composed_at=opened;opening=false
+        else
+            -- Restart through the normal renderer when a surface is unavailable.
+            X.no_transition=opened;dirty=true
+            X.menu_gpu_abort_frame()
+            return
+        end
+    end
+    if targets and next(targets) then
+        local rects={}
+        for _,b in ipairs(hits) do
+            if targets[b.id]~=nil then rects[#rects+1]=b end
+        end
+        if not X.blend_controls(rects,X.motion_ms()) then
+            for id,old in pairs(targets) do anim[id]=old end
+            X.blend_retry=true;dirty=true;active_animation=true
+            X.menu_gpu_abort_frame()
+            return
+        end
+    end
+    if X.blend_press then
+        for _,b in ipairs(hits) do
+            if b.id==X.blend_press.id then
+                X.blend_press.blended=X.blend_controls({b},math.min(110,ms),'press')
+                break
+            end
+        end
+        X.blend_press=nil
     end
     -- Do the expensive first layout before covering the outgoing page.
     if native_entry and not X.music_entry_layer(-1) then
@@ -247,7 +324,7 @@ render=function(now,sw,sh)
         end
     end
     if scene_payload then
-        X.last_scene={mode=mode,w=W,h=H,sw=sw,sh=sh,payload=scene_payload,front=scene_front,icons=X.icons,thumbs=X.thumbs,header=X.playback_header_height()+4,dock=X.playback_dock_height()+4}
+        X.last_scene={mode=mode,bounds=X.frame_bounds,w=W,h=H,sw=sw,sh=sh,payload=scene_payload,front=scene_front,icons=X.icons,thumbs=X.thumbs,header=X.playback_header_height()+4,dock=X.playback_dock_height()+4}
     elseif not leaving then
         X.last_scene=nil
     end
@@ -289,6 +366,11 @@ render=function(now,sw,sh)
         elseif not active_animation and t>=1 then
             p.last_update=nil
         end
+    end
+    if changed and X.prime_motion then
+        X.prime_motion(gpu_motion and (transition or (targets and next(targets)) or pending)
+            and not show_load and is_idle and mode~='clean' and mode~='music' and mode~='panel'
+            and not X.settings_search_edit and not X.editing and not X.dialog and not X.inline_setting)
     end
     dirty=leaving or X.icon_retry or false; X.icon_retry=false
 end

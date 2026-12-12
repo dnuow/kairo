@@ -178,6 +178,7 @@ function button(id,x,y,w,h,j,e,fn,focus,index,depth,opacity,minimum_highlight,ic
 end
 function frame(w,h,j,e,short_title)
     local x,y=math.floor((W-w)/2+.5),math.floor((H-h)/2+.5)
+    X.frame_bounds={x=x,y=y,w=w,h=h}
     local flush=w==W and h==H
     if not flush then
         if not X.frame_idle and not X.full_app_presentation() then rect(0,0,W,H,C.black,'44',true) end

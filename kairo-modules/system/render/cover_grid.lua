@@ -39,13 +39,13 @@ end
 -- unsupported devices, embedded players, and recoverable device loss.
 local native,failed,active,signature,declared
 local ids,sequence={},0
-local meter,release_timer
+local meter,release_timer,loader_key
 local next_key=0
 local ready,visible,metrics
 local function stop()
     if release_timer then release_timer:kill();release_timer=nil end
     if visible then X.icon_retry=true end
-    visible,ready=nil,nil
+    visible,ready,loader_key=nil,nil,nil
     if native then native.km_close() end
     meter=nil
     active,signature=nil,nil
@@ -60,6 +60,7 @@ local function hide()
     release_timer=mp.add_timeout(8,stop)
 end
 function X.menu_gpu_reset(retry)
+    if X.clear_blends then X.clear_blends();X.prime_motion(false);X.motion_loader() end
     if retry then stop();failed=nil;return end
     if visible then native.km_panels_end(1);visible=nil end
     hide()
@@ -80,6 +81,9 @@ local function enabled()
             int km_cell(unsigned,const KMCell*,const unsigned short*,const unsigned short*,const unsigned short*,const unsigned short*,const unsigned short*);
             int km_prepare(unsigned,const unsigned short*);
             int km_ready(int,int);
+            int km_transition(int,int,const int*,int,int,int);
+            int km_prime(int,int);
+            int km_loader(float,float,float,float,unsigned,unsigned);
             int km_entry(int,int,unsigned,int,int);
             int km_panels_end(int);
             int km_metrics2(KMMetrics*);
@@ -103,6 +107,8 @@ local function enabled()
         if not loaded then return disable(lib) end
         -- Older menu DLLs still support the original software transition.
         pcall(function() lib.entry=lib.library.km_entry end)
+        pcall(function() lib.blend=lib.library.km_transition;lib.prime=lib.library.km_prime end)
+        pcall(function() lib.loader=lib.library.km_loader end)
         native=lib
         metrics=ffi.new('KMMetrics')
     end
@@ -277,6 +283,64 @@ local function device_ready()
     end
     return ready
 end
+function X.motion_loader(x,y)
+    if not x or not device_ready() or not native.loader then
+        if loader_key and native and native.loader then native.loader(0,0,0,0,0,0) end
+        loader_key=nil
+        return false
+    end
+    local sx,sy=X.osd_w/W,X.osd_h/H
+    local key=table.concat({x,y,sx,sy,C.jade,C.deep},':')
+    if key==loader_key then return true end
+    if native.loader(x*sx,y*sy,sx,sy,color(C.jade),color(mix(C.jade,C.deep,.50)))~=0 then
+        loader_key=nil
+        return false
+    end
+    loader_key=key
+    return true
+end
+local blend_timer,prime_timer
+local kinds={focus=0,page=1,open_bars=2,close_bars=3,close_page=4,press=5}
+function X.prime_motion(enable)
+    if prime_timer then prime_timer:kill();prime_timer=nil end
+    if not native or not native.prime then return end
+    native.prime(0,0)
+    if not enable then return end
+    local page=mode
+    prime_timer=mp.add_timeout(X.motion_ms()/1000+.055,function()
+        prime_timer=nil
+        if native and native.prime and not X.quitting and not X.tray_hidden and page==mode
+            and not X.resize_until and not active_animation and idle() and X.osd_w and X.osd_h
+            and native.prime(X.osd_w,X.osd_h)==0 then
+            prime_timer=mp.add_timeout(3,function() X.prime_motion(false) end)
+        end
+    end)
+end
+function X.clear_blends()
+    if not blend_timer then return end
+    blend_timer:kill();blend_timer=nil
+    if native and native.blend then native.blend(0,0,nil,0,0,0) end
+    if not visible and not active and not loader_key and not release_timer then release_timer=mp.add_timeout(8,stop) end
+end
+function X.blend_controls(rects,ms,kind)
+    if not device_ready() or not native.blend then return false end
+    if release_timer then release_timer:kill();release_timer=nil end
+    local count=#rects
+    if count==0 or count>16 then return false end
+    local data=ffi.new('int[?]',4*count)
+    local sx,sy=X.osd_w/W,X.osd_h/H
+    for i,b in ipairs(rects) do
+        local k=(i-1)*4
+        data[k]=math.max(0,math.floor(b.x*sx))
+        data[k+1]=math.max(0,math.floor(b.y*sy))
+        data[k+2]=math.min(X.osd_w,math.ceil((b.x+(b.paint_w or b.w))*sx))
+        data[k+3]=math.min(X.osd_h,math.ceil((b.y+(b.paint_h or b.h))*sy))
+    end
+    if native.blend(X.osd_w,X.osd_h,data,count,ms,kinds[kind or 'focus'])~=0 then return false end
+    if blend_timer then blend_timer:kill() end
+    blend_timer=mp.add_timeout(ms/1000+.05,X.clear_blends)
+    return true
+end
 local entry_timer
 function X.music_entry_ready()
     return device_ready() and native and native.entry~=nil
@@ -344,8 +408,8 @@ function X.menu_gpu_sync()
         meter=nil
         if native.km_meter(0,0,0,0,0,0)~=0 then stop();X.icon_retry=true end
     end
-    if visible and release_timer then release_timer:kill();release_timer=nil
-    elseif not visible and not active and native and not release_timer and native.km_metrics(metrics)==1 then
+    if (visible or loader_key or blend_timer) and release_timer then release_timer:kill();release_timer=nil
+    elseif not visible and not active and not loader_key and not blend_timer and native and not release_timer and native.km_metrics(metrics)==1 then
         release_timer=mp.add_timeout(8,stop)
     end
 end

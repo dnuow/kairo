@@ -6,6 +6,7 @@ function X.resize_check(sw,sh,now)
         return false
     end
     if X.osd_w and (sw~=X.osd_w or sh~=X.osd_h) then
+        if X.clear_blends then X.clear_blends();X.prime_motion(false) end
         -- Discrete maximize/fullscreen changes don't need drag debouncing.
         if now<(X.window_transition or 0) or math.abs(sw-X.osd_w)>X.osd_w*.15
             or math.abs(sh-X.osd_h)>X.osd_h*.15 then

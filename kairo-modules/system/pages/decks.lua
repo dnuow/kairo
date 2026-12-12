@@ -142,7 +142,7 @@ function X.draw_online_deck()
     if cw>0 then
         local bx,by_c,bw,bh=ix+iw-cw-3,iy+4,cw,ih-8
         local chot=focused('online-url-clear',false)
-        local cfg=X.key_face(bx,by_c,bw,bh,chot and .85 or .14)
+        local cfg=X.key_face(bx,by_c,bw,bh,tween('online-url-clear',chot and .85 or .14))
         txt(bx+bw/2,by_c+bh/2,'×',11,cfg,5,EN,nil,false,true)
         hit('online-url-clear',bx,by_c,bw,bh,function() X.settings_search_finish();X.online_deck_text='';dirty=true end)
     end
@@ -303,7 +303,7 @@ function X.draw_playlist_deck()
             local p=pills[i]
             px_r=px_r-p.w
             local hot=focused(p.id,false)
-            local fg=X.key_face(px_r,bar_y+4,p.w,bar_h-8,hot and .88 or (p.active and .45 or .14))
+            local fg=X.key_face(px_r,bar_y+4,p.w,bar_h-8,tween(p.id,hot and .88 or (p.active and .45 or .14)))
 
             X.label(px_r+p.w/2,bar_y+bar_h/2,p.label,9,fg,5,EN,{px_r+3,bar_y,px_r+p.w-3,bar_y+bar_h},false,true)
             hit(p.id,px_r,bar_y+3,p.w,bar_h-6,p.fn)
@@ -412,7 +412,7 @@ function X.draw_favorites_deck()
     for _,tab in ipairs(tab_items) do
         local key,lbl,tw=tab.key,tab.label,tab.width
         local act=X.fav_filter==key;local hot=hover_id=='fav-tab-'..key
-        local fg=X.key_face(tx,bar_y,tw,bar_h,hot and .88 or (act and .45 or .14))
+        local fg=X.key_face(tx,bar_y,tw,bar_h,tween('fav-tab-'..key,hot and .88 or (act and .45 or .14)))
         if act then rect(tx,bar_y+bar_h-1,tw,1,C.jade) end
         X.label(tx+tw/2,bar_y+bar_h/2,lbl,9,act and C.pearl or fg,5,EN,{tx+4,bar_y,tx+tw-4,bar_y+bar_h},false,true)
         hit('fav-tab-'..key,tx,bar_y,tw,bar_h,function() X.fav_filter=key;sel=1;offset=0;dirty=true end)
@@ -439,7 +439,7 @@ function X.draw_favorites_deck()
             toast(X.language_text('すべて再生一覧に追加しました','Added favorites to queue'))
         end)
         rx_r=rx_r-6-pw
-        local phot=hover_id=='fav-play-all';local pfg=X.key_face(rx_r,controls_y,pw,bar_h,phot and .90 or .30)
+        local phot=hover_id=='fav-play-all';local pfg=X.key_face(rx_r,controls_y,pw,bar_h,tween('fav-play-all',phot and .90 or .30))
         rect(rx_r,controls_y+bar_h-1,pw,1,C.jade)
         X.icon_button_label('play',rx_r,controls_y,pw,bar_h,play_label,pfg,false)
         hit('fav-play-all',rx_r,controls_y,pw,bar_h,function()
@@ -499,7 +499,7 @@ function X.draw_favorites_deck()
         if hot or sel_here then
             local mx_b,my_b=cx+cw-25,cy+th+11
             local ahot=hover_id=='favact'..idx
-            local dc=X.key_face(mx_b,my_b,19,19,ahot and .85 or .16)
+            local dc=X.key_face(mx_b,my_b,19,19,tween('favact'..idx,ahot and .85 or .16))
             X.action_glyph('dots',mx_b+9,my_b+9,11,dc)
             hit('favact'..idx,mx_b-2,my_b-2,23,23,function() sel=idx;X.favorite_selected=it.path;set_mode('favorite-actions') end)
         end
@@ -526,7 +526,7 @@ function X.draw_bookmarks_deck()
         local pos_s=clock(gn('time-pos',0))
         local add_lbl='+  '..X.language_text('しおり追加','Add bookmark at')..' '..pos_s
         local aw=math.min(220,math.max(150,math.ceil(X.text_width(add_lbl,10,EN,false))+20))
-        local ahot=focused('bm-add-now',false);local afg=X.key_face(x+18,bar_y+3,aw,bar_h-6,ahot and .92 or .34)
+        local ahot=focused('bm-add-now',false);local afg=X.key_face(x+18,bar_y+3,aw,bar_h-6,tween('bm-add-now',ahot and .92 or .34))
         rect(x+18,bar_y+bar_h-4,aw,1,C.jade)
         X.label(x+18+aw/2,bar_y+bar_h/2,add_lbl,10,afg,5,EN,{x+21,bar_y,x+18+aw-3,bar_y+bar_h},false,true)
         hit('bm-add-now',x+18,bar_y+3,aw,bar_h-6,function() X.bookmark_prompt() end)
@@ -591,7 +591,7 @@ function X.draw_bookmarks_deck()
             rect(tx+bw_p*frac-2,by+ch-9,4,6,C.pearl)
         end
         local del_x=x+w-42;local ren_x=del_x-56;local btn_y=by+math.floor((ch-22)/2)
-        local rhot=focused('bmren'..idx,false);local rfg=X.key_face(ren_x,btn_y,50,22,rhot and .88 or .16)
+        local rhot=focused('bmren'..idx,false);local rfg=X.key_face(ren_x,btn_y,50,22,tween('bmren'..idx,rhot and .88 or .16))
         txt(ren_x+25,btn_y+11,X.language_text('名前','Edit'),9,rfg,5,EN,nil,false,true)
         hit('bmren'..idx,ren_x,btn_y,50,22,function()
             X.text_input('Bookmark name',it.name,function(n) if n~='' and #n<=240 then X.bookmark_modify(it.path,it.index,n:gsub('[\r\n]',' ')) end end)
@@ -630,7 +630,7 @@ function X.draw_history_deck()
     for _,tab in ipairs(tab_items) do
         local key,lbl,tw=tab.key,tab.label,tab.width
         local act=X.recent_filter==key;local hot=hover_id=='hist-tab-'..key
-        local fg=X.key_face(tx,bar_y,tw,bar_h,hot and .88 or (act and .45 or .14))
+        local fg=X.key_face(tx,bar_y,tw,bar_h,tween('hist-tab-'..key,hot and .88 or (act and .45 or .14)))
         if act then rect(tx,bar_y+bar_h-1,tw,1,C.jade) end
         X.label(tx+tw/2,bar_y+bar_h/2,lbl,9,act and C.pearl or fg,5,EN,{tx+4,bar_y,tx+tw-4,bar_y+bar_h},false,true)
         hit('hist-tab-'..key,tx,bar_y,tw,bar_h,function() X.recent_filter=key;sel=1;offset=0;dirty=true end)
@@ -641,11 +641,11 @@ function X.draw_history_deck()
     local rx_r=x+w-12
     if counts.All>0 then
         rx_r=rx_r-clw
-        local chot=hover_id=='hist-clear';local cfg=X.key_face(rx_r,controls_y,clw,bar_h,chot and .88 or .14)
+        local chot=hover_id=='hist-clear';local cfg=X.key_face(rx_r,controls_y,clw,bar_h,tween('hist-clear',chot and .88 or .14))
         X.label(rx_r+clw/2,controls_y+bar_h/2,clear_label,9,cfg,5,EN,{rx_r+4,controls_y,rx_r+clw-4,controls_y+bar_h},false,true)
         hit('hist-clear',rx_r,controls_y,clw,bar_h,function() X.history_remove_mode=nil;X.history_clear_origin='history';set_mode('confirm') end)
         rx_r=rx_r-6-rmw
-        local rhot=hover_id=='hist-rm';local rfg=X.key_face(rx_r,controls_y,rmw,bar_h,rhot and .88 or (rm_on and .45 or .14))
+        local rhot=hover_id=='hist-rm';local rfg=X.key_face(rx_r,controls_y,rmw,bar_h,tween('hist-rm',rhot and .88 or (rm_on and .45 or .14)))
         X.label(rx_r+rmw/2,controls_y+bar_h/2,remove_label,9,rfg,5,EN,{rx_r+4,controls_y,rx_r+rmw-4,controls_y+bar_h},false,true)
         hit('hist-rm',rx_r,controls_y,rmw,bar_h,function() X.history_remove_mode=not X.history_remove_mode;dirty=true end)
         rx_r=rx_r-8

@@ -18,7 +18,7 @@ assert(mid>.45 and mid<.75)
 local back=sample(10.07,0)
 assert(back>0 and back<mid and mid-back<.15)
 assert(sample(10.22,0)==0 and not active_animation)
-for _,hz in ipairs({30,60,120,240}) do
+for _,hz in ipairs({30,60,100,120,240}) do
     X.refresh_interval=function() return 1/hz end
     anim={}
     sample(0,0)
@@ -45,4 +45,18 @@ X.frame_time=5.055
 assert(math.abs(X.press_feedback('row')-.5)<.001)
 X.frame_time=5.12;active_animation=false
 assert(X.press_feedback('row')==0 and not active_animation)
+-- A compositor transition submits the destination only once. If unavailable,
+-- the caller restores the source values and uses the timed fallback.
+X.blend_targets={}
+anim={row=0,other=1}
+assert(sample(6,1)==1 and X.blend_targets.row==0 and not active_animation)
+assert(tween('other',0)==0 and X.blend_targets.other==1 and not active_animation)
+assert(tween('new',1)==1 and X.blend_targets.new==nil)
+X.pressed_control={mode=mode,id='row',time=6}
+assert(X.press_feedback('row')==0 and X.blend_press==X.pressed_control)
+for id,old in pairs(X.blend_targets) do anim[id]=old end
+X.blend_targets=nil
+local v=sample(6.01,1)
+assert(v>0 and v<1 and active_animation)
+assert(sample(6.2,1)==1 and not active_animation)
 print('UI motion passed')

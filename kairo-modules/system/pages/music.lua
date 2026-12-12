@@ -661,7 +661,7 @@ function X.draw_music()
             if cw>0 then
                 local bx,by_c,bw,bh=sx0+sw0-cw-3,sy0+3,cw,sh0-6
                 local chot=hover_id=='music-queue-clear'
-                local cfg=X.key_face(bx,by_c,bw,bh,chot and .85 or .14)
+                local cfg=X.key_face(bx,by_c,bw,bh,tween('music-queue-clear',chot and .85 or .14))
                 txt(bx+bw/2,by_c+bh/2,'×',11,chot and C.amber or cfg,5,EN,nil,false,true)
                 hit('music-queue-clear',bx,by_c,bw,bh,function() X.settings_search_finish();X.query='';X.music_queue_searching=nil;X.music_queue_offset=0;X.music_queue_cache=nil;dirty=true end)
             end
@@ -708,7 +708,11 @@ function X.draw_music()
             end
             local track_x=left+(reorder and 25 or 0)
             local dragging=X.music_queue_drag and X.music_queue_drag.id==v.id
-            local ink,muted=X.key_face(left,y,right-left,height,hot and .84 or dragging and .63 or active and .44 or 0)
+            local intensity=hot and .84 or dragging and .63 or active and .44 or 0
+            if not X.music_queue_drag and (not guest or interactive and not active and v.place~='unavailable') then
+                intensity=tween(id,intensity)
+            end
+            local ink,muted=X.key_face(left,y,right-left,height,intensity)
             if active then rect(left,y,2,height,C.jade) end
             if reorder and (not guest or v.place~='unavailable') then
                 draw_queue_grip(id..'-drag',left,y,height,muted,dragging,function()

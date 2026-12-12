@@ -64,7 +64,7 @@ tick=function()
     if notice and now>=notice_until then notice=nil;dirty=true end
     if X.timeline_frame then X.timeline_frame(now,sw) end
     local opening_active=now-opened<(X.motion_ms())/1000
-    local opening_now=mode~='clean' and opening_active
+    local opening_now=mode~='clean' and opening_active and opened~=X.composed_at
     if dirty or active_animation or opening_now or was_opening then render(now,sw,sh) end
     was_opening=opening_now
     if ui_timer then

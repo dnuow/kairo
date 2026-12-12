@@ -13,6 +13,11 @@ function tween(id,target,rate)
     local a=X.settings_search_edit and 0 or X.motion_ms()
     if a<=0 then anim[id]=target; return target end
     if prefs.motion_style=='Fluid' and not rate then
+        if X.blend_targets and not moving then
+            X.blend_targets[id]=state
+            anim[id]=target
+            return target
+        end
         local now=X.frame_time or mp.get_time()
         if not moving or state.target~=target then
             -- Reverse from the last drawn shade. A short crossing should
@@ -50,6 +55,10 @@ function X.press_feedback(id)
     local duration=math.min(110,X.motion_ms());if duration<=0 then return 0 end
     local t=clamp(((X.frame_time or mp.get_time())-p.time)/(duration/1000),0,1)
     if t>=1 then return 0 end
+    if X.blend_targets then
+        if not p.blended then X.blend_press=p end
+        return 0
+    end
     active_animation=true
     if prefs.motion_style=='Fluid' then return (1-t)^2*(1+2*t) end
     return (1-t)^2

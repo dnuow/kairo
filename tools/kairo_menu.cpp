@@ -92,7 +92,12 @@ struct Menu {
     ComPtr<ID2D1Device> device;
     ComPtr<IDCompositionDesktopDevice> desktop;
     ComPtr<IDCompositionTarget> target;
-    ComPtr<IDCompositionVisual2> scene, root, visual, meter, entry;
+    ComPtr<IDCompositionVisual2> scene, root, visual, meter, entry, loader;
+    // At most four overlapping input changes. Old fades stay on top so
+    // rapid reversals start from the currently displayed blend.
+    struct Blend { ComPtr<IDCompositionVisual2> layer; ULONGLONG until{}; };
+    Blend blends[6];
+    std::shared_ptr<struct ClientFrame> prepared;
     ComPtr<IDCompositionSurface> bar;
     unsigned barColor{};
     int barWidth{},barHeight{};
@@ -397,5 +402,6 @@ API int km_prepare(unsigned key,const wchar_t* path) {
     SubmitThreadpoolWork(job->work);
     return 1;
 }
+#include "kairo_motion.h"
 #include "kairo_panels.h"
 #include "kairo_cells.h"

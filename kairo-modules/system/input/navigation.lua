@@ -80,6 +80,7 @@ set_mode=function(m,restoring,forward)
     if m==mode and X.mode_initialized and not restoring then dirty=true;return end
     X.mode_initialized=true
     if m~=mode then
+        if X.clear_blends then X.clear_blends() end
         if X.media_servers_leave then X.media_servers_leave(m) end
         if mode=='soulseek-sign-in' then X.soulseek.sign_in=nil end
         if mode=='global-search' then X.search_request=nil end
