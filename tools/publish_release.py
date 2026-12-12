@@ -134,6 +134,7 @@ def release_for_tag(tag: str) -> dict | None:
 def release_notes(version: str, source: str) -> str:
     return f"""## What's new in this 0.6.16 refresh
 
+- Discord artwork uploads retry once after a temporary HTTP 412 response. Rejected uploads show the HTTP status code.
 - KAIRO remembers volume changes made with the mouse wheel, keyboard and sliders. SoundCloud playlist tracks can load covers without a Recent streams entry.
 - Online Media and the Activity log now distinguish regional restrictions, sign-in requests, DRM and common network failures when the player reports the cause.
 - Music Jam guests can use Discord Rich Presence and Last.fm with their own settings. Scrobbling counts listening time and excludes pauses and buffering.

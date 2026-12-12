@@ -97,6 +97,7 @@ local artwork_pending
 local artwork_next=0
 local artwork_serial=0
 local artwork_generation=0
+local artwork_hours=24
 local artwork_state='Waiting for artwork'
 local function artwork_status(s) if artwork_state~=s then artwork_state=s;dirty=true end end
 
@@ -134,6 +135,8 @@ function X.discord_artwork_status()
     local guest=X.integration_guest()
     if (guest and not guest.path) or (not guest and (idle() or X.loading_media or X.media_loaded==false)) then return X.ui_text('Waiting for playback') end
     if not discord_ready() then return X.ui_text('Waiting for Discord') end
+    local reason,http=artwork_state:match('^(.-) %(HTTP (%d%d%d)%)$')
+    if http then return X.ui_text(reason)..' (HTTP '..http..')' end
     return X.ui_text(artwork_state)
 end
 
@@ -187,7 +190,7 @@ local function finish_upload(job,url,failure,cached)
     artwork_pending=nil
     local entry
     if url then
-        entry={url=url,expires=cached and cached.expires or os.time()+24*3600}
+        entry={url=url,expires=cached and cached.expires or os.time()+artwork_hours*3600}
         artwork_status('Using uploaded artwork')
     else
         entry={retry=cached and cached.retry or os.time()+300,failure=failure}
@@ -232,9 +235,9 @@ local function begin_artwork_upload(job)
     -- curl treats commas and semicolons as multipart syntax, even in a local path.
     local file=job.jpg
     if file:find('[,;"]') then file='"'..file:gsub('([\\"])','\\%1')..'"' end
-    upload_command(job,{curl,'-fsS','--connect-timeout','7','-m','15','--retry','1',
+    upload_command(job,{curl,'--disable','-fsS','--connect-timeout','7','-m','15','--retry','1',
         '--retry-delay','2','--retry-connrefused','--retry-max-time','20','-w','\n%{http_code}',
-        '-F','reqtype=fileupload','-F','time=24h','-F','fileToUpload=@'..file,
+        '-F','reqtype=fileupload','-F','time='..artwork_hours..'h','-F','fileToUpload=@'..file,
         'https://litterbox.catbox.moe/resources/internals/api.php'},function(ok,result)
         local code=result and result.status
         local body=tostring(result and result.stdout or '')
@@ -250,7 +253,21 @@ local function begin_artwork_upload(job)
         elseif http and http:match('^5') then reason='Artwork service unavailable'
         elseif code==22 then reason='Artwork service rejected the upload'
         elseif code==0 and not url then reason='Invalid artwork service response' end
-        if not url then finish_upload(job,nil,reason);return end
+        if not url then
+            if http and http:match('^[45]') then
+                reason=reason..' (HTTP '..http..')'
+                if X.activity_log then X.activity_log('Discord',reason) end
+            end
+            -- A transient 412 can report a missing multipart file. Reuse the
+            -- prepared JPEG once, honoring the normal upload spacing.
+            if http=='412' and not job.retried and utils.file_info(job.jpg) then
+                job.retried=true;job.uploading=nil;job.prepared=true
+                artwork_next=math.max(artwork_next,mp.get_time()+2)
+                artwork_status('Waiting for artwork')
+                return
+            end
+            finish_upload(job,nil,reason);return
+        end
         -- The upload API and image server can fail independently. Validate the
         -- small JPEG once before caching its URL for the whole album.
         local image=utils.file_info(job.jpg)

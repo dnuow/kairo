@@ -317,7 +317,27 @@ end
 for _,pair in ipairs({{429,'Artwork service rate limited'},{503,'Artwork service unavailable'},{403,'Artwork service rejected the upload'}}) do
     local f=fixture();f.presence();f.encode(1,true)
     f.complete(2,true,{status=22,stdout='\n'..pair[1]})
-    check(f.env.X.discord_artwork_status()==pair[2],'HTTP failure status without response body')
+    check(f.env.X.discord_artwork_status()==pair[2]..' (HTTP '..pair[1]..')','HTTP failure status without response body')
+end
+do
+    local f=fixture();f.kind='video';f.path='/video/movie.mkv';f.files[f.path]={size=10000,is_file=true}
+    f.files[f.thumb].size=160*90*4
+    f.presence();f.encode(1,true);f.complete(2,true,{status=22,stdout='\n412'})
+    f.advance(14);f.presence();check(#f.jobs==2,'412 respects upload spacing')
+    f.advance(1);f.presence();check(#f.jobs==3 and f.jobs[3].spec.args[1]==f.jobs[2].spec.args[1],'retry without encoding again')
+    f.complete(3,true,{status=22,stdout='\n412'})
+    f.advance(16);f.presence()
+    check(#f.jobs==3 and f.env.X.discord_artwork_status()=='Artwork service rejected the upload (HTTP 412)','bounded retry and diagnostic')
+end
+do
+    local f=fixture();f.presence();f.encode(1,true);f.complete(2,true,{status=22,stdout='\n412'})
+    f.next_track('other.flac');f.advance(20);f.presence()
+    check(#f.jobs==3 and f.jobs[3].spec.args[1]==f.jobs[1].spec.args[1],'new track cancels pending retry')
+end
+do
+    local f=fixture();f.presence();f.encode(1,true);f.complete(2,true,{status=22,stdout='\n412'})
+    f.advance(16);f.presence();f.upload(3)
+    check(f.presence()=='https://litter.catbox.moe/abc123.jpg','successful second attempt verified')
 end
 for _,digest in ipairs({'','bad',string.rep('g',64),string.rep('a',63),string.rep('a',65)}) do
     local f=fixture();f.presence();f.encode(1,true,digest)
@@ -458,7 +478,7 @@ do
     check(f.presence()==nil and #f.jobs==3,'a different track path can establish image identity inside the15-second HTTP interval')
     f.encode(3,true,string.rep('A',64))
     check(#f.jobs==3 and f.presence()=='https://litter.catbox.moe/abc123.jpg','identical actual pixels reuse the uploaded URL without another POST')
-    check(cache[f.thumb].expires==original_expiry,'content reuse preserves the original24-hour expiry')
+    check(cache[f.thumb].expires==original_expiry,'content reuse preserves the original 24-hour expiry')
     check(count_keys(upvalue(upvalue(f.env.X.discord_local_artwork,'start_upload'),'artwork_content_cache'))==1,
         'identical covers from different paths share one bounded content entry')
 end
