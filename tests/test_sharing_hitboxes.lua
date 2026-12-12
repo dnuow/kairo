@@ -24,3 +24,42 @@ for _,width in ipairs({508,862}) do
         end
     end
 end
+
+-- Footer labels must not reserve bitmap space. The visible Save rectangle
+-- and pointer target match, including in portrait and pressed states.
+for _,width in ipairs({460,536,890}) do
+    local face,caption,target
+    local footer={}
+    local function noop() end
+    local rows={kind='receive',first_file=5,session={message='Connected'},
+        {kind='summary',title='Incoming files',sub='Review',value='1 file'},
+        {kind='transfers',title='Transfers'},
+        {kind='stop',title='Decline'},
+        {kind='primary',title='Accept all'},
+        {kind='file',title='test.flac',value='1 MiB',fn=noop}}
+    env.X.sharing_rows=function() return rows end
+    env.X.menu_size=function() return width,410 end
+    env.mode='sharing-files';env.list_names={[env.mode]={'','Sharing'}}
+    env.prefs={thumbnails='no'};env.offset=0;env.sel=1
+    env.frame=function() return 0,0 end
+    env.grad=noop;env.icon=noop;env.mix=noop;env.back=noop
+    env.focused=function() return false end
+    env.clamp=function(x,a,b) return math.min(math.max(x,a),b) end
+    env.button=function(id,x,y,w,h,j,e,fn,focus,index,depth,opacity,highlight,glyph)
+        assert(not glyph and x%1==0 and w%1==0)
+        footer[e]={x=x,w=w}
+    end
+    env.X.button_face=function(id,x,y,w,h)
+        face={x,y,w,h};return 'white',nil,1
+    end
+    env.hit=function(id,x,y,w,h) target={x,y,w,h} end
+    env.X.label=function(x,y,text,size,color,anchor)
+        if text=='Save' then caption={x,y,anchor} end
+    end
+    env.X.draw_shared_files()
+    assert(footer.Transfers and footer['Accept all'] and footer.Decline and footer.Back)
+    assert(footer.Transfers.x+footer.Transfers.w<=footer.Decline.x-6)
+    assert(footer['Accept all'].x+footer['Accept all'].w==width-14)
+    for i=1,4 do assert(face[i]==target[i]) end
+    assert(caption[1]==face[1]+face[3]/2 and caption[2]==face[2]+face[4]/2+1 and caption[3]==5)
+end

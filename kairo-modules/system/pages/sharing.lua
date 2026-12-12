@@ -6,23 +6,13 @@ local function label(x,y,w,text,sz,color,right,bold)
         {x-1,y-sz,x+w+1,y+sz},bold,true)
 end
 
-local glyphs={
-    ['Copy invite']='copy',['Stop sharing']='stop',['Transfers']='transfers',
-    ['Add another file']='file',['Show in folder']='browser',['Pause']='pause',
-    ['Resume']='play',['Remove from transfers']='trash',['Cancel transfer']='stop',
-    ['Start sharing']='send-media',['Disconnect']='stop',
-    ['Accept all']='receive-media',['Accept file']='receive-media',['Save remaining']='receive-media',
-    ['Share this track']='send-media',['Share this album']='send-media',['Share original video']='send-media',
-    ['Get this track']='receive-media',['Get this album']='receive-media',['Download first']='receive-media',
-    ['Original quality']='receive-media',['Find on Soulseek']='search',['Save to']='browser',
-}
 function X.sharing_room_icon()
     local room=X.jam_room()
     return room and (room.watch and 'watch-together' or 'jams') or 'transfers'
 end
 local function key(rows,i,x,y,w,h,primary)
     local r=rows[i]
-    button('row'..i,x,y,w,h,r.title,r.title,r.fn,sel==i,i,nil,nil,primary and .74 or nil,glyphs[r.title])
+    button('row'..i,x,y,w,h,r.title,r.title,r.fn,sel==i,i,nil,nil,primary and .74 or nil)
 end
 
 local function viewport(x,y,w,h,total,pitch,base,passive)
@@ -135,11 +125,11 @@ local function file_row(r,i,x,y,w,h,send,host)
             or job.status=='Not enough space' and 'No space' or job.status
         rect(x,y+h-2,math.floor(w*clamp(job.done/job.size,0,1)),2,C.jade)
     end
-    local ink=X.button_face(id,x+w-action,y+3,action-4,h-6,sel==i,nil,send and not r.excluded and .46 or nil)
-    local center=x+w-action/2-2
-    X.label(center,mid,text,12,ink,5,EN,{x+w-action+2,y,x+w-6,y+h},false,true)
+    local bx,by,bw,bh=x+w-action,y+3,action-4,h-6
+    local ink,_,sink=X.button_face(id,bx,by,bw,bh,sel==i,nil,send and not r.excluded and .46 or nil)
+    X.label(bx+bw/2,by+bh/2+sink,text,12,ink,5,EN,{bx+2,by,bx+bw-2,by+bh+sink},false,true)
     if send or job then hit(id,x,y,w,h,r.fn,i)
-    else hit(id,x+w-action,y,action,h,r.fn,i) end
+    else hit(id,bx,by,bw,bh,r.fn,i) end
 end
 
 local function files(rows,x,y,w,foot)
@@ -192,13 +182,14 @@ local function files(rows,x,y,w,foot)
         icon(x+w/2,mid-8,(send or host) and 'send-media' or 'receive-media',C.mute,C.deep,42)
     end
     local extra=controls.add or controls.transfers
-    local unit=math.min(128,(w-18)/4.4)
+    local unit=math.min(128,math.floor((w-18)/4.4))
     button('soft1',x,foot,unit,36,'戻る','Back',back)
     if extra then key(rows,extra,x+unit+6,foot,unit,36) end
     local right=x+w
     if controls.primary then
-        right=right-unit*1.4
-        key(rows,controls.primary,right,foot,unit*1.4,36,true)
+        local primary_width=math.floor(unit*1.4+.5)
+        right=right-primary_width
+        key(rows,controls.primary,right,foot,primary_width,36,true)
         right=right-6
     end
     if controls.stop then key(rows,controls.stop,right-unit,foot,unit,36) end
@@ -254,7 +245,7 @@ local function activity(rows,x,y,w,foot)
         if read_only or r.progress or r.kind=='upload' then
             label(px,top+pitch/2,aside-7,value,14,C.jade,true)
         else
-            button(id,px,top+pitch/2-16,aside,32,value,value,r.fn,sel==i,i,nil,nil,value=='ON' and .72 or nil,glyphs[r.title])
+            button(id,px,top+pitch/2-16,aside,32,value,value,r.fn,sel==i,i,nil,nil,value=='ON' and .72 or nil)
         end
         if not read_only and r.title~='Download folder' then hit(id,x,top,width,pitch,r.fn,i) end
     end
