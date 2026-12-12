@@ -1,3 +1,10 @@
+local function file_filter(label,extensions)
+    local patterns={}
+    for ext in pairs(extensions) do patterns[#patterns+1]='*.'..ext end
+    table.sort(patterns)
+    return label..'|'..table.concat(patterns,';')..'|All files|*.*'
+end
+
 dialog=false
 open_media=function(kind)
     if kind=='url' and X.online_prompt then X.online_prompt(false);return end
@@ -5,7 +12,8 @@ open_media=function(kind)
     if dialog or X.dialog then toast('Another dialog is already open');return end
     local sub,aud=kind=='sub',kind=='audio'
     if (sub or aud) and idle() then toast(aud and 'Open media before adding an audio track' or 'Open media before adding a subtitle');return end
-    local filter=sub and 'Subtitle files|*.ass;*.srt;*.vtt;*.ssa;*.sub;*.sup;*.idx;*.lrc;*.ttml|All files|*.*' or (aud and 'Audio files|*.mp3;*.flac;*.wav;*.m4a;*.ogg;*.opus;*.aac;*.ac3;*.dts;*.eac3;*.mka;*.wma;*.aiff;*.alac|All files|*.*' or 'Media files|*.mkv;*.mp4;*.webm;*.avi;*.mov;*.m4v;*.ts;*.m2ts;*.mpg;*.mpeg;*.wmv;*.flv;*.ogv;*.mp3;*.flac;*.wav;*.m4a;*.ogg;*.opus;*.aac;*.wma;*.aiff;*.alac|All files|*.*')
+    local filter=sub and 'Subtitle files|*.ass;*.srt;*.vtt;*.ssa;*.sub;*.sup;*.idx;*.lrc;*.ttml|All files|*.*'
+        or (aud and file_filter('Audio files',X.audio_extensions) or file_filter('Media files',X.media_extensions))
     local title=sub and 'KAIRO / Open subtitle' or (aud and 'KAIRO / Open audio track' or 'KAIRO / Open file')
     dialog=true
     X.file_dialog(title,filter,false,function(p)

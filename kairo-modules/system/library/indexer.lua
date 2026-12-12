@@ -1,9 +1,4 @@
-local media_exts={
-    mkv=true,mp4=true,avi=true,webm=true,mov=true,m4v=true,ts=true,m2ts=true,
-    mpg=true,mpeg=true,wmv=true,flv=true,ogv=true,
-    mp3=true,flac=true,wav=true,m4a=true,ogg=true,opus=true,aac=true,wma=true,aiff=true,alac=true
-}
-local audio_exts={mp3=true,flac=true,wav=true,m4a=true,ogg=true,opus=true,aac=true,wma=true,aiff=true,alac=true}
+local media_exts,audio_exts=X.media_extensions,X.audio_extensions
 
 function X.library_audio_extension(file)
     local ext=file:lower():match('%.([^%.\\/]+)$')
@@ -433,33 +428,116 @@ ConvertTo-Json -InputObject @{media=$tags;errors=$unread.Count;unread=$unread.To
     end)
 end
 
--- Keep ordinary FLAC batches in-process. Yield between files and send
--- only unsupported layouts and other formats to the Windows tools.
-local function read_windows_batch(slice,done)
-    local direct,external,index={},{},1
+-- One background mpv per group of changed files. Limit both command length
+-- (Windows CreateProcess) and captured JSON. Files stay separate argv entries.
+local formats='mp3,flac,wav,mov,mp4,m4a,3gp,3g2,mj2,ogg,aac,asf,aiff,matroska,webm,ape,wv,ac3,eac3,dts,avi,mpegts,mpeg,mpegvideo,flv,dsf,tta,amr,alac'
+local function read_headers(worker,binary,entries,direct,finish)
+    local cursor=1
+    local function next_group()
+        if cursor>#entries then finish();return end
+        local args={binary,'--no-config','--load-scripts=no','--osc=no','--ytdl=no',
+            '--access-references=no','--autoload-files=no','--sub-auto=no','--audio-file-auto=no',
+            '--cover-art-auto=no','--demuxer=lavf','--demuxer-lavf-o=protocol_whitelist=file,format_whitelist=%'..#formats..'%'..formats,
+            '--vo=null','--ao=null','--frames=0','--demuxer-readahead-secs=0','--cache=no',
+            '--msg-level=all=no','--no-input-terminal','--script='..worker,'--'}
+        local first,bytes=cursor,0
+        while cursor<=#entries do
+            local file=entries[cursor].path
+            if cursor>first and bytes+#file+3>24000 then break end
+            args[#args+1]=file
+            bytes=bytes+#file+3
+            cursor=cursor+1
+        end
+        local timer
+        local id=mp.command_native_async({name='subprocess',args=args,playback_only=false,
+            capture_stdout=true,capture_stderr=true,capture_size=8388608},function(_,result)
+            if timer then timer:kill() end
+            -- One corrupt file can give the entire process a nonzero exit.
+            -- Accept each complete result independently and retry only misses.
+            for line in (result and result.stdout or ''):gmatch('[^\r\n]+') do
+                local row=utils.parse_json(line)
+                local i=type(row)=='table' and tonumber(row.index)
+                local entry=i and i>=1 and first+i<=cursor and entries[first+i-1]
+                if entry and type(row.tags)=='table' then
+                    local tags=row.tags
+                    if entry.video and row.video and tags.duration then
+                        -- Keep titles and series detection based on filenames.
+                        direct[entry.path]={partial=true,duration=tags.duration,fingerprint=entry.signature}
+                    elseif not entry.video and row.audio then
+                        tags.fingerprint=entry.signature
+                        tags.album_order_read=true
+                        direct[entry.path]=tags
+                    end
+                end
+            end
+            next_group()
+        end)
+        timer=mp.add_timeout(15+(cursor-first)*.25,function() mp.abort_async_command(id) end)
+    end
+    next_group()
+end
+
+local function read_media_batch(slice,done)
+    local direct,pending,external,index={},{},{},1
+    local worker=path('~~/kairo-modules/system/assets/library-scan.lua')
+    local enabled=utils.file_info(worker)
+    local windows=package.config:sub(1,1)=='\\'
+    local function finish()
+        for _,entry in ipairs(pending) do
+            if not entry.video and not direct[entry.path] then external[#external+1]=entry end
+        end
+        if #external==0 then done({media=direct,errors=0})
+        elseif windows then read_windows_tools(external,direct,done)
+        else
+            probe_batch(external,function(data,err,stop)
+                data=data or {media={},errors=#external}
+                for file,tags in pairs(direct) do data.media[file]=tags end
+                done(data,err,stop)
+            end)
+        end
+    end
+    local function classify(entry)
+        local file=entry.path
+        if entry.ext=='flac' and (windows or enabled) then
+            local tags=read_native_flac(entry)
+            if tags~=nil then
+                if tags then direct[file]=tags end
+                return
+            end
+        end
+        local info=enabled and utils.file_info(file)
+        if not info or not info.is_file or not info.size or not info.mtime then
+            if not entry.video then external[#external+1]=entry end
+            return
+        end
+        entry.signature=table.concat({info.size,info.mtime,'demux-v1'},':')
+        if entry.fingerprint~=entry.signature or info.mtime>=os.time()-1 then
+            pending[#pending+1]=entry
+        end
+    end
     local function step()
         local start=mp.get_time()
         while index<=#slice do
-            local entry=slice[index]
-            local tags=read_native_flac(entry)
-            if tags==nil then external[#external+1]=entry
-            elseif tags then direct[entry.path]=tags end
+            classify(slice[index])
             index=index+1
             if index<=#slice and mp.get_time()-start>=.004 then mp.add_timeout(0,step);return end
         end
-        if #external==0 then done({media=direct,errors=0})
-        else read_windows_tools(external,direct,done) end
+        if #pending==0 then finish();return end
+        local runtime=read(path('~~/kairo-runtime.json')) or {}
+        local binary=type(runtime.mpv)=='string' and runtime.mpv~='' and runtime.mpv or (windows and 'mpv.exe' or 'mpv')
+        read_headers(worker,binary,pending,direct,finish)
     end
     step()
 end
 
 function X.scan_tags(files,cap,summary,upgrade_album_order,check_changes,force)
-    if prefs.library_read_tags=='no' then return false end
+    local music=prefs.library_read_tags~='no'
     local paths={}
     local media_table=X.library.media or {}
     for i=1,#files do
         local p=files[i]
-        if type(p)=='string' and audio_exts[p:lower():match('%.([^%.\\/]+)$') or ''] then
+        local ext=type(p)=='string' and p:lower():match('%.([^%.\\/]+)$')
+        if ext and media_exts[ext] and (audio_exts[ext] and music or not audio_exts[ext] and check_changes) then
             local key=X.key(p)
             local cached=media_table[key]
             if check_changes or not (cached and cached.album_order_read and (cached.fingerprint or cached.fast_sig)) then
@@ -471,7 +549,7 @@ function X.scan_tags(files,cap,summary,upgrade_album_order,check_changes,force)
     if #paths==0 then return false end
     X.scan_stage='tags';X.scan_tag_done=0;X.scan_tag_total=#paths;X.invalidate()
     local batch_size=250
-    local batch_idx=0
+    local checkpoint=mp.get_time()+15
     local failed=false
     local first_failed
     local unsaved_tags=false
@@ -480,10 +558,11 @@ function X.scan_tags(files,cap,summary,upgrade_album_order,check_changes,force)
         if cursor>#paths then
             X.cover_cache={};X.thumb_paths={}
             if not failed then
+                if X.library.tag_repair_pending or upgrade_album_order then unsaved_tags=true end
                 X.library.tag_repair_pending=nil
                 if upgrade_album_order then X.library.album_order_revision=1 end
             end
-            local saved_ok=X.save_library()
+            local saved_ok=not unsaved_tags or X.save_library()
             local warning='Some music tags could not be read'
             if first_failed then
                 local name=first_failed:match('[^/\\]+$') or first_failed
@@ -498,10 +577,11 @@ function X.scan_tags(files,cap,summary,upgrade_album_order,check_changes,force)
         for i=cursor,stop_i do
             local file=paths[i]
             local cached=media_table[X.key(file)]
-            slice[#slice+1]={path=file,fingerprint=not force and cached and cached.album_order_read and cached.fingerprint or nil}
+            local ext=X.library_audio_extension(file)
+            local reuse=not force and cached and (not ext or cached.album_order_read)
+            slice[#slice+1]={path=file,ext=ext,video=not ext,fingerprint=reuse and cached.fingerprint or nil}
         end
         cursor=stop_i+1
-        batch_idx=batch_idx+1
         local function accept_batch(data,err,stop)
             if type(data)=='table' and type(data.media)=='table' then
                 if (tonumber(data.errors) or 0)>0 then
@@ -529,12 +609,16 @@ function X.scan_tags(files,cap,summary,upgrade_album_order,check_changes,force)
                 if stop then cursor=#paths+1 end
             end
             X.scan_tag_done=stop_i
-            if unsaved_tags and batch_idx%4==0 then unsaved_tags=not X.save_library(true) end
+            -- Each checkpoint serializes the entire library, even when only
+            -- one batch changed. Bound checkpoint frequency on fast disks.
+            if unsaved_tags and cursor<=#paths and mp.get_time()>=checkpoint then
+                unsaved_tags=not X.save_library(true)
+                checkpoint=mp.get_time()+15
+            end
             X.invalidate()
-            mp.add_timeout(.01,run_batch)
+            mp.add_timeout(.001,run_batch)
         end
-        if package.config:sub(1,1)~='\\' then probe_batch(slice,accept_batch);return end
-        read_windows_batch(slice,accept_batch)
+        read_media_batch(slice,accept_batch)
     end
     run_batch()
     return true

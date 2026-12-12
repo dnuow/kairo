@@ -9,7 +9,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-MPV = shutil.which("mpv.exe") or shutil.which("mpv")
+MPV = shutil.which("mpv.exe" if os.name == "nt" else "mpv") or shutil.which("mpv")
 FFMPEG = shutil.which("ffmpeg")
 
 def native_media_tool(name):
@@ -99,6 +99,21 @@ if os.getenv('TEST_SHELL_FAULT') then
             code="[Threading.Thread]::CurrentThread.CurrentCulture=[Globalization.CultureInfo]::GetCultureInfo('pt-BR')\\n"..code
         end
         return original(code,callback)
+    end
+end
+if os.getenv('TEST_NATIVE_MPV') then
+    if os.getenv('TEST_SKIP_MUSIC') then prefs.library_read_tags='no' end
+    local old_path=path
+    path=function(p)
+        if p:find('library-scan.lua',1,true) then return modules..'/assets/library-scan.lua' end
+        return old_path(p)
+    end
+    _G.read=function() return {mpv=env('TEST_NATIVE_MPV')} end
+    local async=mp.command_native_async
+    mp.command_native_async=function(spec,callback)
+        if spec.args[1]==env('TEST_NATIVE_MPV') then print('NATIVE BATCH')
+        elseif spec.args[1]~='stat' then print('EXTERNAL READER') end
+        return async(spec,callback)
     end
 end
 dofile(modules..'/library/indexer.lua')
@@ -349,6 +364,58 @@ class LibraryRescan(unittest.TestCase):
             self.assertIn(":flac-v1", rescanned.pop("fingerprint"))
             tags.pop("fingerprint")
             self.assertEqual(rescanned, tags)
+
+    def test_native_mixed_library(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "music 日本語"
+            folder.mkdir()
+            script = root / "scan.lua"
+            state = root / "state.json"
+            script.write_text(HARNESS, encoding="utf-8")
+            env = dict(os.environ, TEST_STATE=str(state), TEST_MUSIC=str(folder), TEST_TEMP=tmp,
+                       TEST_MODULES=str(ROOT / "kairo-modules/system"), TEST_NATIVE_MPV=MPV)
+            command = [MPV, "--no-config", "--idle=yes", "--vo=null", "--ao=null", "--script=" + str(script)]
+
+            def generate(name, source, *args):
+                target = folder / name
+                subprocess.run([FFMPEG, "-y", "-v", "error", "-f", "lavfi", "-i", source,
+                                *args, "-metadata", "title=Olá 日本語", "-metadata", "artist=Artist",
+                                "-metadata", "album=Album", "-metadata", "track=2/7", str(target)], check=True)
+                os.utime(target, (1600000000, 1600000000))
+
+            def scan(expected, **extra):
+                result = subprocess.run(command, env=dict(env, **extra), capture_output=True, timeout=30)
+                output = result.stdout + result.stderr
+                self.assertEqual(result.returncode, 0, output[-1500:])
+                self.assertEqual(output.count(b"NATIVE BATCH"), expected)
+                self.assertNotIn(b"EXTERNAL READER", output)
+                return {Path(k).name: v for k, v in json.loads(state.read_bytes())["media"].items()}
+
+            for ext in ("wav", "m4a", "flac", "mka"):
+                generate("song." + ext, "sine=duration=1")
+            generate("song.mp3", "sine=duration=1", "-f", "lavfi", "-i", "color=red:s=16x16:d=0.04",
+                     "-map", "0:a", "-map", "1:v", "-c:v", "png", "-threads", "1", "-disposition:v", "attached_pic")
+            for ext in ("mp4", "mkv"):
+                generate("show s01e02." + ext, "color=blue:s=160x120:d=2", "-c:v", "mpeg4")
+            media = scan(1)
+            self.assertEqual(len(media), 7)
+            for name, tags in media.items():
+                if name.startswith("show"):
+                    self.assertNotIn("title", tags)
+                    self.assertAlmostEqual(tags["duration"], 2, delta=.1)
+                else:
+                    self.assertEqual((tags["title"], tags["artist"], tags["album"], tags["track"]),
+                                     ("Olá 日本語", "Artist", "Album", "2/7"))
+                    self.assertEqual(tags["has_art"], name.endswith("mp3"))
+                    self.assertAlmostEqual(tags["duration"], 1, delta=.1)
+            self.assertEqual(media, scan(0))
+            generate("song.wav", "sine=duration=2")
+            changed = scan(1)
+            self.assertAlmostEqual(changed["song.wav"]["duration"], 2, delta=.1)
+            self.assertEqual(changed["song.mp3"], media["song.mp3"])
+            state.unlink()
+            self.assertEqual(set(scan(1, TEST_SKIP_MUSIC="yes")), {"show s01e02.mp4", "show s01e02.mkv"})
 
     def test_failed_tags_keep_files_and_previous_metadata(self):
         self.check_failed_tags(False)

@@ -1,3 +1,14 @@
+X.media_extensions={
+    mkv=true,mp4=true,avi=true,webm=true,mov=true,m4v=true,ts=true,m2ts=true,
+    mpg=true,mpeg=true,wmv=true,flv=true,ogv=true,mts=true,vob=true,asf=true,['3gp']=true,['3g2']=true
+}
+X.audio_extensions={
+    mp3=true,flac=true,wav=true,m4a=true,ogg=true,opus=true,aac=true,wma=true,aiff=true,alac=true,
+    mka=true,mp2=true,ac3=true,ape=true,wv=true,aif=true,aifc=true,oga=true,m4b=true,eac3=true,
+    dts=true,tta=true,dsf=true,amr=true
+}
+for ext in pairs(X.audio_extensions) do X.media_extensions[ext]=true end
+
 function X.bump_index()
     if X.release_search_projection then X.release_search_projection() end
     X.index_rev=(X.index_rev or 0)+1

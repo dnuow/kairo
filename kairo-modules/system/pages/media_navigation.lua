@@ -120,8 +120,7 @@ function X.favorite_remove_rows()
     return {row('Cancel','',back),row('Confirm removal',X.favorite_selected or '',function() local p=X.favorite_selected;if p and X.library.favorites[favorite_key(p)] and X.favorite(p) then back();back() end end)}
 end
 
-local ext={mkv=true,mp4=true,webm=true,avi=true,mov=true,m4v=true,ts=true,m2ts=true,mpg=true,mpeg=true,wmv=true,flv=true,ogv=true,mp3=true,flac=true,wav=true,m4a=true,ogg=true,opus=true,aac=true,wma=true,aiff=true,alac=true,mka=true,mp2=true,ac3=true,ape=true,m3u=true,m3u8=true,pls=true}
-local audio_ext={mp3=true,flac=true,wav=true,m4a=true,ogg=true,opus=true,aac=true,wma=true,aiff=true,alac=true,mka=true,mp2=true,ac3=true,ape=true}
+local ext,audio_ext=X.media_extensions,X.audio_extensions
 local playlist_ext={m3u=true,m3u8=true,pls=true}
 
 local function join(d,n) return normalized(d):gsub('/+$','')..'/'..n end
@@ -179,7 +178,7 @@ function X.file_browser_scan(dir)
         end
         for _,n in ipairs(fs or {}) do
             local e=n:lower():match('%.([^%.]+)$') or ''
-            if ext[e] then b.entries[#b.entries+1]={name=n,path=join(dir,n),folder=false,ext=e,audio=audio_ext[e]==true,playlist=playlist_ext[e]==true} end
+            if ext[e] or playlist_ext[e] then b.entries[#b.entries+1]={name=n,path=join(dir,n),folder=false,ext=e,audio=audio_ext[e]==true,playlist=playlist_ext[e]==true} end
         end
     else
         b.roots={};local found={}

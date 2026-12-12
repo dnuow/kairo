@@ -27,7 +27,7 @@ function X.card_view()
     local v=X.browser.view
     return not X.browser.album and prefs.library_layout=='Cards' and v~='manage' and v~='remove' and v~='root' and v~='servers'
 end
-local audio_extensions={mp3=true,flac=true,wav=true,m4a=true,ogg=true,opus=true,aac=true,wma=true,aiff=true,alac=true,mka=true}
+local audio_extensions=X.audio_extensions
 function X.queue_track_title(entry)
     local filename=entry.filename or ''
     local remote=X.media_server_metadata and X.media_server_metadata(filename)
@@ -396,7 +396,7 @@ local function record_to_row(rec,progress,fav,completed_pct,track_label)
     if watched then value='Watched'
     elseif ratio>0 then value=clock(pos)..' / '..clock(dur)
     elseif kind=='Music' then value=rec.track>0 and string.format('%s %02d',track_label,rec.track) or 'AUDIO'
-    else value=rec.ep and string.format('S%02d E%02d',rec.season,rec.ep) or 'VIDEO' end
+    else value=rec.ep and string.format('S%02d E%02d',rec.season,rec.ep) or (rec.duration and rec.duration>0 and clock(rec.duration) or 'VIDEO') end
     local saved=(X.library.server_media or {})[p]
     local thumbnail
     if saved then thumbnail=X.media_server_library_thumb(p)
@@ -569,7 +569,7 @@ local function make_rows(records,checkpoint)
             if ok then
                 local prog=progress_map[rec.key] or history_progress[rec.key]
                 local pos=tonumber(prog and prog.pos) or 0
-                local dur=tonumber(prog and prog.duration) or 0
+                local dur=tonumber(prog and prog.duration) or rec.duration or 0
                 local ratio=dur>0 and clamp(pos/dur,0,1) or 0
                 local watched=(prog and prog.completed==true) or (dur>0 and ratio*100>=completed_pct)
                 if filter=='Watched' and not watched then ok=false
