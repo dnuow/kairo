@@ -114,7 +114,7 @@ The Windows tray menu follows the player’s language setting.
 
 To send a friend a few tracks, open **Media Sharing → Send media**. For an album, try **Send folder**. Check the list before you select **Start sharing**. Anyone with the invite can preview and save those files while the share is open, so send it privately.
 
-| Send or receive · Dusk | Review original files · Sea Glass |
+| Send or receive | Review original files |
 | :---: | :---: |
 | ![Media Sharing with Send media, Receive media and folder controls](docs/screenshots/sharing.png) | ![Eight original Fishmans FLAC tracks with covers and individual selection controls](docs/screenshots/share-review.png) |
 
