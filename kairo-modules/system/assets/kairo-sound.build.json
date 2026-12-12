@@ -1,0 +1,57 @@
+{
+  "arguments": {
+    "compile": [
+      "cc",
+      "-target",
+      "x86_64-windows-gnu",
+      "-c",
+      "-Os",
+      "-ffreestanding",
+      "-fno-stack-protector",
+      "-funwind-tables",
+      "-fasynchronous-unwind-tables",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "kairo-modules/system/assets/sound.c"
+    ],
+    "link": [
+      "build-exe",
+      "-target",
+      "x86_64-windows-gnu",
+      "-O",
+      "ReleaseSmall",
+      "-fentry=entry",
+      "--subsystem",
+      "windows",
+      "--stack",
+      "1048576",
+      "--image-base",
+      "0x140000000",
+      "-fsingle-threaded",
+      "-fno-compiler-rt",
+      "-fstrip",
+      "<sound.obj>",
+      "<version.rc>",
+      "-lkernel32",
+      "-lshell32",
+      "-lwinmm"
+    ]
+  },
+  "compiler": "Zig 0.13.0",
+  "imports": [
+    "KERNEL32.dll",
+    "SHELL32.dll",
+    "WINMM.dll"
+  ],
+  "normalization": "PE COFF timestamp set to zero",
+  "output": "kairo-modules/system/assets/kairo-sound.exe",
+  "output_bytes": 4096,
+  "output_sha256": "b9d1d9ff5e5a41c3ffe4b9386738c4133ca281b0d44989fa1f85fed2a8333805",
+  "source_sha256": {
+    "VERSION": "910c4d9611201a96af6fa2be688c9ce937a67a0f571586e3d2a4df47b07a8121",
+    "kairo-modules/system/assets/sound.c": "190ef67a7be98990400a969df3a3df1856cbe0cc79a1b7185bc1ee67ebdcf08a",
+    "tools/build_tray.py": "4fb3dd53e3fdffc4cd2537340e85ffeb2f22929748ffd495b0b42cab5e48005f"
+  },
+  "target": "x86_64-windows-gnu"
+}

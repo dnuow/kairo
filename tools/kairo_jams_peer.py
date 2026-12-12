@@ -364,6 +364,8 @@ def serve_pipe(command, port, args, stop_file, cancelled, status, owner_alive, i
                         raise TimeoutError("Iroh did not start")
                 if args.transfers:
                     args.transfers.route = getattr(tickets, "route", None)
+                    if not owner and args.transfers.restart_transport():
+                        break
                 cancelled.wait(.15)
             if (stopping() and owner and args.transfers and args.transfers.standalone
                     and owner.library.end_share() and proc.poll() is None):

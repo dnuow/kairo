@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cross-build the small Windows tray helper with pinned Zig 0.13.0."""
+"""Cross-build the Windows tray and sound helpers with pinned Zig 0.13.0."""
 from __future__ import annotations
 
 import argparse
@@ -30,17 +30,17 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def normalize_and_inspect(binary: Path):
+def normalize_and_inspect(binary: Path, libraries):
     """Verify the real PE headers/imports and normalize only the COFF timestamp."""
     data = bytearray(binary.read_bytes())
     if data[:2] != b"MZ":
         raise ValueError("Compiler did not produce a Windows executable")
     pe = struct.unpack_from("<I", data, 0x3C)[0]
     if data[pe:pe + 4] != b"PE\0\0" or struct.unpack_from("<H", data, pe + 4)[0] != 0x8664:
-        raise ValueError("Tray helper must be a Windows x86-64 PE")
+        raise ValueError("Helper must be a Windows x86-64 PE")
     optional = pe + 24
     if struct.unpack_from("<H", data, optional)[0] != 0x20B or struct.unpack_from("<H", data, optional + 68)[0] != 2:
-        raise ValueError("Tray helper must use PE32+ and the Windows GUI subsystem")
+        raise ValueError("Helper must use PE32+ and the Windows GUI subsystem")
     if not struct.unpack_from("<I", data, optional + 136)[0]:
         raise ValueError("Windows x64 unwind metadata is missing")
     count = struct.unpack_from("<H", data, pe + 6)[0]
@@ -61,8 +61,8 @@ def normalize_and_inspect(binary: Path):
         end = data.index(0, name_offset)
         imports.append(data[name_offset:end].decode("ascii"))
         descriptor += 20
-    if {name.upper() for name in imports} != {"KERNEL32.DLL", "USER32.DLL", "SHELL32.DLL"}:
-        raise ValueError("Unexpected tray DLL dependencies: " + ", ".join(imports))
+    if {name.upper() for name in imports} != {lib[2:].upper() + ".DLL" for lib in libraries}:
+        raise ValueError("Unexpected helper DLL dependencies: " + ", ".join(imports))
     # This unsigned helper contains no PE checksum or signature to invalidate.
     struct.pack_into("<I", data, pe + 8, 0)
     binary.write_bytes(data)
@@ -76,19 +76,56 @@ def main():
     compiler = subprocess.check_output([args.zig, "version"], text=True).strip()
     if compiler != "0.13.0":
         raise SystemExit("Use Zig 0.13.0 so the checked-in helper build remains reproducible")
-    output = ASSETS / "kairo-tray.exe"
+    for name, description in (("tray", "KAIRO Notification Area"), ("sound", "KAIRO Sound Effects")):
+        build(args.zig, compiler, name, description)
+
+
+def build(zig, compiler, name, description):
+    output = ASSETS / f"kairo-{name}.exe"
+    version = (ROOT / "VERSION").read_text().strip()
+    numeric = version.replace(".", ",") + ",0"
+    flags = COMPILE_FLAGS[:-1] + [f"kairo-modules/system/assets/{name}.c"]
+    libraries = LIBRARIES if name == "tray" else ["-lkernel32", "-lshell32", "-lwinmm"]
     with tempfile.TemporaryDirectory(prefix="kairo-tray-build-") as temporary:
-        candidate = Path(temporary) / "kairo-tray.exe"
-        object_file = Path(temporary) / "tray.obj"
-        subprocess.run([args.zig, *COMPILE_FLAGS, "-o", str(object_file)], cwd=ROOT, check=True)
-        subprocess.run([args.zig, *LINK_FLAGS, str(object_file), *LIBRARIES, "-femit-bin=" + str(candidate)], cwd=ROOT, check=True)
-        imports = normalize_and_inspect(candidate)
+        candidate = Path(temporary) / output.name
+        resource = Path(temporary) / "version.rc"
+        resource.write_text(f"""1 VERSIONINFO
+FILEVERSION {numeric}
+PRODUCTVERSION {numeric}
+FILEOS 0x40004
+FILETYPE 1
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "040904B0"
+  BEGIN
+   VALUE "CompanyName", "KAIRO"
+   VALUE "ProductName", "KAIRO Media Player"
+   VALUE "FileDescription", "{description}"
+   VALUE "FileVersion", "{version}"
+   VALUE "ProductVersion", "{version}"
+   VALUE "InternalName", "kairo-{name}"
+   VALUE "OriginalFilename", "{output.name}"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x409, 1200
+ END
+END
+""", encoding="ascii")
+        object_file = Path(temporary) / f"{name}.obj"
+        subprocess.run([zig, *flags, "-o", str(object_file)], cwd=ROOT, check=True)
+        subprocess.run([zig, *LINK_FLAGS, str(object_file), str(resource), *libraries, "-femit-bin=" + str(candidate)], cwd=ROOT, check=True)
+        imports = normalize_and_inspect(candidate, libraries)
         output.write_bytes(candidate.read_bytes())
-    source_paths = [ASSETS / "tray.c", ASSETS / "tray_labels.h", Path(__file__).resolve()]
+    source_paths = [ASSETS / f"{name}.c", ROOT / "VERSION", Path(__file__).resolve()]
+    if name == "tray":
+        source_paths.append(ASSETS / "tray_labels.h")
     manifest = {
         "compiler": "Zig " + compiler,
         "target": "x86_64-windows-gnu",
-        "arguments": {"compile": COMPILE_FLAGS, "link": LINK_FLAGS + ["<tray.obj>"] + LIBRARIES},
+        "arguments": {"compile": flags, "link": LINK_FLAGS + [f"<{name}.obj>", "<version.rc>"] + libraries},
         "normalization": "PE COFF timestamp set to zero",
         "source_sha256": {path.relative_to(ROOT).as_posix(): sha256(path) for path in source_paths},
         "output": output.relative_to(ROOT).as_posix(),
@@ -96,7 +133,7 @@ def main():
         "output_bytes": output.stat().st_size,
         "imports": imports,
     }
-    (ASSETS / "kairo-tray.build.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    (ASSETS / f"kairo-{name}.build.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"Built {output.name}: {output.stat().st_size} bytes, SHA-256 {manifest['output_sha256']}")
     print("PE headers and DLL imports verified; Windows desktop execution is a separate release check.")
 

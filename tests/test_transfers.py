@@ -225,6 +225,32 @@ class TransferTest(unittest.TestCase):
             finally:
                 guest.close()
 
+    def test_reconnect_active_save_only(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as folder:
+            guest = Transfers(Path(folder)/"guest.json", 0)
+            try:
+                guest.standalone = guest.resume = guest.heartbeat = True
+                guest.last_contact = time.monotonic()-32
+                guest.get = lambda *args: (503, b"")
+                guest.jobs["a"] = SimpleNamespace(mode="Save", paused=False, cancelled=False,
+                    thread=SimpleNamespace(done=lambda: False), file={"size": BLOCK}, result={"done": 0})
+                guest.refresh()
+                self.assertFalse(guest.ended)
+                self.assertTrue(guest.restart_transport())
+                self.assertFalse(guest.restart_transport())
+                guest.restart_at = 0
+                guest.jobs["a"].paused = True
+                self.assertFalse(guest.restart_transport())
+                guest.jobs.clear()
+                guest.get = lambda *args: (410, b"")
+                guest.refresh()
+                self.assertTrue(guest.ended)
+                self.assertFalse(guest.restart_transport())
+            finally:
+                guest.jobs.clear()
+                guest.close()
+
     def test_save_window_and_header_gate(self):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d)

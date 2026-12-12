@@ -32,6 +32,7 @@
       "-fno-compiler-rt",
       "-fstrip",
       "<tray.obj>",
+      "<version.rc>",
       "-lkernel32",
       "-luser32",
       "-lshell32"
@@ -45,12 +46,13 @@
   ],
   "normalization": "PE COFF timestamp set to zero",
   "output": "kairo-modules/system/assets/kairo-tray.exe",
-  "output_bytes": 6144,
-  "output_sha256": "9e0f1bf63c948d501782dd1e3d207b1d4dc9e66a8d2606e0469639708fb60750",
+  "output_bytes": 7168,
+  "output_sha256": "ae5a2d4aa7e3b91851ec2e3fd550819b528033e6b5500472766d8d2562a56e19",
   "source_sha256": {
+    "VERSION": "910c4d9611201a96af6fa2be688c9ce937a67a0f571586e3d2a4df47b07a8121",
     "kairo-modules/system/assets/tray.c": "b81000d831b0ec738df5253cd0a3727eb8b1484c827ca904efbb1e63e1838586",
     "kairo-modules/system/assets/tray_labels.h": "941ad358f52fb1ac1ecdd40113f11b14a99c2a7f8b0e016c753290c1880cf6b3",
-    "tools/build_tray.py": "add551278b8ab6c0b802727a7ab8fa63a61b046eaa808e46c74421baf3852eab"
+    "tools/build_tray.py": "4fb3dd53e3fdffc4cd2537340e85ffeb2f22929748ffd495b0b42cab5e48005f"
   },
   "target": "x86_64-windows-gnu"
 }

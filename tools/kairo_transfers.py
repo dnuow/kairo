@@ -452,6 +452,9 @@ class Download:
 
     def retry(self):
         self.fast = False
+        for future in self.pending.values():
+            future.cancel()
+        self.pending.clear()
         self.window = max(1, self.window//2)
         self.result.update(status="Reconnecting", speed=0, retries=self.result.get("retries", 0)+1)
         if self.service.stop.wait(1) and not self.cancelled:
@@ -482,6 +485,7 @@ class Download:
                 self.result.update(status="Not enough space")
                 return
             start = time.monotonic()
+            elapsed = 0
             while not self.cancelled and len(self.blocks) < count:
                 if self.wait_paused():
                     return
@@ -522,6 +526,15 @@ class Download:
                 # Validate block zero before allowing any other block onto the wire.
                 if self.service.standalone and self.mode == "Save" and not self.service.rate.limit:
                     ceiling = self.service.window if self.fast else SHARE_WINDOW
+                    if self.service.route == "Relayed":
+                        # A slow relay can queue seconds of data per file. Keep
+                        # enough blocks for two RTTs with a bounded warm start.
+                        speed = self.result.get("speed", 0)
+                        rtt = self.service.latency
+                        if speed and rtt is not None:
+                            ceiling = min(ceiling, max(3, 2 + int(2*speed*rtt/(1000*BLOCK))))
+                        elif elapsed > .5 and not speed:
+                            ceiling = min(ceiling, 4)
                     self.window = min(ceiling, self.window + 3)
                 else:
                     self.window = min(4, self.window + 1)
@@ -679,6 +692,7 @@ class Transfers:
         self.tile_dir = None
         self.attempts = {}
         self.ended = False
+        self.restart_at = 0
         self.last_contact = time.monotonic()
         self.sample_time = self.last_contact
         self.last_sent = self.speed = 0
@@ -721,6 +735,21 @@ class Transfers:
         finally:
             if self.local.conn is None:
                 conn.close()
+
+    def active_save(self):
+        return self.standalone and self.resume and any(
+            j.mode == "Save" and not j.paused and not j.cancelled and not j.thread.done()
+            for j in self.jobs.values())
+
+    def restart_transport(self):
+        # Retry only the original authenticated listener, in memory. Never
+        # renew a revoked offer or persist a room key with partial files.
+        now = time.monotonic()
+        if (self.ended or self.message != "Reconnecting" or now < self.restart_at
+                or not 15 <= now-self.last_contact < 90 or not self.active_save()):
+            return False
+        self.restart_at = now+30
+        return True
 
     def disconnected(self, message):
         self.message = message
@@ -786,7 +815,7 @@ class Transfers:
                     self.tile_support = self.heartbeat and flags.get("tiles") is True
                 self.message = "Connected" if self.files else "No originals shared"
         except (OSError, http.client.HTTPException, ValueError, TypeError, KeyError, RecursionError):
-            if self.standalone and time.monotonic()-self.last_contact >= 25:
+            if self.standalone and time.monotonic()-self.last_contact >= (90 if self.active_save() else 25):
                 return self.disconnected("Sender unreachable")
             self.message = "Reconnecting"
 
