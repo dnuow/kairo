@@ -150,7 +150,7 @@ For video, open **Playback source**. Guests can stay on the stream, play the ori
 | :---: | :---: |
 | ![Fishmans in a Music Jam with synchronized lyrics and controls to reorder or remove tracks](docs/screenshots/music-jam-guest.png) | ![Karen Bee, Part 1 in the Watch Together guest player at 03:31](docs/screenshots/watch-guest.png) |
 
-Jams uses Iroh to connect the players directly when possible. If a download feels slow, check the route in **Activity log**. A relayed connection goes through a shared server with a rate limit. Even on a direct route, the sender’s upload speed matters. Hosting requires FFmpeg. [Read the Jams guide](docs/jams.md).
+Jams uses Iroh to connect the players directly when possible. If a download stops moving, open **Activity log** to check the route and see when the transfer stalled or resumed. A relayed connection goes through a shared server with a rate limit. Even on a direct route, the sender’s upload speed matters. Hosting requires FFmpeg. [Read the Jams guide](docs/jams.md).
 
 ### Last.fm
 
@@ -178,15 +178,19 @@ Open **Online Media** and paste a direct stream URL or a link from a supported s
 
 ### Media servers
 
-Open **Library → Media servers → Add server**. Each saved server appears in the Library's Media servers section. Open a server to browse cover cards, or choose **List** for rows. Use the item menu to queue a title or add it to your regular Library. Added items play from the server. The shortcut in Online Media opens the same Library section. To get back to a song you streamed, look under **Music** in **Recent Media**. KAIRO shows the album cover when the server supplies one.
+Open **Library → Media servers → Add server**. If you run Jellyfin on the same computer as KAIRO, you can paste the address from your browser. On another computer, use the server’s network address. The **Media servers** shortcut in Online Media takes you to the same place.
 
-Choose **Add server to Library** at the server root or **Add folder to Library** inside a folder to index playable links and metadata. The server still hosts the files. For a local copy, open a track or video's **⋯** menu and choose **Download**. Set the destination in **Settings → Library → Server download location**.
+You can play a track straight from the server or use its **⋯** menu to add it to your Library. KAIRO saves the link, tags and available cover art. The server still supplies the audio or video. To keep a local copy, choose **Download**. You can set the destination under **Settings → Library → Server download location**.
+
+**Want just a few albums?** Open a folder and choose **Add to Library → Add folder to Library** for a one-time import. To follow changes, choose **Keep in sync hourly** instead. Open another folder and choose **Library sync → Sync this folder too** to include it. Start at the server root if you want the whole collection.
+
+Under **Library sync**, you can check for changes every 1, 6 or 24 hours while KAIRO is open, pause checks or run one immediately. Sync starts only when you enable it. If a scan fails or returns an incomplete or empty result, your last successful import stays in the Library.
 
 Choose a protocol, add the server address, and use **Sign in** for credentials or an API key. **Advanced** supports custom request headers and a media URL override for tunneled UPnP servers. **Discover** finds UPnP/DLNA media servers on the local network.
 
 Subsonic/OpenSubsonic covers Navidrome, Airsonic, Gonic, and compatible music servers. Jellyfin and Emby expose music and video libraries. WebDAV covers network folders from services such as Nextcloud, ownCloud, rclone, and NAS servers. UPnP/DLNA covers foobar2000's media-server component and other ContentDirectory servers. Direct HTTP/HTTPS media, HLS, and M3U/PLS playlists are also supported.
 
-Browse or search, then play an item or add it to the regular queue. Returning to Library restores the server folder, query, selection, and scroll position. Failed requests keep the browsed items available for Retry. Server media keeps its original quality. Use **Add to Library** to save an item or folder. Open a folder or the server root and choose **Keep in sync hourly** to follow changes while KAIRO is running. **Library sync** lets you change the interval or pause checks. Sync is off by default. The Library filter can show **Local files** or **Media servers** separately. Saved playlists and history retain a stable item reference instead of connection credentials. [Read the media-server guide](docs/media-servers.md).
+When you return to a server, KAIRO remembers the folder, search, selection and scroll position. Use the Library filter to switch between **Local files** and **Media servers**. Streamed songs also appear under **Music** in **Recent Media**. [Read the media server guide](docs/media-servers.md).
 
 ### Soulseek
 
