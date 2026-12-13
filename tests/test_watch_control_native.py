@@ -102,8 +102,8 @@ class WatchControls(unittest.TestCase):
                 with player(guest,"guest",JAM_INVITE=(host/"invite").read_text(),JAM_WATCH_PROBE="1",
                             JAM_PRELOAD_FILES=json.dumps([str(first),str(second)])):
                     wait_until((guest/"video-1-1").exists,"main player decoded room video",30)
-                    wait_until(lambda: (read_json(guest/"subtitle-state-1") or {}).get("save-position-on-quit") is False,
-                               "temporary room URL is excluded from native watch-later state")
+                    self.assertEqual((guest/"video-1-1-save-position").read_text(), "false",
+                                     "temporary room URL is excluded from native watch-later state")
                     previous=read_json(guest/"prior-watch-session")
                     self.assertEqual(previous["index"],1)
                     (guest/"leave-room").touch()

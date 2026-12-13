@@ -15,7 +15,7 @@ function X.music_geometry()
     local ly=vertical and bottom-lyricH or top+infoh+12
     local visualizer_bottom=bottom
     local vh=math.min(180,math.floor(qw/4),math.floor(available*.38),visualizer_bottom-qy-25-8-64)
-    local vis=not X.jam_music_media() and vh>=32 and prefs.visualizer~='Off' and X.visualizer_owned~=nil and not idle()
+    local vis=(not X.jam_music_media() or X.room_music_guest and X.room_music_guest()) and vh>=32 and prefs.visualizer~='Off' and X.visualizer_owned~=nil and not idle()
     local vy=visualizer_bottom-vh
     local qe=vis and vy-25-8 or bottom
     if vertical then ly=qy;lyricH=qe-qy end
@@ -836,6 +836,7 @@ function X.draw_music()
     if guest then
         footer={}
         if track then footer[1]=guest_search(track) end
+        if guest.native_music then footer[#footer+1]={'可視化','Visualizer',function() set_mode('music-visualizer') end} end
         footer[#footer+1]={'ジャムから退出','Leave Jam',X.jam_leave,id='music-jam-leave'}
     end
     if not wide_actions then

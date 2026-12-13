@@ -169,6 +169,18 @@ end
 
 -- Sparse/short successful sheets must not impersonate later timestamps.
 do
+    local f=fixture()
+    f.env.X.media_loaded=true
+    local get=f.env.gn
+    f.env.gn=function(_,default) return default,'property unavailable' end
+    f.env.X.preview_buffer_changed(false)
+    check(not f.env.X.timeline_sheet and #f.jobs==0,'unavailable duration after buffering does not crash the player')
+    f.env.gn=get
+    f.env.X.watch_native_guest=function() return true end
+    check(not f.start() and #f.jobs==0,'room playback must not start another stream reader')
+end
+
+do
     local f=fixture({duration=30});local s=f.start();f.complete(1)
     check(s.done and not s.failed and s.count==1,'a complete sparse frame remains usable')
     check(select(2,f.frame(0))==0 and f.frame(10)==nil and f.frame(29)==nil,'short completed sheet returns only available intervals')

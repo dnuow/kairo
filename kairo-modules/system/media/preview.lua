@@ -386,12 +386,14 @@ end
 
 function X.timeline_sheet_start()
     if X.quitting then return end
-    if X.audio_only or prefs.timeline_preview~='yes' or prefs.thumbnails~='yes' then X.timeline_sheet_stop();return end
+    if X.audio_only or prefs.timeline_preview~='yes' or prefs.thumbnails~='yes'
+        or X.watch_native_guest and X.watch_native_guest() then X.timeline_sheet_stop();return end
     if X.buffering then return end
     if X.loading_media or X.media_loaded==false then X.timeline_sheet_stop();return end
     local media=X.timeline_media_key(gp('path'))
     if not media or not mp.get_property_native('video-params') then X.timeline_sheet_stop();return end
-    local dur=tonumber(gn('duration',0)) or 0
+    -- A live stream can return both the default and a property error.
+    local dur=gn('duration',0) or 0
     if not (dur>0 and dur<math.huge) then X.timeline_sheet_stop();return end
     local network=http_preview_url(media)~=nil or X.media_server_is_uri and X.media_server_is_uri(media) or false
     local current=X.timeline_sheet

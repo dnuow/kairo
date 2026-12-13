@@ -315,7 +315,7 @@ local function copy_activity()
         if state:find('Muted') or state:find('Volume zero') then
             hint='Unmute KAIRO and raise playback volume on the guest PC.'
         elseif state:find('Audio track disabled') then
-            hint='No guest audio track selected. Rejoin the Jam and check the next track.'
+            hint='No guest audio track selected. Choose Reconnect audio in the Jam.'
         elseif state:find('Clock stalled') then
             hint='Guest decoder stopped advancing. Check buffering and try the next track if recovery fails.'
         elseif state:find('Clock advancing') then

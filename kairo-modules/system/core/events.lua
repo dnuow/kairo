@@ -76,13 +76,14 @@ mp.register_event('start-file',function()
 mp.register_event('file-loaded',function()
     if X.activity_log then
         local watch=X.watch_native_guest and X.watch_native_guest()
-        X.activity_log(watch and 'Watch Together' or 'Playback','Media opened',
+        X.activity_log(X.room_music_guest and X.room_music_guest() and 'Jams' or watch and 'Watch Together' or 'Playback','Media opened',
             playback_context()..(gp('aid')=='no' and ' | Audio off' or ''))
     end
     if X.watch_playback_loaded and X.watch_playback_loaded() then
-        X.loading_media=nil;X.buffering=false;X.music_tag_cache=nil;X.audio_only=false;X.music_session=false
+        X.loading_media=nil;X.buffering=false;X.music_tag_cache=nil;X.audio_only=X.room_music_guest and X.room_music_guest() or false;X.music_session=false
         X.osd_ready_at=mp.get_time()+.3;X.media_loaded=true;X.osd_policy();X.idle_menu_dismissed=false
         X.playing=gp('path');X.apply_eq();X.normalize_apply()
+        if X.audio_only and X.visualizer_apply then X.visualizer_apply() end
         if X.processing_media_loaded then X.processing_media_loaded() end
         return
     end
@@ -97,7 +98,7 @@ mp.register_event('end-file',function(event)
         local r=X.jam_room()
         if r and media_error then
             r.link_reason=media_error
-            X.activity_log('Watch Together',media_error,playback_context(),'error')
+            X.activity_log(r.native_music and 'Jams' or 'Watch Together',media_error,playback_context(),'error')
         end
     else
         X.activity_log('Playback',media_error or 'Could not open media',playback_context(),'error')
@@ -139,7 +140,7 @@ mp.observe_property('focused','bool',function(_,focused)
     if mode~='text-entry' and X.settings_search_finish then X.settings_search_finish() end
 end)
 mp.observe_property('track-list','native',function()
-    if X.watch_native_guest and X.watch_native_guest() then X.audio_only=false
+    if X.watch_native_guest and X.watch_native_guest() then X.audio_only=X.room_music_guest and X.room_music_guest() or false
     elseif X.media_loaded and not idle() and not X.visualizer_owned then
         local audio=X.audio_file();if audio and not X.audio_only then X.audio_only=true;if prefs.music_mode=='yes' and (mode=='clean' or mode=='panel') then set_mode('music') end elseif not audio then X.audio_only=false end
     end
@@ -169,7 +170,8 @@ mp.observe_property('paused-for-cache','bool',function(_,v)
     elseif buffer_since then
         local elapsed=mp.get_time()-buffer_since
         if elapsed>=1 and X.activity_log then
-            X.activity_log(X.watch_native_guest and X.watch_native_guest() and 'Watch Together' or 'Playback',
+            X.activity_log(X.room_music_guest and X.room_music_guest() and 'Jams'
+                or X.watch_native_guest and X.watch_native_guest() and 'Watch Together' or 'Playback',
                 'Buffering ended',math.floor(elapsed*1000)..' ms waiting | '..math.floor(gn('cache-speed',0)/1024)..' KiB per second','warn')
         end
         buffer_since=nil

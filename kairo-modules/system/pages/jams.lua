@@ -220,6 +220,11 @@ local function playback_status(r)
 end
 
 function X.jam_status_text(r)
+    if r.native_music and not r.offline and r.state and r.state.status=='playing' then
+        if r.native_audio and r.native_audio.exhausted then return tr('音声なし','Audio unavailable') end
+        if r.reconnecting then return tr('音声を再接続中…','Reconnecting audio…') end
+        if not r.listener_ready then return tr('音声を接続中…','Connecting audio…') end
+    end
     return status_text(playback_status(r),r.watch,r.role=='guest')
 end
 
@@ -547,6 +552,9 @@ function X.draw_jams()
             local bw=originals and width-2*(gap+cell) or cell
             button('jam-switch-media',a,top,bw,30,watch and '音楽ジャムに切替' or '一緒に観る',
                 watch and 'Switch to Jam' or 'Watch Together',X.jam_switch_media)
+        end
+        if r.native_music then
+            button('jam-reconnect',left+cell+gap,top,cell,30,'音声を再接続','Reconnect audio',X.jam_reconnect_audio)
         end
         button('jam-diagnostics',left+width-details_w,top,details_w,30,'接続情報','Connection details',
             function() set_mode('activity-log') end)

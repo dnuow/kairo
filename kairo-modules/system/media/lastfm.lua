@@ -321,7 +321,7 @@ local function current_track_info(guest)
     end
     if title=='' or artist=='' or artist=='Unknown artist' then return nil end
     if album=='Unknown album' then album='' end
-    local dur=guest and guest.duration or tonumber(mp.get_property_number('duration',0)) or 0
+    local dur=guest and guest.duration or mp.get_property_number('duration',0) or 0
     if dur<=0 and server then dur=tonumber(server.duration) or 0 end
     return {path=guest and guest.path or gp('path',''),title=title,artist=artist,album=album,duration=dur}
 end
@@ -383,7 +383,7 @@ local function lfm_tick()
         }
         return
     end
-    local dur=guest and guest.duration or tonumber(mp.get_property_number('duration',0)) or 0
+    local dur=guest and guest.duration or mp.get_property_number('duration',0) or 0
     if dur>0 then track_state.duration=dur end
     if not paused and not track_state.blocked then
         local dt=now-(track_state.last_tick or now)

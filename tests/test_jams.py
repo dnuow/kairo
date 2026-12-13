@@ -181,6 +181,14 @@ end
 local c=dofile(mp.command_native({'expand-path','~~/scripts/kairo.lua'}))
 local X=c.X
 if os.getenv('JAM_STUCK_COPY')=='1' then
+    local set_pause=mp.set_property_bool
+    mp.set_property_bool=function(key,val)
+        local r=X.jam_room()
+        if r and r.native_music and r.music_copy_id and key=='pause' and not val then
+            mark('held-copy',tostring(starts));return true
+        end
+        return set_pause(key,val)
+    end
     local log=X.activity_log
     X.activity_log=function(area,event,detail,level)
         log(area,event,detail,level)
@@ -240,6 +248,37 @@ local passed={}
 if role=='guest' then
     local enter=X.watch_playback_enter
     local attached=false
+    local enter_room=X.room_playback_enter
+    X.room_playback_enter=function(room,music)
+        if music and not prior_watch_session then
+            prior_watch_session={path=mp.get_property('path'),position=mp.get_property_number('time-pos')}
+        end
+        return enter_room(room,music)
+    end
+    if os.getenv('JAM_HEALTH_PROBE') then
+        -- Simulate a lost output endpoint with real decoding still in progress.
+        -- Only the test player sees this, the OS device remains untouched.
+        local number,command=c.gn,mp.commandv
+        c.gn=function(key,default)
+            if key=='audio-out-params/samplerate' and read_marker('lose-output') then return default end
+            return number(key,default)
+        end
+        mp.commandv=function(name,...)
+            if name=='ao-reload' and read_marker('lose-output') then
+                os.remove(root..'/lose-output')
+                mark('reloaded-output',tostring(mp.get_property_bool('mute')))
+            end
+            return command(name,...)
+        end
+    end
+    local music_source=X.room_music_source
+    X.room_music_source=function(room,url)
+        if not attached then attached=true;dofile(root..'/decoded.lua') end
+        starts=starts+1
+        kairo_probe_reset(starts)
+        mark('native-music-player',tostring(util.getpid()))
+        return music_source(room,url)
+    end
     X.watch_playback_enter=function(room)
         if not attached then
             attached=true;starts=1
@@ -458,6 +497,16 @@ local function serve()
     if read_marker('pause') and not passed.pause then once('pause');X.transport_command('set pause yes') end
     if read_marker('resume') and not passed.resume then once('resume');X.transport_command('set pause no') end
     if read_marker('seek') and not passed.seek then once('seek');mp.commandv('seek',15,'absolute','exact') end
+    if os.getenv('JAM_FORMATS') and read_marker('rapid-skip') and not passed.rapid then
+        passed.rapid=true
+        mp.commandv('playlist-play-index',1)
+        mp.add_timeout(.25,function() mp.commandv('playlist-play-index',2) end)
+        mp.add_timeout(.50,function() mp.commandv('playlist-play-index',0) end)
+    end
+    if os.getenv('JAM_FORMATS') and read_marker('advance') then
+        os.remove(root..'/advance')
+        mp.commandv('playlist-next','force')
+    end
     if read_marker('skip') and not passed.skip then once('skip');mp.commandv('playlist-play-index',1) end
     if read_marker('play-offer') and not passed.offer_played then
         once('offer_played')
@@ -469,6 +518,32 @@ local function consume()
     if not room then if passed.joined then once('guest-ended') end;return end
     once('joined')
     once('guest-url',room.url)
+    if room.native_music and os.getenv('JAM_HEALTH_PROBE') then
+        if room.listener_ready and room.native_audio.loaded then
+            once('healthy-'..starts,X.jam_audio_diagnostics(room))
+            if room.music_copy_id and room.audio_info then
+                once('copy-'..room.audio_info.codec,tostring(room.audio_info.samplerate))
+            end
+            local peak=tonumber((mp.get_property('af-metadata/signal/lavfi.astats.Overall.Peak_level')))
+            if peak and peak>-80 then
+                once('pcm-'..starts,tostring(peak))
+                if room.music_copy_id and room.audio_info then
+                    local key='signal-'..room.audio_info.codec
+                    if passed[key]~=starts then mark(key,tostring(starts));passed[key]=starts end
+                end
+            end
+        end
+        if passed.retried and room.listener_ready and read_marker('reloaded-output') then
+            once('output-restored',tostring(mp.get_property_bool('mute')))
+        end
+        if read_marker('reconnect-audio') and not passed.retried then
+            passed.retried=true;X.jam_reconnect_audio()
+        end
+        if read_marker('disable-audio') and not passed.disabled then
+            passed.disabled=true;mp.set_property('aid','no')
+        end
+        if passed.disabled and room.listener_ready and mp.get_property_number('aid') then once('audio-restored') end
+    end
     if room.listener_ready and not room.watch and room.state.status=='playing' then
         if room.audio_info and room.audio_info.codec~='' and room.audio_info.samplerate>0 then once('guest-format') end
         local guest=X.integration_guest()
@@ -628,7 +703,7 @@ local function consume()
         mp.set_property_number('volume',7)
         mp.set_property_bool('mute',true)
     end
-    if state.status=='paused' and (room.native_watch and mp.get_property_bool('pause') or not room.listener) then once('guest-paused') end
+    if state.status=='paused' and ((room.native_watch or room.native_music) and mp.get_property_bool('pause') or not room.listener) then once('guest-paused') end
     if os.getenv('JAM_COPY_PROBE')=='1' then
         for _,row in ipairs(state.queue) do
             if row.place=='next' and room.music_copies and room.music_copies[row.id] then once('next-copy-ready');break end
@@ -818,7 +893,10 @@ end)
 DECODED = """
 local root=os.getenv('JAM_FIXTURE')
 local index=(mp.get_property_native('script-opts') or {}).jam_probe_index or 1
-local count=0
+local count,audio_ready=0,false
+function kairo_probe_reset(i)
+    index=i;count=0;audio_ready=false
+end
 local video_loads=0
 local video_pauses=0
 local decoder_seeks=0
@@ -836,7 +914,7 @@ if os.getenv('JAM_SUBTITLE_PROBE')=='1' or os.getenv('JAM_WATCH_PROBE')=='1' or 
             'secondary-sub-text','sub-start','sub-end','secondary-sub-start','secondary-sub-end',
             'sub-visibility','secondary-sub-visibility','sub-delay','secondary-sub-delay',
             'sub-pos','secondary-sub-pos','pause','speed','save-position-on-quit','user-data/kairo-watch-interactive',
-            'lavfi-complex','aid','audio-codec-name',
+            'lavfi-complex','aid','audio-codec-name','audio-params/samplerate','audio-out-params/samplerate','current-ao',
             'seeking','paused-for-cache','demuxer-cache-duration'}
         local snapshot={['decoder-seek-count']=decoder_seeks}
         for _,name in ipairs(names) do
@@ -867,6 +945,8 @@ mp.register_event('file-loaded',function()
     if not width then return end
     video_loads=video_loads+1
     local marker=root..'/video-'..index..'-'..video_loads
+    local policy=assert(io.open(marker..'-save-position','wb'))
+    policy:write(tostring(mp.get_property_bool('save-position-on-quit')));policy:close()
     local file=assert(io.open(marker..'.tmp','wb'))
     file:write(tostring(width)..'x'..tostring(mp.get_property_number('video-params/h')));file:close()
     assert(os.rename(marker..'.tmp',marker))
@@ -896,6 +976,7 @@ local function check_volume()
         file:close()
     end
 end
+mp.register_event('file-loaded',check_volume)
 mp.observe_property('volume','number',check_volume)
 mp.observe_property('mute','bool',check_volume)
 mp.observe_property('time-pos','number',function(_,t)
@@ -904,13 +985,24 @@ mp.observe_property('time-pos','number',function(_,t)
     if count==8 then
         local file=assert(io.open(root..'/decoded-'..index,'wb'))
         file:write(tostring(t));file:close()
-        local audio=mp.get_property_number('audio-params/samplerate')
-        if audio then
-            file=assert(io.open(root..'/audio-'..index,'wb'))
-            file:write(tostring(audio));file:close()
-        end
     end
 end)
+-- Audio can open after video or while playback is paused. Observe decoder
+-- and output independently instead of betting on a particular clock tick.
+local function check_audio()
+    if audio_ready then return end
+    local hz=mp.get_property_number('audio-params/samplerate')
+    local out=mp.get_property_number('audio-out-params/samplerate')
+    local ao=mp.get_property('current-ao')
+    if not hz or hz<=0 or not out or out<=0 or not ao or ao=='' then return end
+    local file=assert(io.open(root..'/audio-'..index,'wb'))
+    file:write(tostring(hz));file:close()
+    audio_ready=true
+end
+for _,name in ipairs({'audio-params/samplerate','audio-out-params/samplerate','current-ao'}) do
+    mp.observe_property(name,'native',check_audio)
+end
+mp.register_event('playback-restart',check_audio)
 """
 
 
@@ -1080,6 +1172,14 @@ end)
                         "-f", "lavfi", "-i", "sine=frequency=440", "-t", params.get("JAM_VIDEO_DURATION", "36"), "-threads", "2",
                         "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", str(clip)], check=True, timeout=30)
         media.append(str(clip))
+    elif role == "host" and params.get("JAM_FORMATS"):
+        for codec, ext, rate in [("flac","flac",44100),("libmp3lame","mp3",32000),
+                                 ("aac","m4a",44100),("libopus","opus",48000)]:
+            track=root/("fixture."+ext)
+            subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-f", "lavfi", "-i",
+                            f"sine=frequency=440:sample_rate={rate}", "-t","45","-c:a",codec,str(track)],
+                           check=True,timeout=30)
+            media.append(str(track))
     elif role == "host":
         for title, frequency in (("Alpha",440), ("Beta",550), ("Gamma",660)):
             track = root / f"{title}.wav"
@@ -1097,6 +1197,7 @@ end)
          "--idle=yes", "--force-window=no", "--loop-file="+params.get("JAM_LOOP_FILE", "inf" if role == "host" else "no"),
          "--script="+str(driver), "--log-file="+str(root/"player.log"),
          "--script-opts-append=kairo_jams-track_copies=" + ("yes" if params.get("JAM_COPY_PROBE") else "no"),
+         *(["--af=@signal:lavfi=[astats=metadata=1:reset=1]"] if params.get("JAM_HEALTH_PROBE") else []),
          *(["--ytdl=no"] if params.get("JAM_SOURCE_SETUP") else []),
          *(["--script="+str(root/"direct-source.lua")] if params.get("JAM_DIRECT_FIXTURE") else []),
          *(["--playlist-start=1", "--pause"] if params.get("JAM_PRELOAD_FILES") else []), *media],
@@ -1131,9 +1232,10 @@ end)
             except OSError as error:
                 print(f"\n{role} listener log unavailable: {error}", file=sys.stderr)
         if (root / "player.log").exists():
-            print(f"\n{role} player log:\n" + "\n".join(
-                (root / "player.log").read_text(encoding="utf-8", errors="replace").splitlines()[-60:]
-            ), file=sys.stderr)
+            lines = (root / "player.log").read_text(encoding="utf-8", errors="replace").splitlines()
+            # A script may have stopped long before the media fetcher times out.
+            fatal = [line for line in lines[:-60] if "[f][driver]" in line]
+            print(f"\n{role} player log:\n" + "\n".join(fatal + lines[-60:]), file=sys.stderr)
         raise
     finally:
         helper_processes = None
@@ -1272,6 +1374,93 @@ class CompactInvite(unittest.TestCase):
 
 @unittest.skipUnless(MPV and shutil.which("curl") and shutil.which("ffmpeg"),"mpv, curl and FFmpeg required")
 class Jams(unittest.TestCase):
+    def test_audio_probe_recognizes_late_audio_after_video(self):
+        with tempfile.TemporaryDirectory(prefix="kairo-late-audio-") as tmp:
+            root = Path(tmp)
+            clip = root / "test.mkv"
+            subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-f", "lavfi", "-i",
+                            "testsrc2=size=160x90:rate=24", "-f", "lavfi", "-i",
+                            "sine=frequency=660:sample_rate=48000", "-t", "4",
+                            "-c:v", "mpeg4", "-c:a", "pcm_s16le", str(clip)], check=True)
+            probe = root / "probe.lua"
+            probe.write_text(DECODED + """
+mp.add_periodic_timer(.05,function()
+    if count>10 and mp.get_property('aid')=='no' and not audio_ready then
+        local f=assert(io.open(root..'/delayed','wb'));f:close()
+        mp.set_property('aid','1')
+    end
+    if audio_ready then mp.commandv('quit') end
+end)
+""", encoding="utf-8")
+            subprocess.run([MPV, "--no-config", "--vo=null", "--ao=null", "--aid=no",
+                            "--script="+str(probe), str(clip)], check=True, timeout=15,
+                           env=dict(os.environ, JAM_FIXTURE=tmp))
+            for name in ("decoded-1", "delayed", "video-1-1"):
+                self.assertTrue((root/name).exists(), name)
+            self.assertEqual((root/"audio-1").read_text(), "48000")
+
+    @unittest.skipUnless(os.getenv("KAIRO_JAMS_TEST_PEER"), "packaged Iroh helper is required")
+    def test_native_music_switches_codecs_without_transcoding(self):
+        with tempfile.TemporaryDirectory(prefix="kairo-audio-formats-") as tmp:
+            host, guest = Path(tmp)/"host", Path(tmp)/"guest"
+            with player(host,"host",JAM_NATIVE="1",JAM_COPY_PROBE="1",JAM_FORMATS="1"):
+                wait_until((host/"invite").exists,"host invite",35)
+                with player(guest,"guest",JAM_NATIVE="1",JAM_INVITE=(host/"invite").read_text(),
+                            JAM_COPY_PROBE="1",JAM_HEALTH_PROBE="1"):
+                    formats = [("FLAC",44100),("MP3",32000),("AAC",44100),("OPUS",48000)]
+                    for codec,hz in formats:
+                        if codec!="FLAC":
+                            (host/"advance").touch()
+                        marker=guest/("copy-"+codec)
+                        wait_until(marker.exists,"native "+codec+" playback",30)
+                        self.assertEqual(int(marker.read_text()),hz)
+                        wait_until((guest/("signal-"+codec)).exists, codec+" PCM signal", 8)
+                    (guest/"signal-FLAC").unlink()
+                    (host/"rapid-skip").touch()
+                    wait_until((guest/"signal-FLAC").exists, "FLAC signal after three rapid skips", 30)
+                    self.assertFalse(list(guest.glob("listener-*.log")))
+
+    def test_native_music_output_reconnect_and_session_restore(self):
+        with Relay(("127.0.0.1", 0)) as relay, tempfile.TemporaryDirectory(prefix="kairo-native-audio-") as tmp:
+            server = threading.Thread(target=relay.serve_forever, daemon=True)
+            server.start()
+            try:
+                root = Path(tmp)
+                host, guest = root/"host", root/"guest"
+                queue = [root/"prior1.wav", root/"prior2.wav"]
+                for f in queue:
+                    make_tone(f, 350, 30)
+                with player(host, "host", JAM_RELAY=f"http://127.0.0.1:{relay.server_port}"):
+                    wait_until((host/"invite").exists, "host invite", 35)
+                    with player(guest, "guest", JAM_INVITE=(host/"invite").read_text(),
+                                JAM_PRELOAD_FILES=json.dumps(list(map(str, queue))), JAM_HEALTH_PROBE="1"):
+                        wait_until((guest/"healthy-1").exists, "native decoder, output and clock", 30)
+                        self.assertTrue((guest/"native-music-player").exists())
+                        self.assertFalse(list(guest.glob("listener-*.log")))
+                        wait_until((guest/"pcm-1").exists, "non-silent PCM", 8)
+                        (guest/"disable-audio").touch()
+                        wait_until((guest/"audio-restored").exists, "guest audio reselected", 10)
+                        (guest/"reconnect-audio").touch()
+                        wait_until((guest/"healthy-2").exists, "manual recovery in same room", 20)
+                        wait_until((guest/"pcm-2").exists, "audio after reconnect", 8)
+                        (guest/"volume-test").touch()
+                        wait_until((guest/"volume-2").exists, "mute and volume", 8)
+                        (guest/"lose-output").touch()
+                        wait_until((guest/"output-restored").exists, "lost endpoint recovered", 12)
+                        self.assertEqual((guest/"output-restored").read_text(), "true")
+                        self.assertEqual((guest/"reloaded-output").read_text(), "true")
+                        (guest/"leave-room").touch()
+                        wait_until((guest/"restored-session").exists, "local session restored", 15)
+                        previous=json.loads((guest/"restored-session").read_text())
+                        self.assertEqual([entry["filename"] for entry in previous["playlist"]], list(map(str,queue)))
+                        self.assertEqual(previous["index"],1)
+                        self.assertTrue(previous["pause"])
+                        self.assertAlmostEqual(previous["position"],5,delta=.25)
+                        self.assertAlmostEqual(previous["speed"],1.25)
+            finally:
+                relay.shutdown()
+                server.join()
+
     def test_cover_upload_recovers_after_a_transient_failure(self):
         attempts = []
 

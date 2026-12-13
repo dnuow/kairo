@@ -203,7 +203,35 @@ end
 
 do
     local f=fixture();f:load()
-    local r=f.room;f.room=nil;f.X.watch_playback_stop(r)
+    f.room.state.watch.aid=1
+    f.props['audio-params/samplerate']=48000
+    f.props['audio-out-params/samplerate']=nil
+    f.X.activity_log=function() end
+    for i=1,5 do
+        f.now=f.now+1
+        f.X.watch_playback_update(f.room,true)
+    end
+    local retries=0
+    for _,command in ipairs(f.commands) do
+        if command[1]=='ao-reload' then retries=retries+1 end
+    end
+    assert(retries==1,'Watch retries a missing audio output once per load')
+end
+
+do
+    local f=fixture();f:load()
+    local r=f.room
+    r.watch=false
+    assert(f.X.room_playback_enter(r,true) and r.native_music and not r.native_watch)
+    assert(f.X.room_music_source(r,'/tmp/one.flac'))
+    assert(f.X.room_music_source(r,'/tmp/two.flac'))
+    f.props.path='/tmp/one.flac'
+    assert(f.X.watch_playback_start(),'A late start from the previous song must not leave the room')
+    f.props.path='/tmp/two.flac'
+    assert(f.X.watch_playback_start() and f.X.watch_playback_loaded())
+    r.watch=true
+    assert(f.X.watch_playback_enter(r) and r.native_watch and not r.native_music)
+    f.room=nil;f.X.watch_playback_stop(r)
     assert(not f.X.watch_native_guest() and f.X.watch_restoring() and f.props.pause)
     assert(#f.props.playlist==2 and f.props.playlist[1].filename=='/media/first.mkv'
         and f.props.path=='/media/second.mkv' and f.props['playlist-pos']==1,

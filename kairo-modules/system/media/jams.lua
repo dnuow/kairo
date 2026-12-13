@@ -1,6 +1,6 @@
 local win=package.config:sub(1,1)=='\\'
 local prefix='/api/jams'
-local option={relay=os.getenv('KAIRO_JAMS_RELAY') or '',track_copies=true}
+local option={relay=os.getenv('KAIRO_JAMS_RELAY') or '',track_copies=true,native_music=true}
 require('mp.options').read_options(option,'kairo_jams')
 local room,timer,opening
 local transport_serial,listener_serial,room_serial,copy_serial=0,0,0,0
@@ -407,12 +407,13 @@ end
 function X.jam_audio_diagnostics(r)
     if not r.listener then return 'Guest player inactive' end
     local a=r.audio_info
-    local state=audio_health(r)
+    local n=r.native_audio
+    local state=n and (gb('mute',false) and 'Muted' or gn('volume',100)==0 and 'Volume zero' or n.health or 'Opening stream') or audio_health(r)
     if not state or state=='Clock advancing' then
         state=r.listener_ready and 'Clock advancing' or 'Waiting for audio'
     end
     local format=a and r.listener_ready and string.format(' | %s %d Hz %d kbps',a.codec,a.samplerate,a.kbps) or ''
-    return (r.audio_source or 'Guest audio')..' | '..state..format
+    return (r.audio_source or 'Guest audio')..' | '..state..format..(n and n.output and ' | '..n.output or '')
 end
 
 local function stop_listener(r)
@@ -423,7 +424,12 @@ local function stop_listener(r)
     if r.listener then
         local listener=r.listener
         r.listener=nil
-        mp.abort_async_command(listener)
+        if r.native_music then
+            local n=r.native_audio
+            r.native_audio=nil
+            if X.visualizer_restore then X.visualizer_restore() end
+            if n and gp('path')==n.url then mp.commandv('stop') end
+        else mp.abort_async_command(listener) end
     end
 end
 
@@ -441,7 +447,7 @@ local function finish(r,keep_transport,restore)
     end
     if X.jam_layout_stop then X.jam_layout_stop(r) end
     if r.feedback_job then mp.abort_async_command(r.feedback_job);r.feedback_job=nil end
-    if r.native_watch and X.watch_playback_stop then X.watch_playback_stop(r,restore) else stop_listener(r) end
+    if (r.native_watch or r.native_music) and X.watch_playback_stop then X.watch_playback_stop(r,restore) else stop_listener(r) end
     discard_copy_job(r,'copy_upload')
     discard_copy_job(r,'copy_download')
     for _,file in pairs(r.music_copies or {}) do remove_temporary_file(file) end
@@ -1445,7 +1451,7 @@ end
 
 local function sync_guest_volume()
     local r=room
-    if not r or not r.volume_path then return end
+    if not r or r.native_music or not r.volume_path then return end
     local value=string.format('%.4f %d\n',gn('volume',70),gb('mute',false) and 1 or 0)
     if value==r.volume_value then return end
     local file=io.open(r.volume_path,'wb')
@@ -1466,7 +1472,160 @@ local function music_position(r)
     return duration>0 and math.min(position,math.max(0,duration-.1)) or position
 end
 
+-- Native guests keep the existing transport. Only the consumer changes.
+local function align_music(r)
+    local n,state=r.native_audio,r.state
+    if not n or not n.loaded or not state.track or n.track~=state.track.id then return end
+    local pause=state.status=='paused'
+    local speed=clamp((state.audio_speed or 1000)/1000,.25,4)
+    local now=mp.get_time()
+    if n.seekable and gb('seekable',false) and not gb('seeking',false) then
+        local changed=n.epoch~=state.epoch
+        local target=music_position(r)
+        local drift=target-gn('time-pos',target)
+        if math.abs(drift)>(changed and .24 or pause and .22 or .90)
+            and (changed or not gb('eof-reached',false)) and now>=(n.sync_at or 0) then
+            n.sync_at=now+.8
+            mp.commandv('seek',tostring(target),'absolute','exact')
+        elseif not pause and math.abs(drift)>.12 then
+            speed=clamp(speed*(1+clamp(drift*.12,-.04,.04)),.25,4)
+        end
+        n.epoch=state.epoch
+    end
+    if math.abs(gn('speed',1)-speed)>.004 then mp.set_property_number('speed',speed) end
+    if gb('pause',false)~=pause then mp.set_property_bool('pause',pause) end
+end
+
+function X.jam_native_loaded(r)
+    local n=r.native_audio
+    if room~=r or not n or gp('path')~=n.url then return end
+    n.loaded=true;n.since=mp.get_time()
+    align_music(r)
+end
+
+function X.jam_native_ended(r,event)
+    local n=r.native_audio
+    if n and event.reason=='error' and (not event.playlist_entry_id or not n.entry or n.entry==event.playlist_entry_id) then
+        n.failed=true;r.listener_ready=false
+        X.activity_log('Jams','Guest audio load failed',r.audio_source..' | '..tostring(event.error or 'Decoder error'),'warn')
+    end
+end
+
+local function native_listen(r,epoch,copy,direct,remote_format)
+    local state=r.state
+    local track=state.track and state.track.id
+    local format=copy and (remote_format or shared_audio_format(copy))
+    if copy and not format then return end
+    local url=copy or direct or r.url..'/audio/'..epoch..'/live.m3u8'
+    -- mpv canonicalizes Windows separators before emitting start-file.
+    if win and copy and not remote_format then url=url:gsub('/','\\') end
+    if not X.room_music_source(r,url) then return end
+    local opts={vid='no',aid='auto',sid='no',pause='yes',idle='yes',['keep-open']='yes',
+        ['keep-open-pause']='no',['save-position-on-quit']='no',['resume-playback']='no',
+        ['loop-file']='no',['loop-playlist']='no',['ab-loop-a']='no',['ab-loop-b']='no',
+        ['force-media-title']=state.track and state.track.title or 'Jam',
+        ['access-references']=copy and 'no' or 'yes',['sub-auto']='no',['audio-file-auto']='no',
+        ['tls-verify']='yes',['network-timeout']='8',ytdl=direct and 'yes' or 'no',
+        cache='yes',['cache-secs']='6',['demuxer-readahead-secs']='6',
+        ['cache-pause-initial']='yes',['cache-pause-wait']='1.5'}
+    if copy or direct then
+        opts.start=string.format('%.3f',music_position(r))
+        if direct then
+            opts['ytdl-format']='bestaudio/best'
+            r.music_direct_url=direct;r.music_direct_track=track
+        else
+            opts['demuxer-lavf-format']=format
+            opts['demuxer-lavf-o']=remote_format and 'protocol_whitelist=%8%http,tcp' or 'protocol_whitelist=file'
+            if remote_format then opts['cache-secs']='1.5';opts['cache-pause-wait']='0.35'
+            else opts.cache='no' end
+            r.music_copy_id=track;r.music_copy_remote=remote_format~=nil;r.copy_stall_until=mp.get_time()+6
+        end
+    else
+        opts['demuxer-lavf-format']='hls'
+        opts['demuxer-lavf-o']='live_start_index=-4,seg_max_retry=3'
+    end
+    r.listen_epoch=epoch;r.listener=true;r.listener_ready=false
+    r.audio_source=direct and 'Web link' or remote_format and 'Progressive copy' or copy and 'Cached copy' or 'Live stream'
+    r.audio_started=mp.get_time();r.audio_logged=nil
+    local n={url=url,track=track,since=r.audio_started,seekable=copy~=nil or direct~=nil}
+    r.native_audio=n
+    if r.recovery_track~=track then r.recovery_track=track;r.recoveries=0 end
+    X.activity_log('Jams','Guest player starting',r.audio_source..' | Native playback')
+    local result=mp.command_native({name='loadfile',url=url,flags='replace',options=opts})
+    n.entry=type(result)=='table' and result.playlist_entry_id or nil
+    n.failed=result==nil or result==false
+end
+
+local function retry_audio(r)
+    stop_listener(r)
+    r.listen_epoch=nil;r.retry_listen=0;r.next_poll=0;r.music_direct_failures=0
+    r.reconnecting=true
+    repaint()
+end
+
+function X.jam_reconnect_audio()
+    local r=room
+    if not r or not r.native_music then return end
+    r.recoveries=0;r.remote_retry_id=nil
+    X.activity_log('Jams','Reconnecting audio','Requested by guest')
+    retry_audio(r)
+    toast(X.language_text('音声を再接続中…','Reconnecting audio…'))
+end
+
+local function monitor_audio(r)
+    local n=r.native_audio
+    if not n or not r.listener then return end
+    local now=mp.get_time()
+    if n.loaded then
+        local pos=gn('time-pos')
+        if pos and n.pos and pos>n.pos and not gb('seeking',false) then n.progress=now end
+        n.pos=pos
+    end
+    local hz=n.loaded and gn('audio-params/samplerate')
+    local ao=hz and gp('current-ao','')
+    local output=ao and ao~='' and gn('audio-out-params/samplerate')
+    local state=n.failed and 'Load failed' or not n.loaded and 'Opening stream'
+        or not X.visualizer_owned and gp('aid')=='no' and 'Audio track disabled'
+        or gb('paused-for-cache',false) and 'Waiting for data'
+        or gb('pause',false) and 'Decoder paused'
+        or not hz and 'Opening decoder' or not output and 'Output unavailable'
+        or n.progress and now-n.progress<1.5 and 'Clock advancing' or 'Clock stalled'
+    local healthy=state=='Clock advancing'
+    r.listener_ready=healthy
+    if healthy then
+        if not n.info_at or now>=n.info_at then
+            n.info_at=now+5
+            r.audio_info={codec=gp('audio-codec-name',''):upper(),samplerate=hz,kbps=math.floor(gn('audio-bitrate',0)/1000)}
+        end
+        n.since=now;n.repaired=nil;r.reconnecting=nil
+        if not n.healthy_at then n.healthy_at=now end
+        if now-n.healthy_at>15 then r.recoveries=0 end
+    else n.healthy_at=nil end
+    n.health=state
+    n.output=output and (ao..' '..output..' Hz') or nil
+    if r.state.status~='playing' or r.offline then n.since=now;return end
+    if healthy or n.exhausted or now-n.since<2 then return end
+    if n.loaded and not n.repaired and (state=='Audio track disabled' or state=='Output unavailable') then
+        n.repaired=true
+        if state=='Audio track disabled' then mp.set_property('aid','auto')
+        else mp.commandv('ao-reload') end
+        X.activity_log('Jams','Retrying guest audio',state,'warn')
+        return
+    end
+    if r.music_copy_id or now-n.since<(n.failed and 2 or n.loaded and 6 or 12) then return end
+    if (r.recoveries or 0)<2 then
+        r.recoveries=(r.recoveries or 0)+1
+        X.activity_log('Jams','Reconnecting audio',state..' | Attempt '..r.recoveries,'warn')
+        retry_audio(r)
+    else
+        n.exhausted=true;r.reconnecting=nil
+        X.activity_log('Jams','Audio recovery stopped',state..' | Use Reconnect audio','error')
+        toast(X.language_text('音声を再接続してください','Audio unavailable. Choose Reconnect audio in Jams.'))
+    end
+end
+
 local function sync_music_copy(r)
+    if r.native_music then align_music(r);return end
     local state=r.state
     local track=state.track
     if not track or (r.music_copy_id or r.music_direct_track)~=track.id then return end
@@ -1485,6 +1644,7 @@ local function listen(r,epoch,copy,direct,remote_format)
         X.watch_playback_enter(r);X.watch_playback_update(r,true);return
     end
     stop_listener(r)
+    if r.native_music then return native_listen(r,epoch,copy,direct,remote_format) end
     r.child_sequence=nil;r.child_seek_epoch=nil;r.child_seek_target=nil
     os.remove(r.volume_path..'.control');os.remove(r.volume_path..'.starved');os.remove(r.volume_path..'.music')
     local runtime=read(path('~~/kairo-runtime.json'))
@@ -1656,6 +1816,7 @@ local function sync_music_link(r,state,epoch)
 end
 
 local function guest_tick(r)
+    if r.native_music then monitor_audio(r) end
     if r.native_watch then X.watch_playback_update(r,false);guest_feedback(r) end
     if r.polling or mp.get_time()<r.next_poll then return end
     r.polling=true
@@ -1685,7 +1846,8 @@ local function guest_tick(r)
             r.state=state
             if r.watch and state.media_kind~='video' then
                 if r.feedback_job then mp.abort_async_command(r.feedback_job);r.feedback_job=nil end
-                X.watch_playback_stop(r,true)
+                if option.native_music then X.room_playback_enter(r,true)
+                else X.watch_playback_stop(r,true) end
                 r.watch=false;r.listen_epoch=nil;r.listener_ready=false
                 if X.update_window_title then X.update_window_title() end
                 X.jam_view_joined(r)
@@ -1705,14 +1867,16 @@ local function guest_tick(r)
                 -- the impact of one isolated response on the music clock.
                 local rtt=r.state_roundtrip
                 r.music_rtt=r.music_rtt and r.music_rtt*.7+math.min(rtt,r.music_rtt+.35)*.3 or rtt
-                r.listener_ready=r.listener_ready_path and utils.file_info(r.listener_ready_path)~=nil
-                if r.listener_ready and mp.get_time()>=(r.audio_info_at or 0) then
-                    r.audio_info_at=mp.get_time()+5
-                    local marker=io.open(r.listener_ready_path,'rb')
-                    if marker then
-                        local codec,hz,kbps=(marker:read(64) or ''):match('^([%w_.%-]+) (%d+) (%d+)$')
-                        marker:close()
-                        if codec then r.audio_info={codec=codec,samplerate=tonumber(hz),kbps=tonumber(kbps)} end
+                if not r.native_music then
+                    r.listener_ready=r.listener_ready_path and utils.file_info(r.listener_ready_path)~=nil
+                    if r.listener_ready and mp.get_time()>=(r.audio_info_at or 0) then
+                        r.audio_info_at=mp.get_time()+5
+                        local marker=io.open(r.listener_ready_path,'rb')
+                        if marker then
+                            local codec,hz,kbps=(marker:read(64) or ''):match('^([%w_.%-]+) (%d+) (%d+)$')
+                            marker:close()
+                            if codec then r.audio_info={codec=codec,samplerate=tonumber(hz),kbps=tonumber(kbps)} end
+                        end
                     end
                 end
             end
@@ -1824,6 +1988,7 @@ local function join(r)
     if X.share_room_started then X.share_room_started(r) end
     if r.watch and r.role=='host' then X.watch_sync_start(r) end
     if r.watch and r.role=='guest' and X.watch_playback_enter then X.watch_playback_enter(r) end
+    if not r.watch and r.role=='guest' and option.native_music and X.room_playback_enter then X.room_playback_enter(r,true) end
     if r.role=='guest' and X.update_window_title then X.update_window_title() end
     if X.jam_view_joined then X.jam_view_joined(r) end
     r.next_poll=0
@@ -2046,11 +2211,11 @@ end)
 mp.observe_property('volume','number',sync_guest_volume)
 mp.observe_property('mute','bool',sync_guest_volume)
 mp.observe_property('pause','bool',function(_,paused)
-    if paused==false and room and room.role=='guest' and not room.native_watch and not idle() then X.jam_leave() end
+    if paused==false and room and room.role=='guest' and not room.native_watch and not room.native_music and not idle() then X.jam_leave() end
 end)
 mp.register_event('start-file',function()
     if room and room.role=='guest' then
-        if not room.native_watch or not X.watch_playback_start() then X.jam_leave(false) end
+        if not (room.native_watch or room.native_music) or not X.watch_playback_start() then X.jam_leave(false) end
     end
     if room and room.role=='host' then room.resolving=nil;room.seek=true end
 end)

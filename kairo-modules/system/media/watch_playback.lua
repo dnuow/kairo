@@ -13,17 +13,20 @@ end
 
 local function native_room()
     local r=X.jam_room and X.jam_room()
-    if active and r==active.room and r.watch and r.role=='guest' then return active,r end
+    if active and not active.music and r==active.room and r.watch and r.role=='guest' then return active,r end
 end
 
 function X.watch_is_transient(file)
     if type(file)~='string' then return false end
     local prefix=active and active.prefix
-    return active and active.direct and file==active.url or prefix and file:sub(1,#prefix)==prefix
+    return active and active.direct and file==active.url
+        or active and file==active.previous and mp.get_time()<active.previous_until
+        or prefix and file:sub(1,#prefix)==prefix
         or retired and mp.get_time()<retired.until_at and file:sub(1,#retired.prefix)==retired.prefix or false
 end
 
-function X.watch_native_guest() return native_room()~=nil end
+function X.watch_native_guest() return active~=nil end
+function X.room_music_guest() return active and active.music or false end
 function X.watch_internal_seek()
     local s=native_room()
     return s and (s.pending_seek~=nil or mp.get_time()<(s.ignore_seek or 0)) or false
@@ -330,13 +333,24 @@ local function apply_state(s,force)
     put(s,'speed',speed)
     local watch=state.watch or {}
     if watch.aid~=nil and not s.original then
-        local choice='no'
+        local choice=watch.aid==0 and 'no' or nil
         if watch.aid~=0 then
             for _,track in ipairs(mp.get_property_native('track-list') or {}) do
                 if track.type=='audio' then choice=track.id;break end
             end
         end
-        put(s,'aid',choice)
+        -- Leave auto selection intact until the demuxer exposes its audio track.
+        if choice then put(s,'aid',choice) end
+        if choice and choice~='no' and not gb('pause',false) and not gb('paused-for-cache',false)
+            and gn('audio-params/samplerate',0)>0 and gn('audio-out-params/samplerate',0)==0 then
+            local now=mp.get_time()
+            s.output_missing=s.output_missing or now
+            if now-s.output_missing>=2 and s.output_retry~=s.url then
+                s.output_retry=s.url
+                mp.commandv('ao-reload')
+                X.activity_log('Watch Together','Retrying guest audio','Decoder ready, output unavailable','warn')
+            end
+        else s.output_missing=nil end
     end
     for key,property in pairs(subtitle_properties) do
         local value=watch[key]
@@ -348,25 +362,51 @@ local function apply_state(s,force)
     dirty=true
 end
 
-function X.watch_playback_enter(r)
-    if active then return active.room==r end
-    update_current();save_history()
-    local snapshot={queue={},index=gn('playlist-pos',-1),position=gn('time-pos',0),idle=idle(),mode=mode,values={}}
-    for _,entry in ipairs(mp.get_property_native('playlist') or {}) do
-        snapshot.queue[#snapshot.queue+1]={filename=entry.filename,title=entry.title}
+-- Keep a single snapshot across music/video handoffs. Never snapshot a room URL.
+function X.room_playback_enter(r,music)
+    if active and active.room~=r then return false end
+    local snapshot
+    if active then
+        if active.music==music then return true end
+        snapshot=active.snapshot
+        for _,entry in pairs(active.layouts or {}) do
+            if entry.job then mp.abort_async_command(entry.job) end
+        end
+        if active.url and gp('path')==active.url then mp.commandv('stop') end
+    else
+        update_current();save_history()
+        snapshot={queue={},index=gn('playlist-pos',-1),position=gn('time-pos',0),idle=idle(),mode=mode,values={}}
+        for _,entry in ipairs(mp.get_property_native('playlist') or {}) do
+            snapshot.queue[#snapshot.queue+1]={filename=entry.filename,title=entry.title}
+        end
+        for _,key in ipairs(tracked) do snapshot.values[key]=mp.get_property_native(key) end
     end
-    for _,key in ipairs(tracked) do snapshot.values[key]=mp.get_property_native(key) end
-    -- The music graph owns mpv's video output. Release it before the room takes
-    -- ownership; the room's end-file path intentionally skips local cleanup.
     if X.visualizer_restore then X.visualizer_restore() end
-    active={room=r,prefix=r.url..'/audio/',snapshot=snapshot,expected={},roles={},received_at=mp.get_time()}
+    active={room=r,music=music,prefix=r.url..'/audio/',snapshot=snapshot,expected={},roles={},received_at=mp.get_time()}
     current=nil
-    r.native_watch=true
+    r.native_watch=not music
+    r.native_music=music
+    r.listener=nil
     mp.set_property_native('user-data/kairo-watch-interactive',false)
-    X.audio_only=false
+    X.audio_only=music
     X.cancel_menu_pause()
     mp.set_property_bool('pause',true)
     X.watch_keybindings()
+    return true
+end
+
+function X.watch_playback_enter(r)
+    return X.room_playback_enter(r,false)
+end
+
+function X.room_music_source(r,url)
+    local s=active
+    if not s or not s.music or s.room~=r then return end
+    -- A start-file event can still be queued when a skip replaces the source.
+    s.previous=s.url;s.previous_until=mp.get_time()+2
+    s.url=url
+    s.direct=true
+    s.loaded=false
     return true
 end
 
@@ -487,6 +527,7 @@ function X.watch_playback_update(r,received)
         and (not s.loaded or state.status~='paused')) then
         s.video_seen=nil
         s.delivery=nil;s.samples=nil;s.sample_at=nil;s.refill_start=nil;s.empty_at=nil
+        s.output_missing=nil;s.output_retry=nil
         s.epoch=epoch;s.url=url;s.direct=direct;s.original=original;s.item=item;s.loading=true;s.loaded=false;s.retry_at=nil
         r.caption_status=nil;r.watch_health=nil
         s.roles={};s.expected={pause=true};s.ignore_seek=mp.get_time()+1;s.pending_seek=nil
@@ -547,6 +588,10 @@ end
 
 function X.watch_playback_loaded()
     local s=active
+    if s and s.music then
+        if s.url and gp('path')==s.url and X.jam_native_loaded then X.jam_native_loaded(s.room) end
+        return true
+    end
     if s and gp('path')==s.url then
         s.loading=false;s.loaded=true;s.loaded_at=mp.get_time();s.roles={};s.applied_epoch=nil
         X.media_loaded=true;X.audio_only=false;X.loading_media=nil
@@ -576,7 +621,8 @@ function X.watch_playback_stop(r,restore)
     for _,entry in pairs(s.layouts or {}) do
         if entry.job then mp.abort_async_command(entry.job) end
     end
-    active=nil;r.native_watch=nil;r.listener=nil
+    if s.music and X.visualizer_restore then X.visualizer_restore() end
+    active=nil;r.native_watch=nil;r.native_music=nil;r.listener=nil
     X.watch_keybindings()
     if X.quitting then return end
     for key,value in pairs(s.snapshot.values) do if value~=nil then mp.set_property_native(key,value) end end
@@ -668,6 +714,10 @@ end)
 mp.register_event('end-file',function(event)
     local s=active
     if not s then return end
+    if s.music then
+        if X.jam_native_ended then X.jam_native_ended(s.room,event) end
+        return
+    end
     s.loaded=false;s.pending_seek=nil
     if event.reason=='error' then
         s.loading=false
