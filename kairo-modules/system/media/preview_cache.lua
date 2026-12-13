@@ -282,39 +282,48 @@ local function upload_library_bitmap(id,key,args)
         end
     end)
 end
+local function submit(wanted,id,key,file,off,x,y,dw,dh,nw,nh,stride)
+    if X.canvas_picture and X.canvas_picture(id,key,file,off,x,y,dw,dh,nw,nh,stride) then return end
+    wanted[id]=key
+    if X.shown[id]==key then return end
+    local args={'overlay-add',tostring(id),tostring(x),tostring(y),file,tostring(off),'bgra',tostring(nw),tostring(nh),tostring(stride or nw*4),tostring(dw),tostring(dh)}
+    if mode=='library' or uploads[id] then upload_library_bitmap(id,key,args)
+    else
+        local ok,ret=pcall(mp.commandv,unpack_args(args))
+        if ok and ret then X.shown[id]=key else wanted[id]=nil end
+    end
+end
 function X.sync_thumbs(blocked)
     local sw,sh=X.osd_w,X.osd_h;if not sw or sw<=0 or not sh or sh<=0 then return end
     local wanted,best,priority={},nil,-math.huge
     local grid=mode=='library' and X.upload_cover_grid and not uploads[63] and (#X.thumbs>=2 or prefs.menu_gpu=='yes' and #X.thumbs==1) and #X.thumbs<=42 and {}
     desired=wanted
+    local clipped
+    local reserved=(X.popup_image_bounds or X.osd_image_bounds) and {}
     if not blocked and prefs.thumbnails=='yes' then
         for i,t in ipairs(X.thumbs) do
-            local x,y,dw,dh=X.fit_preview(t,sw,sh);local id=20+i;local off=t.offset or 0;local key=table.concat({t.path,off,x,y,dw,dh},':')
+            local x,y,dw,dh=X.fit_preview(t,sw,sh);local id=20+i;local off=t.offset or 0
             wanted[t.path]=true
-            -- mpv composites bitmaps above ASS. Suppress only the tiles
-            -- intersecting the popup, using the same rounded pixel geometry
-            -- as overlay-add and including the popup's border and shadow.
-            local popup=X.popup_image_bounds
-            local covered=popup and x<math.ceil(popup[3]*sw/W) and x+dw>math.floor(popup[1]*sw/W)
-                and y<math.ceil(popup[4]*sh/H) and y+dh>math.floor(popup[2]*sh/H)
-            if not covered then
-                local nw,nh=t.nw or select(1,X.thumb_dims(t.item)),t.nh or select(2,X.thumb_dims(t.item))
+            local nw,nh=t.nw or select(1,X.thumb_dims(t.item)),t.nh or select(2,X.thumb_dims(t.item))
+            local parts=(X.popup_image_bounds or X.osd_image_bounds)
+                and X.visible_bitmap(x,y,dw,dh,nw,nh,off,t.stride,sw,sh)
+            if not parts or #parts>0 then
                 if t.direct or t.ready or (t.ready==nil and X.thumb_cached(t.path,nw,nh)) then
                     if not t.direct then X.cache_touch(t.path,nw,nh) end
-                    if grid and not t.direct and off==0 and not t.stride and (t.item.preview_shape=='library-square'
+                    local key=table.concat({t.path,off,x,y,dw,dh},':')
+                    if parts then
+                        clipped=clipped or {}
+                        for _,v in ipairs(parts) do
+                            v.file=t.path
+                            v.key=table.concat({key,v.offset,v.x,v.y,v.w,v.h,v.nw,v.nh,v.stride},':')
+                            clipped[#clipped+1]=v
+                        end
+                    elseif grid and not t.direct and off==0 and not t.stride and (t.item.preview_shape=='library-square'
                         or prefs.menu_gpu=='yes' and (t.item.preview_shape=='library-frame' or t.item.preview_shape=='library-poster')) then
                         grid[#grid+1]={id=id,key=key,path=t.path,x=x,y=y,w=nw,h=nh,dw=dw,dh=dh}
-                    elseif not (X.canvas_picture and X.canvas_picture(id,key,t.path,off,x,y,dw,dh,nw,nh,t.stride)) then
-                        wanted[id]=key
-                    end
-                    if wanted[id] and X.shown[id]~=key then
-                        local stride=t.stride or (nw*4)
-                        local args={'overlay-add',tostring(id),tostring(x),tostring(y),t.path,tostring(off),'bgra',tostring(nw),tostring(nh),tostring(stride),tostring(dw),tostring(dh)}
-                        if mode=='library' or uploads[id] then upload_library_bitmap(id,key,args)
-                        else
-                            local ok,ret=pcall(mp.commandv,unpack_args(args))
-                            if ok and ret then X.shown[id]=key else wanted[id]=nil end
-                        end
+                    else
+                        if reserved then reserved[id]=true end
+                        submit(wanted,id,key,t.path,off,x,y,dw,dh,nw,nh,t.stride)
                     end
                 elseif not X.failed[t.path] or t.item.preview_shape=='music-cover' and X.cover_ready_to_retry(t.path) then
                     -- Only one worker is available. Keep the best visible request without sorting the grid.
@@ -326,13 +335,18 @@ function X.sync_thumbs(blocked)
     end
     if grid and #grid>0 and not X.upload_cover_grid(grid,wanted,sw,sh) then
         for _,t in ipairs(grid) do
-            if not (X.canvas_picture and X.canvas_picture(t.id,t.key,t.path,0,t.x,t.y,t.dw,t.dh,t.w,t.h)) then
-                wanted[t.id]=t.key
-            end
-            if wanted[t.id] and X.shown[t.id]~=t.key then
-                upload_library_bitmap(t.id,t.key,{'overlay-add',tostring(t.id),tostring(t.x),tostring(t.y),t.path,'0',
-                    'bgra',tostring(t.w),tostring(t.h),tostring(t.w*4),tostring(t.dw),tostring(t.dh)})
-            end
+            if reserved then reserved[t.id]=true end
+            submit(wanted,t.id,t.key,t.path,0,t.x,t.y,t.dw,t.dh,t.w,t.h)
+        end
+    end
+    -- A batched grid releases its individual slots. Fill those holes first,
+    -- even on 42-cover pages, without replacing the grid itself in slot 63.
+    if clipped then
+        local id=21
+        for _,v in ipairs(clipped) do
+            while wanted[id] or reserved[id] do id=id+1 end
+            submit(wanted,id,v.key,v.file,v.offset,v.x,v.y,v.w,v.h,v.nw,v.nh,v.stride)
+            id=id+1
         end
     end
     -- Discord owns its background cover request and cancels it on track/policy

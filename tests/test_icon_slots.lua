@@ -35,3 +35,40 @@ env.prefs.menu_gpu='no'
 X.sync_icons(false)
 assert(X.icon_shown[0] and gpu_calls==2,'Disabling acceleration restores overlays')
 print('Album hover keeps toolbar and footer overlays stable')
+
+-- A menu touching a corner leaves two pieces. Retain both the original
+-- row pitch and the selected sprite's offset, even with a scaled atlas.
+X.sync_icons(true)
+calls={}
+X.icons={{file='atlas',offset=4096,pixels=64,x=100,y=100,size=32}}
+X.popup_image_bounds={116,90,160,108}
+X.sync_icons(false)
+assert(#calls==2)
+assert(calls[1][3]=='100' and calls[1][4]=='108' and calls[1][6]=='8192')
+assert(calls[1][8]=='64' and calls[1][9]=='48' and calls[1][10]=='256')
+assert(calls[2][8]=='32' and calls[2][9]=='16' and calls[2][10]=='256')
+X.sync_icons(false)
+assert(#calls==2,'stationary popups must reuse the clipped overlays')
+X.popup_image_bounds=nil
+X.sync_icons(false)
+assert(#calls==4 and calls[3][6]=='4096' and calls[4][1]=='overlay-remove')
+X.popup_image_bounds={0,0,100,100}
+assert(not X.visible_bitmap(100,100,32,32,64,64,0,nil,1920,1080))
+X.popup_image_bounds={100,100,132,132}
+assert(#X.visible_bitmap(100,100,32,32,64,64,0,nil,1920,1080)==0)
+X.popup_image_bounds={153.2,153.2,174.4,174.4}
+X.osd_image_bounds={165,150,186,165,icons=1}
+local pixels={}
+for _,v in ipairs(X.visible_bitmap(100,100,32,32,64,64,512,288,1280,720,1)) do
+    assert(v.offset==512+(v.y-100)*576+(v.x-100)*8 and v.stride==288)
+    for y=v.y,v.y+v.h-1 do for x=v.x,v.x+v.w-1 do
+        local k=x+1000*y;assert(not pixels[k]);pixels[k]=true
+    end end
+end
+for y=100,131 do for x=100,131 do
+    local hidden=x>=102 and x<117 and y>=102 and y<117 or x>=110 and x<124 and y<110
+    assert((not pixels[x+y*1000])==hidden,'unexpected pixel at '..x..','..y)
+end end
+X.popup_image_bounds=nil
+assert(not X.visible_bitmap(100,100,32,32,64,64,0,nil,1280,720,2),'OSD must retain its own icon')
+print('Popup, OSD, atlas, slot reuse and fractional scaling checks passed')

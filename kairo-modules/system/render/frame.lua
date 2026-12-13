@@ -104,7 +104,7 @@ render=function(now,sw,sh)
         and not perf_report and not X.library_popup and not X.dropdown
     X.retain_cards=X.retain_controls and mode=='library' and X.upload_cover_grid and prefs.thumbnails=='yes'
     X.menu_gpu_used=false;X.meter_used=false
-    X.popup_image_bounds=nil
+    X.popup_image_bounds=nil;X.osd_image_bounds=nil
     layers={};hits={};X.scrollbars={};X.thumbs={};X.prefetch_thumbs={};X.album_pending=nil;X.icons={};active_animation=false;X.anim_seen={}
     if (is_idle and mode~='clean') or X.full_app_presentation() then rect(0,0,W,H,X.theme_background(),nil,true) end
     X.frame_time=now;X.frame_idle=is_idle

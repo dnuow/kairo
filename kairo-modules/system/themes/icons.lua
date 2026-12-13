@@ -190,6 +190,48 @@ end
 function X.control_icon_size(w,h,name)
     return math.min(25,math.min(w,h)*(name=='transport-stop' and .55 or .62))
 end
+-- Bitmap planes sit above the menu. Draw the exposed strips directly from
+-- the original BGRA rows, retaining the source stride and atlas offset.
+-- nil means unchanged, an empty list means completely hidden.
+function X.visible_bitmap(x,y,w,h,nw,nh,offset,stride,sw,sh,icon)
+    local parts
+    local function subtract(b)
+        local l,r=math.floor(b[1]*sw/W),math.ceil(b[3]*sw/W)
+        local t,d=math.floor(b[2]*sh/H),math.ceil(b[4]*sh/H)
+        if l>=x+w or r<=x or t>=y+h or d<=y then return end
+        local prev=parts or {{x,y,x+w,y+h}}
+        parts={}
+        local function add(a,b,c,d)
+            if a<c and b<d then parts[#parts+1]={a,b,c,d} end
+        end
+        for _,v in ipairs(prev) do
+            local x0,y0,x1,y1=v[1],v[2],v[3],v[4]
+            local top,bottom=math.max(t,y0),math.min(d,y1)
+            if top>=bottom or l>=x1 or r<=x0 then parts[#parts+1]=v
+            else
+                add(x0,y0,x1,top)
+                add(x0,bottom,x1,y1)
+                add(x0,top,l,bottom)
+                add(r,top,x1,bottom)
+            end
+        end
+    end
+    if X.popup_image_bounds then subtract(X.popup_image_bounds) end
+    local osd=X.osd_image_bounds
+    if osd and (not icon or icon<=osd.icons) then subtract(osd) end
+    if not parts then return end
+    stride=stride or nw*4
+    for _,v in ipairs(parts) do
+        local sx=math.min(nw-1,math.floor((v[1]-x)*nw/w+.5))
+        local sy=math.min(nh-1,math.floor((v[2]-y)*nh/h+.5))
+        v.x,v.y,v.w,v.h=v[1],v[2],v[3]-v[1],v[4]-v[2]
+        v.nw=math.max(1,math.floor((v[3]-x)*nw/w+.5)-sx)
+        v.nh=math.max(1,math.floor((v[4]-y)*nh/h+.5)-sy)
+        v.offset=(offset or 0)+sy*stride+sx*4
+        v.stride=stride
+    end
+    return parts
+end
 function X.sync_icons(blocked,sw,sh)
     if #X.icons==0 and not next(X.icon_shown) then return end
     if not sw then sw,sh=mp.get_osd_size() end
@@ -204,7 +246,17 @@ function X.sync_icons(blocked,sw,sh)
         local sprites=X.menu_gpu_icons and prefs.menu_gpu=='yes' and mode~='library' and mode~='music'
             and mode~='clean' and not X.exit_scene and {}
         for id,key in pairs(X.icon_shown) do previous[key]=id end
-        for _,t in ipairs(X.icons) do
+        local function queue(t,x,y,w,h)
+            local key=table.concat({t.file,t.offset or 0,t.pixels or 128,x,y,w,h,sw,sh,t.nh or '',t.stride or ''},':')
+            local id=previous[key]
+            if id then wanted[id]=true end
+            if id and not direct and not sprites then return end
+            local p={icon=t,key=key,x=x,y=y,w=w,h=h}
+            if direct then direct[#direct+1]=p end
+            if sprites then sprites[#sprites+1]=p end
+            if not id then pending[#pending+1]=p end
+        end
+        for index,t in ipairs(X.icons) do
             local w=math.max(1,math.floor(t.size*sw/W+.5))
             local h=t.square and w or math.max(1,math.floor(t.size*sh/H+.5))
             local x,y=math.floor(t.x*sw/W+.5),math.floor(t.y*sh/H+.5)
@@ -212,20 +264,16 @@ function X.sync_icons(blocked,sw,sh)
                 x=math.floor((t.x+t.size/2)*sw/W-w/2+.5)
                 y=math.floor((t.y+t.size/2)*sh/H-h/2+.5)
             end
-            local popup=X.popup_image_bounds
-            local covered=popup and x<math.ceil(popup[3]*sw/W) and x+w>math.floor(popup[1]*sw/W)
-                and y<math.ceil(popup[4]*sh/H) and y+h>math.floor(popup[2]*sh/H)
-            if not covered then
-                local key=table.concat({t.file,t.offset or 0,t.pixels or 128,x,y,w,h,sw,sh},':')
-                if direct then direct[#direct+1]={icon=t,key=key,x=x,y=y,w=w,h=h} end
-                if sprites then sprites[#sprites+1]={icon=t,key=key,x=x,y=y,w=w,h=h} end
-                local id=previous[key]
-                if id then
-                    wanted[id]=true
-                else
-                    pending[#pending+1]={icon=t,key=key,x=x,y=y,w=w,h=h}
+            local n=t.pixels or 128
+            local parts=(X.popup_image_bounds or X.osd_image_bounds)
+                and X.visible_bitmap(x,y,w,h,n,n,t.offset,nil,sw,sh,index)
+            if parts then
+                for _,v in ipairs(parts) do
+                    sprites=nil -- the sprite atlas only accepts whole square tiles
+                    v.file=t.file;v.pixels=v.nw
+                    queue(v,v.x,v.y,v.w,v.h)
                 end
-            end
+            else queue(t,x,y,w,h) end
         end
         if sprites and X.menu_gpu_icons(sprites,sw,sh) then
             pending,wanted={},{}
@@ -233,7 +281,7 @@ function X.sync_icons(blocked,sw,sh)
             pending,wanted={},{}
             for i,p in ipairs(direct) do
                 local t=p.icon;local n=t.pixels or 128
-                if not X.canvas_picture(i-1,p.key,t.file,t.offset,p.x,p.y,p.w,p.h,n,n) then
+                if not X.canvas_picture(i-1,p.key,t.file,t.offset,p.x,p.y,p.w,p.h,n,t.nh or n,t.stride) then
                     pending[#pending+1]=p
                 end
             end
@@ -244,7 +292,7 @@ function X.sync_icons(blocked,sw,sh)
             if id>icon_limit then break end -- artwork starts at 21
             local t=p.icon
             local pixels=t.pixels or 128
-            local ok,ret=pcall(mp.commandv,'overlay-add',tostring(id),tostring(p.x),tostring(p.y),t.file,tostring(t.offset or 0),'bgra',tostring(pixels),tostring(pixels),tostring(pixels*4),tostring(p.w),tostring(p.h))
+            local ok,ret=pcall(mp.commandv,'overlay-add',tostring(id),tostring(p.x),tostring(p.y),t.file,tostring(t.offset or 0),'bgra',tostring(pixels),tostring(t.nh or pixels),tostring(t.stride or pixels*4),tostring(p.w),tostring(p.h))
             if ok and ret then
                 X.icon_shown[id]=p.key;wanted[id]=true
             else

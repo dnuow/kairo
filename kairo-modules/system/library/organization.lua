@@ -314,9 +314,4 @@ function X.draw_library_popup()
         end)
     end
     hit('context-dismiss',0,-shift,W,H,function() X.library_popup=nil;dirty=true end)
-    local keep={}
-    for _,t in ipairs(X.thumbs) do
-        if t.x+t.w<=x or t.x>=x+w or t.y+t.h<=y+shift or t.y>=y+shift+h then keep[#keep+1]=t end
-    end
-    X.thumbs=keep
 end

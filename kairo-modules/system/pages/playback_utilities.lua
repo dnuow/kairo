@@ -170,8 +170,7 @@ function X.osd_draw(now)
     if not x then return end
     local n=X.osd_event
     if mode=='music' and X.music_geometry then
-        for i=#X.thumbs,1,-1 do local t=X.thumbs[i];if t.x<x+w and t.x+t.w>x and t.y<y+h and t.y+t.h>y then table.remove(X.thumbs,i) end end
-        for i=#X.icons,1,-1 do local t=X.icons[i];if t.x<x+w and t.x+t.size>x and t.y<y+h and t.y+t.size>y then table.remove(X.icons,i) end end
+        X.osd_image_bounds={x-1,y-1,x+w+1,y+h+1,icons=#X.icons}
     end
     local opacity=clamp(tonumber(prefs.osd_opacity) or 90,30,100)
     local surface=mix(C.deep,C.chrome,.18)
