@@ -236,6 +236,11 @@ local function load_status(s)
         s.indices={}
         for i,file in ipairs(data.files or {}) do s.indices[file.id]=i end
     end
+    local function progress(row)
+        return math.floor((row.done or 0)/1024)..' of '..math.floor((row.size or 0)/1024)..' KiB | '..
+            math.floor((row.speed or 0)/1024)..' KiB per second'..
+            (data.route=='Direct' and ' | Direct' or data.route=='Relayed' and ' | Relayed' or '')
+    end
     local saved_count,saved_message=0,nil
     for _,row in ipairs(data.jobs or {}) do
         local request=s.config.jobs and s.config.jobs[row.id]
@@ -245,16 +250,16 @@ local function load_status(s)
             if previous~=row.status then
                 s.job_states[row.id]=row.status
                 if row.status=='Complete' then
-                    X.activity_log('Media Sharing','Download complete ('..size(row.size or row.done)..')')
+                    X.activity_log('Media Sharing','Download complete',progress(row))
                 elseif row.status=='Paused' or row.status=='Reconnecting' or row.status=='Downloading' then
-                    X.activity_log('Media Sharing',row.status)
+                    X.activity_log('Media Sharing',row.status,progress(row),row.status=='Reconnecting' and 'warn' or 'info')
                 end
             end
         end
         if request and request.last_error~=row.status and (row.status=='Not enough space' or row.status=='Cannot save file'
             or row.status=='Invalid media header' or row.status=='Integrity check failed' or row.status=='Share ended or changed') then
             request.last_error=row.status
-            if X.activity_log then X.activity_log('Media Sharing',row.status) end
+            if X.activity_log then X.activity_log('Media Sharing',row.status,progress(row),'error') end
         end
         if request and row.status=='Not enough space' and not request.warned then
             request.warned=true

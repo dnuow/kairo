@@ -30,8 +30,19 @@ local function helper_args()
 end
 
 function X.media_server_request(request,callback)
+    local clock=mp.get_time or os.clock
+    local start=clock()
+    local actions={list='List',browse='Browse',search='Search',download='Download',discover='Discovery',
+        ['library-items']='Library import',connect='Connect',save='Save settings'}
+    local action=actions[request.action] or 'Request'
+    local function report(reason,level)
+        if X.activity_log then
+            X.activity_log('Media servers',action..' '..reason,
+                math.floor((clock()-start)*1000)..' ms',level)
+        end
+    end
     local args=helper_args()
-    if not args then callback(nil,'Media server helper unavailable. Update KAIRO to continue.');return end
+    if not args then report('helper missing. Update KAIRO','error');callback(nil,'Media server helper unavailable. Update KAIRO to continue.');return end
     local payload={}
     for key,value in pairs(request) do payload[key]=value end
     payload.config_dir=path('~~/')
@@ -57,15 +68,26 @@ function X.media_server_request(request,callback)
     else spec.stdin_data=body end
     local job
     job=mp.command_native_async(spec,function(ok,result)
+        if job and not requests[job] then return end
         if job then requests[job]=nil end
         if X.quitting then return end
         if not ok or not result or result.status~=0 then
+            report('helper failed. Check the server connection','error')
             callback(nil,'Media server request failed. Check the server address and connection.');return
         end
         local data=type(result.stdout)=='string' and utils.parse_json(result.stdout)
-        if type(data)~='table' then callback(nil,'Media server helper returned an invalid response.');return end
+        if type(data)~='table' then report('returned invalid data','error');callback(nil,'Media server helper returned an invalid response.');return end
         if data.ok~=true then
+            local error_text=type(data.error)=='string' and data.error:lower() or ''
+            local code=error_text:match('http%s*(%d%d%d)')
+            local cause=(code=='401' or code=='403' or error_text:find('sign in')) and 'denied. Check sign-in and access'
+                or error_text:find('timed out') and 'timed out. Check server availability'
+                or 'failed. Check server settings'
+            report(cause..(code and ' (HTTP '..code..')' or ''),'error')
             callback(nil,type(data.error)=='string' and data.error or 'Media server request failed.');return
+        end
+        if action=='Download' or action=='Discovery' or action=='Search' or clock()-start>3 then
+            report('completed'..(type(data.items)=='table' and ' ('..#data.items..' items)' or ''))
         end
         callback(data)
     end)

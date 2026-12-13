@@ -37,4 +37,25 @@ assert(#env.get_list()==5 and env.offset==0 and env.sel==1)
 X.activity_log('Jams','Reconnecting')
 X.activity_log('Jams','Reconnecting')
 assert(#env.get_list()==6 and env.get_list()[1].event=='Reconnecting (x2)')
+X.activity_log('Jams','Switching to live audio','Progressive copy | Decoder paused | No progress for 6 seconds','warn')
+X.activity_log('Jams','Rejected input','Authorization: sample-secret')
+X.activity_log('Sync','Download failed','https://host.invalid/secret','error')
+X.text_input=function(_,_,handle) handle('decoder paused') end
+actions[2][3]()
+assert(#env.get_list()==1)
+actions[3][3]()
+assert(captured:find('WARN  Switching to live audio',1,true) and captured:find('Decoder paused',1,true))
+env.draw_list()
+actions[4][3]()
+actions[3][3]()
+assert(not captured:find('secret') and not captured:find('invalid'))
+X.jam_room=function() return {role='guest',state={status='playing',queue={}}} end
+X.jam_audio_diagnostics=function() return 'Progressive copy | Clock advancing' end
+actions[3][3]()
+assert(captured:find('system volume mixer',1,true))
+X.jam_audio_diagnostics=function() return 'Live stream | Muted' end
+actions[3][3]()
+assert(captured:find('Unmute KAIRO',1,true))
+for i=1,260 do X.activity_log('Playback','Track loaded','Elapsed '..i..' ms') end
+assert(#env.get_list()==240 and env.get_list()[1].detail=='Elapsed 260 ms')
 print('Activity log search, clear, readings and copy checks passed')

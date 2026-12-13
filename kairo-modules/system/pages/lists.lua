@@ -172,7 +172,7 @@ local function filtered_activity()
     end
     local rows={}
     for _,entry in ipairs(activity) do
-        local text=entry.time..' '..entry.area..' '..entry.event..' '..X.ui_text(entry.area)..' '..event_text(entry.event)
+        local text=entry.time..' '..entry.area..' '..entry.event..' '..X.ui_text(entry.area)..' '..event_text(entry.event)..' '..entry.detail..' '..entry.level
         if text:lower():find(key,1,true) then rows[#rows+1]=entry end
     end
     activity_filter={key=key,language=language,rows=rows}
@@ -200,7 +200,7 @@ local function diagnostics()
             if r.role=='host' then meter('Guests',tostring(r.guest_count or 0)) end
             meter('Queue',tostring(#(state.queue or {})))
             meter('Playback',r.offline and 'Reconnecting' or state.status=='paused' and 'Paused'
-                or state.status=='playing' and 'Playing' or 'Waiting')
+                or state.status=='playing' and (r.role=='guest' and not r.listener_ready and 'Buffering' or 'Playing') or 'Waiting')
             meter('Interactive',(r.interactive or state.interactive) and 'ON' or 'OFF')
         end
         local feedback=r.watch_sync and r.watch_sync.feedback
@@ -224,6 +224,9 @@ local function diagnostics()
             parts[#parts+1]=X.ui_text(item[1])..' '..X.ui_text(item[2])
         end
         local detail={}
+        if not r.watch and r.role=='guest' and X.jam_audio_diagnostics then
+            detail[1]=X.jam_audio_diagnostics(r)
+        end
         if r.watch then
             local waiting=r.state and r.state.status=='buffering'
             local stall=h.starved or feedback and feedback.starved and (r.guest_count or 0)>0
@@ -257,28 +260,36 @@ end
 -- Never copy a diagnostic line containing a path, URL, invite or credentials.
 local function safe_event(event)
     local text=tostring(event)
+    local lower=text:lower()
+    if lower:find('token') or lower:find('password') or lower:find('authorization')
+        or lower:find('cookie') or lower:find('api[_ -]?key') or lower:find('kairo%-jam:')
+        or text:find('%x+:%x*:') then return '[private details omitted]' end
     if text:find('[/\\]') or text:find('K%u%d%-') or text:find('@') or text:find(' · ',1,true)
         or text:find('%d+%.%d+%.%d+%.%d+') or text:find('[%w_%-]+=') or text:find(string.rep('[%w_%-]',24))
-        or text:lower():find('bearer ',1,true) or text:find('%.%w%w%w%w?%f[%W]') then
+        or text:lower():find('bearer ',1,true) or text:find('%.[%a]%w%w%w?%f[%W]') then
         return '[private details omitted]'
     end
     return text:gsub('[%c]',' ')
 end
-function X.activity_log(area,event)
+-- Details are short, local summaries. Never pass raw helper output or media identifiers.
+function X.activity_log(area,event,detail,level)
+    if type(event)~='string' or event=='' then return end
+    detail=detail and safe_event(detail):sub(1,256) or ''
+    level=level=='warn' and 'warn' or (level=='error' or event:lower():find('failed')) and 'error' or 'info'
     activity_filter=nil
     local time=os.date('%H:%M:%S')
     local last=activity[1]
-    if last and last.area==area and last.original==event then
+    if last and last.area==area and last.original==event and last.detail==detail and last.level==level then
         last.count=last.count+1
         last.event=event..' (x'..last.count..')'
         last.time=time
         if mode=='activity-log' then dirty=true;X.wake('background') end
         return
     end
-    table.insert(activity,1,{time=time,area=area,event=event,original=event,count=1})
-    if #activity>80 then activity[#activity]=nil end
+    table.insert(activity,1,{time=time,first=time,area=area,event=event,original=event,count=1,detail=detail,level=level})
+    if #activity>240 then activity[#activity]=nil end
     if mode=='activity-log' then
-        if offset>0 then offset=offset+1;sel=sel+1 end
+        if offset>0 and (query=='' or filtered_activity()[1]==activity[1]) then offset=offset+1;sel=sel+1 end
         dirty=true;X.wake('background')
     end
 end
@@ -287,11 +298,40 @@ X.activity_log('KAIRO','Session started')
 local copy_result,copy_until
 local function copy_activity()
     local lines={'KAIRO '..(X.build_version and X.build_version() or KAIRO_VERSION)}
+    lines[#lines+1]=os.date('%Y-%m-%d %H:%M:%S')..' local time | '..(package.config:sub(1,1)=='\\' and 'Windows' or 'Unix')
+    if mp.get_property then
+        local ver=mp.get_property('mpv-version',''):match('%d+%.%d+%.?%d*')
+        local volume=mp.get_property_number('volume')
+        lines[#lines+1]=string.format('mpv %s | Main player volume %s | Mute %s | Main audio track %s',
+            ver or 'unknown',volume and math.floor(volume)..'%' or 'unknown',
+            mp.get_property_bool('mute',false) and 'on' or 'off',
+            mp.get_property('aid')=='no' and 'off' or tostring(mp.get_property_number('aid') or 'unavailable'))
+    end
     for _,line in ipairs(diagnostics()) do lines[#lines+1]=line end
+    local r=X.jam_room and X.jam_room()
+    if r and r.role=='guest' and not r.watch and X.jam_audio_diagnostics then
+        local state=X.jam_audio_diagnostics(r)
+        local hint
+        if state:find('Muted') or state:find('Volume zero') then
+            hint='Unmute KAIRO and raise playback volume on the guest PC.'
+        elseif state:find('Audio track disabled') then
+            hint='No guest audio track selected. Rejoin the Jam and check the next track.'
+        elseif state:find('Clock advancing') then
+            hint='If still silent, check the output device and the system volume mixer on the guest PC.'
+        elseif state:find('Decoder paused') and r.state and r.state.status=='paused' then
+            hint='The host paused playback.'
+        elseif r.offline or state:find('Waiting for data') then
+            hint='Check the route and round trip. Pause other transfers and try again.'
+        end
+        if hint then lines[#lines+1]='Audio check | '..hint end
+    end
+    lines[#lines+1]=(query=='' and 'Session' or 'Filtered events')..' | oldest first'
     local activity=filtered_activity()
     for i=#activity,1,-1 do
         local entry=activity[i]
-        lines[#lines+1]=entry.time..'  ['..safe_event(entry.area)..']  '..safe_event(entry.event)
+        local stamp=entry.count>1 and entry.first..' - '..entry.time or entry.time
+        lines[#lines+1]=stamp..'  ['..safe_event(entry.area)..']  '..entry.level:upper()..'  '..safe_event(entry.event)
+        if entry.detail~='' then lines[#lines+1]='    '..entry.detail end
     end
     local value=table.concat(lines,'\n')
     local function done(ok)
@@ -895,7 +935,7 @@ local function draw_activity()
         X.label(left+10,top+11,stats[i],13,C.pearl,4,EN,{left,top,left+width-6,top+23},false,true)
         top=top+24;height=height-24
     end
-    local pitch=28
+    local pitch=height>=190 and 40 or 36
     local count=math.max(1,math.floor((height-8)/pitch))
     local max_offset=math.max(0,#activity-count)
     sel=clamp(sel,1,math.max(1,#activity))
@@ -919,7 +959,13 @@ local function draw_activity()
         if i>1 then rect(left+7,ry,width-18,1,C.line) end
         txt(left+11,ry+pitch/2,entry.time,12,C.mute,4,NUM,{left+6,ry,left+78,ry+pitch})
         X.label(left+82,ry+pitch/2,X.ui_text(entry.area),12,C.jade,4,EN,{left+80,ry,message_x-7,ry+pitch},false,true)
-        X.label(message_x,ry+pitch/2,event_text(entry.event),13,C.pearl,4,EN,{message_x,ry,left+width-16,ry+pitch},false,true)
+        local accent=(entry.level=='error' or entry.level=='warn') and C.amber
+        if accent then rect(left+4,ry+3,3,pitch-6,accent) end
+        local more=entry.detail~=''
+        X.label(message_x,ry+pitch*(more and .29 or .5),event_text(entry.event),13,accent or C.pearl,4,EN,{message_x,ry,left+width-16,ry+pitch},false,true)
+        if more then
+            X.label(message_x,ry+pitch*.73,entry.detail,12,C.mute,4,EN,{message_x,ry,left+width-16,ry+pitch},false,true)
+        end
     end
     X.list_geometry={mode=mode,count=count,x=left,y=top,w=width,h=height,scroll=function(direction)
         offset=clamp(offset+direction,0,max_offset);dirty=true

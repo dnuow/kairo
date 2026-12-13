@@ -83,7 +83,7 @@ local function report_failure(result,sync)
         message='Windows could not apply the update. Close KAIRO and run Setup'
     end
     if message then
-        if X.activity_log then X.activity_log(sync and 'Sync' or 'Update',message) end
+        if X.activity_log then X.activity_log(sync and 'Sync' or 'Update',message,messages[reason] and reason or 'Installer failed','error') end
         toast(message)
         return reason
     elseif sync then
@@ -251,6 +251,12 @@ function X.update_check(manual)
             next_auto_check=mp.get_time()+15*60
             u.state=manual and 'error' or 'idle'
             u.err='network'
+            if X.activity_log then
+                local code=res and res.status
+                local tip=({[6]='DNS lookup failed',[7]='Connection failed',[22]='HTTP error',[28]='Timeout',[60]='Certificate error'})[code]
+                X.activity_log('Update','Update check failed',(manual and 'Manual' or 'Automatic')..
+                    ' | '..(tip or 'Check network access')..' | Exit '..tostring(code or 'unknown'),'warn')
+            end
             if manual then toast(label('更新の確認に失敗しました','Could not check for updates')) end
             if X.invalidate then X.invalidate() end
             return
@@ -259,6 +265,7 @@ function X.update_check(manual)
         if type(data)~='table' or type(data.tag_name)~='string' then
             next_auto_check=mp.get_time()+15*60
             u.state=manual and 'error' or 'idle'
+            if X.activity_log then X.activity_log('Update','Invalid update response','Missing release information','error') end
             if manual then toast(label('更新情報を読み取れませんでした','Invalid update response')) end
             if X.invalidate then X.invalidate() end
             return
@@ -592,7 +599,8 @@ local function start_github_sync()
     fetch_asset(patch_url,dst,nil,nil,function(ok,res)
         if not ok or not res or res.status~=0 or not download_complete(dst) then
             os.remove(dst);sync_busy=false;dirty=true
-            X.activity_log('Sync','GitHub sync failed')
+            X.activity_log('Sync','GitHub sync failed','Download exit '..tostring(res and res.status or 'unknown')..
+                (res and res.status==28 and ' | Timeout. Retry on a stable connection' or ' | Check connection and disk space'),'error')
             toast(label('GitHub からの同期に失敗しました','GitHub sync failed'))
             return
         end

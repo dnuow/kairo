@@ -39,7 +39,12 @@ local playback_errors={
     {{'failed to launch','not found or not executable','could not find yt-dlp'},'yt-dlp を起動できません','Could not start yt-dlp. Check installation'},
     {{'challenge solving failed','javascript runtime'},'yt-dlp と Deno を確認してください','YouTube verification failed. Check yt-dlp and Deno'},
 }
-local media_error
+local media_error,buffer_since
+local function playback_context()
+    local scope=(gp('path','') or ''):match('^%a[%w+.-]*://') and 'Network' or 'Local'
+    local waited=X.loading_media and type(X.loading_media)=='number' and math.floor((mp.get_time()-X.loading_media)*1000)
+    return scope..(waited and ' | '..waited..' ms' or '')
+end
 if mp.enable_messages then
     mp.enable_messages('error')
     mp.register_event('log-message',function(event)
@@ -63,13 +68,18 @@ end
 
 mp.register_event('start-file',function()
     X.history_candidate=nil
-    media_error=nil
+    media_error=nil;buffer_since=nil
     if X.processing_start_file then X.processing_start_file() end
     X.cancel_menu_pause()
     X.preview_wait=nil;X.preview_interruptions=0
     if X.thumb_job and not X.thumb_job.item.discord_artwork then X.abort_thumbnail() end
     X.loading_media=mp.get_time();X.buffering=false;X.timeline_anchor=nil;X.timeline_visual=nil;X.music_visualizer_full=nil;X.music_tag_cache=nil; if X.integration_track_end then X.integration_track_end() end; X.osd_event=nil;X.osd_seek_pending=nil;X.osd_ready_at=math.huge; update_current();X.defer_playback_save();current=nil;dirty=true;if X.wake then X.wake('background') end end)
 mp.register_event('file-loaded',function()
+    if X.activity_log then
+        local watch=X.watch_native_guest and X.watch_native_guest()
+        X.activity_log(watch and 'Watch Together' or 'Playback','Media opened',
+            playback_context()..(gp('aid')=='no' and ' | Audio off' or ''))
+    end
     if X.watch_playback_loaded and X.watch_playback_loaded() then
         X.loading_media=nil;X.buffering=false;X.music_tag_cache=nil;X.audio_only=false;X.music_session=false
         X.osd_ready_at=mp.get_time()+.3;X.media_loaded=true;X.osd_policy();X.idle_menu_dismissed=false
@@ -88,10 +98,10 @@ mp.register_event('end-file',function(event)
         local r=X.jam_room()
         if r and media_error then
             r.link_reason=media_error
-            X.activity_log('Watch Together',media_error)
+            X.activity_log('Watch Together',media_error,playback_context(),'error')
         end
     else
-        X.activity_log('Playback',media_error or 'Could not open media')
+        X.activity_log('Playback',media_error or 'Could not open media',playback_context(),'error')
     end
 end)
 mp.register_event('end-file',function(e)
@@ -152,7 +162,19 @@ mp.observe_property('secondary-sid','native',function() dirty=true end)
 mp.observe_property('eof-reached','bool',function(_,reached)
     if reached then X.cancel_menu_pause() end
 end)
-mp.observe_property('paused-for-cache','bool',function(_,v) if X.history_candidate then X.history_candidate.at=nil end;X.preview_buffer_changed(v) end)
+mp.observe_property('paused-for-cache','bool',function(_,v)
+    if X.history_candidate then X.history_candidate.at=nil end
+    if v then buffer_since=buffer_since or mp.get_time()
+    elseif buffer_since then
+        local elapsed=mp.get_time()-buffer_since
+        if elapsed>=1 and X.activity_log then
+            X.activity_log(X.watch_native_guest and X.watch_native_guest() and 'Watch Together' or 'Playback',
+                'Buffering ended',math.floor(elapsed*1000)..' ms waiting | '..math.floor(gn('cache-speed',0)/1024)..' KiB per second','warn')
+        end
+        buffer_since=nil
+    end
+    X.preview_buffer_changed(v)
+end)
 mp.observe_property('cache-buffering-state','number',function(_,v) X.buffer_pct=v;if X.buffering then dirty=true end end)
 -- Let animation ticks prepare the next layout while the previous one
 -- presents. The renderer still verifies actual size before submission.

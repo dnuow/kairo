@@ -390,6 +390,10 @@ local function direct_failed(s)
     if s.room.link_failed or s.retry_at then return end
     s.loaded=false;s.loading=false;s.pending_seek=nil
     s.direct_errors=(s.direct_errors or 0)+1
+    if X.activity_log then
+        X.activity_log('Watch Together','Shared link failed',s.direct_errors==1 and 'Retrying in 1 second'
+            or 'Retry failed. Check site access and sign-in','error')
+    end
     if s.direct_errors==1 then
         s.retry_at=mp.get_time()+1
     else

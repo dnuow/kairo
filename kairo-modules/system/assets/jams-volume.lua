@@ -4,7 +4,7 @@ if options.path=='' then return end
 
 if options.ready_path~='' then
     local ready,reported,next_sample
-    local last_position,advanced_at
+    local last_position,advanced_at,last_health
     mp.add_periodic_timer(.25,function()
         -- A paused decoder can expose a bitrate and a position indefinitely.
         -- Require progress on the guest clock, independent of the host timer.
@@ -20,6 +20,19 @@ if options.ready_path~='' then
             and mp.get_property_native('audio-params')~=nil
             and not mp.get_property_bool('paused-for-cache',false)
             and not mp.get_property_bool('idle-active',false)
+        -- Write only state transitions. Never include a file, device name or stream URL.
+        local health=mp.get_property_bool('mute',false) and 'muted'
+            or mp.get_property_number('volume',100)==0 and 'zero'
+            or mp.get_property('aid')=='no' and 'disabled'
+            or mp.get_property_bool('eof-reached',false) and 'ended'
+            or mp.get_property_bool('paused-for-cache',false) and 'buffering'
+            or mp.get_property_bool('pause',false) and 'paused'
+            or not mp.get_property_native('audio-params') and 'opening'
+            or playing and 'advancing' or 'stalled'
+        if last_health~=health then
+            local marker=io.open(options.ready_path..'.health','wb')
+            if marker then marker:write(health);marker:close();last_health=health end
+        end
         if playing==ready and (not playing or mp.get_time()<next_sample) then return end
         if playing then
             next_sample=mp.get_time()+5
@@ -39,7 +52,7 @@ if options.ready_path~='' then
         end
         ready=playing
     end)
-    mp.register_event('shutdown',function() os.remove(options.ready_path) end)
+    mp.register_event('shutdown',function() os.remove(options.ready_path);os.remove(options.ready_path..'.health') end)
 end
 
 local previous

@@ -304,11 +304,37 @@ local function discard_copy_job(r,key)
     remove_temporary_file(pending.file)
 end
 
+local audio_states={muted='Muted',zero='Volume zero',disabled='Audio track disabled',
+    ended='End of stream',buffering='Waiting for data',paused='Decoder paused',
+    opening='Opening decoder',advancing='Clock advancing',stalled='Clock stalled'}
+
+local function audio_health(r)
+    local now=mp.get_time()
+    if r.health_path==r.listener_ready_path and now<(r.health_until or 0) then return r.health_value end
+    r.health_path,r.health_until,r.health_value=r.listener_ready_path,now+.5,nil
+    local f=r.listener_ready_path and io.open(r.listener_ready_path..'.health','rb')
+    if not f then return end
+    local state=f:read(16);f:close()
+    r.health_value=audio_states[state]
+    return r.health_value
+end
+
+function X.jam_audio_diagnostics(r)
+    if not r.listener then return 'Guest player inactive' end
+    local a=r.audio_info
+    local state=audio_health(r)
+    if not state or state=='Clock advancing' or r.listener_ready and state=='Clock stalled' then
+        state=r.listener_ready and 'Clock advancing' or 'Waiting for audio'
+    end
+    local format=a and r.listener_ready and string.format(' | %s %d Hz %d kbps',a.codec,a.samplerate,a.kbps) or ''
+    return (r.audio_source or 'Guest audio')..' | '..state..format
+end
+
 local function stop_listener(r)
     if r.native_watch then return end
     r.music_copy_id=nil;r.music_copy_remote=nil;r.music_direct_url=nil;r.music_direct_track=nil;r.listener_ready=false
     r.audio_info=nil;r.audio_info_at=nil
-    if r.listener_ready_path then os.remove(r.listener_ready_path);r.listener_ready_path=nil end
+    if r.listener_ready_path then os.remove(r.listener_ready_path);os.remove(r.listener_ready_path..'.health');r.listener_ready_path=nil end
     if r.listener then
         local listener=r.listener
         r.listener=nil
@@ -318,6 +344,7 @@ end
 
 local function finish(r,keep_transport,restore)
     if room~=r then return end
+    X.activity_log(r.watch and 'Watch Together' or 'Jams','Room closed',r.role)
     room=nil
     if r.role=='guest' and X.update_window_title then X.update_window_title() end
     if timer then timer:kill();timer=nil end
@@ -625,7 +652,12 @@ local function begin_encoder(r,p,resume)
         '-hls_flags','temp_file+omit_endlist+delete_segments'..(resume and '+append_list' or ''),
         '-hls_segment_filename',utils.join_path(dir,stem..'s%08d.ts'),utils.join_path(dir,stem..'live.m3u8')
     }) do args[#args+1]=arg end
-    e.job=start_job(args,function(ok)
+    if X.activity_log then
+        X.activity_log(r.watch and 'Watch Together' or 'Jams','Encoder started',
+            (network and 'Network' or 'Local')..' | '..(audio_map and 'Audio selected' or r.watch and 'No audio' or 'Default audio')..
+            ' | '..math.floor(e.segment_seconds*1000)..' ms segments')
+    end
+    e.job=start_job(args,function(ok,_,result)
         e.job=nil
         if room~=r or r.encoder~=e then cleanup_spool(e)
         elseif e.frozen then return
@@ -633,6 +665,11 @@ local function begin_encoder(r,p,resume)
         elseif not ok or network and X.media_loaded
             and not (r.watch and X.watch_sync_paused(r) or not r.watch and gb('pause',false))
             and (source.live or gn('duration',0)<=0 or gn('time-pos',0)<gn('duration',0)-1) then
+            if X.activity_log then
+                X.activity_log(r.watch and 'Watch Together' or 'Jams','Encoder stopped unexpectedly',
+                    'Exit '..tostring(result and result.status or 'unknown')..' | '..(e.caption and 'Switching captions'
+                    or network and (r.encoder_retries or 0)<3 and 'Retrying source' or 'Check source and FFmpeg'),'error')
+            end
             stop_encoder(r)
             if e.caption then
                 r.caption_failed=p;r.next_poll=0
@@ -1255,8 +1292,13 @@ local function host_tick(r)
         local was_offline=r.offline
         r.offline=code~=200
         r.guest_count=not r.offline and result and result.guest_count or nil
+        if r.guest_count and r.logged_guests~=r.guest_count then
+            r.logged_guests=r.guest_count
+            X.activity_log(r.watch and 'Watch Together' or 'Jams','Guest count changed','Connected guests '..r.guest_count)
+        end
         if X.activity_log and (r.offline or was_offline) and r.offline~=was_offline then
-            X.activity_log(r.watch and 'Watch Together' or 'Jams',r.offline and 'Reconnecting' or 'Connected')
+            X.activity_log(r.watch and 'Watch Together' or 'Jams',r.offline and 'Reconnecting' or 'Connected',
+                r.role..' | '..(code and code>0 and 'HTTP '..code or 'No relay response'),r.offline and 'warn' or 'info')
         end
         r.next_poll=mp.get_time()+((not r.interactive and r.guest_count==0) and 1.4 or r.watch and .35 or .65)
         if r.offline then
@@ -1398,11 +1440,20 @@ local function listen(r,epoch,copy,direct,remote_format)
         args[#args+1]=stream..epoch..'/live.m3u8'
     end
     r.listen_epoch=epoch
+    r.audio_source=direct and 'Web link' or remote_format and 'Progressive copy' or copy and 'Cached copy' or 'Live stream'
+    r.audio_started=mp.get_time()
+    r.audio_logged=nil;r.health_until=nil
+    X.activity_log('Jams','Guest player starting',r.audio_source..' | Attempt '..r.listener_generation..
+        (gb('mute',false) and ' | Muted' or ' | Volume '..math.floor(gn('volume',70))..'%'))
     local job
-    job=start_job(args,function(ok)
+    job=start_job(args,function(ok,_,result)
         if room~=r or r.listener~=job then return end
         r.listener=nil;r.listener_ready=false;r.audio_info=nil;r.audio_info_at=nil
-        os.remove(ready_path);r.listener_ready_path=nil
+        if not ok then
+            X.activity_log('Jams','Guest player failed',r.audio_source..' | Exit '..tostring(result and result.status or 'unknown')..
+                ' | Check audio output and connection','error')
+        end
+        os.remove(ready_path);os.remove(ready_path..'.health');r.listener_ready_path=nil
         if r.music_copy_id then
             local id=r.music_copy_id
             r.music_copy_id=nil
@@ -1516,7 +1567,8 @@ local function guest_tick(r)
         local was_offline=r.offline
         r.offline=code~=200 or type(state)~='table' or type(state.queue)~='table'
         if X.activity_log and (r.offline or was_offline) and r.offline~=was_offline then
-            X.activity_log(r.watch and 'Watch Together' or 'Jams',r.offline and 'Reconnecting' or 'Connected')
+            X.activity_log(r.watch and 'Watch Together' or 'Jams',r.offline and 'Reconnecting' or 'Connected',
+                r.role..' | '..(code and code>0 and 'HTTP '..code or 'No relay response'),r.offline and 'warn' or 'info')
         end
         if r.offline then
             r.offline_since=r.offline_since or mp.get_time()
@@ -1550,6 +1602,22 @@ local function guest_tick(r)
                         local codec,hz,kbps=(marker:read(64) or ''):match('^([%w_.%-]+) (%d+) (%d+)$')
                         marker:close()
                         if codec then r.audio_info={codec=codec,samplerate=tonumber(hz),kbps=tonumber(kbps)} end
+                    end
+                end
+            end
+            if not r.watch and r.listener and state.status=='playing' then
+                local now=mp.get_time()
+                if r.listener_ready and r.audio_logged~='ready' then
+                    r.health_until=nil
+                    local delay=math.floor((now-(r.audio_started or now))*1000)
+                    X.activity_log('Jams',r.audio_logged and 'Audio resumed' or 'Guest audio advancing',
+                        X.jam_audio_diagnostics(r)..' | '..delay..' ms')
+                    r.audio_logged='ready'
+                elseif not r.listener_ready then
+                    if r.audio_logged=='ready' then r.audio_started=now;r.audio_logged='waiting' end
+                    if r.audio_logged~='stalled' and now-(r.audio_started or now)>=2 then
+                        r.audio_logged='stalled'
+                        X.activity_log('Jams','Waiting for guest audio',X.jam_audio_diagnostics(r),'warn')
                     end
                 end
             end
@@ -1599,6 +1667,7 @@ local function guest_tick(r)
                 if id and r.music_copy_id==id then
                     if r.listener_ready or not playing then r.copy_stall_until=now+6 end
                     if now>=r.copy_stall_until then
+                        local failure=X.jam_audio_diagnostics(r)..' | No progress for 6 seconds'
                         local failed_local=not r.music_copy_remote and copy
                         stop_listener(r)
                         if failed_local then
@@ -1609,7 +1678,7 @@ local function guest_tick(r)
                         end
                         r.remote_retry_id,r.remote_retry_at=id,now+20
                         format=nil
-                        X.activity_log('Jams','Guest audio stalled. Retrying playback on the live stream.')
+                        X.activity_log('Jams','Switching to live audio',failure,'warn')
                     end
                 end
                 if r.music_copy_id and r.music_copy_id==id and (playing or state.status=='buffering' or state.status=='paused') then

@@ -180,6 +180,13 @@ mp.command_native_async=function(spec,callback)
 end
 local c=dofile(mp.command_native({'expand-path','~~/scripts/kairo.lua'}))
 local X=c.X
+if os.getenv('JAM_STUCK_COPY')=='1' then
+    local log=X.activity_log
+    X.activity_log=function(area,event,detail,level)
+        log(area,event,detail,level)
+        if area=='Jams' and event=='Switching to live audio' then mark('audio-reason',detail) end
+    end
+end
 host_timing_X=X
 if observe_watch_state then
     local function fields(source,names)
@@ -1446,6 +1453,9 @@ class Jams(unittest.TestCase):
                     held = (guest/"held-copy").read_text()
                     recovered = (guest/"fallback-playing").read_text()
                     self.assertEqual(int(recovered), int(held)+1)
+                    reason = (guest/"audio-reason").read_text()
+                    self.assertIn("Progressive copy | Decoder paused", reason)
+                    self.assertNotIn("http", reason)
                     stalled = json.loads((guest/("subtitle-state-"+held)).read_text())
                     self.assertTrue(stalled["pause"])
                     self.assertTrue(stalled["audio-codec-name"])

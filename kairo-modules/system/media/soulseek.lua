@@ -223,6 +223,7 @@ end
 local function search_failed(message)
     S.searching=false
     S.search_status=message or 'Soulseek request failed'
+    if X.activity_log then X.activity_log('Soulseek','Search failed','Check the slskd connection and sign-in','error') end
     repaint()
 end
 local function poll_search(job)
@@ -236,7 +237,11 @@ local function poll_search(job)
         end
         S.searching=not data.isComplete and mp.get_time()<job.until_time
         S.search_status=S.searching and 'Searching Soulseek…' or (#S.results==0 and 'No audio matches' or nil)
-        if S.searching then mp.add_timeout(.8,function() poll_search(job) end) end
+        if S.searching then mp.add_timeout(.8,function() poll_search(job) end)
+        elseif X.activity_log then
+            X.activity_log('Soulseek',data.isComplete and 'Search complete' or 'Search time limit reached',
+                #S.results..' folders | '..#S.visible_results..' after filters',data.isComplete and 'info' or 'warn')
+        end
         repaint()
     end)
 end
@@ -658,6 +663,7 @@ function X.soulseek_download(view,files,stay)
         local rejected={}
         local failures=type(data)=='table' and type(data.failures)=='table' and #data.failures or 0
         if err or not root or not safe_folder_name(relative) or type(batch)~='table' or not uuid(batch.id) or failures>=#files then
+            if X.activity_log then X.activity_log('Soulseek','Queue request failed',#files..' files requested. Check slskd and download folder','error') end
             notify(err or 'slskd did not queue any files')
             return
         end
@@ -666,6 +672,8 @@ function X.soulseek_download(view,files,stay)
                 if type(failure)=='table' and type(failure.filename)=='string' then rejected[failure.filename]=true end
             end
         end
+        if X.activity_log then X.activity_log('Soulseek','Download queued',
+            (#files-failures)..' accepted | '..failures..' rejected',failures>0 and 'warn' or 'info') end
         local job={id=batch.id,port=c.port,relative=relative,root=root,folder=batch_folder(root,relative),layout=2,
             title=#files==1 and files[1].name or view.title,username=view.username,
             requested=#files,failed=failures,rejected=rejected,expected={}}
@@ -908,6 +916,7 @@ local function refresh_downloads()
         fetch_transfer_batches(c,job,function(batches,problem)
             if c~=S.config then step();return end
             local previous=S.download_status[job.id]
+            local had_error=previous and previous.error
             local state
             if problem then
                 state=previous or {files={}}
@@ -923,6 +932,16 @@ local function refresh_downloads()
                 end
             end
             state.ready=not job.imported and #ready_tracks(job,state) or 0
+            if X.activity_log then
+                if state.error and not had_error then
+                    X.activity_log('Soulseek','Transfer status unavailable','Check slskd and transfer history','warn')
+                elseif not state.error and (not previous or had_error or previous.failed~=state.failed or previous.finished~=state.finished)
+                    and (state.failed>0 or state.finished+state.cancelled>=job.requested) then
+                    X.activity_log('Soulseek',state.failed>0 and 'Files failed' or 'Transfer finished',
+                        state.finished..' saved | '..state.failed..' failed | '..state.cancelled..' cancelled',
+                        state.failed>0 and 'warn' or 'info')
+                end
+            end
             S.download_status[job.id]=state;repaint()
             step()
         end)

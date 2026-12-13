@@ -118,6 +118,12 @@ local function probe_batch(slice,done)
 end
 
 function X.scan_finish(message,problem)
+    if X.activity_log then
+        X.activity_log('Library',problem and 'Scan incomplete' or 'Scan finished',
+            string.format('%d discovered | %d tags processed',X.scan_discovered or 0,X.scan_tag_done or 0)..
+            (X.scan_started_at and ' | '..math.floor(mp.get_time()-X.scan_started_at)..' seconds' or ''),problem and 'warn' or 'info')
+    end
+    X.scan_started_at=nil
     X.scan_busy=false;X.scan_stage=nil;X.scan_problem=problem
     X.scan_discovered=nil;X.scan_tag_done=nil;X.scan_tag_total=nil
     X.bump_index();X.invalidate();toast(message)
@@ -640,6 +646,7 @@ function X.scan(only_root)
         if not only_root or X.key(r)==X.key(only_root) then target_roots[#target_roots+1]=r end
     end
     if #target_roots==0 then toast('Root is not configured');return end
+    X.scan_started_at=mp.get_time()
     X.scan_busy=true;X.scan_stage='files';X.scan_problem=nil;X.scan_discovered=0;X.invalidate()
     toast(only_root and 'Rescanning selected root' or 'Discovering media files')
     local cap=clamp(tonumber(prefs.library_limit) or 50000,100,100000)
