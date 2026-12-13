@@ -100,43 +100,83 @@ function X.media_server_library_record(uri,item)
         track=bounded_number(item.track,9999),disc=bounded_number(item.disc,999)}
 end
 
-function X.media_server_library_add(source,items)
+local function refresh_catalog()
+    metadata,order={},{}
+    X.bump_index();X.invalidate()
+    if X.search_index_reset then X.search_index_reset() end
+end
+
+-- A complete sync owns only its own additions. Manual links survive a missing item.
+function X.media_server_library_add(source,items,sync)
     if not source then return false end
     local library=X.library
-    local new_entries={}
-    local count=0
+    local current=library.server_media
+    local changed,seen={},{}
+    local scope,added=X.hash(source.url or ''),os.time()
+    local count,updated,removed=0,0,0
+    local fields={'title','artist','album','cover','track','disc','duration','kind','source_name','cover_scope','managed'}
+    local function stage(uri,record)
+        changed[uri]=current[uri] or false
+        current[uri]=record
+    end
     for _,item in ipairs(items) do
         if item.kind=='audio' or item.kind=='video' then
-            local uri=X.media_server_uri(source,item)
-            if uri and not library.server_media[uri] then
-                local record=X.media_server_library_record(uri,item)
-                record.source_name=text(source.name,'Media server')
-                record.cover_scope=X.hash(source.url or '')
-                record.added=os.time()
-                library.server_media[uri]=record
-                new_entries[uri]=true
-                count=count+1
+            local uri=X.media_server_uri(source,item.id)
+            if uri and not seen[uri] then
+                seen[uri]=true
+                local old=current[uri]
+                if not (sync and sync.excluded and sync.excluded[uri]) then
+                    local record=X.media_server_library_record(uri,item)
+                    record.source_name=text(source.name,'Media server')
+                    record.cover_scope=scope
+                    record.added=old and old.added or added
+                    if sync and (not old or old.managed==sync.token) then record.managed=sync.token end
+                    if not old then
+                        stage(uri,record);count=count+1
+                    else
+                        for _,key in ipairs(fields) do
+                            if old[key]~=record[key] then stage(uri,record);updated=updated+1;break end
+                        end
+                    end
+                end
             end
         end
     end
-    if count==0 then toast(X.ui_text('Already in Library'));return true end
-    if not X.save_library(true) then
-        for uri in pairs(new_entries) do library.server_media[uri]=nil end
-        return false
+    if sync and next(seen) then
+        for uri,entry in pairs(current) do
+            if entry.managed==sync.token and not seen[uri] and X.media_server_parse(uri)==source.id then
+                stage(uri,nil);removed=removed+1
+            end
+        end
     end
-    X.bump_index();X.invalidate()
-    if X.search_index_reset then X.search_index_reset() end
-    toast(X.ui_text('Added to Library')..'  ·  '..count..'  ·  '..X.ui_text('Server connection required'))
+    if next(changed) then
+        if not X.save_library(true) then
+            for uri,old in pairs(changed) do current[uri]=old or nil end
+            return false
+        end
+        refresh_catalog()
+    end
+    if sync then
+        local detail=string.format('+%d  /  %d updated  /  %d removed',count,updated,removed)
+        if X.activity_log then X.activity_log('Media servers','Library sync complete',detail) end
+        if not sync.background then toast(X.ui_text('Library sync')..'  ·  '..detail) end
+    elseif count+updated==0 then toast(X.ui_text('Already in Library'))
+    else toast(X.ui_text(count>0 and 'Added to Library' or 'Updated in Library')..'  ·  '..(count+updated)..'  ·  '..X.ui_text('Server connection required')) end
     return true
 end
 
 function X.media_server_library_remove(uri)
     local entry=X.library.server_media[uri]
     if not entry then return end
+    local sync=(X.library.server_sync or {})[X.media_server_parse(uri)]
+    if sync then sync.excluded=sync.excluded or {};sync.excluded[uri]=true end
     X.library.server_media[uri]=nil
-    if not X.save_library(true) then X.library.server_media[uri]=entry;return end
-    X.bump_index();X.invalidate()
-    if X.search_index_reset then X.search_index_reset() end
+    if not X.save_library(true) then
+        X.library.server_media[uri]=entry
+        if sync then sync.excluded[uri]=nil end
+        return
+    end
+    refresh_catalog()
     X.library_popup=nil
     if mode=='library-actions' then X.ui_back() end
     toast(X.ui_text('Removed from Library'))

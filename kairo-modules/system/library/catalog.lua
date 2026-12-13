@@ -189,7 +189,7 @@ function X.library_active_filter()
     return filter
 end
 function X.filter_cycle()
-    local values={'All','Video','Music','Unwatched','In progress','Watched'}
+    local values={'All','Video','Music','Local files','Media servers','Unwatched','In progress','Watched'}
     if guest_music_view() then table.remove(values,2) end
     local index=1;for i,v in ipairs(values) do if v==prefs.library_filter then index=i end end
     prefs.library_filter=values[index%#values+1];sel=1;offset=0;save_prefs();X.invalidate()
@@ -568,6 +568,7 @@ local function make_rows(records,checkpoint)
             if not g then
                 g={title=title,sub=sub,count=0,fn=fn,art_key=artkey,source=rec.path,sort_key=sort_str or X.natural(title),members={},added=0,updated=0,progress=0,thumb={path=rec.path,art_key=artkey,duration=dur,library_preview=true}}
                 if (X.library.server_media or {})[rec.path] then
+                    if artkey and artkey:match('^album:') then g.server_name=X.library.server_media[rec.path].source_name end
                     g.thumb=X.media_server_library_thumb(rec.path,artkey)
                     g.card_icon=rec.kind=='Music' and 'music' or 'chapter'
                     g.card_shape=rec.kind=='Music' and 'square' or 'frame'
@@ -604,6 +605,8 @@ local function make_rows(records,checkpoint)
             elseif view=='series' and (kind~='Series' or (b.group and b.group~=rec.series) or (b.season and b.season~=rec.season)) then ok=false
             elseif view=='artists' and not b.album and b.group and b.group~=rec.artist then ok=false
             elseif b.album and rec.album_key~=b.album then ok=false
+            elseif filter=='Local files' and rec.server then ok=false
+            elseif filter=='Media servers' and not rec.server then ok=false
             elseif filter=='Video' and kind=='Music' then ok=false
             elseif filter=='Music' and kind~='Music' then ok=false
             elseif view=='favorites' and not fav_map[rec.key] then ok=false
@@ -668,7 +671,7 @@ local function make_rows(records,checkpoint)
         for _,g in pairs(groups) do
             if checkpoint then checkpoint() end
             local unit=(g.art_key and g.art_key:match('^album:')) and (g.count==1 and 'track' or 'tracks') or (g.count==1 and 'file' or 'files')
-            g.value=g.count..' '..unit..'  >'
+            g.value=g.count..' '..unit..(g.server_name and '  ·  '..g.server_name or '  >')
         end
 
         for i=1,#rows do if checkpoint and i%64==0 then checkpoint() end;if not rows[i].sort_key then rows[i].sort_key=X.natural(rows[i].title) end end

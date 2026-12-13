@@ -302,4 +302,94 @@ do
     assert(f.X.media_servers.download_count==0 and not next(f.X.media_servers.downloads))
 end
 
+do
+    local f=fixture(true)
+    local address=f.X.jellyfin_address
+    assert(address('localhost')=='http://localhost:8096')
+    assert(address('localhost:8096')=='http://localhost:8096')
+    assert(address('127.0.0.1:9123/web/index.html#!/home')=='http://127.0.0.1:9123/')
+    assert(address('[::1]:8010/jelly/web/')=='http://[::1]:8010/jelly/')
+    assert(address('https://example.org/tunnel/web/index.html?x=1#!/home')=='https://example.org/tunnel/')
+    assert(address('https://localhost:8920/jellyfin/')=='https://localhost:8920/jellyfin/')
+    assert(address('https://example.org/music?signature=abc')=='https://example.org/music?signature=abc')
+    assert(address('localhost.example.org:8096')=='localhost.example.org:8096')
+    assert(address('localhost@other.host:8096')=='localhost@other.host:8096')
+end
+
+do
+    local f=fixture(true)
+    local source={id='server'}
+    local saved
+    f.env.toast=function(message) f.message=message end
+    f.X.ui_text=function(message) return message end
+    f.X.media_server_library_add=function(s,items) assert(s==source);saved=items;return true end
+    f.X.media_server_import_library(source,'album')
+    assert(f:request(1).action=='library-items' and f:request(1).container=='album')
+    f.X.media_server_import_library(source,'another')
+    assert(f.serial==1 and f.message=='Import already in progress')
+    f.X.media_server_cancel_import()
+    f:reply(1,{ok=true,items={{id='late'}}})
+    assert(f.jobs[1].aborted and not saved)
+    f.X.media_server_import_library(source)
+    f:reply(2,{ok=true,items={},limited=true})
+    assert(f.message:find('limit') and not saved)
+    f.X.media_server_import_library(source,'folder')
+    local items={}
+    for i=1,601 do items[i]={id=tostring(i),kind='audio'} end
+    f:reply(3,{ok=true,items=items})
+    assert(#saved==601 and not f.X.media_servers.server_import)
+end
+
+do
+    local f=fixture(true)
+    local X,e=f.X,f.env
+    local pending,store={},{}
+    e.mp.get_time=function() return 5 end
+    e.mp.add_hook=function() end
+    e.mp.observe_property=function() end
+    e.mp.add_timeout=function(t,fn) if t<1 then pending[#pending+1]=fn end;return {} end
+    e.toast=function(t) f.message=t end
+    e.write=function(k,v) store[k]=v;return true end
+    local read=e.read
+    e.read=function(k) return store[k] or read(k) end
+    X.library={server_media={}}
+    X.hash=function(v) return tostring(#v) end
+    X.save_library=function() return not f.fail end
+    X.bump_index=function() end
+    X.invalidate=function() end
+    X.ui_text=function(v) return v end
+    f:load('kairo-modules/system/media/server_playback.lua')
+    local src={name='Home',id='source-a',url='http://127.0.0.1:8096'}
+    local function track(id,name) return {id=id,title=name or id,kind='audio'} end
+    local function rec(id) return X.library.server_media[X.media_server_uri(src,id)] end
+    local function reply(items) f:reply(f.serial,{ok=true,items=items}) end
+    local function step() table.remove(pending,1)() end
+    assert(X.media_server_library_add(src,{track('manual')}))
+    X.media_server_set_sync(src,true)
+    reply({{id='first',kind='folder'},{id='last',kind='folder'}})
+    reply({track('one'),track('two')});step()
+    X.media_server_cancel_import()
+    assert(not rec('one'))
+    X.media_server_sync(src)
+    assert(f:request(f.serial).container=='last')
+    reply({track('three')});step()
+    assert(rec('one') and rec('three') and rec('manual'))
+    X.media_server_sync(src)
+    f:reply(f.serial,{ok=false,error='offline'})
+    assert(rec('two'))
+    X.media_server_sync(src)
+    reply({track('one','Renamed'),track('three')})
+    assert(rec('one').title=='Renamed' and not rec('two') and rec('manual'))
+    X.media_server_library_remove(X.media_server_uri(src,'one'))
+    X.media_server_sync(src)
+    reply({track('one'),track('three')})
+    assert(not rec('one') and rec('three'))
+    f.fail=true
+    X.media_server_sync(src);reply({track('four')})
+    assert(rec('three') and not rec('four'))
+    f.fail=false
+    X.media_server_set_sync(src,false)
+    assert(not X.media_server_sync_status(src.id) and rec('three'))
+end
+
 print('Media-server request and navigation checks passed')

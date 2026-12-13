@@ -151,7 +151,7 @@ if not X.album_reader and mp.register_script_message and mp.get_script_name and 
                 local item=batch.rows[i]
                 local key=item.path..':'..item.art_key..':named'
                 local now=mp.get_time()
-                remember(batch.cache,key,{path=row[1] or nil,time=now},2048)
+                remember(batch.cache,key,{path=row[1] or nil,time=now,info=row[2]},2048)
                 if type(row[2])=='table' then
                     X.store_info(row[1] or item.path,row[2],now)
                 end
@@ -168,7 +168,12 @@ if not X.album_reader and mp.register_script_message and mp.get_script_name and 
         end
         local key=item.path..':'..item.art_key..':named'
         local hit=X.cover_results[key]
-        if hit and mp.get_time()-hit.time<15 then return end
+        if hit and mp.get_time()-hit.time<15 then
+            -- The worker already statted this exact source. Keep its size and timestamp
+            -- with the cover decision instead of blocking again after the 2s stat TTL.
+            item.album_info=hit.info
+            return
+        end
         if not started then
             started=true;timer=mp.add_timeout(3,fallback)
             mp.commandv('load-script',path('~~/kairo-modules/system/assets/kairo-cover-reader.lua'))

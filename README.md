@@ -186,7 +186,7 @@ Choose a protocol, add the server address, and use **Sign in** for credentials o
 
 Subsonic/OpenSubsonic covers Navidrome, Airsonic, Gonic, and compatible music servers. Jellyfin and Emby expose music and video libraries. WebDAV covers network folders from services such as Nextcloud, ownCloud, rclone, and NAS servers. UPnP/DLNA covers foobar2000's media-server component and other ContentDirectory servers. Direct HTTP/HTTPS media, HLS, and M3U/PLS playlists are also supported.
 
-Browse or search, then play an item or add it to the regular queue. Returning to Library restores the server folder, query, selection, and scroll position. Failed requests keep the browsed items available for Retry. Server media keeps its original quality. Connections and browsing are on demand, with no new resident service or whole-library scan. Saved playlists and history retain a stable item reference instead of connection credentials. [Read the media-server guide](docs/media-servers.md).
+Browse or search, then play an item or add it to the regular queue. Returning to Library restores the server folder, query, selection, and scroll position. Failed requests keep the browsed items available for Retry. Server media keeps its original quality. Use **Add to Library** to save an item or folder. At the server root, choose **Keep in sync hourly** if you want KAIRO to check for changes while it’s open. Sync is off by default. The Library filter can show **Local files** or **Media servers** separately. Saved playlists and history retain a stable item reference instead of connection credentials. [Read the media-server guide](docs/media-servers.md).
 
 ### Soulseek
 

@@ -1,7 +1,7 @@
 local S=X.media_servers
 local protocols={
     {id='subsonic',label='Subsonic / OpenSubsonic',hint='Navidrome, Airsonic, Gonic and compatible music servers.'},
-    {id='jellyfin',label='Jellyfin',hint='Browse music, films, series and other Jellyfin libraries.'},
+    {id='jellyfin',label='Jellyfin',hint='On this PC, try http://127.0.0.1:8096. For another device, use its network address.'},
     {id='emby',label='Emby',hint='Connect to your Emby media library.'},
     {id='webdav',label='WebDAV',hint='Browse folders on Nextcloud, ownCloud, rclone and WebDAV servers.'},
     {id='upnp',label='UPnP / DLNA',hint='Use a device-description URL from foobar2000 or another media server.'},
@@ -77,6 +77,10 @@ local function draft_source()
         media_base_url=edit.values.media_base_url:match('^%s*(.-)%s*$')}
     if source.name=='' then source.name=protocol(edit.type).label end
     if source.url=='' then edit.error='Enter the server URL.';edit.tab=1;return end
+    if edit.type=='jellyfin' then
+        source.url=X.jellyfin_address(source.url)
+        edit.values.url=source.url
+    end
     if not source.url:match('^https?://') then edit.error='Use an http:// or https:// server URL.';edit.tab=1;return end
     for _,key in ipairs({'password','api_key'}) do
         if edit.changed[key] or edit.values[key]~='' then source[key]=edit.values[key] end
@@ -101,6 +105,8 @@ local function finish_edit(saved)
     if saved then S.resume_mode=nil end
     back()
     if saved then
+        if S.server_import and S.server_import.source==saved.id then X.media_server_cancel_import() end
+        if X.library.server_sync and X.library.server_sync[saved.id] then X.media_server_clear_checkpoint(saved.id) end
         if mode=='media-server-browser' then
             if S.source and S.source.id==saved.id then S.source=saved end
             X.media_server_refresh()
@@ -117,12 +123,19 @@ local function apply_edit(test)
     X.settings_search_finish()
     local source=draft_source()
     if not source then repaint();return end
+    local started=mp.get_time()
     edit.busy=true;edit.error=nil;edit.status=test and 'Checking connection…' or 'Saving server…'
     repaint()
     X.media_server_request({action=test and 'test' or 'save',source=source},function(data,err)
         if S.edit~=edit then return end
         edit.busy=false;edit.status=nil
-        if err then edit.error=err
+        if err and source.type=='jellyfin' and (err:find('Could not reach',1,true) or err:find('Connection refused',1,true))
+            and select(2,X.jellyfin_address(source.url)) then
+            edit.error='Check Jellyfin on this PC and its port. For another device, use its network address.'
+        elseif err then edit.error=err
+        elseif test and source.type=='jellyfin' and source.url:lower():match('^http://localhost[:/]')
+            and mp.get_time()-started>3 then
+            edit.status='Connected. If browsing is slow, try 127.0.0.1 in place of localhost.'
         elseif test then edit.status='Connection successful'
         else X.media_server_clear_pages();finish_edit(data.source) end
         repaint()
@@ -287,6 +300,8 @@ local function draw_remove()
                 if S.edit~=edit then return end
                 edit.busy=false
                 if err then edit.error=err;repaint();return end
+                if S.server_import and S.server_import.source==edit.id then X.media_server_cancel_import() end
+                X.media_server_set_sync(edit,false)
                 X.media_server_clear_pages()
                 S.edit=nil;S.source=nil;S.items={};S.trail={};S.playback_browse=nil
                 for i=#X.ui_stack,1,-1 do
@@ -341,7 +356,7 @@ local function item_actions(source,item,container,x,y)
         choices[#choices+1]={label=tr(label),selected=selected,fn=function() X.dropdown=nil;fn() end}
     end
     if container then
-        add('Add playable items to Library',function() X.media_server_save_folder(source,item) end)
+        add('Add to Library',function() X.media_server_import_library(source,item.id) end)
     else
         local uri=X.media_server_uri(source,item.id)
         if uri and X.library.server_media[uri] then
@@ -378,7 +393,7 @@ function X.media_server_rows(first,last)
     if mode=='media-servers' or mode=='library' and X.browser.view=='servers' then
         for _,source in ipairs(S.sources) do
             rows[#rows+1]={title=source.name or protocol(source.type).label,
-                sub=protocol(source.type).label,
+                sub=protocol(source.type).label..(X.media_server_sync_status(source.id) and '  ·  '..X.media_server_sync_status(source.id) or ''),
                 source=source,fn=function() X.media_server_open(source) end,
                 edit=function() X.media_server_edit(source) end}
         end
@@ -581,12 +596,32 @@ function X.draw_media_servers(embedded)
         button('media-action-refresh',left+width-refresh_w-edit_w-6,y+51,refresh_w,28,
             S.error and '再試行' or '再読込',S.error and 'Retry' or 'Refresh',X.media_server_refresh)
         button('media-action-edit',left+width-edit_w,y+51,edit_w,28,'編集','Edit',function() X.media_server_edit(S.source) end)
-        if S.server_import then
-            button('media-action-import',import_x,y+51,import_w,28,'読み込みを中止','Cancel import',X.media_server_cancel_import)
+        local syncing=X.media_server_sync_status(S.source.id)
+        if S.server_import and S.server_import.source==S.source.id then
+            button('media-action-import',import_x,y+51,import_w,28,S.server_import.scan and '同期を一時停止' or '読み込みを中止',
+                S.server_import.scan and 'Pause sync' or 'Cancel import',X.media_server_cancel_import)
         elseif not S.loading and not S.error and S.container_kind~='playlist' then
-            button('media-action-import',import_x,y+51,import_w,28,'ライブラリに追加',
-                S.container and 'Add folder to Library' or 'Add server to Library',
-                function() X.media_server_import_library(S.source,S.container) end)
+            if S.container then
+                button('media-action-import',import_x,y+51,import_w,28,'ライブラリに追加','Add folder to Library',
+                    function() X.media_server_import_library(S.source,S.container) end)
+            else
+                button('media-action-import',import_x,y+51,import_w,28,'ライブラリ',syncing and 'Library sync' or 'Add to Library',function()
+                    local source=S.source
+                    local function option(label,fn)
+                        return {label=tr(label),fn=function() X.dropdown=nil;fn() end}
+                    end
+                    local choices={}
+                    if syncing then
+                        choices[1]=option('Sync now',function() X.media_server_sync(source,false) end)
+                        choices[2]=option('Stop sync and keep items',function() X.media_server_set_sync(source,false) end)
+                    else
+                        choices[1]=option('Add server to Library',function() X.media_server_import_library(source) end)
+                        choices[2]=option('Keep in sync hourly',function() X.media_server_set_sync(source,true) end)
+                    end
+                    X.dropdown={row=media_item_picker,x=import_x,y=y+80,w=198,h=0,items=choices,sel=1,offset=0,vis=#choices}
+                    dirty=true
+                end)
+            end
         end
         local crumbs={}
         local last
@@ -600,6 +635,7 @@ function X.draw_media_servers(embedded)
         if S.container and S.query~='' then crumbs[#crumbs+1]=S.heading end
         if leaf~=S.source.name then crumbs[#crumbs+1]=leaf end
         local breadcrumb=#crumbs>0 and table.concat(crumbs,'  /  ') or tr('Server library')
+        if syncing then breadcrumb=syncing..'  ·  '..breadcrumb end
         local downloading=(S.download_count or 0)>0
         local reserve=downloading and math.min(162,width*.44) or 0
         X.label(left+2,y+88,breadcrumb,11,C.mute,4,EN,{left,y+78,left+width-reserve,y+99},false,true)

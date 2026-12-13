@@ -323,7 +323,7 @@ function X.jam_audio_diagnostics(r)
     if not r.listener then return 'Guest player inactive' end
     local a=r.audio_info
     local state=audio_health(r)
-    if not state or state=='Clock advancing' or r.listener_ready and state=='Clock stalled' then
+    if not state or state=='Clock advancing' then
         state=r.listener_ready and 'Clock advancing' or 'Waiting for audio'
     end
     local format=a and r.listener_ready and string.format(' | %s %d Hz %d kbps',a.codec,a.samplerate,a.kbps) or ''
@@ -1589,6 +1589,15 @@ local function guest_tick(r)
                 X.jam_view_joined(r)
             end
             r.state_roundtrip=mp.get_time()-sent_at
+            -- Ignore isolated spikes. Report sustained delays and recovery once per transition.
+            local rtt=r.state_roundtrip
+            r.slow_polls=rtt>=.8 and (r.slow_polls or 0)+1 or 0
+            if X.activity_log and (r.slow_polls==3 and not r.slow_link or r.slow_link and rtt<.5) then
+                r.slow_link=r.slow_polls>=3
+                X.activity_log(r.watch and 'Watch Together' or 'Jams',
+                    r.slow_link and 'Slow room responses' or 'Room response time recovered',
+                    string.format('%s | %d ms round trip',r.role,math.floor(1000*rtt)),r.slow_link and 'warn' or 'info')
+            end
             if not r.watch then
                 -- A delayed poll is not necessarily a clock jump. Bound
                 -- the impact of one isolated response on the music clock.

@@ -18,7 +18,7 @@ function X.thumb_path(item)
     local artwork=not item.stream_art_key and X.cover_source and X.cover_source(item)
     local music=item.preview_shape=='music-cover'
     local media=music and item.path or artwork or item.path
-    local info=X.cached_info(media)
+    local info=item.album_info or X.cached_info(media)
     local shared=music and artwork and no_embedded(item,info)
     if shared then media=artwork;info=X.cached_info(media) end
     local nw,nh=X.thumb_dims(item);local version=item.preview_shape=='music-cover' and 'cover5-320x320' or nw==160 and nh==90 and 'fit2' or 'fit4-'..nw..'x'..nh
@@ -284,7 +284,7 @@ local function upload_library_bitmap(id,key,args)
 end
 function X.sync_thumbs(blocked)
     local sw,sh=X.osd_w,X.osd_h;if not sw or sw<=0 or not sh or sh<=0 then return end
-    local wanted,requests={},{}
+    local wanted,best,priority={},nil,-math.huge
     local grid=mode=='library' and X.upload_cover_grid and not uploads[63] and (#X.thumbs>=2 or prefs.menu_gpu=='yes' and #X.thumbs==1) and #X.thumbs<=42 and {}
     desired=wanted
     if not blocked and prefs.thumbnails=='yes' then
@@ -317,7 +317,9 @@ function X.sync_thumbs(blocked)
                         end
                     end
                 elseif not X.failed[t.path] or t.item.preview_shape=='music-cover' and X.cover_ready_to_retry(t.path) then
-                    requests[#requests+1]={item=t.item,path=t.path,priority=t.item.preview_time~=nil and 300 or t.item.path==X.priority_path and 200 or 100-i}
+                    -- Only one worker is available. Keep the best visible request without sorting the grid.
+                    local rank=t.item.preview_time~=nil and 300 or t.item.path==X.priority_path and 200 or 100-i
+                    if rank>priority then best,priority=t,rank end
                 end
             end
         end
@@ -335,22 +337,21 @@ function X.sync_thumbs(blocked)
     end
     -- Discord owns its background cover request and cancels it on track/policy
     -- changes; an unrelated page must not continually abort and restart it.
-    if X.thumb_job and X.thumb_job.prefetched and not wanted[X.thumb_job.path] and (#requests>0 or blocked or X.loading_media or not idle() and not gb('pause',false)) then
+    if X.thumb_job and X.thumb_job.prefetched and not wanted[X.thumb_job.path] and (best or blocked or X.loading_media or not idle() and not gb('pause',false)) then
         X.abort_thumbnail()
     end
-    if X.thumb_job and X.thumb_job.bulk and not wanted[X.thumb_job.path] and (#requests>0 or X.buffering or X.loading_media) then
+    if X.thumb_job and X.thumb_job.bulk and not wanted[X.thumb_job.path] and (best or X.buffering or X.loading_media) then
         X.abort_thumbnail()
     end
     if X.thumb_job and not X.thumb_job.bulk and not X.thumb_job.prefetched and not X.thumb_job.item.discord_artwork and not X.thumb_job.item.jam_artwork and not wanted[X.thumb_job.path] then
         local obsolete=X.thumb_job.item.preview_time~=nil
-        local urgent=requests[1] and requests[1].item.preview_time~=nil
+        local urgent=best and best.item.preview_time~=nil
         if obsolete or urgent or X.thumb_job.item.server_art or mode=='clean' or mode=='library' or prefs.thumbnails~='yes' then X.abort_thumbnail() end
     end
     for id in pairs(X.shown) do if not wanted[id] then mp.commandv('overlay-remove',tostring(id));X.shown[id]=nil end end
     if blocked or X.loading_media or X.opening or X.pause_thumbs or X.busy then return end
-    if #requests>0 then
-        table.sort(requests,function(a,b) return a.priority>b.priority end)
-        X.make_thumb(requests[1].item,requests[1].path)
+    if best then
+        X.make_thumb(best.item,best.path)
     elseif prefs.thumbnails=='yes' and X.scan_stage~='files' and (idle() or gb('pause',false)) then
         -- Never walk speculative directories in the paint call. A new page
         -- invalidates the work, and visible requests always get precedence.

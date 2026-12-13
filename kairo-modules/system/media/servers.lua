@@ -9,6 +9,26 @@ local function repaint()
     if X.wake then X.wake('background') end
 end
 
+-- Only infer HTTP for an exact loopback host. Keep explicit schemes, ports and proxy prefixes.
+function X.jellyfin_address(value)
+    local scheme,rest=value:match('^([%a]+)://(.*)$')
+    scheme=scheme and scheme:lower()
+    local host,tail=(rest or value):match('^([^/?#]+)(.*)$')
+    if not host then return value end
+    local name=host:lower():gsub(':%d+$','')
+    local loopback=name=='localhost' or name=='127.0.0.1' or name=='[::1]'
+    if not scheme then
+        if not loopback then return value end
+        scheme='http'
+        if not host:match(':%d+$') then host=host..':8096' end
+    end
+    if scheme~='http' and scheme~='https' then return value end
+    local path=tail:match('^[^?#]*')
+    local prefix=path:match('^(.-)/web/index%.html$') or path:match('^(.-)/web/?$')
+    if prefix then tail=prefix..'/' end
+    return scheme..'://'..host..tail,loopback
+end
+
 local function helper_args()
     local runtime=read(path('~~/kairo-runtime.json'))
     local configured=runtime.media_helper
@@ -33,7 +53,7 @@ function X.media_server_request(request,callback)
     local clock=mp.get_time or os.clock
     local start=clock()
     local actions={list='List',browse='Browse',search='Search',download='Download',discover='Discovery',
-        ['library-items']='Library import',connect='Connect',save='Save settings'}
+        ['library-items']='Library import',test='Test connection',save='Save settings'}
     local action=actions[request.action] or 'Request'
     local function report(reason,level)
         if X.activity_log then
@@ -80,13 +100,18 @@ function X.media_server_request(request,callback)
         if data.ok~=true then
             local error_text=type(data.error)=='string' and data.error:lower() or ''
             local code=error_text:match('http%s*(%d%d%d)')
-            local cause=(code=='401' or code=='403' or error_text:find('sign in')) and 'denied. Check sign-in and access'
+            local cause=(code=='401' or code=='403' or error_text:find('sign[%- ]in')) and 'denied. Check sign-in and access'
+                or error_text:find('dns lookup') and 'DNS lookup failed. Check hostname'
+                or error_text:find('certificate') and 'TLS certificate rejected. Check hostname and trust'
+                or error_text:find('tls handshake') and 'TLS handshake failed. Check HTTPS port'
+                or error_text:find('connection refused') and 'connection refused. Check service and port'
+                or error_text:find('could not reach') and 'could not reach server. Check host and port'
                 or error_text:find('timed out') and 'timed out. Check server availability'
                 or 'failed. Check server settings'
             report(cause..(code and ' (HTTP '..code..')' or ''),'error')
             callback(nil,type(data.error)=='string' and data.error or 'Media server request failed.');return
         end
-        if action=='Download' or action=='Discovery' or action=='Search' or clock()-start>3 then
+        if action=='Library import' or action=='Test connection' or action=='Download' or action=='Discovery' or action=='Search' or clock()-start>3 then
             report('completed'..(type(data.items)=='table' and ' ('..#data.items..' items)' or ''))
         end
         callback(data)
@@ -310,39 +335,209 @@ function X.media_server_page(direction)
     browse_request()
 end
 
-function X.media_server_save_folder(source,item)
-    if S.library_job then return end
-    local job={items={},pages=0}
-    S.library_job=job
-    local function next_page(page)
-        job.pages=job.pages+1
-        X.media_server_request({action='browse',source_id=source.id,container=item.id,offset=page,limit=100},function(data,err)
-            if S.library_job~=job then return end
-            if not data then S.library_job=nil;toast(X.ui_text(err or 'Could not open media'));return end
-            for _,entry in ipairs(data.items or {}) do
-                if entry.kind=='audio' or entry.kind=='video' then job.items[#job.items+1]=entry end
-            end
-            local following=tonumber(data.next_offset)
-            if following and following>page and job.pages<5 then next_page(following);return end
-            S.library_job=nil
-            if #job.items==0 then toast(X.ui_text('This folder has no playable media.'));return end
-            if X.media_server_library_add(source,job.items) and following then toast(X.ui_text('Added playable items from the first five pages')) end
-            repaint()
-        end)
-    end
-    next_page(0)
+-- Explicit subscriptions run one at a time. Never persist addresses or credentials here.
+local next_sync,health={},{}
+local function subscriptions()
+    if not X.library then return {} end
+    if type(X.library.server_sync)~='table' then X.library.server_sync={} end
+    return X.library.server_sync
 end
-
+local function checkpoint(id)
+    return path('~~/kairo-sync-'..X.hash(id)..'.json')
+end
+function X.media_server_clear_checkpoint(id)
+    write(checkpoint(id),{})
+    health[id]=nil
+    next_sync[id]=nil
+end
+local function pause_scan(job)
+    if job.scan and job.scan.index>1 then
+        if not write(checkpoint(job.source),job.scan) and X.activity_log then
+            X.activity_log('Media servers','Could not save sync progress','','error')
+        end
+    end
+end
+function X.media_server_sync_status(id)
+    local sub=subscriptions()[id]
+    if not sub then return end
+    local job=S.server_import
+    if job and job.source==id and job.scan then
+        local scan=job.scan
+        local folder=scan.names and scan.names[scan.index] or X.ui_text('Library sync')
+        return string.format('%d / %d  ·  %d %s  ·  %ds  ·  %s',math.min(scan.index,#scan.folders),#scan.folders,
+            #scan.items,X.ui_text('items'),os.time()-job.started,folder)
+    end
+    return health[id] or X.ui_text('Auto sync')
+end
 function X.media_server_cancel_import()
     local job=S.server_import
     if not job then return end
     S.server_import=nil
     if job.request then requests[job.request]=nil;mp.abort_async_command(job.request) end
+    if job.scan then
+        pause_scan(job)
+        health[job.source]=X.ui_text('Paused')
+        next_sync[job.source]=os.time()+3600
+    end
     repaint()
 end
 
+function X.media_server_sync(source,background)
+    if not source or not source.id then return end
+    if S.server_import then
+        if not background then toast(X.ui_text('Import already in progress')) end
+        return
+    end
+    local id=source.id
+    local sub=subscriptions()[id]
+    if not sub then return end
+    if type(sub)~='table' or type(sub.token)~='string' then return end
+    local saved=read(checkpoint(id))
+    local scope=X.hash(source.url or '')
+    local resume=saved.id==id and saved.scope==scope and saved.token==sub.token
+        and type(saved.items)=='table' and type(saved.folders)=='table'
+        and type(saved.index)=='number' and saved.index>0 and saved.index<=#saved.folders
+        and type(saved.time)=='number' and os.time()-saved.time<86400
+    local scan=resume and saved or {id=id,scope=scope,token=sub.token,index=1,folders={},names={},items={},time=os.time()}
+    local seen={}
+    for _,item in ipairs(scan.items) do if type(item)=='table' and item.id then seen[item.id]=true end end
+    local job={source=id,scan=scan,started=os.time()}
+    S.server_import=job
+    next_sync[id]=os.time()+3600
+    local function fail(message)
+        pause_scan(job)
+        S.server_import=nil
+        local network=message and (message:find('Could not reach',1,true) or message:find('Connection refused',1,true)
+            or message:find('DNS lookup',1,true) or message:find('timed out',1,true))
+        health[id]=X.ui_text(network and 'Offline' or 'Sync failed')
+        next_sync[id]=os.time()+900
+        if not background then toast(X.ui_text(message or 'Sync failed')) end
+        if X.activity_log then X.activity_log('Media servers','Sync suspended','Saved Library kept. Retry in 15 min','error') end
+        repaint()
+    end
+    local function append(item)
+        -- Store only library-safe metadata, even when browsing a signed stream.
+        if seen[item.id] then return true end
+        local uri=X.media_server_uri(id,item.id)
+        local rec=uri and X.media_server_library_record(uri,item)
+        if not rec or #scan.items>=20000 then return false end
+        seen[item.id]=true
+        rec.id=item.id
+        scan.items[#scan.items+1]=rec
+        return true
+    end
+    local function request(action,container,offset,done)
+        job.request=X.media_server_request({action=action,source_id=id,container=container,offset=offset,limit=200},function(data,err)
+            if S.server_import~=job then return end
+            if subscriptions()[id]~=sub then X.media_server_cancel_import();return end
+            if not data or type(data.items)~='table' then fail(err);return end
+            if data.limited then fail('Import limit reached. Choose a smaller folder.');return end
+            done(data)
+            repaint()
+        end)
+    end
+    local function folder()
+        if S.server_import~=job then return end
+        local key=scan.folders[scan.index]
+        if not key then
+            if #scan.items==0 then fail('This folder has no playable media.');return end
+            if not X.media_server_library_add(source,scan.items,{excluded=sub.excluded,background=background,token=sub.token}) then
+                fail('Library could not be saved');return
+            end
+            if resume or job.saved then write(checkpoint(id),{}) end
+            S.server_import=nil
+            health[id]=X.ui_text('Synced')..'  '..os.date('%H:%M')
+            X.media_server_clear_pages()
+            repaint()
+            return
+        end
+        request('library-items',key,nil,function(data)
+            local cursor=1
+            local function collect()
+                if S.server_import~=job then return end
+                local last=math.min(#data.items,cursor+255)
+                for i=cursor,last do
+                    if not append(data.items[i]) then fail('Import limit reached. Choose a smaller folder.');return end
+                end
+                cursor=last+1
+                if cursor<=#data.items then mp.add_timeout(.01,collect);return end
+                scan.index=scan.index+1
+                if scan.index%20==0 then pause_scan(job);job.saved=true end
+                mp.add_timeout(.05,folder)
+            end
+            collect()
+        end)
+    end
+    local function root(offset)
+        request('browse',nil,offset,function(data)
+            for _,item in ipairs(data.items) do
+                if item.kind=='folder' then
+                    scan.folders[#scan.folders+1]=item.id
+                    scan.names[#scan.folders]=type(item.title)=='string' and not item.title:find('://',1,true) and item.title or X.ui_text('Folder')
+                elseif (item.kind=='audio' or item.kind=='video') and not append(item) then
+                    fail('Import limit reached. Choose a smaller folder.');return
+                end
+            end
+            local more=tonumber(data.next_offset)
+            if more and more>offset and more<=20000 then root(more)
+            elseif more then fail('Import limit reached. Choose a smaller folder.')
+            else folder() end
+        end)
+    end
+    if resume then folder() else root(0) end
+    repaint()
+end
+
+local function schedule_sync()
+    if S.sync_timer or not next(subscriptions()) or X.quitting then return end
+    S.sync_timer=mp.add_timeout(45,function()
+        S.sync_timer=nil
+        if X.quitting then return end
+        if not S.server_import and not S.loading and not X.scan_busy and not S.sync_listing then
+            for id in pairs(subscriptions()) do
+                if (next_sync[id] or 0)<=os.time() then
+                    next_sync[id]=os.time()+900
+                    S.sync_listing=true
+                    X.media_server_request({action='list'},function(data)
+                        S.sync_listing=nil
+                        for _,source in ipairs(data and data.sources or {}) do
+                            if source.id==id then X.media_server_sync(source,true);return end
+                        end
+                        health[id]=X.ui_text('Unavailable')
+                    end)
+                    break
+                end
+            end
+        end
+        schedule_sync()
+    end)
+end
+function X.media_server_set_sync(source,enabled)
+    local subs,id=subscriptions(),source.id
+    local old=subs[id]
+    if enabled then
+        if S.server_import then toast(X.ui_text('Import already in progress'));return end
+        if old then return end
+        subs[id]={token=X.hash(id..os.time()..mp.get_time())}
+    else
+        if not old then return end
+        subs[id]=nil
+    end
+    if not X.save_library(true) then subs[id]=old;return end
+    if not enabled then
+        if S.server_import and S.server_import.source==id then X.media_server_cancel_import() end
+        X.media_server_clear_checkpoint(id)
+    else
+        X.media_server_sync(source,false)
+        schedule_sync()
+    end
+    repaint()
+end
+if X.library and X.library.server_sync and mp.add_timeout then schedule_sync() end
+
 function X.media_server_import_library(source,container)
-    if not source or not source.id or S.server_import then return end
+    if not source or not source.id then return end
+    if S.server_import then toast(X.ui_text('Import already in progress'));return end
     local job={source=source.id}
     S.server_import=job
     repaint()
@@ -350,6 +545,8 @@ function X.media_server_import_library(source,container)
         if S.server_import~=job then return end
         S.server_import=nil
         if not data then toast(X.ui_text(err or 'Could not open media'))
+        elseif type(data.items)~='table' then toast(X.ui_text('Media server helper returned an invalid response.'))
+        elseif #data.items==0 and data.limited then toast(X.ui_text('Import limit reached. Choose a smaller folder.'))
         elseif #data.items==0 then toast(X.ui_text('This folder has no playable media.'))
         elseif X.media_server_library_add(source,data.items) and data.limited then
             toast(X.ui_text('Imported part of the server. Add folders individually to import more.'))
@@ -425,5 +622,6 @@ end
 
 mp.register_event('shutdown',function()
     for job in pairs(requests) do mp.abort_async_command(job) end
+    if S.server_import then pause_scan(S.server_import) end
     requests={};S.edit=nil
 end)

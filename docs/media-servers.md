@@ -4,7 +4,31 @@ Open **Library → Media servers → Add server** to connect a music library, vi
 server, network folder, or stream playlist. Save each server as a separate
 connection. All saved connections appear in the Library's Media servers section. Server content opens as cover cards. Switch to **List** anytime. Recently opened pages are cached, and **Refresh** fetches a fresh page.
 
-Use an item's **… → Add to Library** to show it in the regular Library. For a folder or playlist, the menu can add playable items directly inside it from up to five pages. KAIRO stores the links and metadata, caches the artwork, and plays the original files from the server.
+Use an item's **… → Add to Library** to show it in the regular Library. Choose **Add to Library** on a folder to include its subfolders, or open the server
+and choose **Add server to Library**. The same item is added only once per server.
+You can cancel before the import finishes. If a large import hits a limit, add
+smaller folders individually. KAIRO stores the links and metadata, caches the artwork, and plays the original files from the server.
+
+### Keep a server in sync
+
+Open the server’s top level and choose **Add to Library → Keep in sync hourly**.
+KAIRO checks the server now, after you start the player, and about once an hour
+while it’s running. You can also choose **Library sync → Sync now**.
+
+A sync refreshes titles, artists, albums and cover references. A completed,
+nonempty scan removes missing links that this subscription added. Items you
+added manually stay in your Library. Removing an automatically added item
+keeps it out of future scans for that subscription.
+
+**Pause sync** saves completed folders. Choose **Sync now** to resume within
+24 hours, or wait for the next hourly check. If the server is offline, KAIRO
+keeps your saved catalog and retries after 15 minutes. A partial or empty scan
+never replaces it. For libraries above the 20,000-item sync limit, import
+individual folders instead. **Stop sync and keep items** turns off future checks.
+
+In the regular Library, choose **Filter → Media servers** or **Local files**
+to separate the two. Search for a server by name to narrow the results.
+
 Online Media also links there. Open a server, then select a folder or album.
 Click a media row to play it, or use **Queue** beside it.
 
@@ -34,6 +58,14 @@ system remain accessible through the existing file browser.
    or access token. WebDAV accepts Basic authentication; custom authorization
    headers are available in Advanced.
 3. Choose **Test connection**, then **Save**.
+
+For Jellyfin on this computer, try \`http://localhost:8096\` in a browser first.
+KAIRO also accepts \`localhost:8096\` and removes the Jellyfin web player suffix
+from pasted links such as \`http://localhost:8096/web/index.html#!/home\`.
+If browsing is slow and Jellyfin listens on IPv4, try `http://127.0.0.1:8096`
+to avoid waiting for a failed IPv6 connection on each request.
+If Jellyfin runs on a different computer or NAS, use its network address instead.
+Choose **Jellyfin** as the server type and sign in with your Jellyfin account.
 
 Use the complete server base address, including a custom port or reverse-proxy
 prefix, for example `https://media.example/music/`. WebDAV uses the actual DAV

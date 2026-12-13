@@ -239,7 +239,10 @@ local function load_status(s)
     local function progress(row)
         return math.floor((row.done or 0)/1024)..' of '..math.floor((row.size or 0)/1024)..' KiB | '..
             math.floor((row.speed or 0)/1024)..' KiB per second'..
-            (data.route=='Direct' and ' | Direct' or data.route=='Relayed' and ' | Relayed' or '')
+            (data.route=='Direct' and ' | Direct' or data.route=='Relayed' and ' | Relayed' or '')..
+            (tonumber(data.latency) and ' | '..math.floor(data.latency)..' ms' or '')..
+            (tonumber(row.window) and ' | Window '..math.floor(row.window) or '')..
+            (tonumber(data.limit) and data.limit>0 and ' | Limit '..size(data.limit)..'/s' or '')
     end
     local saved_count,saved_message=0,nil
     for _,row in ipairs(data.jobs or {}) do
@@ -247,7 +250,22 @@ local function load_status(s)
         if request and X.activity_log then
             s.job_states=s.job_states or {}
             local previous=s.job_states[row.id]
+            if row.status=='Downloading' then
+                local now=mp.get_time()
+                s.meters=s.meters or {}
+                local meter=s.meters[row.id]
+                if not meter or previous~=row.status then
+                    s.meters[row.id]={at=now,done=row.done}
+                elseif meter.done~=row.done then
+                    if meter.stalled then X.activity_log('Media Sharing','Download resumed',progress(row)) end
+                    meter.done,meter.at,meter.stalled=row.done,now,nil
+                elseif not meter.stalled and now-meter.at>=10 then
+                    meter.stalled=true
+                    X.activity_log('Media Sharing','No download progress for 10 seconds',progress(row),'warn')
+                end
+            end
             if previous~=row.status then
+                if s.meters and row.status~='Downloading' then s.meters[row.id]=nil end
                 s.job_states[row.id]=row.status
                 if row.status=='Complete' then
                     X.activity_log('Media Sharing','Download complete',progress(row))

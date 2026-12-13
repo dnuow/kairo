@@ -164,7 +164,7 @@ cats={
     ui('表示形式','Library layout','library_layout',{'Cards','List','Details','Cover flow'},'Cards'),
     X.library_preview_setting,
     ui('並び順','Sort order','library_sort',{'Title','Title Z-A','Episode','Progress','Recently watched'},'Title'),
-    ui('絞り込み','Media filter','library_filter',{'All','Video','Music','Unwatched','In progress','Watched'},'All'),
+    ui('絞り込み','Media filter','library_filter',{'All','Video','Music','Local files','Media servers','Unwatched','In progress','Watched'},'All'),
     act('ライブラリ','Media library',X.open_library),
     act('メディアサーバー','Media servers',function() X.media_servers_open() end),
     ui('サーバー表示形式','Media server layout','media_server_layout',{'Cards','List'},'Cards'),
