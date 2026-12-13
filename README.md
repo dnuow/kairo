@@ -136,7 +136,9 @@ Play/pause, seeking, speed, previous/next, audio, and both subtitle tracks follo
 
 Watch Together can render the primary embedded ASS subtitle with the host’s fonts on local MKV streams. Enable **Render embedded ASS on host** if you need matching sign typography. Guests cannot hide that layer. Guest rendering remains the default.
 
-**Auto** quality starts with up to 1080p at the source frame rate, CRF 18, a 48 Mbps video ceiling, and 192 kbps AAC. It adapts to sustained encoding or delivery trouble and recovers gradually. Fixed High, Balanced, Low, and Economy options are also available. Live rooms return to the live edge when resumed.
+When you host a video that needs encoding, KAIRO tries NVIDIA NVENC, Intel Quick Sync and AMD AMF in order. It tests a few frames once per room and uses the first encoder that works. If none are available or the hardware fails during playback, KAIRO switches to CPU encoding. You can check **Activity log → Encoder started** on the host. Guests can use a different GPU.
+
+**Auto** starts at up to 1080p at the source frame rate, with a 48 Mbps video ceiling and 192 kbps AAC audio. It lowers quality if the host or connection struggles and gradually raises it again when playback stabilizes. To choose a fixed limit, open **Settings → Integrations → Watch Together quality** and select High, Balanced, Low or Economy. Live rooms return to the live edge when resumed.
 
 Letting someone pick the next song and letting them save the file are separate choices. **Share originals** offers a track or album. A guest can turn on **Share songs I add** so others in the Jam, including the host, can keep a copy. If you change your mind halfway through an album, choose **Track only** to keep sharing the current song or **Revoke** to stop sharing the album. **Sharing settings** remembers separate permissions for tracks and videos.
 
