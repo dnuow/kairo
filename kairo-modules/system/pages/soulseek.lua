@@ -146,8 +146,10 @@ local function track_row(job,file)
     local sub=X.ui_text(phase)
     local progress
     if file.phase=='active' then
-        progress=file.bytes/file.size
-        sub=sub..'  ·  '..math.floor(100*progress)..'%'
+        if file.size>0 then
+            progress=math.min(1,math.max(0,file.bytes/file.size))
+            sub=sub..'  ·  '..math.floor(100*progress)..'%'
+        end
         if file.speed and file.speed>0 then sub=sub..'  ·  '..size(file.speed)..'/s' end
     elseif file.phase=='remote' and file.position and file.position>0 then
         sub=sub..'  ·  #'..file.position
@@ -164,16 +166,21 @@ end
 -- visible or activated, so queue state and localization are always current.
 function X.soulseek_items()
     if mode==folder_page and S.folder then return S.folder.files end
+    if mode==downloads_page then return X.soulseek_downloads() end
+    if mode==transfer_page and S.transfer then
+        local state=S.download_status[S.transfer.id]
+        return state and state.files or {}
+    end
     if mode==search_page and S.configured then return S.visible_results end
 end
 
-function X.soulseek_rows(first,last)
+function X.soulseek_rows(first,last,items)
     local rows={}
-    if mode==downloads_page then
-        for _,job in ipairs(X.soulseek_downloads()) do rows[#rows+1]=transfer_row(job) end
-    elseif mode==transfer_page and S.transfer then
-        local state=S.download_status[S.transfer.id]
-        for _,file in ipairs(state and state.files or {}) do rows[#rows+1]=track_row(S.transfer,file) end
+    if mode==downloads_page or mode==transfer_page and S.transfer then
+        local source=items or X.soulseek_items()
+        for i=first or 1,math.min(last or #source,#source) do
+            rows[i]=mode==downloads_page and transfer_row(source[i]) or track_row(S.transfer,source[i])
+        end
     elseif mode==folder_page and S.folder then
         local folder=S.folder
         for i=first or 1,math.min(last or #folder.files,#folder.files) do
@@ -195,12 +202,15 @@ function X.soulseek_rows(first,last)
         local results=S.visible_results
         for i=first or 1,math.min(last or #results,#results) do
             local found=results[i]
-            local formats={}
-            for format in pairs(found.formats) do formats[#formats+1]=format end
-            table.sort(formats)
+            if not found.codec then
+                local formats={}
+                for format in pairs(found.formats) do formats[#formats+1]=format end
+                table.sort(formats)
+                found.codec=table.concat(formats,' / ')
+            end
             local availability=found.free_slot and X.ui_text('Free slot')
                 or found.queue_length and (X.ui_text('Peer queue')..' '..found.queue_length)
-            local codec=table.concat(formats,' / ')
+            local codec=found.codec
             local matches=#found.files..' '..X.ui_text(#found.files==1 and 'match' or 'matches')
             rows[i]={title=found.title,sub=found.username..'  ·  '..matches..'  ·  '..codec
                     ..(availability and ('  ·  '..availability) or ''),
@@ -264,6 +274,10 @@ local function switch_page(target)
     if mode~=search_page and mode~=target then back() end
     if target==downloads_page then X.soulseek_open_downloads()
     elseif target==connection_page then set_mode(connection_page);X.soulseek_check_connection() end
+end
+local function disabled_control(x,y,w,h,text,sz)
+    bevel(x,y,w,h,mix(C.deep,C.panel,.36),C.line,1)
+    X.label(x+w/2,y+h/2,text,sz,C.mute,5,EN,{x+2,y,x+w-2,y+h},false,true)
 end
 local function control(id,x,y,w,h,text,fn,active,sz)
     local fg,_,sink=X.button_face(id,x,y,w,h,false,nil,active and .73 or .21)
@@ -399,8 +413,7 @@ local function density(body)
     local count=clamp(math.floor(wanted or automatic),math.min(3,maximum),maximum)
     return key,count,maximum,math.min(view=='Details' and 54 or 46,available/count),not wanted
 end
-local function row_controls(x,y,width,body,total)
-    local key,count,maximum,_,auto=density(body)
+local function row_controls(x,y,width,total,key,count,maximum,auto)
     local minimum=math.min(3,maximum)
     local function change(n)
         prefs[key]=n
@@ -414,25 +427,20 @@ local function row_controls(x,y,width,body,total)
         if count+delta>=minimum and count+delta<=maximum then
             control('soulseek-action-'..id,left,y,step,28,sign,function() change(count+delta) end,false,20)
         else
-            rect(left,y,step,28,C.deep)
-            X.label(left+step/2,y+14,sign,19,C.mute,5,EN)
+            disabled_control(left,y,step,28,sign,20)
         end
     end
     local auto_w=math.floor(width*.29)
     local field=width-step*2-auto_w-12
-    rect(x,y,field,28,C.deep)
+    bevel(x,y,field,28,C.deep,C.line,1)
     X.label(x+field/2,y+14,X.ui_text('Rows')..'  '..count,14,C.pearl,5,EN,{x+1,y,x+field-1,y+28},false,true)
     adjust('less',x+field+3,-1,'−')
     adjust('more',x+field+step+6,1,'+')
     control('soulseek-action-auto',x+width-auto_w,y,auto_w,28,X.ui_text('Auto'),function() change(nil) end,auto,13)
 end
-local function draw_rows(rows,left,top,width,body)
+local function draw_rows(rows,left,top,width,body,count,pitch)
     bevel(left,top,width,body,mix(C.panel,C.deep,.28),C.deep,1)
     local view=(mode==search_page or mode==folder_page) and view_mode() or 'List'
-    local _,count,_,pitch=density(body)
-    if mode~=folder_page and mode~=search_page then
-        pitch=46;count=math.max(1,math.floor((body-8)/pitch))
-    end
     sel=clamp(sel,1,math.max(1,#rows))
     offset=clamp(offset,0,math.max(0,#rows-count))
     if input_mode=='keyboard' or S.align_selection then X.scroll_selection(#rows,count);S.align_selection=nil end
@@ -447,7 +455,7 @@ local function draw_rows(rows,left,top,width,body)
                 downloads and X.language_text('ダウンロードはありません','No downloads yet') or X.language_text('検索','Search'),X.ui_text(msg))
         end
     end
-    local visible=X.soulseek_items() and X.soulseek_rows(offset+1,offset+count) or rows
+    local visible=X.soulseek_rows(offset+1,offset+count,rows)
     for j=1,math.min(count,#rows-offset) do
         local i=offset+j
         local v=visible[i]
@@ -500,14 +508,14 @@ local function draw_rows(rows,left,top,width,body)
                 field(codec,slot,v.codec,muted)
                 field(slot,right,v.slot or '—',v.free and C.jade or C.mute,12)
             elseif mode==folder_page and rw>=430 then
-                local show_time=view=='Details' and v.duration and rw>=565
+                local show_time=view=='Details' and rw>=565
                 local meta=math.min(show_time and 236 or 174,(right-first)*.44)
                 split=right-meta
                 X.label(first,mid,rw>=465 and v.display or v.title,14,fg,4,'KAIRO_MEDIA_EN',{first,ry,split-6,ry+rh},false,true)
-                if show_time then X.label(split,mid,clock(v.duration),12,muted,4,NUM,{split,ry,split+meta*.30,ry+rh},false,true) end
+                if show_time then X.label(split,mid,v.duration and clock(v.duration) or '—',12,muted,4,NUM,{split,ry,split+meta*.30,ry+rh},false,true) end
                 local format_x=show_time and split+meta*.30 or split
                 X.label(format_x,mid,v.format,12,muted,4,EN,{format_x,ry,split+meta*.60,ry+rh},false,true)
-                X.label(right-6,mid,v.bytes,12,fg,6,NUM,{split+meta*.46,ry,right,ry+rh},false,true)
+                X.label(right-6,mid,v.bytes,12,fg,6,NUM,{split+meta*.60,ry,right,ry+rh},false,true)
             else
                 local edge=two and not detail and right or split-6
                 X.label(first,two and ry+rh*.29 or mid,v.title,two and 14 or 13,fg,4,'KAIRO_MEDIA_EN',{first,ry,edge,ry+rh},false,true)
@@ -595,31 +603,42 @@ local function draw_share_confirmation()
     local selected=S.share_selection or ''
     local remove=selected==''
     local value=remove and (S.config and S.config.share or '') or selected
-    local w,h=X.menu_size(655,266,300)
-    local x,y=frame(w,h,'フォルダーの共有','Folder sharing')
-    local left,width=x+14,w-28
+    local width=math.min(620,W-60)
     local title=remove and 'Stop sharing this folder?' or 'Share this folder on Soulseek?'
-    X.label(left+7,y+69,X.ui_text(title),14,C.pearl,4,EN,{left,y+52,left+width,y+84},true,true)
     local status=remove and 'Files will stay on your computer.'
         or 'Soulseek peers can browse and download files in this folder and its subfolders.'
-    local ly=y+91
-    local bottom=y+h-55
-    if not remove then
-        X.label(left+7,bottom-11,X.ui_text('This replaces any folder already shared by KAIRO on Soulseek.'),13,C.jade,4,EN,{left,bottom-23,left+width,bottom},false,true)
-        bottom=bottom-24
+    local replacing=not remove and S.config and S.config.share and S.config.share~=selected
+    local folder=X.wrap_readable(value,width-32,15,'KAIRO_MEDIA_EN',false)
+    local note=X.wrap_readable(X.ui_text(status),width-12,13,EN,false)
+    local warning=replacing and X.wrap_readable(X.ui_text('This replaces any folder already shared by KAIRO on Soulseek.'),width-12,13,EN,false) or {}
+    local fixed=171+18*(#note+#warning)
+    local lines=math.min(#folder,math.max(2,math.floor((H-24-fixed)/20)))
+    local wanted=fixed+20*lines
+    local w,h=X.menu_size(width+32,wanted,wanted)
+    local x,y=frame(w,h,'フォルダーの共有','Folder sharing')
+    local left=x+(w-width)/2
+    local top=y+54+math.max(0,(h-wanted)/2)
+    local block=20*lines+18
+    X.label(left+4,top+13,X.ui_text(title),17,C.pearl,4,EN,{left,top,left+width,top+28},false,true)
+    local py=top+34
+    bevel(left,py,width,block,C.deep,C.line,1)
+    rect(left,py,3,block,C.jade)
+    for i=1,lines do
+        local line=folder[i]
+        if i==lines and #folder>lines then line='… '..folder[#folder] end
+        local ly=py+9+(i-1)*20
+        X.label(left+14,ly+10,line,15,C.pearl,4,'KAIRO_MEDIA_EN',{left+8,ly,left+width-10,ly+20},false,true)
     end
-    for _,line in ipairs(X.wrap_readable(value,width-14,12,EN,false)) do
-        if ly+14>bottom-50 then break end
-        X.label(left+7,ly,line,12,C.pearl,7,EN,{left,ly,left+width,ly+14},false,true)
-        ly=ly+15
+    py=py+block+9
+    local function explain(list,color)
+        for _,line in ipairs(list) do
+            X.label(left+5,py+9,line,13,color,4,EN,{left,py,left+width,py+18},false,true)
+            py=py+18
+        end
     end
-    ly=ly+7
-    for _,line in ipairs(X.wrap_readable(X.ui_text(status),width-14,11,EN,false)) do
-        if ly+13>bottom then break end
-        X.label(left+7,ly,line,11,C.mute,7,EN,{left,ly,left+width,ly+13},false,true)
-        ly=ly+14
-    end
-    soft(x+8,y+h-43,w-16,{{'取消','Cancel',back},
+    explain(note,C.mute)
+    explain(warning,C.amber)
+    soft(left,py+10,width,{{'取消','Cancel',back},
         {remove and '共有を停止' or 'フォルダーを共有',remove and 'Stop sharing' or 'Share folder',X.soulseek_apply_share}})
 end
 
@@ -734,7 +753,7 @@ function X.draw_soulseek()
             end
         end
     else
-        local rows=X.soulseek_items() or X.soulseek_rows()
+        local rows=X.soulseek_items() or {}
         local heading_y=y+92
         local heading,status
         if mode==search_page then
@@ -804,10 +823,8 @@ function X.draw_soulseek()
             local edge=left+width-8
             local line=22
             if mode==folder_page and S.folder and width>=500 then
-                local pos
-                for i,result in ipairs(S.visible_results) do
-                    if result==S.folder.group or result.key and S.folder.group and result.key==S.folder.group.key then pos=i;break end
-                end
+                local group=S.folder.group
+                local pos=group and S.result_positions and S.result_positions[group.key]
                 if pos and #S.visible_results>1 then
                     line=31
                     edge=edge-176
@@ -824,7 +841,7 @@ function X.draw_soulseek()
                                 X.soulseek_open_folder(target)
                             end)
                         else
-                            X.label(bx+42,top+15,X.language_text(jp,en),11,C.mute,5,EN,{bx,top,bx+84,top+line},false,true)
+                            disabled_control(bx,top+3,84,24,X.language_text(jp,en),12)
                         end
                     end
                     step('previous',-1,edge+10,'‹ 前へ','‹ '..X.ui_text('Previous'))
@@ -836,10 +853,13 @@ function X.draw_soulseek()
         end
         local body=math.max(10,footer_y-8-top)
         local controls=(mode==folder_page or mode==search_page) and math.min(233,math.floor(width*.48)) or 0
-        draw_rows(rows,left,top,width,body)
+        local key,count,maximum,pitch,auto
+        if controls>0 then key,count,maximum,pitch,auto=density(body)
+        else pitch=46;count=math.max(1,math.floor((body-8)/pitch)) end
+        draw_rows(rows,left,top,width,body,count,pitch)
         local range=#rows
         if controls>0 then
-            row_controls(left+width-controls,heading_y,controls,body,#rows)
+            row_controls(left+width-controls,heading_y,controls,#rows,key,count,maximum,auto)
             if #rows>0 and width>465 then
                 range=('%d–%d / %d'):format(offset+1,math.min(#rows,offset+X.list_geometry.count),#rows)
             end

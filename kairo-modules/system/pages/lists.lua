@@ -1032,7 +1032,6 @@ function draw_list()
         h=math.min(h,150+math.max(2,math.min(#data,6))*38)
     elseif tracks then h=math.min(h,190+math.max(1,math.min(#data,6))*39) end
     local count=(details or mode=='setting-search') and X.list_capacity() or 6
-    if mode=='shaders' then count=clamp(math.floor((h-121)/(44*math.max(1,(tonumber(prefs.text_scale) or 100)/100))),4,10) end
     if search_view then h=math.min(h,156+math.max(1,math.min(#data,count))*34) end
     if mode=='music-media-options' then w=math.min(w,480) end
     if item_actions or playlist_actions then h=math.min(h,155+math.max(1,math.min(#data,count))*46) end
@@ -1044,6 +1043,9 @@ function draw_list()
     if X.full_app_presentation() and not (item_actions or playlist_actions or details or picker
         or mode=='favorite-remove' or mode=='bookmark-delete' or mode=='import-confirm' or mode=='category-reset') then
         w,h=W,H
+    end
+    if mode=='shaders' then
+        count=clamp(math.floor((h-121)/(44*math.max(1,(tonumber(prefs.text_scale) or 100)/100))),4,14)
     end
     local n=list_names[mode]; local x,y=frame(w,h,n[1],n[2])
     local list_can_search=(mode=='history' or mode=='playlist' or mode=='favorites' or mode=='series')
@@ -1266,7 +1268,20 @@ function draw_list()
     local function add(jp,en,fn,role)
         buttons[#buttons+1]={jp,en,fn,false,role}
     end
-    if mode=='folders' then
+    if mode=='shaders' then
+        local enabled=data.enabled
+        if #enabled>0 then
+            local caption=X.ui_text('Active shader')..'  ·  '..#enabled
+            add(caption,caption,function()
+                local target=enabled[1]
+                for _,i in ipairs(enabled) do if i>sel then target=i;break end end
+                sel=target
+                offset=clamp(target-math.ceil(count/2),0,math.max(0,#data-count))
+                X.collection_focus=nil;dirty=true
+            end,'nav')
+        end
+        add('シェーダー一覧を更新','Refresh shader list',X.refresh_shaders,'mode')
+    elseif mode=='folders' then
         add('フォルダ追加','Add folder',X.add_folder,'primary')
     elseif mode=='setting-search' and data[sel] then
         add('設定を開く','Open setting',function() local row=get_list()[sel];if row then row.fn() end end,'primary')
@@ -1287,7 +1302,7 @@ function draw_list()
     elseif mode=='series' or mode=='setting-values' then
         add('検索','Search',X.search,'mode')
     end
-    X.role_soft(x+10,y+h-44,math.min(w-20,#buttons*205),buttons)
+    X.role_soft(x+10,y+h-44,mode=='shaders' and w-20 or math.min(w-20,#buttons*205),buttons)
 end
 
 function X.file_browser_capacity()

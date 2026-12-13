@@ -9,15 +9,15 @@ X.shader_models={
 }
 local anime_values={scale='ewa_lanczossharp',dscale='mitchell',cscale='ewa_lanczos',deband='yes',['deband-iterations']=1,['deband-threshold']=24,interpolation='no',['video-sync']='audio'}
 for _,def in ipairs({
-    {name='Anime SD',description='ArtCNN C4F16 luma doubling for lower-resolution animation.',pipeline='ArtCNN 16',values=anime_values},
-    {name='Anime HD',description='Moderate scaling and debanding, without a neural shader.',values=anime_values},
-    {name='ArtCNN 16',description='Official v1.6.2 C4F16 neutral luma doubler.',pipeline='ArtCNN 16',values=anime_values},
-    {name='ArtCNN 32',description='Official v1.6.2 C4F32 neutral luma doubler.',pipeline='ArtCNN 32',values=anime_values},
-    {name='ArtCNN 16 DS',description='Denoising and sharpening model; compare with the neutral model.',pipeline='ArtCNN 16 DS',values=anime_values},
-    {name='ArtCNN 16 DN',description='Denoising and softening model for noisy sources.',pipeline='ArtCNN 16 DN',values=anime_values},
-    {name='Anime4K A',description='Official v4.0.1 chain A: restoration and upscaling.',pipeline='Anime4K A',values=anime_values},
-    {name='Anime4K B',description='Official v4.0.1 chain B: softer restoration and upscaling.',pipeline='Anime4K B',values=anime_values},
-    {name='Anime4K C',description='Official v4.0.1 chain C: denoising and upscaling.',pipeline='Anime4K C',values=anime_values}
+    {name='Anime SD',description='Enlarge older, low-resolution animation while keeping lines crisp.',pipeline='ArtCNN 16',values=anime_values},
+    {name='Anime HD',description='Smooth color bands in HD animation with a lighter filter.',values=anime_values},
+    {name='ArtCNN 16',description='Enlarge clean animation while keeping the original look of the lines.',pipeline='ArtCNN 16',values=anime_values},
+    {name='ArtCNN 32',description='Bring out finer details when enlarging animation. Uses more GPU power.',pipeline='ArtCNN 32',values=anime_values},
+    {name='ArtCNN 16 DS',description='Reduce noise and sharpen soft outlines as the picture scales up.',pipeline='ArtCNN 16 DS',values=anime_values},
+    {name='ArtCNN 16 DN',description='Soften grain in noisy animation as the picture scales up.',pipeline='ArtCNN 16 DN',values=anime_values},
+    {name='Anime4K A',description='Restore faded outlines and sharpen them as the picture scales up.',pipeline='Anime4K A',values=anime_values},
+    {name='Anime4K B',description='Enlarge softer artwork with a gentler touch on the outlines.',pipeline='Anime4K B',values=anime_values},
+    {name='Anime4K C',description='Reduce visible noise while enlarging compressed animation.',pipeline='Anime4K C',values=anime_values}
 }) do X.profile_defs[#X.profile_defs+1]=def end
 -- The built-in spatial filters also work when the video is already at display size.
 local function profile_shader(file)

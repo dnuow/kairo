@@ -9,11 +9,11 @@ X.eq_presets={Flat={0,0,0,0,0,0,0,0,0,0},Warm={2,3,2,1,0,0,-1,-1,-2,-2},Vocal={-
 X.eq_names={'Flat','Warm','Vocal','Bass','Classical','Custom'}
 X.eq_band=1
 X.profile_defs={
-    {name='Original',description='Restore the renderer values captured before a KAIRO profile.',values=nil},
-    {name='Efficient',description='Lower-cost scaling for laptops and large resolutions.',values={scale='bilinear',dscale='bilinear',cscale='bilinear',deband='no',interpolation='no',['video-sync']='audio'}},
-    {name='Balanced',description='Clean scaling with moderate rendering cost.',values={scale='spline36',dscale='mitchell',cscale='spline36',deband='no',interpolation='no',['video-sync']='audio'}},
-    {name='Anime',description='Sharp upscaling and gentle debanding for animation.',values={scale='ewa_lanczossharp',dscale='mitchell',cscale='ewa_lanczos',deband='yes',['deband-iterations']=1,['deband-threshold']=24,interpolation='no',['video-sync']='audio'}},
-    {name='Cinema',description='Smooth scaling and debanding without frame interpolation.',values={scale='ewa_lanczos',dscale='mitchell',cscale='ewa_lanczos',deband='yes',['deband-iterations']=1,['deband-threshold']=32,interpolation='no',['video-sync']='audio'}}
+    {name='Original',description='Use the picture settings you had before choosing a KAIRO profile.',values=nil},
+    {name='Efficient',description='Reduce GPU load on laptops or when large videos drop frames.',values={scale='bilinear',dscale='bilinear',cscale='bilinear',deband='no',interpolation='no',['video-sync']='audio'}},
+    {name='Balanced',description='Keep everyday video clear with moderate GPU use.',values={scale='spline36',dscale='mitchell',cscale='spline36',deband='no',interpolation='no',['video-sync']='audio'}},
+    {name='Anime',description='Sharpen line work and smooth subtle color bands in animation.',values={scale='ewa_lanczossharp',dscale='mitchell',cscale='ewa_lanczos',deband='yes',['deband-iterations']=1,['deband-threshold']=24,interpolation='no',['video-sync']='audio'}},
+    {name='Cinema',description='Smooth bands in skies and shadows while keeping the original film motion.',values={scale='ewa_lanczos',dscale='mitchell',cscale='ewa_lanczos',deband='yes',['deband-iterations']=1,['deband-threshold']=32,interpolation='no',['video-sync']='audio'}}
 }
 X.profile_keys={'scale','dscale','cscale','deband','deband-iterations','deband-threshold','interpolation','video-sync'}
 X.profile_original={}
@@ -95,6 +95,14 @@ function X.shaders()
     X.shader_files=rows;return rows
 end
 local shader_cache
+function X.refresh_shaders()
+    X.shader_files=nil
+    shader_cache=nil
+    if X.shader_paths_reset then X.shader_paths_reset() end
+    sel,offset=1,0
+    dirty=true
+    toast(X.ui_text('Shaders')..'  ·  '..#X.shaders())
+end
 function X.shader_rows()
     local files=X.shaders()
     local chain=mp.get_property_native('glsl-shaders') or {}
@@ -112,9 +120,11 @@ function X.shader_rows()
         if model and #model==1 and not descriptions[model[1]] then descriptions[model[1]]=profile.description end
     end
     local rows={}
+    rows.enabled={}
     for _,entry in ipairs(files) do local item=entry
         local actual=X.shader_path and X.shader_path(item.path) or item.path
         local applied=active[X.key(actual)] or active[X.key(item.path)]
+        if applied then rows.enabled[#rows.enabled+1]=#rows+1 end
         local supported,reason=true,nil
         if X.shader_supported then supported,reason=X.shader_supported(actual) end
         local family=item.name:match('^KAIRO_') and 'KAIRO' or item.name:match('^Anime4K') and 'Anime4K' or item.name:match('^ArtCNN') and 'ArtCNN'
@@ -138,9 +148,6 @@ function X.shader_rows()
             if actual~=p then mp.commandv('change-list','glsl-shaders','remove',p) end
         end
         prefs.kairo_shaders={};save_prefs();dirty=true
-    end}
-    rows[#rows+1]={title='Refresh shader list',sub='Read files from kairo-shaders and shaders',value='',fn=function()
-        X.shader_files=nil;if X.shader_paths_reset then X.shader_paths_reset() end;dirty=true
     end}
     shader_cache={files=files,chain=signature,renderer=renderer,language=prefs.language,rows=rows}
     return rows

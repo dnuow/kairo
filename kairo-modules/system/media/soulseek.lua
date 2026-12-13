@@ -128,7 +128,7 @@ X.soulseek_formats={'All formats','Lossless','FLAC','MP3'}
 
 local function filter_results()
     local selected=mode=='soulseek' and S.visible_results[sel]
-    local visible={}
+    local visible,positions={},{}
     for _,group in ipairs(S.results) do
         local format=S.format
         if not S.free_slot or group.free_slot then
@@ -142,19 +142,16 @@ local function filter_results()
                 end
             end
             if #files>0 then
+                positions[group.key]=#visible+1
                 visible[#visible+1]={key=group.key,title=group.title,username=group.username,folder=group.folder,
                     files=files,all_files=group.files,formats=formats,free_slot=group.free_slot,queue_length=group.queue_length}
             end
         end
     end
     S.visible_results=visible
+    S.result_positions=positions
     if mode=='soulseek' then
-        sel=clamp(sel,1,math.max(1,#visible))
-        if selected then
-            for i,group in ipairs(visible) do
-                if group.key==selected.key then sel=i;break end
-            end
-        end
+        sel=selected and positions[selected.key] or clamp(sel,1,math.max(1,#visible))
     end
 end
 
@@ -258,7 +255,7 @@ function X.soulseek_submit(text)
     S.search=job
     S.query=query
     S.draft=nil
-    S.results={};S.visible_results={}
+    S.results={};S.visible_results={};S.result_positions=nil
     S.searching=true
     S.search_status='Searching Soulseek…'
     sel=1;offset=0;repaint()
@@ -277,7 +274,7 @@ function X.soulseek_submit(text)
 end
 function X.soulseek_clear_search()
     local search=S.search
-    S.search=nil;S.query='';S.draft=nil;S.results={};S.visible_results={};S.searching=false;S.search_status=nil
+    S.search=nil;S.query='';S.draft=nil;S.results={};S.visible_results={};S.result_positions=nil;S.searching=false;S.search_status=nil
     sel=1;offset=0
     if search and search.id then request(search.config,'DELETE','/searches/'..search.id,nil,function() end) end
     repaint()
@@ -287,7 +284,7 @@ local function reload_config()
     if S.config and new and new.port==S.config.port and new.dir==S.config.initial_dir
         and new.managed==S.config.managed and new.signed_out==S.config.signed_out then return end
     if S.config then
-        S.search=nil;S.searching=false;S.search_status=nil;S.query='';S.draft=nil;S.results={};S.visible_results={};S.download_status={}
+        S.search=nil;S.searching=false;S.search_status=nil;S.query='';S.draft=nil;S.results={};S.visible_results={};S.result_positions=nil;S.download_status={}
     end
     S.config=new
     S.configured=new~=nil and not new.managed
@@ -979,6 +976,9 @@ end
 
 function X.soulseek_transfer_options(job,file)
     local state=actionable_state(job)
+    -- A poll replaces the whole state. Reuse its batch choices between polls,
+    -- but always check busy flags before exposing any action.
+    if state and not file and state.batch_options then return state.batch_options end
     local options={}
     if state then
         for _,action in ipairs(transfer_actions) do
@@ -991,6 +991,7 @@ function X.soulseek_transfer_options(job,file)
             end
         end
     end
+    if state and not file then state.batch_options=options end
     return options
 end
 
