@@ -1721,6 +1721,7 @@ for e,t in pairs({
     ["%s left"]="残り %s",
     ["%s limit"]="上限 %s",
     ["%s needed"]="必要容量 %s",
+    ["%s retry"]="再試行 %s 回",
     ["%s retries"]="再試行 %s 回",
     ["%s sent"]="%s 送信済み",
     ["%s tracks"]="%s 曲",

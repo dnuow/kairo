@@ -948,7 +948,7 @@ function X.sharing_rows()
                 if link~='' then
                     local detail=link
                     if job.window then detail=detail..'  ·  '..metric('%s block window',job.window) end
-                    if job.retries then detail=detail..'  ·  '..metric('%s retries',job.retries) end
+                    if job.retries then detail=detail..'  ·  '..metric(job.retries==1 and '%s retry' or '%s retries',job.retries) end
                     row(rows,'Connection',detail)
                 end
                 if job.required then

@@ -2218,6 +2218,7 @@ for e,t in pairs({
     ["%s left"]="%s restantes",
     ["%s limit"]="Limite de %s",
     ["%s needed"]="%s necessários",
+    ["%s retry"]="%s nova tentativa",
     ["%s retries"]="Novas tentativas: %s",
     ["%s sent"]="%s enviados",
     ["%s tracks"]="%s faixas",
