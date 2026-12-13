@@ -62,6 +62,7 @@ class Fixture:
     def __init__(self):
         self.calls = []
         self.failures = []
+        self.track_count = 5
         self.token = "session-secret-1"
         self.signature = "signature-one"
         self.upnp_total = "3"
@@ -198,7 +199,7 @@ class Fixture:
         if not self.require(h, valid):
             return
         views = [{"Id": "view" + str(i), "Name": "Library " + str(i), "IsFolder": True} for i in range(3)]
-        tracks = [{"Id": "track" + str(i), "Name": "Track " + str(i), "MediaType": "Audio", "Type": "Audio", "Artists": ["Artist"], "Album": "Album", "RunTimeTicks": 1800000000} for i in range(5)]
+        tracks = [{"Id": "track" + str(i), "Name": "Track " + str(i), "MediaType": "Audio", "Type": "Audio", "IndexNumber": i+1, "ParentIndexNumber": 2, "Artists": ["Artist"], "Album": "Album", "RunTimeTicks": 1800000000} for i in range(self.track_count)]
         if endpoint == "UserViews" and self.modern_views:
             return h.reply({"Items": views, "TotalRecordCount": len(views)})
         if endpoint == "Users/user1/Views":
@@ -519,6 +520,33 @@ class MediaServers(unittest.TestCase):
                 self.assertIn("Authorization", resolved["headers"])
                 self.assertEqual(resolved["duration"], 180)
                 self.assertNotIn(self.fixture.token, json.dumps(self.success("list")))
+
+    def test_jellyfin_import_pages_nested_views_and_deduplicates_tracks(self):
+        self.fixture.modern_views = True
+        source = self.save("jellyfin", "/jelly/", username="listener", password="secret")["id"]
+        folder = self.success("browse", source_id=source)["items"][0]["id"]
+        with mock.patch.object(self.fixture, "track_count", 601):
+            for container in (folder, None):
+                result = self.success("library-items", source_id=source, container=container)
+                self.assertFalse(result["limited"])
+                self.assertEqual(len(result["items"]), 601)
+                self.assertEqual((result["items"][0]["track"], result["items"][0]["disc"]), (1, 2))
+                self.assertEqual(self.fixture.calls[-1]["query"]["Recursive"], ["true"])
+                self.assertEqual({row["title"] for row in result["items"]}, {"Track " + str(i) for i in range(601)})
+                self.assertNotIn(self.fixture.token, json.dumps(result))
+
+    def test_localhost_login_bypasses_proxy_preserves_host_and_uses_ipv4(self):
+        url = self.fixture.base.replace("127.0.0.1", "localhost") + "/jelly/"
+        with mock.patch.dict(os.environ, {"http_proxy": "http://127.0.0.1:1", "no_proxy": ""}):
+            self.success("test", source=dict(type="jellyfin", name="Local", url=url,
+                                             username="listener", password="secret"))
+        self.assertEqual(self.fixture.calls[0]["headers"]["Host"], urlsplit(url).netloc)
+
+    def test_localhost_socket_falls_back_to_ipv6(self):
+        from tools.kairo_media_servers import _loopback_connection
+        with mock.patch("socket.create_connection", side_effect=[ConnectionRefusedError(), "connected"]) as connect:
+            self.assertEqual(_loopback_connection(("localhost", 8096), 2, None), "connected")
+            self.assertEqual(connect.call_args.args[0], ("::1", 8096))
 
     def test_jellyfin_expired_session_refreshes(self):
         source = self.save("jellyfin", "/jelly/", username="listener", password="secret")

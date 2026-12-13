@@ -21,9 +21,9 @@ from urllib.parse import urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 if __package__:
-    from .kairo_media_servers import Client, MediaError, handle_request, http_url, origin
+    from .kairo_media_servers import Client, MediaError, handle_request, http_url, media_opener, origin
 else:
-    from kairo_media_servers import Client, MediaError, handle_request, http_url, origin
+    from kairo_media_servers import Client, MediaError, handle_request, http_url, media_opener, origin
 
 
 MAX_MANIFEST = 8 * 1024 * 1024
@@ -267,7 +267,7 @@ class MediaProxy:
         handlers = [NoRedirect()]
         if upstream_proxy is not None:
             handlers.append(ProxyHandler({"http": upstream_proxy, "https": upstream_proxy}))
-        opener = build_opener(*handlers)
+        opener = build_opener(*handlers) if upstream_proxy is not None else media_opener(target, *handlers)
         for attempt in range(6):
             timeout = TIMEOUT if deadline is None else min(5, deadline - time.monotonic())
             if timeout <= 0:

@@ -18,11 +18,12 @@ import secrets
 import shutil
 import selectors
 import socket
+import ssl
 import tempfile
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qsl, quote, unquote, unquote_plus, urlencode, urljoin, urlsplit, urlunsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPHandler, HTTPSHandler, HTTPRedirectHandler, ProxyHandler, Request, build_opener
 import xml.etree.ElementTree as ET
 
 SSDP_GROUP = ("239.255.255.250", 1900)
@@ -216,6 +217,44 @@ def set_header(headers, name, value):
     headers[name] = value
 
 
+def _loopback_connection(address, timeout, source_address):
+    host, port = address
+    if host.lower() != "localhost":
+        return socket.create_connection(address, timeout, source_address)
+    # Windows may take two seconds to reject ::1 on an IPv4-only listener.
+    # Only change the socket destination. HTTP Host, TLS SNI and auth stay intact.
+    try:
+        return socket.create_connection(("127.0.0.1", port), timeout, source_address)
+    except OSError:
+        return socket.create_connection(("::1", port), timeout, source_address)
+
+
+class _LocalHTTP(http.client.HTTPConnection):
+    def connect(self):
+        self._create_connection = _loopback_connection
+        super().connect()
+
+
+class _LocalHTTPS(http.client.HTTPSConnection):
+    def connect(self):
+        self._create_connection = _loopback_connection
+        super().connect()
+
+
+class _LocalHandler(HTTPHandler, HTTPSHandler):
+    def http_open(self, req):
+        return self.do_open(_LocalHTTP, req)
+
+    def https_open(self, req):
+        return self.do_open(_LocalHTTPS, req)
+
+
+def media_opener(url, *handlers):
+    if urlsplit(url).hostname in {"localhost", "127.0.0.1", "::1"}:
+        return build_opener(ProxyHandler({}), _LocalHandler(), *handlers)
+    return build_opener(*handlers)
+
+
 class RestrictedRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         newurl = http_url(newurl)
@@ -232,7 +271,7 @@ def request_url(url, method="GET", headers=None, body=None, maximum=MAX_BODY):
     request_headers = {"User-Agent": "Kairo/0.6", "Accept": "*/*", **(headers or {})}
     try:
         req = Request(url, data=body, headers=request_headers, method=method)
-        with build_opener(RestrictedRedirect()).open(req, timeout=TIMEOUT) as response:
+        with media_opener(url, RestrictedRedirect()).open(req, timeout=TIMEOUT) as response:
             raw = response.read(maximum + 1)
             if len(raw) > maximum:
                 raise MediaError("The server response is too large. Browse a smaller folder.")
@@ -243,7 +282,18 @@ def request_url(url, method="GET", headers=None, body=None, maximum=MAX_BODY):
         if exc.code == 404:
             raise MediaError("The server or media item was not found. Check the address and refresh.", 404) from None
         raise MediaError("The server could not complete the request (HTTP %d)." % exc.code, exc.code) from None
-    except (URLError, TimeoutError, OSError, ValueError):
+    except (URLError, OSError, ValueError, http.client.HTTPException) as exc:
+        reason = getattr(exc, "reason", exc)
+        if isinstance(reason, ssl.SSLCertVerificationError):
+            raise MediaError("TLS certificate verification failed. Check the hostname and certificate.") from None
+        if isinstance(reason, ssl.SSLError):
+            raise MediaError("TLS handshake failed. Check the HTTPS port and server settings.") from None
+        if isinstance(reason, socket.gaierror):
+            raise MediaError("DNS lookup failed. Check the server hostname.") from None
+        if isinstance(reason, ConnectionRefusedError):
+            raise MediaError("Connection refused. Check that the server is running and the port is correct.") from None
+        if isinstance(reason, TimeoutError):
+            raise MediaError("The server timed out. Check its address and network connection.") from None
         raise MediaError("Could not reach the server. Check its address, tunnel, and connection.") from None
 
 
@@ -614,9 +664,11 @@ class Client:
         cover = entry["Id"] if primary else entry.get("AlbumId")
         return {"id": item_id(kind, entry["Id"]), "title": safe_label(entry.get("Name")), "kind": kind,
                 "cover": item_id("jelly-cover", cover) if isinstance(cover, str) and 0 < len(cover) <= 128 else None,
+                "track": int(number(entry.get("IndexNumber"))) or None,
+                "disc": int(number(entry.get("ParentIndexNumber"))) or None,
                 "artist": safe_label(artist, ""), "album": safe_label(entry.get("Album"), ""), "duration": number(entry.get("RunTimeTicks")) / 10000000}
 
-    def jelly_browse(self, container, query, offset, limit):
+    def jelly_browse(self, container, query, offset, limit, *, importing=False):
         user = self.jelly_user()
         params = {"StartIndex": offset, "Limit": limit, "Fields": "MediaSources,Path", "SortBy": "SortName", "SortOrder": "Ascending"}
         if user:
@@ -626,7 +678,11 @@ class Client:
             if ref["k"] != "folder":
                 raise MediaError("This is not a browsable server folder.")
             params["ParentId"] = ref["i"]
-        if query:
+        if importing:
+            # Fetch playable descendants in pages rather than one HTTP request per album.
+            params.pop("Fields", None)
+            params.update(Recursive="true", IncludeItemTypes="Audio,Movie,Episode,MusicVideo,Video,AudioBook")
+        elif query:
             params.update(SearchTerm=query, Recursive="true", IncludeItemTypes="Audio,Movie,Episode,MusicVideo,Video,MusicAlbum,Series")
         else:
             params["Recursive"] = "false"
@@ -1111,7 +1167,10 @@ def library_items(client, container):
         if pages >= 4096 or time.monotonic() >= deadline:
             return {"items": list(items.values()), "limited": True}
         node, offset = pending.popleft()
-        result = client.browse(node, "", offset, 200)
+        if node and client.type == "jellyfin":
+            result = client.jelly_browse(node, "", offset, 200, importing=True)
+        else:
+            result = client.browse(node, "", offset, 200)
         pages += 1
         for item in result["items"]:
             key = item["id"]
@@ -1140,7 +1199,7 @@ def download_item(client, identifier, destination):
         raise MediaError("Choose an audio or video file to download.")
     url = media["url"]
     request = Request(url, headers={"User-Agent": "Kairo/0.6", **media.get("headers", {})})
-    with build_opener(RestrictedRedirect()).open(request, timeout=TIMEOUT) as response:
+    with media_opener(request.full_url, RestrictedRedirect()).open(request, timeout=TIMEOUT) as response:
         mime = response.headers.get_content_type()
         if mime.startswith("text/") or mime in {"application/json", "application/dash+xml",
                                                 "application/vnd.apple.mpegurl", "application/x-mpegurl"}:
