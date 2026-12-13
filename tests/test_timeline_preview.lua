@@ -110,6 +110,26 @@ local function option(args,key)
     for i,value in ipairs(args) do if value==key then return args[i+1] end end
 end
 
+-- Camera media must never launch a second full-file reader at startup.
+for _,media in ipairs({'E:/DCIM/100MEDIA/DJI_0001.MP4',[[D:\dcim\DJI\clip.mov]],'//camera/card/movie.mp4'}) do
+    local f=fixture()
+    f.files[media]=f.files[f.path];f.path=media
+    local s=f.start()
+    check(s.on_demand and not s.network and #f.jobs==0,'no background camera reads')
+    f.hover(4);f.hover(13)
+    check(f.fire(.20) and #f.jobs==1,'only render the settled hover')
+    local args=f.jobs[1].spec.args
+    check(option(args,'-ss')=='10.000000' and option(args,'-frames:v')=='1'
+        and option(args,'-i')==media and not option(args,'-rw_timeout'),'single local seek')
+    f.target_complete(1,0)
+    check(f.frame(13)~=nil and #f.hover(13)==1,'camera hover is cached')
+    f.hover(25);check(f.fire(.20),'second hover')
+    f.env.X.timeline_hover_leave()
+    check(f.aborts[1]==2,'cancel the reader on pointer leave')
+    f.env.X.preview_buffer_changed(true);f.env.X.preview_buffer_changed(false)
+    check(not f.env.X.preview_wait and #f.jobs==2,'buffer recovery does not restart a scan')
+end
+
 -- Attached artwork supplies video-params on audio files; it needs no seek sheet.
 do
     local f=fixture()

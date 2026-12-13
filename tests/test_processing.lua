@@ -13,6 +13,7 @@ local function fixture()
         profile_original={},media_loaded=true,audio_only=false,key=function(value) return value:lower() end},
         prefs={av_profile='Original'},dirty=false,
         gp=function(key,default) if f.props[key]==nil then return default end;return f.props[key] end,
+        gb=function(key) return f.props[key]==true end,
         gn=function(key,default) return tonumber(f.props[key]) or default end,
         path=function(value) return value:gsub('^~~/','/config/') end,
         toast=function(value) f.toast=value end,
@@ -206,5 +207,61 @@ do
             seen[graph]=true
         end
     end
+end
+local function guarded()
+    local f=fixture()
+    f.X.language_text=function(_,en) return en end
+    f.env.prefs.shader_protection='yes'
+    assert(f.X.profile('ArtCNN 16'))
+    f.props['container-fps']=60
+    f.props['display-fps']=60
+    function f:sample(seconds,drops,advance)
+        for i=1,seconds do
+            self.now=self.now+1
+            self.props['time-pos']=(self.props['time-pos'] or 0)+(advance or 1)
+            self.props['frame-drop-count']=(self.props['frame-drop-count'] or 0)+drops
+            self.X.shader_guard_tick()
+        end
+    end
+    return f
+end
+do
+    local f=guarded()
+    local writes=f.writes
+    f.props['container-fps']=120
+    f:sample(7,60)
+    f.props['container-fps']=60
+    f:sample(2,40)
+    f:sample(1,0)
+    f:sample(2,40)
+    f.props.seeking=true
+    f:sample(1,40)
+    f.props.seeking=false
+    f:sample(4,40)
+    check(f.writes==writes,'Refresh limits, short spikes and seeks leave shaders alone')
+    f:sample(1,40)
+    check(f.X.shader_guard_saved and f.writes==writes+1,'Sustained frame losses pause managed shaders once')
+    f.X.processing_media_loaded()
+    f:sample(6,40)
+    check(f.writes==writes+1 and #f.props['glsl-shaders']==1 and f.props['glsl-shaders'][1]=='/custom/user.glsl','External shader survives reconfiguration')
+    f.X.compare_toggle()
+    check(#f.props['glsl-shaders']==2 and not f.X.shader_guard_saved,'Ctrl+B retries')
+    f:sample(6,40)
+    f.X.processing_start_file()
+    check(#f.props['glsl-shaders']==2 and f.env.prefs.av_profile=='ArtCNN 16','Next file restores profile')
+end
+do
+    local f=guarded()
+    f:sample(6,0,.2)
+    check(not f.X.shader_guard_saved,'Slow input alone is insufficient')
+    f.props['vo-passes']={fresh={{avg=25000000}}}
+    f:sample(4,0,.2)
+    check(f.X.shader_guard_saved,'Slow progress with expensive rendering triggers protection')
+    f.env.prefs.shader_protection='no'
+    local file='kairo-modules/system/settings/features.lua'
+    if setfenv then setfenv(assert(loadfile(file)),f.env)() else assert(loadfile(file,'t',f.env))() end
+    f.X.feature_changed('shader_protection')
+    f:sample(9,40)
+    check(not f.X.shader_guard_saved and #f.props['glsl-shaders']==2,'Opting out restores shaders and disables protection')
 end
 print('Processing checks passed: '..checks)

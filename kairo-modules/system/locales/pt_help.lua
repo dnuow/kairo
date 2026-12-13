@@ -1,6 +1,8 @@
 -- Loaded only when Portuguese setting details or the guide are opened.
 -- Keys are source text, independent of menu/shortcut order.
 return {
+    ["Pause KAIRO shaders if playback keeps falling behind."]="Pausa os shaders do KAIRO se a reprodução continuar atrasada.",
+    ["Only this video is affected. Press Ctrl+B to retry, or turn protection off to keep shaders active. Your profile stays selected."]="Vale apenas para este vídeo. Pressione Ctrl+B para tentar de novo ou desative a proteção para manter os shaders ativos. O perfil selecionado será mantido.",
     ["Allow a second public image host if Litterbox fails."]="Permite outro serviço público de imagens se o Litterbox falhar.",
     ["Only for enabled uploads. Sends a resized JPEG with a generic filename to tmpfiles.org for up to 24 hours. Anyone with the link can see it."]="Apenas para envios autorizados. Publica um JPEG reduzido com nome genérico no tmpfiles.org por até 24 horas. Qualquer pessoa com o link pode vê-lo.",
     ["Keep embedded fonts and sign placement in shared local videos."]="Preserva as fontes embutidas e a posição das placas nos vídeos locais compartilhados.",

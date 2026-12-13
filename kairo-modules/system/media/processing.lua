@@ -151,6 +151,90 @@ function X.processing_restore(state)
     end
     invalidate_status();return true
 end
+-- Sample from the existing clock, never from the render loop. Only KAIRO
+-- profiles and manager choices are eligible. Keep external mpv shaders intact.
+local guard_sample
+function X.shader_guard_reset()
+    guard_sample=nil
+end
+
+local function managed_shaders()
+    local owned={}
+    for _,p in ipairs(X.processing_owned) do owned[X.key(p)]=true end
+    for p,on in pairs(type(prefs.kairo_shaders)=='table' and prefs.kairo_shaders or {}) do
+        if on then owned[X.key(X.shader_path(p))]=true end
+    end
+    return owned
+end
+
+function X.shader_guard_restore()
+    guard_sample=nil
+    local saved=X.shader_guard_saved
+    if not saved then return true end
+    -- File-local overrides or an external script may have replaced the list.
+    local current=mp.get_property_native('glsl-shaders') or {}
+    if same_list(current,saved.kept) and not mp.set_property_native('glsl-shaders',saved.chain) then
+        return false
+    end
+    X.shader_guard_saved=nil
+    invalidate_status()
+    return true
+end
+
+local function protect_shaders()
+    local chain=mp.get_property_native('glsl-shaders') or {}
+    local kept,owned={},managed_shaders()
+    for _,p in ipairs(chain) do
+        if not owned[X.key(path(p))] then kept[#kept+1]=p end
+    end
+    if #kept==#chain or not mp.set_property_native('glsl-shaders',kept) then return end
+    X.shader_guard_saved={chain=chain,kept=kept}
+    invalidate_status()
+    if X.activity_log then
+        X.activity_log('Playback','Shader protection','Playback fell behind | Bypassed '..(#chain-#kept)..' shader(s) for this video','warn')
+    end
+    toast(X.language_text('再生負荷が高いため、この動画のシェーダーを一時停止しました','Playback fell behind. Shaders paused for this video.'))
+end
+
+function X.shader_guard_tick()
+    if prefs.shader_protection~='yes' or not X.media_loaded or X.audio_only or X.loading_media
+        or X.shader_guard_saved or X.ab_saved or X.buffering or X.quitting
+        or (#X.processing_owned==0 and not (type(prefs.kairo_shaders)=='table' and next(prefs.kairo_shaders)))
+        or gb('pause',false) or gb('seeking',false) or gb('paused-for-cache',false) then
+        guard_sample=nil;return
+    end
+    local now=mp.get_time()
+    local s=guard_sample
+    if s and now<s.due then return end
+    local speed=gn('speed',1)
+    local position=gn('time-pos')
+    local drops=gn('frame-drop-count',0)
+    if not position or speed<=0 then guard_sample=nil;return end
+    if not s or speed~=s.speed or drops<s.drops or position<s.position or now-s.at>4 then
+        guard_sample={at=now,due=now+2,drops=drops,position=position,speed=speed,bad=0}
+        return
+    end
+    local dt=now-s.at
+    local fps=gn('container-fps',0)
+    if fps<=0 then fps=gn('estimated-vf-fps',0) end
+    local display=gn('display-fps',0)
+    local rate=fps*speed
+    local target=display>0 and math.min(rate,display) or rate
+    -- A 120 fps clip on a 60 Hz monitor can legitimately drop half its frames.
+    local lost=drops-s.drops-math.max(0,rate-target)*dt
+    local overloaded=target>0 and lost>=math.max(3,target*dt*.20)
+    if not overloaded and target>0 and position-s.position<dt*speed*.70 then
+        -- With frame dropping disabled, require GPU timing evidence as well.
+        local passes=mp.get_property_native('vo-passes')
+        local ns=0
+        for _,pass in ipairs(passes and passes.fresh or {}) do ns=ns+(tonumber(pass.avg or pass.last) or 0) end
+        overloaded=ns*target>1.15e9
+    end
+    s.at,s.due,s.position,s.drops=now,now+1,position,drops
+    s.bad=overloaded and s.bad+1 or 0
+    if s.bad>=3 then guard_sample=nil;protect_shaders() end
+end
+
 function X.profile(name,already_saved,quiet)
     local def=selected_profile(name)
     if not def then toast('Unknown video profile');return end
@@ -162,6 +246,7 @@ function X.profile(name,already_saved,quiet)
         if not quiet then toast(X.processing_error) end
         return false
     end
+    if not X.shader_guard_restore() then return false end
     local before=X.processing_snapshot()
     local old_owned,old_ab,old_profile=X.processing_owned,X.ab_saved,prefs.av_profile
     if not X.processing_base then
@@ -212,6 +297,7 @@ function X.profile(name,already_saved,quiet)
     return true
 end
 function X.processing_start_file()
+    X.shader_guard_restore()
     X.shader_paths_reset()
     X.processing_applied_key=nil
     X.processing_error=nil;X.processing_error_profile=nil
@@ -219,7 +305,7 @@ function X.processing_start_file()
 end
 function X.processing_media_loaded()
     invalidate_status()
-    if not X.media_loaded or X.loading_media or X.audio_only or X.ab_saved then return end
+    if not X.media_loaded or X.loading_media or X.audio_only or X.ab_saved or X.shader_guard_saved then return end
     local key=media_key()
     if X.processing_applied_key==key then return end
     -- A web resolver or file-local profile may replace renderer options during
@@ -260,7 +346,8 @@ function X.processing_status()
         result.output_width=math.max(0,(tonumber(size.w) or 0)-(tonumber(size.ml) or 0)-(tonumber(size.mr) or 0))
         result.output_height=math.max(0,(tonumber(size.h) or 0)-(tonumber(size.mt) or 0)-(tonumber(size.mb) or 0))
     end
-    if X.ab_saved then result.state='bypassed';result.reason='A/B comparison is showing original processing'
+    if X.shader_guard_saved then result.state='bypassed';result.reason='Shaders paused for this video'
+    elseif X.ab_saved then result.state='bypassed';result.reason='A/B comparison is showing original processing'
     elseif X.loading_media or X.media_loaded==false then result.state='pending';result.reason='Waiting for video output'
     elseif not X.audio_only and result.input_width>0 and result.input_height>0 then
         if not def or name=='Original' then result.state='original';result.reason='Original renderer settings'
@@ -339,6 +426,11 @@ function X.processing_status_label()
     return 'SELECTED'
 end
 function X.compare_toggle()
+    if X.shader_guard_saved then
+        if X.shader_guard_restore() then toast(X.language_text('シェーダーを再開しました','Shaders resumed')) end
+        return
+    end
+    X.shader_guard_reset()
     if X.ab_saved then
         if X.processing_restore(X.ab_saved) then X.ab_saved=nil;invalidate_status();toast('A/B: selected processing') end
         return
@@ -346,9 +438,7 @@ function X.compare_toggle()
     if not X.processing_base then X.processing_base=X.processing_snapshot() end
     local selected=X.processing_snapshot()
     local target={values=X.processing_base.values,shaders={}}
-    local owned={}
-    for _,p in ipairs(X.processing_owned) do owned[X.key(p)]=true end
-    for p in pairs(type(prefs.kairo_shaders)=='table' and prefs.kairo_shaders or {}) do owned[X.key(X.shader_path(p))]=true end
+    local owned=managed_shaders()
     for _,p in ipairs(selected.shaders) do if not owned[X.key(path(p))] then target.shaders[#target.shaders+1]=p end end
     if X.processing_restore(target) then X.ab_saved=selected;invalidate_status();toast('A/B: original settings / Ctrl+B restores processing') end
 end

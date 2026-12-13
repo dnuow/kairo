@@ -3,6 +3,7 @@ local use_ffi=ok_ffi and jit and jit.os=='Windows' and not rawget(_G,'__KAIRO_MO
 local winmm
 if use_ffi then
     pcall(ffi.cdef,[[
+        unsigned int __stdcall GetDriveTypeA(const char *root);
         int PlaySoundA(const void *pszSound, void *hmod, uint32_t fdwSound);
     ]])
     local ok,lib=pcall(ffi.load,'winmm')
@@ -230,7 +231,7 @@ end
 
 function X.timeline_hover_leave()
     local s=X.timeline_sheet
-    if s and s.network then
+    if s and s.on_demand then
         stop_hover_worker(s)
         stop_preview_proxy(s)
         s.failed_index=nil
@@ -302,6 +303,19 @@ function X.timeline_media_key(value)
     return absolute(original)
 end
 
+-- Even -skip_frame nokey can read almost the whole file. Do not run a
+-- competing sequential reader on camera cards or mapped/removable drives.
+local function on_demand_source(media)
+    local p=media:gsub('\\','/'):lower()
+    if p:find('/dcim/',1,true) or p:match('^//[^?]') then return true end
+    local drive=use_ffi and p:match('^(%a:)/')
+    if drive then
+        local ok,kind=pcall(function() return ffi.C.GetDriveTypeA(drive..'\\') end)
+        return ok and (kind==2 or kind==4 or kind==5)
+    end
+    return false
+end
+
 function X.timeline_sheet_start()
     if X.quitting then return end
     if X.audio_only or prefs.timeline_preview~='yes' or prefs.thumbnails~='yes' then X.timeline_sheet_stop();return end
@@ -344,6 +358,7 @@ function X.timeline_sheet_start()
     local tmp=file..'.tmp'
     local s={media=media,input=input,network=network,key=key,path=file,tmp=tmp,interval=iv,duration=dur,limit=limit,w=sheet_w,h=sheet_h,stride=sheet_stride,bytes=sheet_bytes,done=false,canceled=false,count=0,
         hover_files={},hover_order={},hover_failed={}}
+    s.on_demand=network or on_demand_source(media)
     X.timeline_sheet=s
     local runtime=read(path('~~/kairo-runtime.json'))
     local binary=type(runtime)=='table' and runtime.ffmpeg
@@ -367,6 +382,7 @@ function X.timeline_sheet_start()
         if type(agent)=='string' and #agent<=512 and not agent:find('%c') then s.user_agent=agent end
         return
     end
+    if s.on_demand then return end
     local vf=string.format('fps=1/%d:start_time=0:eof_action=pass,',iv)..s.filter
     local args={binary,'-nostdin','-hide_banner','-loglevel','error','-y','-skip_frame','nokey','-threads',prefs.timeline_threads==1 and '1' or '2','-filter_threads','1','-i',input,'-map','0:V:0','-an','-sn','-vf',vf,'-frames:v',tostring(limit),'-pix_fmt','bgra','-threads','1','-f','rawvideo',s.tmp}
     s.id=mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=false,capture_stderr=true},function(ok,res)
@@ -396,7 +412,7 @@ function X.preview_buffer_changed(v)
             X.timeline_sheet_stop()
             X.preview_interruptions=(X.preview_interruptions or 0)+1
         end
-        if X.media_loaded and not (X.timeline_sheet and (X.timeline_sheet.done or X.timeline_sheet.network)) then X.preview_wait={} end
+        if X.media_loaded and not (X.timeline_sheet and (X.timeline_sheet.done or X.timeline_sheet.on_demand)) then X.preview_wait={} end
         if X.wake then X.wake('background') end
     elseif X.preview_wait and (X.preview_interruptions or 0)<2 then
         local wait=X.preview_wait
@@ -412,7 +428,7 @@ local function preview_index(s,time)
 end
 
 local function sheet_slice(s,idx)
-    if s.network or s.failed then return end
+    if s.on_demand or s.failed then return end
     if s.done then
         if idx<s.count then return s.path,idx*s.bytes end
         return
@@ -543,7 +559,7 @@ start_hover_frame=function(s,idx)
             end
         else
             remove_sheet_file(worker.path)
-            if s.network then
+            if s.on_demand then
                 s.failed_index=idx
                 s.retry_after=mp.get_time()+3
             else s.hover_failed[idx]=true end
@@ -553,7 +569,7 @@ start_hover_frame=function(s,idx)
     worker.deadline=mp.add_timeout(4,function()
         if s.hover_worker~=worker then return end
         stop_hover_worker(s)
-        if s.network then
+        if s.on_demand then
             s.failed_index=idx
             s.retry_after=mp.get_time()+3
         else s.hover_failed[idx]=true end
@@ -566,13 +582,13 @@ function X.timeline_hover_request(abs_p,time)
     if not s or s.media~=abs_p or s.decoder_missing or X.buffering or X.preview_wait then return false end
     local idx=preview_index(s,time)
     if s.hover_index~=idx then
-        if s.network then stop_hover_worker(s) else X.timeline_hover_clear() end
+        if s.on_demand then stop_hover_worker(s) else X.timeline_hover_clear() end
         s.hover_index=idx
     end
-    if s.network and (s.failed_index==idx or mp.get_time()<(s.retry_after or 0)) then return false end
+    if s.on_demand and (s.failed_index==idx or mp.get_time()<(s.retry_after or 0)) then return false end
     if s.hover_failed[idx] then return not s.done and not s.failed end
     if not s.hover_worker and not s.hover_timer then
-        s.hover_timer=mp.add_timeout(s.network and .20 or .10,function()
+        s.hover_timer=mp.add_timeout(s.on_demand and .20 or .10,function()
             s.hover_timer=nil
             start_hover_frame(s,idx)
         end)

@@ -109,6 +109,7 @@ function X.library_data(data)
     return result
 end
 function X.apply_shader_choices(previous)
+    if X.shader_guard_restore and not X.shader_guard_restore() then return end
     local selected=type(prefs.kairo_shaders)=='table' and prefs.kairo_shaders or {}
     local function resolved(file) return X.shader_path and X.shader_path(file) or path(file) end
     for file in pairs(previous or {}) do if not selected[file] then

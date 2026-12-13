@@ -105,15 +105,19 @@ function X.refresh_shaders()
 end
 function X.shader_rows()
     local files=X.shaders()
-    local chain=mp.get_property_native('glsl-shaders') or {}
-    local signature=table.concat(chain,'\0')
+    local chain=X.shader_guard_saved and X.shader_guard_saved.chain or mp.get_property_native('glsl-shaders') or {}
+    local suspended=X.shader_guard_saved
+    local signature=(suspended and 'paused:' or '')..table.concat(chain,'\0')
     local renderer=gp('current-vo','')
     if renderer=='' then renderer=gp('vo','') end
     if shader_cache and shader_cache.files==files and shader_cache.chain==signature
         and shader_cache.renderer==renderer and shader_cache.language==prefs.language then
         return shader_cache.rows
     end
-    local active,descriptions={},{}
+    local active,descriptions,kept={},{},{}
+    if suspended then
+        for _,p in ipairs(suspended.kept) do kept[X.key(path(p))]=true end
+    end
     for _,p in ipairs(chain) do active[X.key(path(p))]=true end
     for _,profile in ipairs(X.profile_defs or {}) do
         local model=profile.pipeline and X.shader_models[profile.pipeline]
@@ -124,15 +128,17 @@ function X.shader_rows()
     for _,entry in ipairs(files) do local item=entry
         local actual=X.shader_path and X.shader_path(item.path) or item.path
         local applied=active[X.key(actual)] or active[X.key(item.path)]
+        local paused=suspended and applied and not (kept[X.key(actual)] or kept[X.key(item.path)])
         if applied then rows.enabled[#rows.enabled+1]=#rows+1 end
         local supported,reason=true,nil
         if X.shader_supported then supported,reason=X.shader_supported(actual) end
         local family=item.name:match('^KAIRO_') and 'KAIRO' or item.name:match('^Anime4K') and 'Anime4K' or item.name:match('^ArtCNN') and 'ArtCNN'
         local purpose=family and item.name:gsub('%.glsl$',''):gsub('^'..family..'_?',''):gsub('_',' ')
         rows[#rows+1]={title=purpose and (family..'  ·  '..purpose) or item.name,
-            sub=not supported and reason or descriptions[item.name] or purpose and X.ui_text(applied and 'Active shader' or 'Enable shader') or item.path,value=applied and 'ON' or not supported and 'UNAVAILABLE' or 'OFF',fn=function()
+            sub=not supported and reason or descriptions[item.name] or purpose and X.ui_text(applied and 'Active shader' or 'Enable shader') or item.path,value=paused and X.ui_text('Paused') or applied and 'ON' or not supported and 'UNAVAILABLE' or 'OFF',fn=function()
             local enabled=not applied
             if enabled and not supported then toast(reason);return end
+            if X.shader_guard_restore and not X.shader_guard_restore() then return end
             local ok=mp.commandv('change-list','glsl-shaders',enabled and 'append' or 'remove',actual)
             if not enabled and actual~=item.path then mp.commandv('change-list','glsl-shaders','remove',item.path) end
             if ok then
@@ -142,6 +148,7 @@ function X.shader_rows()
         end}
     end
     rows[#rows+1]={title='Disable KAIRO shader choices',sub='Keep shaders selected elsewhere in your configuration',value='Reset',fn=function()
+        if X.shader_guard_restore and not X.shader_guard_restore() then return end
         for p in pairs(type(prefs.kairo_shaders)=='table' and prefs.kairo_shaders or {}) do
             local actual=X.shader_path and X.shader_path(p) or p
             mp.commandv('change-list','glsl-shaders','remove',actual)

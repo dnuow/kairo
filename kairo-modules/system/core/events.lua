@@ -105,6 +105,7 @@ mp.register_event('end-file',function(event)
     end
 end)
 mp.register_event('end-file',function(e)
+    if X.shader_guard_restore then X.shader_guard_restore() end
     if X.watch_native_guest and X.watch_native_guest() then
         X.cancel_menu_pause();X.loading_media=nil;X.buffering=false;X.media_loaded=false
         if e.reason=='quit' then X.begin_shutdown() end
@@ -163,6 +164,7 @@ mp.observe_property('eof-reached','bool',function(_,reached)
     if reached then X.cancel_menu_pause() end
 end)
 mp.observe_property('paused-for-cache','bool',function(_,v)
+    if v and X.shader_guard_reset then X.shader_guard_reset() end
     if X.history_candidate then X.history_candidate.at=nil end
     if v then buffer_since=buffer_since or mp.get_time()
     elseif buffer_since then
@@ -208,5 +210,5 @@ for _,key in ipairs({'pause','volume','speed','mute','fullscreen','window-maximi
 
 mp.register_event('video-reconfig',function() if X.processing_media_loaded then X.processing_media_loaded() end end)
 
-mp.register_event('seek',function() if X.history_candidate then X.history_candidate.at=nil end;X.timeline_anchor=nil;X.timeline_visual=nil;if X.media_loaded and not (X.watch_internal_seek and X.watch_internal_seek()) and mp.get_time()>=(X.osd_ready_at or 0) then X.osd_seek_pending=true end end)
+mp.register_event('seek',function() if X.shader_guard_reset then X.shader_guard_reset() end;if X.history_candidate then X.history_candidate.at=nil end;X.timeline_anchor=nil;X.timeline_visual=nil;if X.media_loaded and not (X.watch_internal_seek and X.watch_internal_seek()) and mp.get_time()>=(X.osd_ready_at or 0) then X.osd_seek_pending=true end end)
 mp.register_event('playback-restart',function() if X.osd_seek_pending then X.osd_seek_pending=nil;if not X.drag and not (X.osd_event and X.osd_event.kind=='Chapter' and X.osd_event.expires>mp.get_time()) then local pos=gn('time-pos',0);local duration=gn('duration',0);X.osd_emit('再生位置','Seek',clock(pos),duration>0 and clamp(pos/duration,0,1) or nil) end end end)

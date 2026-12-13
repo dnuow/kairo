@@ -33,6 +33,7 @@ cats={
  {j='映像',e='Video',rows={
     act('映像プリセット','Video profiles',function() set_mode('profiles') end),
     act('シェーダー','Shader manager',function() set_mode('shaders') end),
+    ui('シェーダー負荷対策','Shader performance protection','shader_protection',yn,'yes'),
     opt('ハードウェア復号','Hardware decoding','hwdec',{'auto-safe','auto','d3d11va','d3d11va-copy','nvdec','nvdec-copy','vulkan','vulkan-copy','qsv','no'},'auto-safe'),
     opt('拡大処理','Upscaling','scale',{'ewa_lanczossharp','ewa_lanczos','spline36','bilinear'},'spline36'),
     opt('縮小処理','Downscaling','dscale',{'mitchell','hermite','spline36','bilinear'},'mitchell'),
@@ -340,7 +341,7 @@ for _,r in ipairs(music) do organized[#organized+1]=r end;byname.Music.rows=orga
 local function arrange(name,names)
     local rows=byname[name].rows;local out={};for _,n in ipairs(names) do local r=take(rows,n);if r then out[#out+1]=r end end;for _,r in ipairs(rows) do out[#out+1]=r end;byname[name].rows=out
 end
-arrange('Video',{'Video profiles','Shader manager','Hardware decoding','Upscaling','Downscaling','Chroma scaling','Debanding','Deinterlace','Video sync','Interpolation','Aspect ratio','Rotation','Zoom','Brightness','Contrast','Saturation','Gamma'})
+arrange('Video',{'Video profiles','Shader manager','Shader performance protection','Hardware decoding','Upscaling','Downscaling','Chroma scaling','Debanding','Deinterlace','Video sync','Interpolation','Aspect ratio','Rotation','Zoom','Brightness','Contrast','Saturation','Gamma'})
 arrange('Audio',{'Volume','Mute','Audio device','Channels','Audio language preference','Audio tracks','Load audio file','Audio delay (s)','Pitch correction','Volume normalization','EQ preamp (dB)','EQ automatic headroom'})
 arrange('Subtitles',{'Visible','Language preference','Subtitle tracks','Secondary subtitles','External subtitle autoload','Load subtitle file','Font','Font size','Subtitle scale','Outline','Shadow','ASS style override','Position (%)','Bottom margin','Subtitle delay (s)'})
 arrange('Playback',{'Speed','Seek step (s)','Volume step','Seek while dragging','Timeline previews','Preview interval (s)','Preview decoder threads','Chapter markers','Bookmark markers','Loop file','Loop playlist','Keep open','Save position','Resume from history','Close media destination','Queue on close media'})

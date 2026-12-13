@@ -1,6 +1,7 @@
 X.descriptions = {
     ["Preview size"]="Choose how many cards, covers or rows fit in the Library. The density picker shows the capacity of the current layout.",
     ["Video profiles"]="Choose a coordinated video processing preset. Profiles can change scaling, debanding and shaders; demanding presets may increase GPU load.",
+    ["Shader performance protection"]="Pause KAIRO shaders if playback keeps falling behind.",
     ["Shader manager"]="Enable or disable available GLSL shaders. Multiple shaders can increase GPU cost and change image detail.",
     ["Hardware decoding"]="Select how compressed video is decoded. Auto-safe prefers supported hardware paths; Off uses the CPU. Compatibility varies by codec and device.",
     ["Upscaling"]="Choose the filter for enlarging video. Higher-quality filters can preserve detail better but may require more GPU time.",
@@ -180,6 +181,7 @@ X.descriptions['Font weight']='Original uses the selected family as-is. Regular/
 -- Practical usage and tradeoffs for each visible setting. English explanatory prose; UI labels remain bilingual.
 X.setting_guidance = {
     ["Video profiles"]="Start with Original if your mpv.conf already has tuned filters. Choose a preset for a specific viewing goal; it changes several properties together.",
+    ["Shader performance protection"]="Only this video is affected. Press Ctrl+B to retry, or turn protection off to keep shaders active. Your profile stays selected.",
     ["Shader manager"]="Enable one shader at a time and compare a familiar scene. Shaders execute in order and may require a compatible GPU video output.",
     ["Hardware decoding"]="auto-safe is the conservative starting point; auto permits more hardware paths. Use no to diagnose decoder artifacts or unsupported formats. Decoder changes may require reloading the file.",
     ["Upscaling"]="ewa_lanczossharp emphasizes fine edges; ewa_lanczos is less aggressive; spline36 is a good conventional compromise; bilinear is light but softer. Only matters when enlarging the image.",
@@ -349,6 +351,7 @@ X.setting_guidance['Bookmark markers']='Turn off to reduce timeline clutter. Boo
 
 X.japanese_help={
     ["Video profiles"]={"映像処理をまとめて変更するプリセットを選びます。","既存の mpv.conf を使う場合は Original から始め、画質や GPU 負荷を比較してください。"},
+    ["Shader performance protection"]={"再生が遅れ続けたときに KAIRO のシェーダーを一時停止します。","現在の動画にのみ適用されます。Ctrl+B で再開できます。選択したプリセットは保持されます。"},
     ["Shader manager"]={"利用可能な GLSL シェーダーを管理します。","一つずつ有効にして同じ場面を比較してください。複数の処理は GPU 負荷を増やします。"},
     ["Hardware decoding"]={"圧縮映像をハードウェアで復号する方式を選択します。","通常は auto-safe。問題が出る場合は no で CPU 復号を試し、必要ならファイルを開き直してください。"},
     ["Upscaling"]={"映像を拡大する際の補間フィルターを選びます。","ewa_lanczossharp は輪郭を強調し、spline36 は比較的軽量です。bilinear は軽い反面、ぼやけやすくなります。"},
