@@ -126,6 +126,10 @@ Choose **Receive media**, paste the invite and check **Save to** before download
 
 Open **Music player → Jams → Start Jam** and send the invite privately. Your friend can paste it into **Join Jam**. You’ll see the same artwork and queue, with separate volume controls. Each person’s lyrics come from their own lookup settings.
 
+When you join a Jam, the music plays in your main KAIRO window through the audio device you already use. You can keep your EQ and visualizer on. Leave the room and your own queue comes back, paused where you left it.
+
+If the song timer moves but you hear nothing, check your volume and output device, then choose **Reconnect audio** in Jams. You’ll stay in the room. If it happens again, open **Activity log** to see whether KAIRO opened the audio track, found an output and started playing.
+
 Turn on **Interactive** if you want friends to take turns picking songs. Anyone in the room can then control playback and rearrange or remove tracks. **Add track** opens the Library. Pick a song to play it after the transfer, or choose **Add to queue** to let the current song finish.
 
 For video, choose **Watch Together** in the top playback bar, then **Start watching** in its own lobby. Friends choose **Online media → Watch Together → Join room**. Guests watch in the main KAIRO window with the normal playback bar, source timeline, fullscreen, keyboard controls, and audio/subtitle menus. **Room** opens invitations, connection status, and quality.
