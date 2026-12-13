@@ -42,11 +42,15 @@ Pause/resume keeps the guest's current player and frame. A seek or a change that
 
 ### Quality
 
+When a host needs to send video, KAIRO tests NVIDIA NVENC, Intel Quick Sync and AMD AMF in that order. It uses the first encoder that can encode a few test frames. The check runs once per Watch Together room and uses synthetic frames. If no encoder works or the selected hardware fails, the host switches to CPU encoding (libx264). A switch during playback can briefly interrupt the stream.
+
+Open **Activity log** on the host and look for **Encoder started**. The encoder name is `h264_nvenc`, `h264_qsv`, `h264_amf` or `libx264`. Menu acceleration and video decoding are separate settings. Guests do not need a matching GPU.
+
 **Settings → Integrations → Watch Together quality** defaults to **Auto**. Auto starts at High, steps down after sustained network, encoding, or buffering pressure, and waits for a sustained recovery before stepping up. A brief stall does not immediately change quality. The room reports the applied tier.
 
 When guests repeatedly run out of video, Auto also reduces the video bitrate ceiling using the recently encoded stream. This lets it adapt below a tier's nominal limit while retaining that tier's picture size and frame rate. After stable playback, it raises a reduced ceiling in small steps. Choosing a fixed tier keeps that preset's limits; Auto is the appropriate choice when the connection cannot sustain them.
 
-| Tier | Maximum picture size | Frame rate | H.264 CRF / video ceiling | AAC audio |
+| Tier | Maximum picture size | Frame rate | CPU CRF / video ceiling | AAC audio |
 | --- | --- | --- | --- | --- |
 | High | 1920 × 1080 | Source | 18 / 48 Mbps | 192 kbps |
 | Balanced | 1920 × 1080 | Source | 20 / 20 Mbps | 192 kbps |

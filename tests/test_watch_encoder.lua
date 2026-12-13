@@ -17,7 +17,7 @@ local function upvalue(fn,wanted,replacement)
     error('Missing fixture upvalue: '..wanted)
 end
 
-local function fixture()
+local function fixture(auto)
     local source_url='https://fixture.invalid/watch'
     local f={now=10,calls={},aborted={},observers={},refreshes=0,props={pause=false,['time-pos']=3.523,
         duration=90,speed=1,['container-fps']=24,aid='1',path=source_url,
@@ -49,7 +49,7 @@ local function fixture()
             f.calls[#f.calls+1]={spec=spec,callback=callback};return #f.calls
         end,
         abort_async_command=function(job) f.aborted[#f.aborted+1]=job end,
-        add_timeout=function() return {kill=function() end} end}
+        add_timeout=function(_,fn) return {kill=function() end,fire=fn} end}
     local X=env.X
     f.source={video={url=source_url,headers='',cookies=''},can_seek=true,live=false}
     X.path_slashes=function(value) return value:gsub('\\','/') end
@@ -64,7 +64,7 @@ local function fixture()
     end
     load_module('kairo-modules/system/media/watch_sync.lua',env)
     load_module('kairo-modules/system/media/jams.lua',env)
-    f.room={role='host',watch=true,id='fixture',epoch=1,track=7,path=source_url,guest_count=1}
+    f.room={video_codec=not auto and 'libx264' or nil,role='host',watch=true,id='fixture',epoch=1,track=7,path=source_url,guest_count=1}
     upvalue(X.jam_room,'room',f.room)
     local tick=upvalue(upvalue(X.jam_start,'join'),'host_tick')
     f.begin=upvalue(tick,'begin_encoder')
@@ -75,7 +75,7 @@ local function fixture()
     assert(f.props.pause and f.room.watch_sync.held and not X.watch_sync_paused(f.room))
     f.begin(f.room,source_url)
     f.encoder=f.room.encoder
-    assert(f.encoder and #f.calls==1)
+    assert((f.encoder or auto and f.room.video_probe) and #f.calls==1)
     function f:complete()
         self.calls[1].callback(true,{status=0,stdout='',stderr=''})
     end
@@ -134,6 +134,58 @@ local function options(args,key)
     local found={}
     for i,value in ipairs(args) do if value==key then found[#found+1]=args[i+1] end end
     return found
+end
+
+-- The capability check must encode disposable frames, never stream a URL
+-- (or its credentials) through every candidate to discover a missing GPU.
+for target,codec in ipairs({'h264_nvenc','h264_qsv','h264_amf','libx264'}) do
+    local f=fixture(true)
+    for i=1,math.min(3,target) do
+        local probe=f.calls[i]
+        local args=probe.spec.args
+        assert(options(args,'-i')[1]:match('^color=') and options(args,'-frames:v')[1]=='3')
+        f.begin(f.room,f.room.path)
+        assert(#f.calls==i and not f.room.encoder,'Concurrent probes')
+        probe.callback(true,{status=i==target and 0 or 1})
+    end
+    assert(f.room.video_codec==codec and not f.room.video_probe)
+    f.begin(f.room,f.room.path)
+    local job=f.calls[#f.calls]
+    local args=job.spec.args
+    assert(options(args,'-c:v')[1]==codec and options(args,'-maxrate')[1]=='48000k'
+        and options(args,'-bufsize')[1]=='12000k' and options(args,'-g')[1]=='12')
+    if target<4 then
+        assert(options(args,'-bf')[1]=='0' and options(args,'-pix_fmt')[1]==(target==1 and 'yuv420p' or 'nv12'))
+        assert(options(args,target==1 and '-forced-idr' or '-forced_idr')[1]=='1')
+        job.callback(true,{status=1,stderr='['..codec..'] Device failed'})
+        assert(f.room.seek and not f.room.encoder and not f.room.refresh_source and not f.room.encoder_error)
+        f.room.epoch=f.room.epoch+1;f.room.seek=false
+        f.begin(f.room,f.room.path)
+        local cpu=f.calls[#f.calls].spec.args
+        assert(options(cpu,'-c:v')[1]=='libx264' and options(cpu,'-crf')[1]=='18')
+        assert(options(cpu,'-hls_segment_filename')[1]~=options(args,'-hls_segment_filename')[1])
+        assert(options(cpu,'-vf')[1]==options(args,'-vf')[1])
+    end
+end
+
+do
+    local f=fixture(true)
+    local first=f.calls[1]
+    f.room.video_probe.timer.fire()
+    assert(f.aborted[1]==1 and #f.calls==2)
+    first.callback(true,{status=0})
+    assert(not f.room.video_codec and f.room.video_probe.job==2)
+    upvalue(f.X.jam_room,'room',{})
+    f.calls[2].callback(true,{status=0})
+    assert(not f.room.video_codec and #f.calls==2)
+end
+
+do
+    local f=fixture(true)
+    f:complete();f.begin(f.room,f.room.path)
+    f.calls[2].callback(true,{status=1,stderr='Error opening input: HTTP 403'})
+    assert(f.room.refresh_source and f.room.video_codec=='h264_nvenc',
+        'A network input failure must not disable the video encoder')
 end
 
 do

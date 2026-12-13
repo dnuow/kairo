@@ -287,6 +287,91 @@ local function stop_encoder(r)
     cleanup_spool(e)
 end
 
+-- Probe real frames, not the compiled-in encoder list. Scope the result to
+-- this host room so seeks, quality changes and pause/resume never re-probe.
+local codecs={'h264_nvenc','h264_qsv','h264_amf'}
+local function video_options(args,codec,plan)
+    local function add(...)
+        for i=1,select('#',...) do args[#args+1]=select(i,...) end
+    end
+    local cpu=codec=='libx264'
+    add('-pix_fmt',(cpu or codec=='h264_nvenc') and 'yuv420p' or 'nv12','-c:v',codec)
+    if cpu then
+        add('-preset',plan.preset,'-tune','zerolatency','-threads','4','-crf',tostring(plan.crf),
+            '-keyint_min','1','-sc_threshold','0')
+    else
+        -- No frame reordering across HLS boundaries. Keep the existing VBV
+        -- and rate limits, including caps negotiated with a slow listener.
+        add('-bf','0')
+        if codec=='h264_nvenc' then
+            -- NVENC CQ and x264 CRF have different rate curves. Matching the
+            -- numbers overspends the upload budget on busy high-FPS material.
+            add('-preset','p4','-tune','ll','-rc','vbr','-cq',tostring(math.min(26,plan.crf+4)),
+                '-b:v','0','-forced-idr','1','-zerolatency','1')
+        else
+            add('-b:v',math.floor(plan.video_kbps*.7)..'k','-forced_idr','1','-async_depth','1')
+            if codec=='h264_qsv' then add('-preset','medium','-look_ahead','0')
+            else add('-usage','lowlatency','-quality','balanced','-rc','vbr_peak') end
+        end
+    end
+    add('-maxrate',plan.video_kbps..'k','-bufsize',plan.bufsize_kbps..'k')
+end
+
+local function cancel_probe(r)
+    local probe=r.video_probe
+    if not probe then return end
+    r.video_probe=nil
+    probe.timer:kill()
+    mp.abort_async_command(probe.job)
+end
+
+local function probe_encoder(r,index)
+    local codec=codecs[index]
+    if not codec then
+        r.video_codec='libx264';r.next_poll=0
+        if X.activity_log then X.activity_log('Watch Together','Using CPU encoding','No hardware encoder passed the frame test') end
+        return
+    end
+    local args={ffmpeg(),'-nostdin','-hide_banner','-loglevel','error','-f','lavfi','-i',
+        'color=black:size=320x240:rate=30','-frames:v','3','-an'}
+    video_options(args,codec,{crf=18,video_kbps=3000,bufsize_kbps=750})
+    for _,v in ipairs({'-g','15','-f','null','-'}) do args[#args+1]=v end
+    local probe={}
+    r.video_probe=probe
+    probe.timer=mp.add_timeout(3,function()
+        if r.video_probe~=probe then return end
+        cancel_probe(r)
+        if room==r and r.watch then probe_encoder(r,index+1) end
+    end)
+    probe.job=start_job(args,function(ok)
+        if room~=r or r.video_probe~=probe then return end
+        probe.timer:kill();r.video_probe=nil
+        if ok then r.video_codec=codec;r.next_poll=0
+        else probe_encoder(r,index+1) end
+    end)
+end
+
+local function hardware_failure(e,result)
+    if not e.codec or e.codec=='libx264' then return false end
+    local detail=(result and result.stderr) or ''
+    if detail:find(e.codec,1,true) then return true end
+    -- Keep bad input, authentication and subtitle errors on their own
+    -- recovery paths. Some drivers exit without writing any diagnostic.
+    if detail:find('Error opening input',1,true) or detail:find('HTTP error',1,true)
+        or detail:find('Parsed_subtitles',1,true) then return false end
+    return not e.network or detail=='' or detail:find('Error opening encoder',1,true)
+end
+
+local function fallback_encoder(r,e,reason)
+    -- Retire this generation before starting CPU output. Never append a
+    -- different codec configuration to a partially published playlist.
+    stop_encoder(r)
+    r.video_codec='libx264';r.seek=true;r.next_poll=0
+    if X.activity_log then
+        X.activity_log('Watch Together','Switching to CPU encoding',e.codec..' | '..reason..' | libx264','warn')
+    end
+end
+
 local function remove_temporary_file(file)
     if os.remove(file) or not win then return end
     mp.add_timeout(.4,function()
@@ -348,6 +433,7 @@ local function finish(r,keep_transport,restore)
     room=nil
     if r.role=='guest' and X.update_window_title then X.update_window_title() end
     if timer then timer:kill();timer=nil end
+    cancel_probe(r)
     stop_encoder(r)
     if r.role=='host' then
         if r.watch or r.resolving then X.watch_source_cancel() end
@@ -549,6 +635,10 @@ end
 
 local function begin_encoder(r,p,resume)
     if not shared_source(r,p,true) then r.encoder_error=true;return end
+    if r.watch and not r.video_codec then
+        if not r.video_probe then probe_encoder(r,1) end
+        return
+    end
     local network=X.watch_source_identity(p)
     if r.resolving or r.encoder_retry_at and mp.get_time()<r.encoder_retry_at then return end
     local source=network and X.watch_source_get(p) or nil
@@ -634,13 +724,15 @@ local function begin_encoder(r,p,resume)
         filters='setpts=PTS+('..shift..')/TB,'..r.host_caption..',setpts=PTS-('..shift..')/TB,'..filters
         e.caption=true
     end
-    local stream_opts=r.watch and {'-map',video_map,'-vf',filters..',realtime=speed='..speed,
-        '-pix_fmt','yuv420p','-c:v','libx264','-preset',plan.preset,'-tune','zerolatency',
-        '-threads','4','-fps_mode','passthrough','-crf',tostring(plan.crf),'-force_key_frames','expr:gte(t,n_forced*'..e.segment_seconds..')',
-        '-g',tostring(gop),'-keyint_min','1','-sc_threshold','0',
-        '-maxrate',tostring(plan.video_kbps)..'k','-bufsize',tostring(plan.bufsize_kbps)..'k'}
-        or {'-map',audio_map or '0:a:0','-vn'}
-    for _,arg in ipairs(stream_opts) do args[#args+1]=arg end
+    if r.watch then
+        e.codec=r.video_codec
+        for _,v in ipairs({'-map',video_map,'-vf',filters..',realtime=speed='..speed}) do args[#args+1]=v end
+        video_options(args,e.codec,plan)
+        for _,v in ipairs({'-fps_mode','passthrough','-force_key_frames','expr:gte(t,n_forced*'..e.segment_seconds..')',
+            '-g',tostring(gop)}) do args[#args+1]=v end
+    else
+        args[#args+1]='-map';args[#args+1]=audio_map or '0:a:0';args[#args+1]='-vn'
+    end
     if r.watch then
         args[#args+1]='-output_ts_offset';args[#args+1]=tostring(e.clock_offset+input_start-e.start_position)
         args[#args+1]='-hls_segment_options';args[#args+1]='mpegts_copyts=1'
@@ -655,12 +747,14 @@ local function begin_encoder(r,p,resume)
     if X.activity_log then
         X.activity_log(r.watch and 'Watch Together' or 'Jams','Encoder started',
             (network and 'Network' or 'Local')..' | '..(audio_map and 'Audio selected' or r.watch and 'No audio' or 'Default audio')..
-            ' | '..math.floor(e.segment_seconds*1000)..' ms segments')
+            ' | '..math.floor(e.segment_seconds*1000)..' ms segments'..(e.codec and ' | '..e.codec or ''))
     end
     e.job=start_job(args,function(ok,_,result)
         e.job=nil
         if room~=r or r.encoder~=e then cleanup_spool(e)
         elseif e.frozen then return
+        elseif not ok and hardware_failure(e,result) then
+            fallback_encoder(r,e,'FFmpeg exit '..tostring(result and result.status or 'unknown'))
         -- A readiness hold must not hide an early network EOF.
         elseif not ok or network and X.media_loaded
             and not (r.watch and X.watch_sync_paused(r) or not r.watch and gb('pause',false))
@@ -767,7 +861,11 @@ local function upload_next(r)
             e.published_end=e.produced_end
             -- At higher playback speeds another host tick can let the HLS
             -- window move past its held frame. Stop at publication instead.
-            if e.job and not e.frozen and X.watch_sync_freeze(r) then
+            if e.job and not e.frozen and e.codec and e.codec~='libx264' and not e.measured_end
+            and mp.get_time()-e.produced_at>12 and not e.upload and not r.seek then
+            fallback_encoder(r,e,'No output after 12 seconds')
+            return
+        elseif e.job and not e.frozen and X.watch_sync_freeze(r) then
                 e.frozen=true;mp.abort_async_command(e.job)
             end
         end
@@ -1259,7 +1357,11 @@ local function host_tick(r)
     upload_next(r)
     if r.watch and r.encoder then
         local e=r.encoder
-        if e.job and not e.frozen and X.watch_sync_freeze(r) then
+        if e.job and not e.frozen and e.codec and e.codec~='libx264' and not e.measured_end
+            and mp.get_time()-e.produced_at>12 and not e.upload and not r.seek then
+            fallback_encoder(r,e,'No output after 12 seconds')
+            return
+        elseif e.job and not e.frozen and X.watch_sync_freeze(r) then
             e.frozen=true;mp.abort_async_command(e.job)
         elseif e.frozen and not e.job and not X.watch_sync_paused(r)
             and not (r.watch_sync and r.watch_sync.held) then
@@ -1821,6 +1923,7 @@ function X.jam_switch_media()
     local r=room
     if not r or r.role~='host' then return end
     if r.live_reload or r.offer_job or r.resolving or r.taking_offer then toast('Please wait');return end
+    cancel_probe(r)
     stop_encoder(r)
     discard_copy_job(r,'copy_upload')
     if r.watch then
