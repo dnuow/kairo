@@ -713,7 +713,8 @@ function X.draw_browser()
                 end
             end
             local val_right=rx+rw-((v.path or v.members) and 34 or 10)
-            txt(val_right,by+ch/2-(v.progress and v.progress>0 and 2 or 0),v.value or '',10,fg,6,NUM,{rx+rw-right_pad,by,val_right+2,by+ch})
+            local value=X.library_offline(v) and X.ui_text('Offline') or v.value
+            txt(val_right,by+ch/2-(v.progress and v.progress>0 and 2 or 0),value or '',10,fg,6,NUM,{rx+rw-right_pad,by,val_right+2,by+ch})
             if v.progress and v.progress>0 then
                 local bar_w=math.min(112,val_right-(rx+rw-right_pad))
                 rect(val_right-bar_w,by+ch-4,bar_w,2,C.line)

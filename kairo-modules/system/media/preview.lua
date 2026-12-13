@@ -587,9 +587,8 @@ function X.thumb(item,x,y,w,h,shape)
     local nw,nh=X.thumb_dims(item)
     if X.wait_album and X.wait_album(item) then return false end
     local p=X.thumb_path(item)
-    X.thumbs[#X.thumbs+1]={item=item,path=p,x=x,y=y+shift,w=w,h=h}
-    -- Callers can skip the fallback icon when the cover is already available.
     local ready=X.thumb_cached(p,nw,nh)
+    X.thumbs[#X.thumbs+1]={item=item,path=p,x=x,y=y+shift,w=w,h=h,nw=nw,nh=nh,ready=ready}
     if not item.silent_preview and not ready then txt(x+w/2,y+h/2,X.failed[p] and 'NO PREVIEW' or 'PREVIEW',8,C.mute,5,EN) end
     return ready
 end

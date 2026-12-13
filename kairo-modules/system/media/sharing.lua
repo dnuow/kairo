@@ -69,7 +69,10 @@ function X.transfer_diagnostics()
         local data=s.data or {}
         local speed=tonumber(data.speed) or 0
         for _,job in ipairs(data.jobs or {}) do
-            if job.status=='Downloading' then speed=speed+(job.speed or 0) end
+            local meter=s.meters and s.meters[job.id]
+            if job.status=='Downloading' and data.message~='Reconnecting' and not (meter and meter.stalled) then
+                speed=speed+(job.speed or 0)
+            end
         end
         local latency=tonumber(data.latency)
         if not s.room or (data.count or 0)>0 or speed>0 or next(data.jobs or {}) then
@@ -203,8 +206,11 @@ local function load_status(s)
     local file=io.open(s.stem..'.progress','rb')
     if not file then return end
     local bytes=file:read('*a');file:close()
-    if s.raw==bytes then return end
-    local data=utils.parse_json(bytes)
+    -- A completely idle transfer writes identical status bytes. Recheck
+    -- only at the earliest outstanding deadline, without decoding again.
+    local unchanged=s.raw==bytes
+    if unchanged and (not s.check_stall or mp.get_time()<s.check_stall) then return end
+    local data=unchanged and s.data or utils.parse_json(bytes)
     if type(data)~='table' then return end
     s.raw=bytes;s.data=data
     if X.activity_log and (data.route=='Direct' or data.route=='Relayed') and data.route~=s.logged_route then
@@ -244,28 +250,32 @@ local function load_status(s)
             (tonumber(row.window) and ' | Window '..math.floor(row.window) or '')..
             (tonumber(data.limit) and data.limit>0 and ' | Limit '..size(data.limit)..'/s' or '')
     end
+    s.check_stall=nil
     local saved_count,saved_message=0,nil
     for _,row in ipairs(data.jobs or {}) do
         local request=s.config.jobs and s.config.jobs[row.id]
         if request and X.activity_log then
             s.job_states=s.job_states or {}
             local previous=s.job_states[row.id]
-            if row.status=='Downloading' then
+            if row.status=='Downloading' and data.message~='Reconnecting' then
                 local now=mp.get_time()
                 s.meters=s.meters or {}
                 local meter=s.meters[row.id]
                 if not meter or previous~=row.status then
-                    s.meters[row.id]={at=now,done=row.done}
+                    meter={at=now,done=row.done}
+                    s.meters[row.id]=meter
                 elseif meter.done~=row.done then
                     if meter.stalled then X.activity_log('Media Sharing','Download resumed',progress(row)) end
+                    local speed=tonumber(row.speed) or 0
+                    if speed>0 then meter.rate=meter.rate and meter.rate*.7+speed*.3 or speed end
                     meter.done,meter.at,meter.stalled=row.done,now,nil
                 elseif not meter.stalled and now-meter.at>=10 then
-                    meter.stalled=true
+                    meter.stalled=true;meter.rate=nil
                     X.activity_log('Media Sharing','No download progress for 10 seconds',progress(row),'warn')
                 end
-            end
+                if not meter.stalled then s.check_stall=math.min(s.check_stall or math.huge,meter.at+10) end
+            elseif s.meters then s.meters[row.id]=nil end
             if previous~=row.status then
-                if s.meters and row.status~='Downloading' then s.meters[row.id]=nil end
                 s.job_states[row.id]=row.status
                 if row.status=='Complete' then
                     X.activity_log('Media Sharing','Download complete',progress(row))
@@ -626,10 +636,16 @@ local function upload_status(data)
     local eta=speed>0 and remaining>0 and '  ·  '..time_left(remaining/speed) or ''
     return (data.route and ui(data.route)..'  ·  ' or '')..metric('%s sent',size(data.sent))..'  ·  '..size(speed)..'/s'..eta
 end
-local function download_eta(job)
+local function download_status(s,job)
+    if job.duplicate then return ui('Already saved'),'',0 end
+    if job.status~='Downloading' then return ui(job.status),'',0 end
+    if s.data.message=='Reconnecting' then return ui('Reconnecting'),'',0 end
+    local meter=s.meters and s.meters[job.id]
+    if meter and meter.stalled then return ui('Waiting for data'),'',0 end
     local speed=tonumber(job.speed) or 0
-    if speed<=0 or job.done>=job.size then return '' end
-    return '  ·  '..size(speed)..'/s  ·  '..time_left((job.size-job.done)/speed)
+    if speed<=0 or job.done>=job.size then return ui(job.status),'',0 end
+    local rate=meter and meter.rate or speed
+    return ui(job.status),'  ·  '..size(speed)..'/s  ·  '..time_left((job.size-job.done)/rate),speed
 end
 local function transfers(rows)
     local count,complete,done,total,rate=0,0,0,0,0
@@ -640,18 +656,13 @@ local function transfers(rows)
             for _,job in ipairs(s.data.jobs or {}) do
                 local request=s.config.jobs and s.config.jobs[job.id]
                 if request then
-                    local eta=download_eta(job)
+                    local label,eta,speed=download_status(s,job)
                     count=count+1
                     total=total+job.size
                     done=done+job.done
                     if job.status=='Complete' then complete=complete+1 end
-                    if job.status=='Downloading' and s.data.message~='Reconnecting' then
-                        rate=rate+(job.speed or 0)
-                    end
+                    rate=rate+speed
                     local percent=math.floor(job.done/job.size*100)
-                    local label=s.data.message=='Reconnecting' and job.status=='Downloading' and 'Reconnecting' or job.status
-                    if job.duplicate then label='Already saved' end
-                    label=ui(label)
                     if s.data.route then label=label..'  ·  '..ui(s.data.route) end
                     local item=row(rows,job.name,label..'  ·  '..size(job.done)..' / '..size(job.size)..eta,function()
                         view=s;s.focus=job.id;set_mode('sharing-job')
@@ -929,8 +940,8 @@ function X.sharing_rows()
         for _,job in ipairs(s.data.jobs or {}) do
             local req=s.config.jobs and s.config.jobs[job.id]
             if req and job.id==s.focus then
-                local eta=download_eta(job)
-                local item=row(rows,job.name,ui(job.status)..eta,nil,size(job.done)..' / '..size(job.size),'transfer')
+                local label,eta=download_status(s,job)
+                local item=row(rows,job.name,label..eta,nil,size(job.done)..' / '..size(job.size),'transfer')
                 item.progress=job.done/job.size
                 item.job=job;item.session=s;item.index=s.indices and s.indices[job.id]
                 local link=connection(s.data)

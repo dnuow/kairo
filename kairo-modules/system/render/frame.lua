@@ -369,7 +369,7 @@ render=function(now,sw,sh)
     if monitor_grid and not resizing then
         -- Smooth over isolated outliers. Back off speculative work after
         -- sustained slow frames and recover when rendering catches up.
-        local slow=mp.get_time()-start>math.max(.018,1.8*X.refresh_interval())
+        local slow=mp.get_time()-start>math.max(.010,X.refresh_interval())
         X.grid_pressure=clamp((X.grid_pressure or 0)+(slow and 1 or -1),0,5)
     end
     if p then

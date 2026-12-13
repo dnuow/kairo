@@ -1,10 +1,12 @@
 """Exercise KAIRO's scanner with real mpv, FFmpeg, and a disposable music library."""
 import json
+from contextlib import ExitStack
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 
 
@@ -23,12 +25,27 @@ def native_media_tool(name):
     return binary
 
 
+def cleanup_runtime_tool(binary):
+    # Windows can briefly retain a mapped executable after the scanner exits.
+    # Retry just the disposable fixture copy, never the installed tool.
+    for attempt in range(21):
+        try:
+            binary.unlink(missing_ok=True)
+            return
+        except PermissionError:
+            if attempt == 20:
+                raise
+            time.sleep(.1)
+
+
 def configure_runtime(tmp, name):
     binary_dir = Path(tmp) / "runtime 日本語 d'água [01]" / "bin"
     binary_dir.mkdir(parents=True)
-    shutil.copy2(native_media_tool(name), binary_dir / (name + ".exe"))
+    binary = binary_dir / (name + ".exe")
+    shutil.copy2(native_media_tool(name), binary)
     (Path(tmp) / "kairo-runtime.json").write_text(
         json.dumps({"ffmpeg": str(binary_dir / "ffmpeg.exe")}), encoding="utf-8")
+    return binary
 
 
 HARNESS = """
@@ -202,7 +219,7 @@ class LibraryRescan(unittest.TestCase):
         self.check_rescan(False, shell_fault="property", ffmpeg_fallback="path")
 
     def check_rescan(self, posix_reader, shell_fault=None, bundled_probe=False, ffmpeg_fallback=None):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as cleanup:
             folder = Path(tmp) / "music 日本語 d'água [01]"
             folder.mkdir()
             state = Path(tmp) / "index.json"
@@ -214,13 +231,13 @@ class LibraryRescan(unittest.TestCase):
             if shell_fault:
                 env["TEST_SHELL_FAULT"] = shell_fault
             if bundled_probe:
-                configure_runtime(tmp, "ffprobe")
+                cleanup.callback(cleanup_runtime_tool, configure_runtime(tmp, "ffprobe"))
                 env["TEST_HIDE_PATH_PROBE"] = "1"
             if ffmpeg_fallback:
                 env["TEST_HIDE_PATH_PROBE"] = "1"
                 env["TEST_PORTUGUESE_CULTURE"] = "1"
                 if ffmpeg_fallback == "runtime":
-                    configure_runtime(tmp, "ffmpeg")
+                    cleanup.callback(cleanup_runtime_tool, configure_runtime(tmp, "ffmpeg"))
                     env["TEST_HIDE_PATH_FFMPEG"] = "1"
 
             def write_track(name, title, artist=None):

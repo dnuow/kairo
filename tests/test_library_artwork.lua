@@ -32,4 +32,19 @@ assert(X.cover_source({path=first})==avatar,'Ordinary local artwork lookup behav
 assert(X.cover_source({path=first,strict_cover=true})==nil,'Strict lookup must not reuse arbitrary cached folder images')
 assert(not X.cover_source({path='/media/Song.flac'}))
 assert(not X.cover_source({path=first,preview_shape='music-cover'}))
+-- Unrelated manual artwork must not force a blocking directory walk.
+mode='library'
+mp.register_script_message=function() end
+mp.get_script_name=function() return 'art-test' end
+mp.commandv=function() end
+mp.add_timeout=function() return {kill=function() end} end
+path=function(value) return value end
+X.library.artwork={['album:custom']=avatar}
+utils.readdir=function() error('Synchronous directory read') end
+dofile('kairo-modules/system/media/artwork.lua')
+X.reset_cover_lookup()
+local custom={path='/media/manual.flac',art_key='album:custom',preview_shape='library-square'}
+assert(not X.wait_album(custom) and X.cover_source(custom)==avatar)
+assert(X.wait_album({path='/media/other.flac',art_key='album:other',preview_shape='library-square'}))
+assert(#X.album_pending==1)
 print('Library artwork lookup checks passed')

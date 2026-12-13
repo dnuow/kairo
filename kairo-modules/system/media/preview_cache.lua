@@ -299,7 +299,7 @@ function X.sync_thumbs(blocked)
                 and y<math.ceil(popup[4]*sh/H) and y+dh>math.floor(popup[2]*sh/H)
             if not covered then
                 local nw,nh=t.nw or select(1,X.thumb_dims(t.item)),t.nh or select(2,X.thumb_dims(t.item))
-                if t.direct or X.thumb_cached(t.path,nw,nh) then
+                if t.direct or t.ready or (t.ready==nil and X.thumb_cached(t.path,nw,nh)) then
                     if not t.direct then X.cache_touch(t.path,nw,nh) end
                     if grid and not t.direct and off==0 and not t.stride and (t.item.preview_shape=='library-square'
                         or prefs.menu_gpu=='yes' and (t.item.preview_shape=='library-frame' or t.item.preview_shape=='library-poster')) then

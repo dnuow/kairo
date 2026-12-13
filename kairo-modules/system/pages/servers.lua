@@ -392,8 +392,9 @@ function X.media_server_rows(first,last)
     local rows={}
     if mode=='media-servers' or mode=='library' and X.browser.view=='servers' then
         for _,source in ipairs(S.sources) do
+            local status=X.media_server_sync_status(source.id)
             rows[#rows+1]={title=source.name or protocol(source.type).label,
-                sub=protocol(source.type).label..(X.media_server_sync_status(source.id) and '  ·  '..X.media_server_sync_status(source.id) or ''),
+                sub=protocol(source.type).label..(status and '  ·  '..status or ''),
                 source=source,fn=function() X.media_server_open(source) end,
                 edit=function() X.media_server_edit(source) end}
         end
@@ -597,31 +598,48 @@ function X.draw_media_servers(embedded)
             S.error and '再試行' or '再読込',S.error and 'Retry' or 'Refresh',X.media_server_refresh)
         button('media-action-edit',left+width-edit_w,y+51,edit_w,28,'編集','Edit',function() X.media_server_edit(S.source) end)
         local syncing=X.media_server_sync_status(S.source.id)
-        if S.server_import and S.server_import.source==S.source.id then
-            button('media-action-import',import_x,y+51,import_w,28,S.server_import.scan and '同期を一時停止' or '読み込みを中止',
-                S.server_import.scan and 'Pause sync' or 'Cancel import',X.media_server_cancel_import)
-        elseif not S.loading and not S.error and S.container_kind~='playlist' then
-            if S.container then
-                button('media-action-import',import_x,y+51,import_w,28,'ライブラリに追加','Add folder to Library',
-                    function() X.media_server_import_library(S.source,S.container) end)
-            else
-                button('media-action-import',import_x,y+51,import_w,28,'ライブラリ',syncing and 'Library sync' or 'Add to Library',function()
-                    local source=S.source
-                    local function option(label,fn)
-                        return {label=tr(label),fn=function() X.dropdown=nil;fn() end}
-                    end
-                    local choices={}
-                    if syncing then
-                        choices[1]=option('Sync now',function() X.media_server_sync(source,false) end)
-                        choices[2]=option('Stop sync and keep items',function() X.media_server_set_sync(source,false) end)
-                    else
-                        choices[1]=option('Add server to Library',function() X.media_server_import_library(source) end)
-                        choices[2]=option('Keep in sync hourly',function() X.media_server_set_sync(source,true) end)
-                    end
-                    X.dropdown={row=media_item_picker,x=import_x,y=y+80,w=198,h=0,items=choices,sel=1,offset=0,vis=#choices}
+        local source,folder=S.source,S.container
+        local sub=(X.library.server_sync or {})[source.id]
+        if S.server_import and S.server_import.source==source.id then
+            local scan=S.server_import.scan
+            button('media-action-import',import_x,y+51,import_w,28,scan and '同期を一時停止' or '読み込みを中止',
+                scan and 'Pause sync' or 'Cancel import',scan and function() X.media_server_pause_sync(source.id) end or X.media_server_cancel_import)
+        elseif (not S.loading and not S.error and S.container_kind~='playlist') or (sub and S.error) then
+            button('media-action-import',import_x,y+51,import_w,28,'ライブラリ',sub and 'Library sync' or 'Add to Library',function()
+                local choices={}
+                local function option(label,fn,selected)
+                    choices[#choices+1]={label=tr(label),selected=selected,fn=function() X.dropdown=nil;fn() end}
+                end
+                local function open_choices()
+                    local dw=math.min(236,width)
+                    X.dropdown={row=media_item_picker,x=math.min(import_x,left+width-dw),y=y+80,w=dw,h=0,items=choices,sel=1,offset=0,vis=#choices}
                     dirty=true
-                end)
-            end
+                end
+                local add=folder and not S.error and (not sub or sub.folders)
+                for _,key in ipairs(sub and sub.folders or {}) do if key==folder then add=false end end
+                if add then
+                    option('Add folder to Library',function() X.media_server_import_library(source,folder) end)
+                elseif not sub then
+                    option('Add server to Library',function() X.media_server_import_library(source) end)
+                end
+                if not sub and (not folder or not folder:find('://',1,true)) then
+                    option('Keep in sync hourly',function() X.media_server_set_sync(source,true,folder) end)
+                elseif sub then
+                    if add and not folder:find('://',1,true) then option('Sync this folder too',function() X.media_server_set_sync(source,true,folder) end) end
+                    option(sub.paused and 'Resume sync' or 'Sync now',function() X.media_server_sync(source,false) end)
+                    if not sub.paused then option('Pause sync',function() X.media_server_pause_sync(source.id) end) end
+                    local hours=sub.hours or 1
+                    option(tr('Sync interval')..'  ·  '..hours..' h',function()
+                        choices={}
+                        for _,n in ipairs({1,6,24}) do
+                            option(tr('Sync interval')..'  ·  '..n..' h',function() X.media_server_interval(source,n) end,n==hours)
+                        end
+                        open_choices()
+                    end)
+                    option('Stop sync and keep items',function() X.media_server_set_sync(source,false) end)
+                end
+                open_choices()
+            end)
         end
         local crumbs={}
         local last

@@ -11,8 +11,10 @@ smaller folders individually. KAIRO stores the links and metadata, caches the ar
 
 ### Keep a server in sync
 
-Open the server’s top level and choose **Add to Library → Keep in sync hourly**.
-KAIRO checks the server now, after you start the player, and about once an hour
+Open the folder you want to follow and choose **Add to Library → Keep in sync hourly**. Open another folder on the same server and choose **Library sync → Sync this folder too** to include it. To follow the whole server, start at its top level instead. Selected folders share one schedule and one pause control.
+
+Use **Library sync → Sync interval** to choose 1, 6 or 24 hours. The default is one hour.
+KAIRO checks the server now, after you start the player, and at the selected interval
 while it’s running. You can also choose **Library sync → Sync now**.
 
 A sync refreshes titles, artists, albums and cover references. A completed,
@@ -20,8 +22,7 @@ nonempty scan removes missing links that this subscription added. Items you
 added manually stay in your Library. Removing an automatically added item
 keeps it out of future scans for that subscription.
 
-**Pause sync** saves completed folders. Choose **Sync now** to resume within
-24 hours, or wait for the next hourly check. If the server is offline, KAIRO
+**Pause sync** stops scheduled checks, even after restarting. Choose **Resume sync** to continue. KAIRO can reuse completed folders for up to 24 hours. After that it starts a fresh scan. If the server is offline, KAIRO
 keeps your saved catalog and retries after 15 minutes. A partial or empty scan
 never replaces it. For libraries above the 20,000-item sync limit, import
 individual folders instead. **Stop sync and keep items** turns off future checks.

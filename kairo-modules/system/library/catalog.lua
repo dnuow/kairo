@@ -568,6 +568,7 @@ local function make_rows(records,checkpoint)
             if not g then
                 g={title=title,sub=sub,count=0,fn=fn,art_key=artkey,source=rec.path,sort_key=sort_str or X.natural(title),members={},added=0,updated=0,progress=0,thumb={path=rec.path,art_key=artkey,duration=dur,library_preview=true}}
                 if (X.library.server_media or {})[rec.path] then
+                    g.server_id=X.media_server_parse(rec.path)
                     if artkey and artkey:match('^album:') then g.server_name=X.library.server_media[rec.path].source_name end
                     g.thumb=X.media_server_library_thumb(rec.path,artkey)
                     g.card_icon=rec.kind=='Music' and 'music' or 'chapter'

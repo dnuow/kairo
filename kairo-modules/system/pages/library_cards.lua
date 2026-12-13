@@ -7,6 +7,12 @@ function X.mark_badge(row,x,y)
     rect(x,y,19,18,C.lcd)
     txt(x+9,y+9,'✓',14,C.ink,5,EN)
 end
+function X.library_offline(row)
+    if not X.server_offline then return false end
+    local id=row.server_id
+    if not id and row.path and X.library.server_media and X.library.server_media[row.path] then id=X.media_server_parse(row.path) end
+    return id and X.server_offline(id)
+end
 function X.draw_album_tracks(data,x,y,w,h,count)
     local first=data[offset+1]
     if not first then return end
@@ -46,7 +52,8 @@ function X.draw_album_tracks(data,x,y,w,h,count)
         txt(x+28,cy,row.track and row.track>0 and string.format('%02d',row.track) or '–',12,C.mute,4,NUM)
         X.mark_badge(row,x+52,cy-9)
         local title_x=x+(X.mark_count>0 and 76 or 56)
-        X.label(title_x,cy,row.title,14,C.pearl,4,'KAIRO_MEDIA_EN',{title_x,by,x+w-122,by+row_h},focus,true)
+        local title=X.library_offline(row) and X.ui_text('Offline')..'  ·  '..row.title or row.title
+        X.label(title_x,cy,title,14,C.pearl,4,'KAIRO_MEDIA_EN',{title_x,by,x+w-122,by+row_h},focus,true)
         local duration=row.thumb and tonumber(row.thumb.duration)
         txt(x+w-73,cy,duration and duration>0 and clock(duration) or '–',11,C.mute,6,NUM)
         if focus or hot then
@@ -181,10 +188,11 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
         -- Reserve the action column only while its button is visible.
         local show_action=(options and v.actions) or (not options and (sel_here or hot))
         local title_right=cx+cw-(show_action and (dense and 28 or 34) or pad)
+        local value=not options and X.library_offline(v) and X.ui_text('Offline') or v.value
         local slot=style and i%128
         local saved=slot and caption_slots[slot]
         local plain=not not (v.path or v.source)
-        if saved and saved.style==style and saved.title==v.title and saved.value==v.value
+        if saved and saved.style==style and saved.title==v.title and saved.value==value
             and saved.x==cx and saved.w==cw and saved.y==title_y and saved.y2==value_y
             and saved.right==title_right and saved.bold==sel_here and saved.plain==plain
             and saved.fg==fg and saved.sub==subfg then
@@ -192,11 +200,11 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
         else
             local start=#layers
             txt(cx+pad+2,title_y,v.title,dense and 11 or 13,fg,7,'KAIRO_MEDIA_EN',{cx+pad,title_y-4,title_right,title_y+(dense and 15 or 19)},sel_here,v.path or v.source)
-            txt(cx+pad+2,value_y,v.value or '',dense and 9 or 10,subfg,7,NUM,{cx+pad,value_y-4,cx+cw-(dense and 28 or 34),value_y+(dense and 12 or 14)})
+            txt(cx+pad+2,value_y,value or '',dense and 9 or 10,subfg,7,NUM,{cx+pad,value_y-4,cx+cw-(dense and 28 or 34),value_y+(dense and 12 or 14)})
             if slot and #layers>start then
                 local payload=table.concat(layers,'\n',start+1)
                 if #payload<=2048 then
-                    caption_slots[slot]={style=style,title=v.title,value=v.value,x=cx,w=cw,y=title_y,
+                    caption_slots[slot]={style=style,title=v.title,value=value,x=cx,w=cw,y=title_y,
                         y2=value_y,right=title_right,bold=sel_here,plain=plain,fg=fg,sub=subfg,payload=payload}
                 end
             end

@@ -200,11 +200,15 @@ local function damage(list,left,top,w,h)
         l=math.min(l,a.x);t=math.min(t,a.y)
         r=math.max(r,a.x+a.dw);b=math.max(b,a.y+a.dh)
     end
-    for i=1,math.max(#list,#prior.list) do
-        local a,z=list[i],prior.list[i]
-        if not a or not z or a.x~=z.x or a.y~=z.y or a.dw~=z.dw or a.dh~=z.dh
-            or a.w~=z.w or a.h~=z.h or (a.source or a.path)~=(z.source or z.path) then
-            include(a);include(z)
+    -- Sparse grids can insert a cover before several unchanged rows.
+    local i,j=1,1
+    while i<=#list or j<=#prior.list do
+        local a,z=list[i],prior.list[j]
+        if not z or a and a.id<z.id then include(a);i=i+1
+        elseif not a or z.id<a.id then include(z);j=j+1
+        else
+            if z.pending or a.key~=z.key or a.w~=z.w or a.h~=z.h then include(a);include(z) end
+            i=i+1;j=j+1
         end
     end
     if l<r and t<b and l>=left and t>=top and r<=left+w and b<=top+h and (r-l)*(b-t)<w*h*.75 then
@@ -214,7 +218,7 @@ end
 -- A cold row can contain several 576 KiB files. Feed the existing bounded
 -- native worker one visible tile at a time. Only the latest viewport may
 -- request a repaint. A failed read gets one normal retry on the next draw.
-local pending_grid,resolved_grid
+local pending_grid,resolved_grid,gpu_grid
 local function fill_visible(key,queue)
     pending_grid=queue
     local cursor=1
@@ -229,15 +233,21 @@ local function fill_visible(key,queue)
             end
         end
         pending_grid=nil;resolved_grid=key
-        signature=nil;prior=nil;dirty=true;X.wake('background')
+        -- No text or hit targets changed. Submit just the completed bitmap layer.
+        local last=prior
+        if not dirty and last and last.key==key and not X.resize_until and not X.popup_image_bounds
+            and last.sw==X.osd_w and last.sh==X.osd_h and prefs.thumbnails=='yes'
+            and gpu_grid(last.list,key,last.x,last.y,last.w,last.h) then return end
+        dirty=true;X.wake('background')
     end
     pump()
 end
-local function gpu_grid(list,key,left,top,w,h,kind)
+gpu_grid=function(list,key,left,top,w,h,kind)
     if not enabled() then return false end
-    if signature==key then return true end
+    if signature==key and resolved_grid~=key then return true end
     local deferred={}
-    local can_defer=not kind and #list>=10 and resolved_grid~=key
+    -- A cold viewport can have only one ready tile even in a dense grid.
+    local can_defer=not kind and resolved_grid~=key
     resolved_grid=nil
     if pending_grid then pending_grid=nil;prior=nil end
     local box=damage(list,left,top,w,h)
@@ -248,6 +258,7 @@ local function gpu_grid(list,key,left,top,w,h,kind)
     if not box and not begin(kind or 'covers',left,top,w,h) then return false end
     local current={}
     for _,t in ipairs(list) do
+        t.pending=nil
         local source=t.source or t.path
         local id=ids[source] or current[source]
         if not id then sequence=sequence+1;id=sequence end
@@ -255,6 +266,7 @@ local function gpu_grid(list,key,left,top,w,h,kind)
         if not box or (t.x<box[3] and t.y<box[4] and t.x+t.dw>box[1] and t.y+t.dh>box[2]) then
             local result=native.km_tile(id,t.x,t.y,t.dw,t.dh,t.w,t.h,nil)
             if result==1 and can_defer and t.w==384 and t.h==384 and t.dw<=192 and t.dh<=192 then
+                t.pending=true
                 deferred[#deferred+1]={id=id,path=t.path}
                 result=0
             elseif result==1 then
@@ -299,7 +311,7 @@ function X.menu_gpu_icons(list,sw,sh)
         for i,p in ipairs(list) do
             local t=p.icon
             local n=t.pixels or 128
-            sprites[i]={path=t.file,offset=t.offset or 0,source=table.concat({t.file,t.offset or 0,n},':'),
+            sprites[i]={id=i,key=p.key,path=t.file,offset=t.offset or 0,source=table.concat({t.file,t.offset or 0,n},':'),
                 x=p.x,y=p.y,dw=p.w,dh=p.h,w=n,h=n}
         end
         if not gpu_grid(sprites,key,left,top,right-left,bottom-top,'icons') then return false end

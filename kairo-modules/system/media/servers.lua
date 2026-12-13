@@ -3,6 +3,15 @@ X.media_servers=S
 local windows=package.config:sub(1,1)=='\\'
 local requests={}
 local pages,page_age={},0
+-- Session-only observations. A cached page does not establish reachability.
+local offline={}
+local function reachable(id,down)
+    if not id then return end
+    if down then offline[id]=true else offline[id]=nil end
+end
+function X.server_offline(id)
+    return offline[id]==true
+end
 
 local function repaint()
     dirty=true
@@ -108,9 +117,15 @@ function X.media_server_request(request,callback)
                 or error_text:find('could not reach') and 'could not reach server. Check host and port'
                 or error_text:find('timed out') and 'timed out. Check server availability'
                 or 'failed. Check server settings'
+            if code then reachable(request.source_id,false)
+            elseif error_text:find('dns lookup') or error_text:find('connection refused')
+                or error_text:find('could not reach') or error_text:find('timed out') then
+                reachable(request.source_id,true)
+            end
             report(cause..(code and ' (HTTP '..code..')' or ''),'error')
             callback(nil,type(data.error)=='string' and data.error or 'Media server request failed.');return
         end
+        reachable(request.source_id,false)
         if action=='Library import' or action=='Test connection' or action=='Download' or action=='Discovery' or action=='Search' or clock()-start>3 then
             report('completed'..(type(data.items)=='table' and ' ('..#data.items..' items)' or ''))
         end
@@ -337,6 +352,10 @@ end
 
 -- Explicit subscriptions run one at a time. Never persist addresses or credentials here.
 local next_sync,health={},{}
+local schedule_sync
+local function interval(sub)
+    return (sub.hours==6 or sub.hours==24) and sub.hours*3600 or 3600
+end
 local function subscriptions()
     if not X.library then return {} end
     if type(X.library.server_sync)~='table' then X.library.server_sync={} end
@@ -349,6 +368,7 @@ function X.media_server_clear_checkpoint(id)
     write(checkpoint(id),{})
     health[id]=nil
     next_sync[id]=nil
+    schedule_sync()
 end
 local function pause_scan(job)
     if job.scan and job.scan.index>1 then
@@ -359,7 +379,7 @@ local function pause_scan(job)
 end
 function X.media_server_sync_status(id)
     local sub=subscriptions()[id]
-    if not sub then return end
+    if not sub then return offline[id] and X.ui_text('Offline') or nil end
     local job=S.server_import
     if job and job.source==id and job.scan then
         local scan=job.scan
@@ -367,7 +387,19 @@ function X.media_server_sync_status(id)
         return string.format('%d / %d  ·  %d %s  ·  %ds  ·  %s',math.min(scan.index,#scan.folders),#scan.folders,
             #scan.items,X.ui_text('items'),os.time()-job.started,folder)
     end
-    return health[id] or X.ui_text('Auto sync')
+    if sub.paused then return X.ui_text('Paused') end
+    local status=offline[id] and X.ui_text('Offline') or health[id] or X.ui_text('Auto sync')
+    if sub.folders then status=status..'  ·  '..X.ui_text('Folders')..' '..#sub.folders end
+    return status
+end
+function X.media_server_pause_sync(id)
+    local sub=subscriptions()[id]
+    if not sub or sub.paused then return end
+    sub.paused=true
+    if not X.save_library(true) then sub.paused=nil;return end
+    schedule_sync()
+    if S.server_import and S.server_import.source==id and S.server_import.scan then X.media_server_cancel_import() end
+    repaint()
 end
 function X.media_server_cancel_import()
     local job=S.server_import
@@ -377,7 +409,8 @@ function X.media_server_cancel_import()
     if job.scan then
         pause_scan(job)
         health[job.source]=X.ui_text('Paused')
-        next_sync[job.source]=os.time()+3600
+        next_sync[job.source]=os.time()+interval(subscriptions()[job.source] or {})
+        schedule_sync()
     end
     repaint()
 end
@@ -392,8 +425,20 @@ function X.media_server_sync(source,background)
     local sub=subscriptions()[id]
     if not sub then return end
     if type(sub)~='table' or type(sub.token)~='string' then return end
+    if sub.paused then
+        if background then return end
+        sub.paused=nil
+        if not X.save_library(true) then sub.paused=true;return end
+    end
     local saved=read(checkpoint(id))
     local scope=X.hash(source.url or '')
+    if sub.folders then
+        if type(sub.folders)~='table' or #sub.folders==0 then return end
+        for _,key in ipairs(sub.folders) do
+            if type(key)~='string' or key=='' then return end
+            scope=X.hash(scope..':'..key)
+        end
+    end
     local resume=saved.id==id and saved.scope==scope and saved.token==sub.token
         and type(saved.items)=='table' and type(saved.folders)=='table'
         and type(saved.index)=='number' and saved.index>0 and saved.index<=#saved.folders
@@ -403,14 +448,14 @@ function X.media_server_sync(source,background)
     for _,item in ipairs(scan.items) do if type(item)=='table' and item.id then seen[item.id]=true end end
     local job={source=id,scan=scan,started=os.time()}
     S.server_import=job
-    next_sync[id]=os.time()+3600
+    next_sync[id]=os.time()+interval(sub)
+    schedule_sync()
     local function fail(message)
         pause_scan(job)
         S.server_import=nil
-        local network=message and (message:find('Could not reach',1,true) or message:find('Connection refused',1,true)
-            or message:find('DNS lookup',1,true) or message:find('timed out',1,true))
-        health[id]=X.ui_text(network and 'Offline' or 'Sync failed')
+        health[id]=X.ui_text('Sync failed')
         next_sync[id]=os.time()+900
+        schedule_sync()
         if not background then toast(X.ui_text(message or 'Sync failed')) end
         if X.activity_log then X.activity_log('Media servers','Sync suspended','Saved Library kept. Retry in 15 min','error') end
         repaint()
@@ -431,7 +476,7 @@ function X.media_server_sync(source,background)
             if S.server_import~=job then return end
             if subscriptions()[id]~=sub then X.media_server_cancel_import();return end
             if not data or type(data.items)~='table' then fail(err);return end
-            if data.limited then fail('Import limit reached. Choose a smaller folder.');return end
+            if data.limited or (action=='library-items' and data.next_offset) then fail('Import limit reached. Choose a smaller folder.');return end
             done(data)
             repaint()
         end)
@@ -452,6 +497,7 @@ function X.media_server_sync(source,background)
             return
         end
         request('library-items',key,nil,function(data)
+            if sub.folders and #data.items==0 then fail('This folder has no playable media.');return end
             local cursor=1
             local function collect()
                 if S.server_import~=job then return end
@@ -484,22 +530,42 @@ function X.media_server_sync(source,background)
             else folder() end
         end)
     end
-    if resume then folder() else root(0) end
+    if resume then folder()
+    elseif sub.folders then
+        for i,key in ipairs(sub.folders) do
+            scan.folders[i]=key
+            scan.names[i]=X.ui_text('Folder')..' '..i
+        end
+        folder()
+    else root(0) end
     repaint()
 end
 
-local function schedule_sync()
-    if S.sync_timer or not next(subscriptions()) or X.quitting then return end
-    S.sync_timer=mp.add_timeout(45,function()
+schedule_sync=function()
+    if S.sync_timer then
+        if S.sync_timer.kill then S.sync_timer:kill() end
+        S.sync_timer=nil
+    end
+    if X.quitting then return end
+    local due
+    for id,sub in pairs(subscriptions()) do
+        if type(sub)=='table' and type(sub.token)=='string' and not sub.paused then
+            due=math.min(due or math.huge,next_sync[id] or 0)
+        end
+    end
+    if not due then return end
+    -- A single deadline per player. Never poll hourly subscriptions every 45 seconds.
+    S.sync_timer=mp.add_timeout(math.max(45,due-os.time()),function()
         S.sync_timer=nil
         if X.quitting then return end
         if not S.server_import and not S.loading and not X.scan_busy and not S.sync_listing then
-            for id in pairs(subscriptions()) do
-                if (next_sync[id] or 0)<=os.time() then
+            for id,sub in pairs(subscriptions()) do
+                if type(sub)=='table' and type(sub.token)=='string' and not sub.paused and (next_sync[id] or 0)<=os.time() then
                     next_sync[id]=os.time()+900
                     S.sync_listing=true
                     X.media_server_request({action='list'},function(data)
                         S.sync_listing=nil
+                        if subscriptions()[id]~=sub or sub.paused then return end
                         for _,source in ipairs(data and data.sources or {}) do
                             if source.id==id then X.media_server_sync(source,true);return end
                         end
@@ -512,13 +578,35 @@ local function schedule_sync()
         schedule_sync()
     end)
 end
-function X.media_server_set_sync(source,enabled)
+function X.media_server_interval(source,hours)
+    local sub=subscriptions()[source.id]
+    if not sub or (hours~=1 and hours~=6 and hours~=24) then return end
+    local old=sub.hours
+    sub.hours=hours
+    if not X.save_library(true) then sub.hours=old;return end
+    next_sync[source.id]=os.time()+interval(sub)
+    schedule_sync()
+    toast(X.ui_text('Sync interval')..'  ·  '..hours..' h')
+    repaint()
+end
+function X.media_server_set_sync(source,enabled,folder)
     local subs,id=subscriptions(),source.id
     local old=subs[id]
     if enabled then
         if S.server_import then toast(X.ui_text('Import already in progress'));return end
-        if old then return end
-        subs[id]={token=X.hash(id..os.time()..mp.get_time())}
+        if old and (not folder or not old.folders) then return end
+        local sub=old or {token=X.hash(id..os.time()..mp.get_time())}
+        if folder then
+            if type(folder)~='string' or folder=='' or folder:find('://',1,true) then return end
+            local folders={}
+            for i,key in ipairs(sub.folders or {}) do
+                if key==folder then return end
+                folders[i]=key
+            end
+            folders[#folders+1]=folder
+            sub={token=sub.token,hours=sub.hours,folders=folders,excluded=sub.excluded}
+        end
+        subs[id]=sub
     else
         if not old then return end
         subs[id]=nil
@@ -529,7 +617,6 @@ function X.media_server_set_sync(source,enabled)
         X.media_server_clear_checkpoint(id)
     else
         X.media_server_sync(source,false)
-        schedule_sync()
     end
     repaint()
 end

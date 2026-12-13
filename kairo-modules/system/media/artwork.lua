@@ -56,6 +56,17 @@ local function named(dir,listing)
     end
     if listing then listing.named=false end
 end
+local function custom_art(item,file,dir)
+    local artwork=X.library.artwork
+    if not next(artwork) then return end
+    local group,_,season=X.metadata(file)
+    local tags=X.tags(file)
+    local key=X.key(file)
+    for _,k in ipairs({item.art_key or key,key,'season:'..group..':'..season,'series:'..group,'album:'..tags.artist..'\n'..tags.album,'artist:'..tags.artist,'folder:'..X.key(dir)}) do
+        local selected=artwork[k]
+        if selected and X.cached_info(selected) then return selected end
+    end
+end
 local function cover_source_uncached(item,specific_video,named_only)
     if prefs.library_covers~='yes' or item.preview_time~=nil then return nil end
     local file=item.path;if not file or file:match('^%a[%w+.-]*://') then return nil end
@@ -64,14 +75,9 @@ local function cover_source_uncached(item,specific_video,named_only)
     if specific_video then
         local selected=artwork[X.key(file)]
         if selected and X.cached_info(selected) then return selected end
-    elseif next(artwork) then
-        local group,_,season=X.metadata(file)
-        local tags=X.tags(file)
-        local key=X.key(file)
-        for _,k in ipairs({item.art_key or key,key,'season:'..group..':'..season,'series:'..group,'album:'..tags.artist..'\n'..tags.album,'artist:'..tags.artist,'folder:'..X.key(dir)}) do
-            local selected=artwork[k]
-            if selected and X.cached_info(selected) then return selected end
-        end
+    else
+        local selected=custom_art(item,file,dir)
+        if selected then return selected end
     end
     local listing=not specific_video and dir~='' and directory(dir,mp.get_time())
     local stem=file:gsub('%.[^%.\\/]+$','')
@@ -162,7 +168,7 @@ if not X.album_reader and mp.register_script_message and mp.get_script_name and 
     function X.wait_album(item)
         if failed or mode~='library' or not item.art_key or not item.art_key:match('^album:')
             or item.preview_shape~='library-square' or item.server_art or not item.path
-            or item.path:find('://',1,true) or prefs.library_covers~='yes' or next(X.library.artwork) then return end
+            or item.path:find('://',1,true) or prefs.library_covers~='yes' then return end
         if not X.cover_results or X.cover_results.directories~=X.cover_cache then
             X.reset_cover_lookup();X.cover_results.directories=X.cover_cache
         end
@@ -173,6 +179,15 @@ if not X.album_reader and mp.register_script_message and mp.get_script_name and 
             -- with the cover decision instead of blocking again after the 2s stat TTL.
             item.album_info=hit.info
             return
+        end
+        -- One manual override must not send every other album back to
+        -- synchronous directory enumeration on the rendering thread.
+        if next(X.library.artwork) then
+            local selected=custom_art(item,item.path,X.dirname(item.path))
+            if selected then
+                remember(X.cover_results,key,{path=selected,time=mp.get_time()},2048)
+                return
+            end
         end
         if not started then
             started=true;timer=mp.add_timeout(3,fallback)

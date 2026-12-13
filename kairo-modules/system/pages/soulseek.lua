@@ -290,8 +290,8 @@ local function draw_tabs(x,y,w,h)
     local active=(mode==folder_page and search_page) or (mode==transfer_page and downloads_page) or mode
     if mode==search_page and not S.configured then active=connection_page end
     local tabs={
-        {search_page,'検索','Search',S.configured,'search'},
-        {downloads_page,'ダウンロード','Downloads',S.config~=nil,'transfers'},
+        {search_page,'検索','Search',S.configured},
+        {downloads_page,'ダウンロード','Downloads',S.config~=nil},
         {connection_page,'接続','Connection',true},
     }
     for i,tab in ipairs(tabs) do
@@ -302,7 +302,7 @@ local function draw_tabs(x,y,w,h)
             control(id,left,y,right-left,h,X.language_text(tab[2],tab[3]),function() switch_page(tab[1]) end,active==tab[1],15)
         else
             bevel(left,y,right-left,h,C.panel,C.deep,1)
-            X.label((left+right)/2,y+h/2,X.language_text(tab[2],tab[3]),10,C.mute,5,EN,
+            X.label((left+right)/2,y+h/2,X.language_text(tab[2],tab[3]),15,C.mute,5,EN,
                 {left+5,y,right-5,y+h},false,true)
         end
     end
