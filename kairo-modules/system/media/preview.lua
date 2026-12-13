@@ -354,24 +354,25 @@ local function yield_scan(s)
 end
 
 -- Reuse the player clock. Watch only active adaptive scans and their cooldown.
-function X.preview_tick()
+function X.preview_tick(number)
+    number=number or gn
     local s=X.timeline_sheet
     if not s or not s.adaptive or s.interrupted or not (s.id or s.waiting) then return end
     if X.buffering or gb('seeking',false) or X.loading_media then s.sample=nil;return end
     local now=mp.get_time()
     local a=s.sample
     if a and now-a.at<1 then return end
-    local pos=gn('time-pos')
-    local speed=gn('speed',1)
-    local drops=gn('frame-drop-count',0)
+    local pos=number('time-pos')
+    local speed=number('speed',1)
+    local drops=number('frame-drop-count',0)
     local paused=gb('pause',false)
     if not pos then s.sample=nil;return end
     local b={at=now,pos=pos,speed=speed,drops=drops,paused=paused,bad=0,stable=0}
     s.sample=b
     if not a or a.speed~=speed or a.paused~=paused or pos<a.pos or drops<a.drops then return end
     local dt=now-a.at
-    local fps=gn('container-fps',0)*speed
-    local hz=gn('display-fps',0)
+    local fps=number('container-fps',0)*speed
+    local hz=number('display-fps',0)
     local target=hz>0 and math.min(fps,hz) or fps
     local lost=drops-a.drops-(fps-target)*dt
     if not paused and (pos-a.pos<dt*speed*.75 or lost>=math.max(3,target*dt*.12)) then

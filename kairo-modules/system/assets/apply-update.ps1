@@ -255,6 +255,19 @@ function Invoke-KairoUpdate([string]$Payload, [string]$TarArchive, [string]$Conf
             Copy-Item -LiteralPath $incoming.Module -Destination (Join-Path $stagedPayload 'kairo-modules/system') -Recurse -Force
         }
         $incoming = Get-KairoPayload $stagedPayload $Expected
+        # Compare the staged package under the update lock, before any replacements.
+        $currentInfo = Join-Path $config 'kairo-modules/system/build-info.json'
+        $nextInfo = Join-Path $incoming.Module 'build-info.json'
+        if ([IO.File]::Exists($currentInfo) -and [IO.File]::Exists($nextInfo)) {
+            try {
+                $oldBuild = [IO.File]::ReadAllText($currentInfo) | ConvertFrom-Json
+                $newBuild = [IO.File]::ReadAllText($nextInfo) | ConvertFrom-Json
+            } catch { throw '[BUILD_INFO] Cannot compare the installed and downloaded builds.' }
+            if ($oldBuild.version -eq $incoming.Version -and $newBuild.version -eq $incoming.Version -and
+                [long]$newBuild.source_epoch -gt 0 -and [long]$newBuild.source_epoch -lt [long]$oldBuild.source_epoch) {
+                throw '[OLDER_BUILD] The installed build is newer than this patch.'
+            }
+        }
         $marker = Join-Path $incoming.Module '.kairo-system-bridge'
         if ([IO.File]::Exists($marker)) { [IO.File]::Delete($marker) }
         if ($Closed) { Assert-KairoClosed }

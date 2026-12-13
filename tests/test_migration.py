@@ -134,6 +134,21 @@ class Fixture(unittest.TestCase):
 
 
 class HelperCases:
+    def test_same_version_rejects_older_build_but_allows_repair(self):
+        name = MODULE + "build-info.json"
+        current = json.dumps({"version": VERSION, "source_epoch": 200}).encode()
+        write_files(self.config, {name: current})
+        files = fixture_payload()
+        files[name] = json.dumps({"version": VERSION, "source_epoch": 100}).encode()
+        write_files(self.payload, files)
+        result = self.run_helper(payload=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("[OLDER_BUILD]", result.stderr)
+        self.assertEqual((self.config / name).read_bytes(), current)
+        (self.payload / name).write_bytes(current)
+        result = self.run_helper(payload=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_canonical_pc_payload_preserves_user_files_and_backups(self):
         files = actual_payload()
         write_files(self.payload, files)

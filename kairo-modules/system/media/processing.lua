@@ -196,7 +196,8 @@ local function protect_shaders()
     toast(X.language_text('再生負荷が高いため、この動画のシェーダーを一時停止しました','Playback fell behind. Shaders paused for this video.'))
 end
 
-function X.shader_guard_tick()
+function X.shader_guard_tick(number)
+    number=number or gn
     if prefs.shader_protection~='yes' or not X.media_loaded or X.audio_only or X.loading_media
         or X.shader_guard_saved or X.ab_saved or X.buffering or X.quitting
         or (#X.processing_owned==0 and not (type(prefs.kairo_shaders)=='table' and next(prefs.kairo_shaders)))
@@ -206,18 +207,18 @@ function X.shader_guard_tick()
     local now=mp.get_time()
     local s=guard_sample
     if s and now<s.due then return end
-    local speed=gn('speed',1)
-    local position=gn('time-pos')
-    local drops=gn('frame-drop-count',0)
+    local speed=number('speed',1)
+    local position=number('time-pos')
+    local drops=number('frame-drop-count',0)
     if not position or speed<=0 then guard_sample=nil;return end
     if not s or speed~=s.speed or drops<s.drops or position<s.position or now-s.at>4 then
         guard_sample={at=now,due=now+2,drops=drops,position=position,speed=speed,bad=0}
         return
     end
     local dt=now-s.at
-    local fps=gn('container-fps',0)
-    if fps<=0 then fps=gn('estimated-vf-fps',0) end
-    local display=gn('display-fps',0)
+    local fps=number('container-fps',0)
+    if fps<=0 then fps=number('estimated-vf-fps',0) end
+    local display=number('display-fps',0)
     local rate=fps*speed
     local target=display>0 and math.min(rate,display) or rate
     -- A 120 fps clip on a 60 Hz monitor can legitimately drop half its frames.

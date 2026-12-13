@@ -74,7 +74,7 @@ FFmpeg and ffprobe support media inspection, previews, and processing. Online pl
 
 ## Update an existing installation
 
-Open **Settings → System → Sync from GitHub**. On 0.6.10 and later, **Sync now** updates KAIRO and keeps your copy of mpv and its external tools. On 0.6.9, use the update check in the same menu. You can check the installed revision under **KAIRO version**.
+Open **Settings → System → Sync from GitHub**. On 0.6.10 and later, **Sync now** updates KAIRO and keeps your copy of mpv and its external tools. On 0.6.9, use the update check in the same menu. You can check the installed revision under **KAIRO version**. When both builds include timestamps, Sync leaves a newer installation in place if the published patch is older and carries the same version number.
 
 If you have a queue open, choose **Sync and restart**, then **Restore queue**. You’ll get your place back, including the order of the remaining tracks. If you were a Watch Together guest, you’ll return to your own queue, paused. Rejoin the room with the invite.
 
@@ -170,9 +170,15 @@ Music uses the cover KAIRO displays, including media server artwork and shared J
 
 **Discord artwork status** reports preparation, encoding, upload, readiness, or failure. Disabling RPC or local uploads cancels pending work; it does not revoke an image already hosted by Litterbox. FFmpeg must be available through KAIRO's runtime configuration or PATH. The visible music and video policies supersede the older boolean preferences; explicit **Off** choices persist and are retained when importing preferences.
 
+### When a video starts stuttering
+
+Try **Video profiles → Original** to see how the clip plays without extra processing. If you prefer to leave a profile selected, **Settings → Video → Shader performance protection** is on by default. When playback keeps falling behind, KAIRO pauses its shaders for that video and leaves your other mpv shaders alone. Press **Ctrl+B** to try again. Your chosen shaders return on the next video.
+
 ### Timeline previews
 
-KAIRO uses FFmpeg to prepare video frames in the background. The preview interval sets their spacing. Hover over the timeline to see a preview. If the background pass has not reached that point yet, KAIRO seeks directly to it. Supported seekable web videos generate previews only when you hover. Authenticated server previews reuse the current playback proxy. Protected web previews use a temporary session with scoped headers and cookies, which ends when the preview or media closes. Temporary frames are removed when playback ends. Full includes FFmpeg. For Lite and UI Only, configure FFmpeg in the runtime file or add it to PATH.
+Choose **Settings → Playback → Preview generation**. **Adaptive** starts preparing frames in the background, even on a camera card. If playback struggles, it keeps the frames you already have and resumes from the next missing one when playback settles. Choose **Background** to keep scanning through slowdowns or **On-demand** to read only the spots you hover over.
+
+The preview interval sets the spacing between frames. Hover over the timeline to see a preview. If the background pass has not reached that point yet, KAIRO seeks directly to it. Supported seekable web videos generate previews only when you hover. Authenticated server previews reuse the current playback proxy. Protected web previews use a temporary session with scoped headers and cookies, which ends when the preview or media closes. Temporary frames are removed when playback ends. Full includes FFmpeg. For Lite and UI Only, configure FFmpeg in the runtime file or add it to PATH.
 
 ### Web audio and video
 

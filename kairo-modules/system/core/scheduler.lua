@@ -175,9 +175,17 @@ mp.observe_property('display-fps','number',function(_,fps)
         ui_timer.timeout=X.ui_interval(mp.get_time());ui_timer:kill();ui_timer:resume()
     end
 end)
+-- Both safeguards sample the same player. Reuse numeric reads within this tick only.
+local readings={}
+local function playback_number(key,default)
+    local value=readings[key]
+    if value==nil then value=gn(key,default);readings[key]=value end
+    return value
+end
 mp.add_periodic_timer(.5,function()
-    if X.preview_tick then X.preview_tick() end
-    if X.shader_guard_tick then X.shader_guard_tick() end
+    for key in pairs(readings) do readings[key]=nil end
+    if X.preview_tick then X.preview_tick(playback_number) end
+    if X.shader_guard_tick then X.shader_guard_tick(playback_number) end
     X.refresh_clock()
     if mode=='media-info' or (mode=='settings' and cats[category].e=='System')
         or (mode=='activity-log' and X.jam_room and X.jam_room()) then

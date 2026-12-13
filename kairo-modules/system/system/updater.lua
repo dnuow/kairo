@@ -65,6 +65,8 @@ local function report_failure(result,sync)
     local reason=result and result.blocked and 'SESSION' or (detail:match('KAIRO update failed: %[(%u[%u_]+)%]') or detail:match('KAIRO update: %[(%u[%u_]+)%]'))
     local messages={
         SESSION=blocked_message,
+        OLDER_BUILD='Your installed build is newer than the published patch. No files changed',
+        BUILD_INFO='Cannot compare builds. Check the installation or run Setup',
         FILES_BUSY='Files in use or access denied. Close KAIRO and run Setup',
         UPDATE_LOCK='Another update is running. Wait for it to finish, then retry',
         LOCK_INVALID='Unexpected update lock. Close KAIRO and reinstall without uninstalling',

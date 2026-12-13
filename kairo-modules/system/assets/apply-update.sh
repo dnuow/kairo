@@ -182,6 +182,19 @@ else
     cp -a -- "$incoming" "$stage/payload/kairo-modules/system"
 fi
 validate_payload "$stage/payload"
+# Read only the version and numeric timestamp from generated build metadata.
+build_time() {
+    local metadata="$1/build-info.json" v
+    [ -f "$metadata" ] || return 0
+    v=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([0-9.]*\)".*/\1/p' "$metadata")
+    [ "$v" = "$version" ] || return 0
+    sed -n 's/.*"source_epoch"[[:space:]]*:[[:space:]]*\([0-9]*\).*/\1/p' "$metadata"
+}
+old_time=$(build_time "$config/kairo-modules/system")
+new_time=$(build_time "$incoming")
+if [[ "$old_time" =~ ^[0-9]+$ && "$new_time" =~ ^[1-9][0-9]*$ ]] && [ "$old_time" -gt "$new_time" ]; then
+    fail '[OLDER_BUILD] The installed build is newer than this patch.'
+fi
 rm -f -- "$incoming/.kairo-system-bridge"
 closed_check
 mkdir -p "$config/scripts" "$config/kairo-modules" "$config/kairo-update-backups"
