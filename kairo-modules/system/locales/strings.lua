@@ -713,7 +713,7 @@ X.translations['Remove current favorite']='現在のメディアを登録解除'
 X.translations['Unfavorite']='お気に入りから削除'
 X.translations['TEXT ENTRY']='入力'
 
-for e,j in pairs({["Interface refresh rate"]="画面更新頻度",["Adaptive"]="自動追従",["Fullscreen visualizer"]="全画面ビジュアライザー",["Return with right click or Esc"]="右クリックまたは Esc で戻ります",["Play music and enable a visualizer first"]="音楽を再生し、ビジュアライザーを有効にしてください"}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+for e,j in pairs({["Interface refresh rate"]="画面更新頻度",["On-demand"]="オンデマンド",["Adaptive"]="自動追従",["Fullscreen visualizer"]="全画面ビジュアライザー",["Return with right click or Esc"]="右クリックまたは Esc で戻ります",["Play music and enable a visualizer first"]="音楽を再生し、ビジュアライザーを有効にしてください"}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
 
 for e,j in pairs({['Preview size']='プレビューサイズ',['Extra Dense']='最密',['Dense']='密集',['Small']='小',['Medium']='中',['Large']='大',['Extra Large']='特大',['Choose how many cards, covers or rows fit in the Library. The density picker shows the capacity of the current layout.']='ライブラリのカード、カバー、行の表示件数を選びます。選択欄には現在のレイアウトに収まる件数が表示されます。'}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
 

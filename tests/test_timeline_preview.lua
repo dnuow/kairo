@@ -22,7 +22,7 @@ local function fixture(options)
         absolute=function(p) return p end,
         gp=function(key,default) if key=='path' then return f.path end;return f.props[key] or default end,
         gb=function(key,default) if f.props[key]==nil then return default end;return f.props[key] end,
-        gn=function(key,default) if key=='duration' then return f.duration end;return default end,
+        gn=function(key,default) if key=='duration' then return f.duration end;return f.props[key] or default end,
         clamp=function(value,lo,hi) return math.max(lo,math.min(hi,value)) end,
         read=function() return f.runtime end,
         rect=function() end,
@@ -110,10 +110,14 @@ local function option(args,key)
     for i,value in ipairs(args) do if value==key then return args[i+1] end end
 end
 
--- Camera media must never launch a second full-file reader at startup.
+-- The selected policy applies equally to camera, network and local paths.
 for _,media in ipairs({'E:/DCIM/100MEDIA/DJI_0001.MP4',[[D:\dcim\DJI\clip.mov]],'//camera/card/movie.mp4'}) do
     local f=fixture()
     f.files[media]=f.files[f.path];f.path=media
+    check(f.start().adaptive and #f.jobs==1,'camera folders default to adaptive')
+    f=fixture()
+    f.files[media]=f.files[f.path];f.path=media
+    f.env.prefs.preview_mode='On-demand'
     local s=f.start()
     check(s.on_demand and not s.network and #f.jobs==0,'no background camera reads')
     f.hover(4);f.hover(13)
@@ -305,19 +309,42 @@ end
 do
     local f=fixture()
     local X=f.env.X
-    local resume
-    f.env.mp.add_timeout=function(_,cb) resume=cb end
     X.media_loaded=true
     f.env.prefs.timeline_threads=1
-    f.start()
+    local s=f.start()
+    local function tick(n,advance)
+        for i=1,n do
+            f.now=f.now+1
+            f.props['time-pos']=(f.props['time-pos'] or 0)+(advance or 1)
+            X.preview_tick()
+        end
+    end
     check(table.concat(f.jobs[1].spec.args,' '):find('-threads 1 -filter_threads',1,true),'configured decoder threads')
+    tick(2,.1);tick(1)
+    check(not s.waiting,'a spike is ignored')
+    tick(2,.1)
+    check(s.waiting==5 and #f.aborts==1,'sustained pressure yields')
+    local part=s.tmp
+    f.complete(1,1,10)
+    check(f.frame(0)==part and not f.frame(11),'only complete frames survive an interrupt')
+    tick(5);check(#f.jobs==1,'wait for stable playback')
+    tick(1);check(option(f.jobs[2].spec.args,'-ss')=='10','resume at the first missing frame')
     X.preview_buffer_changed(true)
-    check(#f.aborts==1 and not X.timeline_sheet,'buffer pressure stops active pass')
-    f.start();check(#f.jobs==1,'buffer pressure defers generation')
-    X.preview_buffer_changed(false);resume()
-    check(#f.jobs==2,'one retry after recovery')
-    X.preview_buffer_changed(true);X.preview_buffer_changed(false);f.start()
-    check(#f.jobs==2,'repeated pressure does not restart a scan loop')
+    f.complete(1,1)
+    tick(15);check(#f.jobs==2 and s.waiting==10,'buffering holds the retry')
+    X.preview_buffer_changed(false);tick(11)
+    check(option(f.jobs[3].spec.args,'-ss')=='20','backoff resumes after recovery')
+    f.complete(2)
+    local file,offset=f.frame(31)
+    check(file==s.path and offset==bytes and f.frame(12)==s.parts[2].file and f.frame(2)==part,'all partial segments resolve')
+    f.env.prefs.preview_mode='Background'
+    X.feature_changed('preview_mode')
+    check(not f.files[part] and #f.jobs==4,'mode change cleans up segments')
+    tick(5,.1)
+    check(#f.aborts==2,'background mode continues during frame pressure')
+    f.env.prefs.preview_mode='On-demand'
+    X.feature_changed('preview_mode')
+    check(X.timeline_sheet.on_demand and #f.jobs==4,'on-demand never scans')
 end
 
 -- A stable hover at the end bypasses an unfinished scan, without disturbing it.

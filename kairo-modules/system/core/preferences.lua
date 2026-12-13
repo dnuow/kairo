@@ -24,7 +24,7 @@ release_ui_defaults={
     history='yes', history_delay=0, history_limit=40, thumbnails='yes', thumbnail_engine='Auto', thumbnail_position=20,
     cache_limit_mb=500, cache_max_days=90,
     -- Timeline and capture
-    timeline_preview='yes', timeline_interval=10, timeline_threads=2, timeline_fps=60,
+    timeline_preview='yes', preview_mode='Adaptive', timeline_interval=10, timeline_threads=2, timeline_fps=60,
     timeline_chapters='yes', timeline_bookmarks='yes', seek_live='yes', capture='subtitles',
     record_format='mkv', screenshot_dir='', record_dir='',
     -- Interface and appearance

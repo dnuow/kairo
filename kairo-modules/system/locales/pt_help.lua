@@ -1,6 +1,8 @@
 -- Loaded only when Portuguese setting details or the guide are opened.
 -- Keys are source text, independent of menu/shortcut order.
 return {
+    ["Choose when KAIRO generates timeline previews."]="Escolha quando gerar prévias na linha do tempo.",
+    ["Adaptive pauses the scan when playback struggles and resumes when stable. Background keeps scanning. On-demand loads frames on hover. Web streams always use hover."]="O modo adaptativo pausa a geração se a reprodução ficar lenta e retoma quando estabilizar. Em segundo plano continua gerando. Sob demanda e em transmissões da web, passe o mouse para ver as prévias.",
     ["Pause KAIRO shaders if playback keeps falling behind."]="Pausa os shaders do KAIRO se a reprodução continuar atrasada.",
     ["Only this video is affected. Press Ctrl+B to retry, or turn protection off to keep shaders active. Your profile stays selected."]="Vale apenas para este vídeo. Pressione Ctrl+B para tentar de novo ou desative a proteção para manter os shaders ativos. O perfil selecionado será mantido.",
     ["Allow a second public image host if Litterbox fails."]="Permite outro serviço público de imagens se o Litterbox falhar.",
@@ -180,7 +182,7 @@ return {
     ["Enable one shader at a time and compare a familiar scene. Shaders execute in order and may require a compatible GPU video output."]="Ative um shader de cada vez e compare uma cena conhecida. Eles são executados em ordem e podem exigir uma saída de vídeo compatível com GPU.",
     ["Enable or disable available GLSL shaders. Multiple shaders can increase GPU cost and change image detail."]="Ativar ou desativar os shaders GLSL disponíveis. Vários shaders podem aumentar o custo de GPU e alterar os detalhes da imagem.",
     ["Enable sending eligible music listening activity to your connected Last.fm account."]="Ativar o envio da atividade de músicas elegíveis para sua conta Last.fm conectada.",
-    ["Prepare local video previews in the background. For seekable web video, hovering requests a frame directly."]="As prévias de vídeos locais são preparadas em segundo plano. Em vídeos da web que permitem avançar ou voltar, passe o mouse pela linha do tempo para pedir a imagem daquele ponto.",
+    ["Show a preview when you hover over the timeline."]="Mostra uma prévia ao passar o mouse sobre a linha do tempo.",
     ["Enable with Discord desktop running. KAIRO has a built-in application identity; no user setup is required."]="Ative com o Discord para computador em execução. O KAIRO possui uma identidade de aplicativo integrada e dispensa configuração pelo usuário.",
     ["Off by default. Sends title, artist, album and duration. Local lyrics take priority and results are cached."]="Desativado por padrão. Envia título, artista, álbum e duração. Letras locais têm prioridade e os resultados ficam em cache.",
     ["Open media server discovery and saved connections."]="Abra a descoberta de servidores de mídia e as conexões salvas.",

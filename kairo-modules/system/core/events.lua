@@ -71,7 +71,6 @@ mp.register_event('start-file',function()
     media_error=nil;buffer_since=nil
     if X.processing_start_file then X.processing_start_file() end
     X.cancel_menu_pause()
-    X.preview_wait=nil;X.preview_interruptions=0
     if X.thumb_job and not X.thumb_job.item.discord_artwork then X.abort_thumbnail() end
     X.loading_media=mp.get_time();X.buffering=false;X.timeline_anchor=nil;X.timeline_visual=nil;X.music_visualizer_full=nil;X.music_tag_cache=nil; if X.integration_track_end then X.integration_track_end() end; X.osd_event=nil;X.osd_seek_pending=nil;X.osd_ready_at=math.huge; update_current();X.defer_playback_save();current=nil;dirty=true;if X.wake then X.wake('background') end end)
 mp.register_event('file-loaded',function()

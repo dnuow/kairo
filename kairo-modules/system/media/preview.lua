@@ -3,7 +3,6 @@ local use_ffi=ok_ffi and jit and jit.os=='Windows' and not rawget(_G,'__KAIRO_MO
 local winmm
 if use_ffi then
     pcall(ffi.cdef,[[
-        unsigned int __stdcall GetDriveTypeA(const char *root);
         int PlaySoundA(const void *pszSound, void *hmod, uint32_t fdwSound);
     ]])
     local ok,lib=pcall(ffi.load,'winmm')
@@ -245,6 +244,7 @@ function X.timeline_sheet_stop()
     stop_hover_worker(s)
     stop_preview_proxy(s)
     for _,file in pairs(s.hover_files) do remove_sheet_file(file) end
+    for _,part in ipairs(s.parts or {}) do remove_sheet_file(part.file) end
     local running=s.id
     if running then pcall(mp.abort_async_command,running);s.id=nil end
     remove_sheet_file(s.tmp)
@@ -303,23 +303,90 @@ function X.timeline_media_key(value)
     return absolute(original)
 end
 
--- Even -skip_frame nokey can read almost the whole file. Do not run a
--- competing sequential reader on camera cards or mapped/removable drives.
-local function on_demand_source(media)
-    local p=media:gsub('\\','/'):lower()
-    if p:find('/dcim/',1,true) or p:match('^//[^?]') then return true end
-    local drive=use_ffi and p:match('^(%a:)/')
-    if drive then
-        local ok,kind=pcall(function() return ffi.C.GetDriveTypeA(drive..'\\') end)
-        return ok and (kind==2 or kind==4 or kind==5)
+local function start_scan(s)
+    local first=s.first or 0
+    local limit=s.limit-first
+    local vf=string.format('fps=1/%d:start_time=0:eof_action=pass,',s.interval)..s.filter
+    local args={s.binary,'-nostdin','-hide_banner','-loglevel','error','-y','-skip_frame','nokey','-threads',prefs.timeline_threads==1 and '1' or '2','-filter_threads','1','-i',s.input,'-map','0:V:0','-an','-sn','-vf',vf,'-frames:v',tostring(limit),'-pix_fmt','bgra','-threads','1','-f','rawvideo',s.tmp}
+    if first>0 then
+        table.insert(args,7,tostring(first*s.interval))
+        table.insert(args,7,'-ss')
     end
-    return false
+    local tmp=s.tmp
+    s.id=mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=false,capture_stderr=true},function(ok,res)
+        if s.canceled or X.timeline_sheet~=s then remove_sheet_file(tmp);return end
+        s.id=nil
+        local fi=utils.file_info(tmp)
+        if s.interrupted then
+            -- FFmpeg can be stopped mid-frame. Only expose complete frames.
+            local n=math.min(limit,math.floor((fi and fi.size or 0)/sheet_bytes))
+            if n>0 then
+                s.parts=s.parts or {}
+                s.parts[#s.parts+1]={file=tmp,first=first}
+                s.first=first+n
+            else remove_sheet_file(tmp) end
+            s.tmp=s.path..'.'..s.retries..'.tmp'
+            s.interrupted=nil
+            if n==limit then s.done=true;s.count=s.limit;s.waiting=nil end
+            wake_preview()
+            return
+        end
+        if ok and res and res.status==0 and fi and fi.size>=sheet_bytes and fi.size%sheet_bytes==0 and fi.size<=limit*sheet_bytes then
+            os.remove(s.path)
+            if os.rename(tmp,s.path) then
+                s.done=true;s.count=first+math.floor(fi.size/sheet_bytes);wake_preview()
+                return
+            end
+        end
+        remove_sheet_file(tmp)
+        s.decoder_missing=not ok or (res and (res.status==-1 or res.error_string=='init'))
+        s.failed=true;wake_preview()
+    end)
+end
+
+local function yield_scan(s)
+    s.sample=nil
+    if not s.id or s.interrupted then return end
+    s.retries=(s.retries or 0)+1
+    s.interrupted=true
+    s.waiting=math.min(60,5*2^math.min(4,s.retries-1))
+    mp.abort_async_command(s.id)
+end
+
+-- Reuse the player clock. Watch only active adaptive scans and their cooldown.
+function X.preview_tick()
+    local s=X.timeline_sheet
+    if not s or not s.adaptive or s.interrupted or not (s.id or s.waiting) then return end
+    if X.buffering or gb('seeking',false) or X.loading_media then s.sample=nil;return end
+    local now=mp.get_time()
+    local a=s.sample
+    if a and now-a.at<1 then return end
+    local pos=gn('time-pos')
+    local speed=gn('speed',1)
+    local drops=gn('frame-drop-count',0)
+    local paused=gb('pause',false)
+    if not pos then s.sample=nil;return end
+    local b={at=now,pos=pos,speed=speed,drops=drops,paused=paused,bad=0,stable=0}
+    s.sample=b
+    if not a or a.speed~=speed or a.paused~=paused or pos<a.pos or drops<a.drops then return end
+    local dt=now-a.at
+    local fps=gn('container-fps',0)*speed
+    local hz=gn('display-fps',0)
+    local target=hz>0 and math.min(fps,hz) or fps
+    local lost=drops-a.drops-(fps-target)*dt
+    if not paused and (pos-a.pos<dt*speed*.75 or lost>=math.max(3,target*dt*.12)) then
+        b.bad=a.bad+1
+        if b.bad>=2 then yield_scan(s) end
+    elseif s.waiting then
+        b.stable=a.stable+math.min(dt,2)
+        if b.stable>=s.waiting then s.waiting=nil;s.sample=nil;start_scan(s) end
+    end
 end
 
 function X.timeline_sheet_start()
     if X.quitting then return end
     if X.audio_only or prefs.timeline_preview~='yes' or prefs.thumbnails~='yes' then X.timeline_sheet_stop();return end
-    if X.buffering or X.preview_wait then return end
+    if X.buffering then return end
     if X.loading_media or X.media_loaded==false then X.timeline_sheet_stop();return end
     local media=X.timeline_media_key(gp('path'))
     if not media or not mp.get_property_native('video-params') then X.timeline_sheet_stop();return end
@@ -358,7 +425,8 @@ function X.timeline_sheet_start()
     local tmp=file..'.tmp'
     local s={media=media,input=input,network=network,key=key,path=file,tmp=tmp,interval=iv,duration=dur,limit=limit,w=sheet_w,h=sheet_h,stride=sheet_stride,bytes=sheet_bytes,done=false,canceled=false,count=0,
         hover_files={},hover_order={},hover_failed={}}
-    s.on_demand=network or on_demand_source(media)
+    s.on_demand=network or prefs.preview_mode=='On-demand'
+    s.adaptive=not s.on_demand and prefs.preview_mode~='Background'
     X.timeline_sheet=s
     local runtime=read(path('~~/kairo-runtime.json'))
     local binary=type(runtime)=='table' and runtime.ffmpeg
@@ -383,43 +451,21 @@ function X.timeline_sheet_start()
         return
     end
     if s.on_demand then return end
-    local vf=string.format('fps=1/%d:start_time=0:eof_action=pass,',iv)..s.filter
-    local args={binary,'-nostdin','-hide_banner','-loglevel','error','-y','-skip_frame','nokey','-threads',prefs.timeline_threads==1 and '1' or '2','-filter_threads','1','-i',input,'-map','0:V:0','-an','-sn','-vf',vf,'-frames:v',tostring(limit),'-pix_fmt','bgra','-threads','1','-f','rawvideo',s.tmp}
-    s.id=mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=false,capture_stderr=true},function(ok,res)
-        if s.canceled or X.timeline_sheet~=s then remove_sheet_file(s.tmp);return end
-        s.id=nil
-        local fi=utils.file_info(s.tmp)
-        if ok and res and res.status==0 and fi and fi.size>=sheet_bytes and fi.size%sheet_bytes==0 and fi.size<=limit*sheet_bytes then
-            os.remove(file)
-            if os.rename(s.tmp,file) then
-                s.done=true;s.count=math.floor(fi.size/sheet_bytes);wake_preview()
-                return
-            end
-        end
-        remove_sheet_file(s.tmp)
-        s.decoder_missing=not ok or (res and (res.status==-1 or res.error_string=='init'))
-        s.failed=true;wake_preview()
-    end)
+    start_scan(s)
 end
 
 function X.preview_buffer_changed(v)
     X.buffering=v==true;dirty=true
+    local s=X.timeline_sheet
     if v then
         if perf then perf.buffer_events=(perf.buffer_events or 0)+1 end
-        if X.timeline_sheet then stop_hover_worker(X.timeline_sheet) end
-        if X.timeline_sheet then stop_preview_proxy(X.timeline_sheet) end
-        if X.timeline_sheet and X.timeline_sheet.id then
-            X.timeline_sheet_stop()
-            X.preview_interruptions=(X.preview_interruptions or 0)+1
+        if s then
+            stop_hover_worker(s)
+            stop_preview_proxy(s)
+            if s.adaptive then yield_scan(s) end
         end
-        if X.media_loaded and not (X.timeline_sheet and (X.timeline_sheet.done or X.timeline_sheet.on_demand)) then X.preview_wait={} end
         if X.wake then X.wake('background') end
-    elseif X.preview_wait and (X.preview_interruptions or 0)<2 then
-        local wait=X.preview_wait
-        mp.add_timeout(5,function()
-            if X.preview_wait==wait and not X.buffering then X.preview_wait=nil;X.timeline_sheet_start() end
-        end)
-    end
+    elseif not s and X.media_loaded then X.timeline_sheet_start() end
 end
 
 local function preview_index(s,time)
@@ -428,13 +474,20 @@ local function preview_index(s,time)
 end
 
 local function sheet_slice(s,idx)
-    if s.on_demand or s.failed then return end
+    local first=s.first or 0
+    if idx<first then
+        for i=#s.parts,1,-1 do
+            local part=s.parts[i]
+            if idx>=part.first then return part.file,(idx-part.first)*s.bytes end
+        end
+    end
+    if s.on_demand or s.failed or s.waiting then return end
     if s.done then
-        if idx<s.count then return s.path,idx*s.bytes end
+        if idx<s.count then return s.path,(idx-first)*s.bytes end
         return
     end
     local fi=utils.file_info(s.tmp)
-    if fi and fi.size>=(idx+1)*s.bytes then return s.tmp,idx*s.bytes end
+    if fi and fi.size>=(idx-first+1)*s.bytes then return s.tmp,(idx-first)*s.bytes end
 end
 
 function X.timeline_sheet_frame(abs_p,time)
@@ -513,7 +566,7 @@ end
 
 start_hover_frame=function(s,idx)
     if X.timeline_sheet~=s or s.hover_index~=idx or s.hover_worker
-        or X.buffering or X.preview_wait or s.decoder_missing then return end
+        or X.buffering or s.decoder_missing then return end
     if sheet_slice(s,idx) then wake_preview();return end
     local input=s.input
     if s.proxy_source then input=preview_proxy(s);if not input then return end end
@@ -579,7 +632,7 @@ end
 
 function X.timeline_hover_request(abs_p,time)
     local s=X.timeline_sheet
-    if not s or s.media~=abs_p or s.decoder_missing or X.buffering or X.preview_wait then return false end
+    if not s or s.media~=abs_p or s.decoder_missing or X.buffering then return false end
     local idx=preview_index(s,time)
     if s.hover_index~=idx then
         if s.on_demand then stop_hover_worker(s) else X.timeline_hover_clear() end

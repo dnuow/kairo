@@ -176,6 +176,7 @@ mp.observe_property('display-fps','number',function(_,fps)
     end
 end)
 mp.add_periodic_timer(.5,function()
+    if X.preview_tick then X.preview_tick() end
     if X.shader_guard_tick then X.shader_guard_tick() end
     X.refresh_clock()
     if mode=='media-info' or (mode=='settings' and cats[category].e=='System')
