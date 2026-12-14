@@ -144,7 +144,7 @@ local function draw_home_matrix()
     local source=X.home_history()
     local filtered=recent_filter~='All' and X.recent_entries(recent_filter,nil,nil,nil,source)
     local total=filtered and #filtered or #source
-    local max_cards=math.min(X.full_app_presentation() and total or 3,total,math.max(0,math.floor((avail+6)/card_step)))
+    local max_cards=math.min(total,math.max(0,math.floor((avail+6)/card_step)))
     X.recent_offset=clamp(X.recent_offset or 0,0,math.max(0,total-max_cards))
     local entries=filtered or X.recent_entries('All',nil,X.recent_offset+1,X.recent_offset+max_cards,source)
     pair(rx+12,ry+5,'再生履歴','RECENT MEDIA',13,C.pearl,C.mute)

@@ -92,12 +92,16 @@ end
 function L.center(width,height)
     return math.floor((W-width)/2+.5),math.floor((H-height)/2+.5)
 end
+function X.adaptive_height(normal,portrait)
+    if X.portrait_layout then return math.min(portrait or normal,H-24) end
+    -- Keep the 16:9 design margins as windows grow taller. Pages with a
+    -- portrait size can use that extra height without scaling their contents.
+    local extra=math.max(0,H-math.floor(W*9/16+.5))
+    return math.min(normal+extra,portrait or normal,H-24)
+end
 function X.menu_size(max_width,normal,portrait)
     if X.full_app_presentation() then return W,H end
-    return L.dialog(max_width,normal,portrait)
-end
-function X.adaptive_height(normal,portrait)
-    return math.min(X.portrait_layout and portrait or normal,H-24)
+    return math.min(max_width,W-24),X.adaptive_height(normal,portrait)
 end
 
 -- Pure Lua. Fixed tracks use logical units. A zero track fills the remainder.

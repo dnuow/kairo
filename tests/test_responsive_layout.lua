@@ -119,3 +119,22 @@ X.layout.split(boxes,0,0,4,20,8,10,0,10)
 assert(boxes[3].x==4 and boxes[3].w==0)
 X.layout.split(boxes,0,0,80,20,4,20,30)
 assert(boxes[1].w==20 and boxes[2].w==30)
+
+-- The hanging menu keeps its margins on taller landscape windows.
+function X.apply_video_margins() end
+mode='home'
+prefs.ui_scale=100
+for _,case in ipairs({{1024,576,478},{1024,714,607},{1024,775,665},{1920,1080,478}}) do
+    assert(layout(case[1],case[2]))
+    local w,h=X.menu_size(896,478,850)
+    assert(w==896 and h==case[3],h)
+    assert(select(2,X.layout.dialog(590,235,270))==235)
+    assert(select(2,X.menu_size(900,472))==472)
+end
+layout(1024,768)
+prefs.matrix_presentation='Full window'
+local fw,fh=X.menu_size(896,478,850)
+assert(fw==W and fh==H)
+prefs.matrix_presentation='Hanging panel'
+layout(720,1280)
+assert(select(2,X.menu_size(896,478,850))==math.min(850,H-24))
