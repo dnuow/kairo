@@ -189,17 +189,24 @@ struct Canvas {
                 collection.Reset();CHECK(m.fonts->GetSystemFontCollection(&collection));
                 CHECK(collection->FindFamilyName(face.c_str(),&index,&exists));
             }
-            float scale=.72f;
+            float scale=.72f,baseline=0;
             if(exists){
                 ComPtr<IDWriteFontFamily> fam;ComPtr<IDWriteFont> font;
                 CHECK(collection->GetFontFamily(index,&fam));
                 CHECK(fam->GetFirstMatchingFont(weight,DWRITE_FONT_STRETCH_NORMAL,DWRITE_FONT_STYLE_NORMAL,&font));
                 DWRITE_FONT_METRICS metrics{};font->GetMetrics(&metrics);
-                if(metrics.ascent+metrics.descent) scale=float(metrics.designUnitsPerEm)/(metrics.ascent+metrics.descent);
+                const auto lineUnits=metrics.ascent+metrics.descent;
+                if(lineUnits){
+                    scale=float(metrics.designUnitsPerEm)/lineUnits;
+                    baseline=fs*sy*metrics.ascent/lineUnits;
+                }
             }
             ComPtr<IDWriteTextFormat> format;
             CHECK(m.fonts->CreateTextFormat(face.c_str(),collection.Get(),weight,DWRITE_FONT_STYLE_NORMAL,
                 DWRITE_FONT_STRETCH_NORMAL,std::max(1.f,fs*sy*scale),L"",&format));
+            // ASS positions a single line by its ascender and descender.
+            // DirectWrite's default line gap otherwise moves top-aligned labels.
+            if(baseline>0) CHECK(format->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM,fs*sy,baseline));
             CHECK(format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP));
             CHECK(m.fonts->CreateTextLayout(content.data(),UINT32(content.size()),format.Get(),65536,4096,&l.text));
             DWRITE_TEXT_METRICS metrics{};CHECK(l.text->GetMetrics(&metrics));
@@ -223,8 +230,26 @@ struct Canvas {
         if(!tag(h,"\\4c&H").empty()) draw(0,.85f*sy,ink(h,"\\4c&H","\\4a&H"));
         if(!tag(h,"\\3c&H").empty()){
             auto color=ink(h,"\\3c&H","\\3a&H");
-            float radius=.45f*sy;
-            draw(-radius,0,color);draw(radius,0,color);draw(0,-radius,color);draw(0,radius,color);
+            // The initial bord0 reset can be overridden later in the event.
+            float radius=.45f;
+            auto pos=h.rfind("\\bord");
+            if(pos!=View::npos){
+                auto spec=h.substr(pos+5);
+                int whole=number(spec,0);
+                radius=float(whole);
+                float place=.1f;
+                if(!spec.empty() && spec.front()=='.'){
+                    for(char digit:spec.substr(1)){
+                        if(digit<'0'||digit>'9'||place<.00001f) break;
+                        radius+=(digit-'0')*place;
+                        place*=.1f;
+                    }
+                }
+            }
+            if(radius>0 && radius<=16){
+                radius*=sy;
+                draw(-radius,0,color);draw(radius,0,color);draw(0,-radius,color);draw(0,radius,color);
+            }
         }
         draw(0,0,ink(h,"\\1c&H","\\1a&H"));
         if(!clip.empty()) dc->PopAxisAlignedClip();

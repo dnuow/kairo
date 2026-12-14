@@ -587,20 +587,8 @@ draw_settings=function()
         if X.portrait_layout and not stacked and not filtering and prefs.language~='EN / JP' and prefs.language~='JP / EN' then
             top=math.max(1,(sh-pad-13*g.scale)/2)
         end
-        local retained=false
-        if X.menu_cell and prefs.menu_gpu=='yes' and not X.dropdown and not filtering and not X.inline_setting then
-            local primary,secondary,f,g=names(r.j,r.e)
-            local size=prefs.density=='Compact' and 13 or 14
-            local y1=top+size*.5
-            local y2=y1+math.floor(size*clamp(tonumber(prefs.text_scale) or 100,80,120)/100+.5)
-            if not secondary or y2+6<sh-pad then
-                retained=X.menu_cell(i%48,0,rx+10,by,label_right-rx-10,sh-pad,X.ui_text(primary),size,
-                    C.pearl,f,0,y1,secondary and X.ui_text(secondary),9,mix(C.mute,C.pearl,.35),g,y2)
-            end
-        end
-        if not retained then
-            pair(rx+10,by+top,r.j,r.e,prefs.density=='Compact' and 13 or 14,C.pearl,mix(C.mute,C.pearl,.35),7,{rx+7,by,label_right,by+sh-3})
-        end
+        -- Use the same fit, baseline and weight before and after opening a dropdown.
+        pair(rx+10,by+top,r.j,r.e,prefs.density=='Compact' and 13 or 14,C.pearl,mix(C.mute,C.pearl,.35),7,{rx+7,by,label_right,by+sh-3})
         if filtering and (prefs.language=='English only' or prefs.language=='Japanese only' or prefs.language=='Português') then txt(rx+10,by+(prefs.density=='Compact' and 19 or 24),X.ui_text(results[i].sub),9,C.mute,7,EN,{rx+7,by+17,label_right,by+sh-3}) end
         local function select() if X.inline_setting and X.inline_setting.row~=r then X.settings_search_finish() end;if filtering then if not X.inline_setting then X.settings_search_finish() end;sel=i else settings_focus='rows';settings_row=i;X.settings_store() end end
         if not r.system_only then X.info_circle('info'..i,info_x,info_y,function() select();X.setting_info(r) end) end

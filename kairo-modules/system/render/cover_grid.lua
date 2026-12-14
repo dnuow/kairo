@@ -40,15 +40,13 @@ end
 local native,failed,active,signature,declared
 local ids,sequence={},0
 local meter,release_timer,loader_key
-local next_key=0
-local ready,visible,metrics
+local ready,metrics
 local pictures={}
 local function stop()
     if X.canvas_live then X.icon_retry=true end
     X.canvas_live=nil;pictures={}
     if release_timer then release_timer:kill();release_timer=nil end
-    if visible then X.icon_retry=true end
-    visible,ready,loader_key=nil,nil,nil
+    ready,loader_key=nil,nil
     if native then native.km_close() end
     meter=nil
     active,signature=nil,nil
@@ -71,7 +69,6 @@ function X.menu_gpu_reset(retry)
         pictures={}
         native.pictures_end()
     end
-    if visible then native.km_panels_end(1);visible=nil end
     hide()
 end
 local function disable(result)
@@ -86,8 +83,6 @@ local function enabled()
     if not native then
         if not declared then ffi.cdef[[
             typedef struct {unsigned hits,uploads,prefetched,panels,hovers,submits,bytes,limit,built,reused,prepared;} KMMetrics;
-            typedef struct {int x,y,w,h;unsigned key,kind,top,bottom,edge;float pad,y1,y2,size1,size2;unsigned ink1,ink2;} KMCell;
-            int km_cell(unsigned,const KMCell*,const unsigned short*,const unsigned short*,const unsigned short*,const unsigned short*,const unsigned short*);
             int km_prepare(unsigned,const unsigned short*);
             int km_ready(int,int);
             int km_transition_hz(int,int,const int*,int,int,int,double);
@@ -99,7 +94,6 @@ local function enabled()
             int km_pictures_end(void);
             int km_loader(float,float,float,float,unsigned,unsigned);
             int km_entry(int,int,unsigned,int,int);
-            int km_panels_end(int);
             int km_metrics2(KMMetrics*);
             int km_patch(int,int,int,int,int,int,int,int,int,int);
             int km_begin(int,int,int,int,int,int);
@@ -114,8 +108,8 @@ local function enabled()
         if not file or not file:match('^%a:[/\\]') then return disable('missing module path') end
         local loaded,lib=pcall(function()
             local dll=ffi.load(file)
-            return {km_ready=dll.km_ready,km_panels_end=dll.km_panels_end,
-                km_metrics=dll.km_metrics2,km_cell=dll.km_cell,km_prepare=dll.km_prepare,km_begin=dll.km_begin,km_tile=dll.km_tile,km_gradient=dll.km_gradient_cached,
+            return {km_ready=dll.km_ready,
+                km_metrics=dll.km_metrics2,km_prepare=dll.km_prepare,km_begin=dll.km_begin,km_tile=dll.km_tile,km_gradient=dll.km_gradient_cached,
                 km_meter=dll.km_meter,km_hide=dll.km_hide,
                 km_end=dll.km_end,km_close=dll.km_close,library=dll}
         end)
@@ -366,8 +360,6 @@ local function color(c)
     return tonumber(bgr:sub(5,6)..bgr:sub(3,4)..bgr:sub(1,2),16)
 end
 local font
-local cells={}
-local cells_used=false
 local function device_ready()
     if ready==nil then
         ready=false
@@ -474,7 +466,7 @@ function X.clear_blends()
     if not blend_timer then return end
     blend_timer:kill();blend_timer=nil
     if native and native.blend then native.blend(0,0,nil,0,0,0) end
-    if not visible and not active and not loader_key and not release_timer then release_timer=mp.add_timeout(8,stop) end
+    if not active and not loader_key and not release_timer then release_timer=mp.add_timeout(8,stop) end
 end
 function X.blend_controls(rects,ms,kind)
     if not device_ready() or not native.blend then return false end
@@ -522,49 +514,12 @@ function X.music_entry_layer(ms)
     end
     return ok
 end
--- The slot belongs to the data row, so scrolling only changes its offset.
-function X.menu_cell(slot,kind,x,y,w,h,text,size,ink,face1,pad,baseline,detail,size2,ink2,face2,y2)
-    if prefs.menu_gpu~='yes' or X.music_entering or X.music_cover_zoom or X.exit_scene or X.library_popup
-        or X.popup_image_bounds or X.osd_event or shift~=0 or slot>=64 or not device_ready() then return end
-    local f,bold=X.font_face(face1,false)
-    local f2=detail and X.font_face(face2,false) or f
-    if bold or not f or not f2 or not text or #text>1024 or (detail and #detail>1024) then return end
-    local sx,sy=X.osd_w/W,X.osd_h/H
-    local l,t=math.floor(x*sx+.5),math.floor(y*sy+.5)
-    local width,height=math.floor((x+w)*sx+.5)-l,math.floor((y+h)*sy+.5)-t
-    local scale=sy*.72*clamp(tonumber(prefs.text_scale) or 100,80,120)/100
-    local key=table.concat({kind,width,height,text,f,detail or '',f2,size,size2 or 0,scale,pad,sx,baseline,y2 or 0,
-        ink,ink2 or ink,prefs.color_theme},'\0')
-    local c=cells[slot]
-    if not c or c.key~=key then
-        local box=ffi.new('KMCell')
-        next_key=next_key+1
-        box.w,box.h,box.key,box.kind=width,height,next_key,kind
-        box.pad,box.y1,box.y2=pad*sx,baseline*sy,(y2 or 0)*sy
-        box.size1,box.size2=size*scale,(size2 or size)*scale
-        box.ink1,box.ink2=color(ink),color(ink2 or ink)
-        c={key=key,box=box,label=wide(text),line=detail and wide(detail),face=wide(f),second=wide(f2)}
-        cells[slot]=c
-    end
-    if c.unsupported or not c.label or (detail and not c.line) then return end
-    c.box.x,c.box.y=l,t
-    local result=native.km_cell(slot,c.box,font,c.face,c.label,c.second,c.line)
-    if result==1 then c.unsupported=true;return end
-    if result~=0 then return disable(result) end
-    visible,cells_used=true,true
-    return true
-end
 function X.menu_gpu_abort_frame()
     -- Discard the per-frame size check without hiding still-visible art.
     ready=nil
 end
 function X.menu_gpu_sync()
     finish_pictures()
-    if visible then
-        if native.km_panels_end(0)~=0 then stop() end
-        visible=cells_used
-    end
-    cells_used=false
     ready=nil
     if X.meter_waiting and active=='seek' and X.menu_gpu_used then X.icon_retry=true end
     X.meter_waiting=nil
@@ -573,8 +528,8 @@ function X.menu_gpu_sync()
         meter=nil
         if native.km_meter(0,0,0,0,0,0)~=0 then stop();X.icon_retry=true end
     end
-    if (X.canvas_live or visible or loader_key or blend_timer) and release_timer then release_timer:kill();release_timer=nil
-    elseif not X.canvas_live and not visible and not active and not loader_key and not blend_timer and native and not release_timer and native.km_metrics(metrics)==1 then
+    if (X.canvas_live or loader_key or blend_timer) and release_timer then release_timer:kill();release_timer=nil
+    elseif not X.canvas_live and not active and not loader_key and not blend_timer and native and not release_timer and native.km_metrics(metrics)==1 then
         release_timer=mp.add_timeout(8,stop)
     end
 end
