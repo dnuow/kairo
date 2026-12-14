@@ -136,7 +136,7 @@ function draw_perf_report()
     rect(0,0,W,H,C.black,'50',true)
     rect(x-1,y-1,w+2,h+2,C.edge)
     rect(x,y,w,h,C.panel)
-    grad(x,y,w,42,C.chrome,C.deep)
+    X.row_surface(x,y,w,42,C.chrome,C.deep)
     X.label(x+14,y+6,X.language_text('性能診断 / UI 診断','UI DIAGNOSTIC'),17,C.pearl,7,JP,{x+12,y+4,x+w-160,y+36},false,true)
     txt(x+w-14,y+13,string.format('%.1f s   /   %s %s',r.elapsed,X.ui_text('UI budget'),r.budget),13,C.jade,9,EN)
     local cw=(w-32)/2

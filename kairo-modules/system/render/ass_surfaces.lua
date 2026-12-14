@@ -83,6 +83,9 @@ function X.surface_cache_stats()
     return surface_count,surface_bytes
 end
 
+local function shade(a,b,t,h)
+    return mix(a,b,X.layout.surface_position(t,h))
+end
 local function grad_render_local(w,h,a,b,steps,opacity)
     local iw,ih=math.floor(w+.5),math.floor(h+.5)
     if iw<=0 or ih<=0 then return end
@@ -106,7 +109,7 @@ local function grad_render_local(w,h,a,b,steps,opacity)
             local y2=math.floor(ih*(i+1)/n+.5)
             if y2>y1 then
                 add(string.format('{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\1a&H%s&\\p1}m 0 %d l %d %d %d %d 0 %d{\\p0}',
-                    rgb(mix(a,b,i/(n-1))),alpha,y1,iw,y1,iw,y2,y2))
+                    rgb(shade(a,b,i/(n-1),ih)),alpha,y1,iw,y1,iw,y2,y2))
             end
         end
         return
@@ -121,7 +124,7 @@ local function grad_render_local(w,h,a,b,steps,opacity)
         end
     end
     for i=0,n-1 do
-        local color=rgb(mix(a,b,i/(n-1)))
+        local color=rgb(shade(a,b,i/(n-1),ih))
         if previous and color~=previous then band(i,previous);start=i end
         previous=color
     end
@@ -147,19 +150,24 @@ local function grad_translucent_abs(px,py,iw,ih,a,b,steps,qop)
     end
     for i=0,n-1 do
         local edge=top+math.floor(height*i/n+.5)
-        local color=rgb(n==1 and a or mix(a,b,i/(n-1)))
+        local color=rgb(n==1 and a or shade(a,b,i/(n-1),ih))
         if last_color and color~=last_color then band(start,edge,last_color);start=edge end
         last_color=color
     end
     band(start,bottom,last_color)
 end
 function grad(x,y,w,h,a,b,steps,opacity,continuous)
+    -- Keep meter fills, hairlines and solid colors literal.
+    if h>=12 and a~=b then a,b=X.layout.surface(a,b) end
+    X.finished_gradient(x,y,w,h,a,b,steps,opacity,continuous)
+end
+function X.finished_gradient(x,y,w,h,a,b,steps,opacity,continuous)
     local px,py=math.floor(x+.5),math.floor(y+shift+.5)
     local iw,ih=math.floor(x+w+.5)-px,math.floor(y+shift+h+.5)-py
     if iw<=0 or ih<=0 then return end
     local qop=opacity and opacity<100 and (continuous and opacity or math.floor(opacity/12.5+.5)*12) or nil
     if qop then grad_translucent_abs(px,py,iw,ih,a,b,steps,qop);return end
-    local key='g2:'..iw..':'..ih..':'..a..':'..b..':'..tostring(steps)..':'..tostring(qop)..':'..prefs.gradient_quality..':'..prefs.color_theme
+    local key='g3:'..tostring(prefs.material)..':'..iw..':'..ih..':'..a..':'..b..':'..tostring(steps)..':'..tostring(qop)..':'..prefs.gradient_quality..':'..prefs.color_theme
     local template=surface_cache[key]
     if template~=nil then X.surface_emit(template,px,py);return end
     local first=#layers
@@ -174,23 +182,73 @@ function X.shadow(x,y,w,h,strength)
     rect(x+1,y+h,w-2,1,C.black,a1)
     if h>=18 then rect(x+2,y+h+1,w-4,1,C.black,a2) end
 end
+-- Finish exposed ends inside the surface so adjacent rows share their layout.
+-- Free-standing dividers fade into the panel. Frames and meters keep their edges.
+function X.divider(x,y,w)
+    local unit=math.min(5,math.floor(w/16))
+    if unit<1 then return end
+    rect(x+4*unit,y,w-8*unit,1,C.line,'54')
+    for i,alpha in ipairs({'F4','D8','A8','78'}) do
+        rect(x+(i-1)*unit,y,unit,1,C.line,alpha)
+        rect(x+w-i*unit,y,unit,1,C.line,alpha)
+    end
+end
+function X.row_edges(x,y,w,h,amount)
+    if w<36 or h<12 then return end
+    local s=(amount or 1)*X.bevel_shadow_strength()
+    s=s*X.layout.finish().edge
+    if s<=.01 then return end
+    local hi=string.format('%02X',255-math.floor(27*s+.5))
+    local lo=string.format('%02X',255-math.floor(72*s+.5))
+    rect(x,y,w-1,1,C.pearl,hi)
+    rect(x,y+1,1,h-2,C.pearl,hi)
+    rect(x+w-1,y,1,h,C.black,lo)
+    rect(x,y+h-1,w-1,1,C.black,lo)
+end
+function X.row_surface(x,y,w,h,top,bottom,steps)
+    grad(x,y,w,h,top,bottom,steps)
+    X.row_edges(x,y,w,h)
+end
+
+-- Fade the light into the material, preserving the existing base gradient.
+function X.panel_light(x,y,w,h)
+    local strength=X.layout.finish().edge
+    local tint=mix(C.jade,C.pearl,.28)
+    for i=0,h-1 do
+        local alpha=255-math.floor(68*strength*(1-i/h)^2+.5)
+        if alpha>=255 then break end
+        rect(x,y+i,w,1,tint,string.format('%02X',alpha))
+    end
+end
 function X.optical_sheen(x,y,w,h,strength)
     local s=clamp(tonumber(strength) or 1,0,2)
-    if s<=0 or w<=4 or h<=10 or prefs.material=='Matte' then return end
-    local glass=prefs.material=='Glass' and 1.35 or 1
+    if s<=0 or w<=4 or h<=10 or not X.layout.finish().sheen then return end
     local top_h=math.max(2,math.floor(h*.44))
-    local a1=string.format('%02X',math.floor(clamp(255-24*s*glass,0,254)+.5))
-    local a2=string.format('%02X',math.floor(clamp(255-10*s*glass,0,254)+.5))
+    local a1=string.format('%02X',math.floor(clamp(255-24*s,0,254)+.5))
+    local a2=string.format('%02X',math.floor(clamp(255-10*s,0,254)+.5))
     local split=math.max(1,math.floor(top_h*.45))
     rect(x+1,y+1,w-2,split,C.pearl,a1)
     if top_h>split then rect(x+1,y+1+split,w-2,top_h-split,C.pearl,a2) end
 end
-function X.hover_coat(x,y,w,h,hi_top,hi_bot,a,accent)
+function X.hover_coat(x,y,w,h,hi_top,hi_bot,a,accent,background,flush_right)
     if a<=.01 or w<=2 or h<=2 then return end
     local q=math.floor(clamp(a,0,1)*100+.5)
     if q<=0 then return end
     if q>=100 then grad(x,y,w,h,hi_top,hi_bot)
     else grad(x,y,w,h,hi_top,hi_bot,14,q,true) end
+    if background then
+        -- Nested washes avoid seams between anti-aliased edges at fractional scales.
+        local fade=math.min(14,math.floor(w/4))
+        local previous=1
+        for i=fade,1,-1 do
+            local t=i/(fade+1)
+            local weight=t*t*(3-2*t)
+            local alpha=string.format('%02X',math.floor(255*weight/previous+.5))
+            rect(x,y,i,h,background,alpha)
+            if not flush_right then rect(x+w-i,y,i,h,background,alpha) end
+            previous=weight
+        end
+    else X.row_edges(x,y,w,h,q/100) end
 end
 function txt(x,y,s,size,c,align,face,clip,bold,plain,outline,no_wrap,outline_width,etch)
     if s==nil or s=='' then return end

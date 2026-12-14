@@ -313,6 +313,7 @@ render=function(now,sw,sh)
     local native_scene,native_changed
     if X.compose_canvas then native_scene,native_changed=X.compose_canvas(payload,foreground,sw,sh) end
     if native_scene then payload='';foreground=nil end
+    if X.release_browser_icons then X.release_browser_icons() end
     if grid_first then X.sync_thumbs(false) end
     local changed=payload~=last_payload or W~=last_width or H~=last_height
     local base_changed=changed

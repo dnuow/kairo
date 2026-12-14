@@ -22,19 +22,16 @@ local function bevel_render_local(w,h,top,bottom,depth)
             if h>=18 then lrect(2,h+1,w-4,1,C.black,string.format('%02X',math.floor(clamp(255-44*s,0,255)+.5))) end
         end
     end
-    local gtop=top
-    if depth and depth>=1 and strength>0 and prefs.material~='Matte' then
-        gtop=mix(top,C.pearl,clamp(strength*(prefs.material=='Glass' and .16 or .08),0,.30))
-    end
+    local gtop=depth and depth>=1 and X.layout.raised_light(top,strength) or top
     local saved_shift=shift;shift=0
-    grad(0,0,w,h,gtop,bottom)
+    X.finished_gradient(0,0,w,h,gtop,bottom)
     shift=saved_shift
     if strength==0 then return end
 
     local function rim(inset,hi_strength,lo_strength,segs)
         local bx,by,bw,bh=inset,inset,w-2*inset,h-2*inset
         if bw<=2 or bh<=2 then return end
-        local hi=mix(top,C.pearl,clamp(hi_strength*strength,0,.78))
+        local hi=mix(top,C.pearl,clamp(hi_strength*strength*X.layout.finish().rim,0,.78))
         local lo=mix(bottom,C.black,clamp(lo_strength*strength,0,.85))
         local n=math.min(segs,math.max(2,math.floor(bh)))
         for i=0,n-1 do
@@ -48,7 +45,7 @@ local function bevel_render_local(w,h,top,bottom,depth)
             end
         end
         lrect(bx,by,bw,1,hi)
-        if inset==0 and bh>=18 then lrect(bx+2,by+1,bw-4,1,C.pearl,'DC') end
+        if inset==0 and bh>=18 then lrect(bx+2,by+1,bw-4,1,C.pearl,X.layout.finish().glint) end
         lrect(bx,by+bh-1,bw,1,lo)
         if inset==0 and bh>=18 then lrect(bx+2,by+bh-2,bw-4,1,mix(bottom,C.chrome,.28),'BA') end
     end
@@ -60,12 +57,12 @@ function bevel(x,y,w,h,top,bottom,depth,opacity)
     local px,py=math.floor(x+.5),math.floor(y+shift+.5)
     local iw,ih=math.floor(x+w+.5)-px,math.floor(y+shift+h+.5)-py
     if iw<=0 or ih<=0 then return end
-    top,bottom=X.material(top,bottom)
+    top,bottom=X.layout.surface(top,bottom)
     if opacity and opacity<100 then
-        grad(x,y,iw,ih,top,bottom,14,opacity)
+        X.finished_gradient(x,y,iw,ih,top,bottom,14,opacity)
         local strength=clamp(tonumber(prefs.bevel_strength) or 50,0,100)/100
         if strength>0 then
-            rect(x,y,iw,1,mix(top,C.pearl,.34*strength),X.alpha(opacity));rect(x,y+ih-1,iw,1,mix(bottom,C.black,.45*strength),X.alpha(opacity))
+            rect(x,y,iw,1,mix(top,C.pearl,.34*strength*X.layout.finish().rim),X.alpha(opacity));rect(x,y+ih-1,iw,1,mix(bottom,C.black,.45*strength),X.alpha(opacity))
         end
         return
     end

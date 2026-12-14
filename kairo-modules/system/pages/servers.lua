@@ -441,7 +441,7 @@ local function draw_rows(rows,left,top,width,height,empty)
         local id='media-row-'..index
         local selected=sel==index
         local fg,muted=X.key_face(rx,ry,rw,rh,tween(id,focused(id,selected) and .72 or selected and .24 or 0))
-        if selected then rect(rx+1,ry+3,2,rh-6,C.jade) end
+        if selected then X.panel_light(rx+1,ry+1,rw-2,9) end
         local action=entry.edit or entry.queue
         local action_width=action and math.min(106,rw*.26) or 0
         local more_width=entry.actions and 26 or 0

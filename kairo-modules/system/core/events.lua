@@ -181,7 +181,15 @@ end)
 mp.observe_property('cache-buffering-state','number',function(_,v) X.buffer_pct=v;if X.buffering then dirty=true end end)
 -- Let animation ticks prepare the next layout while the previous one
 -- presents. The renderer still verifies actual size before submission.
-mp.observe_property('mouse-pos','native',function(_,p) X.pointer_sample=p end)
+mp.observe_property('mouse-pos','native',function(_,p)
+    local prev=X.pointer_sample
+    X.pointer_sample=p
+    -- A script or input.conf can own MOUSE_MOVE. Wake on actual position changes too.
+    if p and X.wake
+        and (not prev or p.x~=prev.x or p.y~=prev.y or p.hover~=prev.hover) then
+        X.wake('pointer')
+    end
+end)
 mp.observe_property('osd-dimensions','native',function()
     if X.quitting then return end
     local now=mp.get_time()

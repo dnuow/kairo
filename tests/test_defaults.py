@@ -51,7 +51,7 @@ local function run()
         assert(c.prefs.discord_enabled=='no' and c.prefs.lastfm_enabled=='no' and c.prefs.library_view=='All media')
         assert(c.prefs.screenshot_dir=='' and c.prefs.record_dir=='')
         check('scale','spline36');check('cscale','spline36');check('deband','no')
-        check('volume','70');check('sub-font','M PLUS 1p');check('sub-auto','exact')
+        check('volume','70');check('sub-font','M PLUS 1p');check('sub-auto','all')
         check('slang','eng,en,por,pt,jpn,ja');check('alang','jpn,ja,eng,en,por,pt')
         if phase=='reset' then
             assert(c.prefs.lastfm_session=='offline-fixture-account')
@@ -62,6 +62,17 @@ local function run()
             X.profile('Efficient');X.profile('Original')
             check('scale','spline36')
         end
+        -- A font combination is one reversible edit, preserving other typography settings.
+        local ui,timer=c.prefs.font_ui,c.prefs.font_timer
+        local weight,size=c.prefs.font_weight,c.prefs.text_scale
+        local undo=#X.setting_undo_stack
+        assert(X.apply_font_group({font_ui='Original',font_timer='Original'}))
+        assert(c.prefs.font_ui=='Original' and c.prefs.font_timer=='Original')
+        assert(c.prefs.font_weight==weight and c.prefs.text_scale==size)
+        assert(#X.setting_undo_stack==undo+1)
+        assert(X.setting_undo(false) and c.prefs.font_ui==ui and c.prefs.font_timer==timer)
+        assert(X.setting_undo(true) and c.prefs.font_ui=='Original')
+        assert(X.setting_undo(false))
     elseif phase=='gallery' then
         local theme=X.setting_specs.color_theme
         for _,entry in ipairs({{'Aubergine','E1A9C6'},{'Petrol','86CBE2'},{'Ochre','EAC779'},{'Dusk','F3B398'},{'Sea Glass','A7DEC2'},{'Midnight Gold','EEC476'}}) do

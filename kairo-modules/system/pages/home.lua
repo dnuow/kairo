@@ -133,8 +133,8 @@ local function draw_home_matrix()
     X.shadow(rx,ry,rw,rh,X.bevel_shadow_strength())
     rect(rx,ry,rw,rh,C.deep)
     grad(rx,ry,rw,36,mix(C.chrome,C.panel,.45),C.deep)
-    if X.optical_sheen then X.optical_sheen(rx+1,ry+1,rw-2,18,.32) end
-    rect(rx,ry,rw,2,C.jade)
+    X.panel_light(rx,ry,rw,16)
+    X.row_edges(rx,ry,rw,36,.6)
     rect(rx,ry+36,rw,1,C.line)
     local recent_filter=X.recent_filter=='Online' and 'All' or X.recent_filter or 'All'
     local fy=ry+41;local fh=22
@@ -150,15 +150,14 @@ local function draw_home_matrix()
     pair(rx+12,ry+5,'再生履歴','RECENT MEDIA',13,C.pearl,C.mute)
     if total>0 then txt(rx+rw-12,ry+12,tostring(total),11,C.jade,9,NUM,nil,false,true) end
     local ftabs={{'All','すべて','All'},{'Music','音楽','Music'},{'Videos','動画','Videos'}}
-    local fgw=math.floor((rw-16-8)/3)
+    local fgw=math.floor((rw-20)/3)
+    rect(rx+7,fy-1,fgw*3+6,fh+2,C.deep)
     for fi,ft in ipairs(ftabs) do
         local fk,fjp,fen=ft[1],ft[2],ft[3]
-        local fx=rx+8+(fi-1)*(fgw+4)
+        local fx=rx+8+(fi-1)*(fgw+2)
         local fact=recent_filter==fk;local fhot=hover_id=='recent-tab-'..fk
-        local level=tween('recent-tab-'..fk,fhot and .88 or (fact and .46 or .12))
-        local ffg=X.key_face(fx,fy,fgw,fh,level)
-        if fact then rect(fx,fy+fh-1,fgw,1,C.jade) end
-        X.label(fx+fgw/2,fy+fh/2,X.language_text(fjp,fen),9,fact and C.pearl or ffg,5,EN,{fx+4,fy,fx+fgw-4,fy+fh},false,true)
+        local ffg,sink=X.tab_face('recent-tab-'..fk,fx,fy,fgw,fh,fact,fhot)
+        X.label(fx+fgw/2,fy+fh/2+sink,X.language_text(fjp,fen),11,ffg,5,EN,{fx+4,fy,fx+fgw-4,fy+fh},false,true)
         hit('recent-tab-'..fk,fx,fy,fgw,fh,function() X.recent_filter=fk;X.recent_offset=0;dirty=true end)
     end
     if total==0 then
@@ -174,21 +173,27 @@ local function draw_home_matrix()
         local ch=60
         local hot=hover_id=='recent'..i
         local a=tween('recent'..i,hot and 1 or 0)
-        local fg,subfg=X.key_face(rx+8,by,rw-16,ch,a*.82)
-        if hot then rect(rx+8,by,2,ch,C.jade) end
-        local tx=rx+18
         local title,art=entry.title,nil
         if entry.is_server then art=X.recent_server_art(item)
         elseif entry.is_web then title,art=X.online_display(item.path,title,true) end
+        -- Keep the rim independent of the face gradient all the way around.
+        local top,base=X.layout.surface(mix(mix(C.panel,C.chrome,.22),C.lcd,a*.52),mix(C.deep,mix(C.chrome,C.lcd,.66),a*.52))
+        local rim=mix(top,C.pearl,.18*X.layout.finish().rim*X.bevel_shadow_strength())
+        top=X.layout.raised_light(top,(tonumber(prefs.bevel_strength) or 50)/50)
+        rect(rx+8,by,rw-16,ch,rim)
+        rect(rx+9,by+ch-1,rw-18,1,mix(rim,base,.15))
+        X.finished_gradient(rx+9,by+1,rw-18,ch-2,top,base)
+        local fg,subfg=X.legible(mix(top,base,.42)),X.legible(mix(top,base,.72))
+        local tx=rx+18
         if prefs.thumbnails=='yes' and (not entry.is_web or art) then
             local is_music=entry.kind=='Music'
-            local tw,th=is_music and 46 or 76,is_music and 46 or 43
-            local ty=by+math.floor((ch-th)/2)
+            local tw,th=is_music and 48 or 78,is_music and 48 or 44
+            local ty=by+(ch-th)/2
             local titem=art or (is_music and {path=item.path,duration=item.duration,preview_shape='music-cover'} or item)
-            rect(rx+13,ty-1,tw+2,th+2,C.line)
-            rect(rx+14,ty,tw,th,C.black)
-            X.thumb(titem,rx+14,ty,tw,th,is_music and 'music-cover' or nil)
-            tx=rx+22+tw
+            grad(rx+14,ty-1,tw+2,th+2,C.deep,C.line)
+            rect(rx+15,ty,tw,th,C.black)
+            X.thumb(titem,rx+15,ty,tw,th,is_music and 'music-cover' or nil)
+            tx=rx+24+tw
         end
         txt(tx,by+7,title,portrait and 14 or 12,fg,7,'KAIRO_MEDIA_EN',{tx,by+2,rx+rw-14,by+26},false,true)
         local tag=entry.is_web and not entry.is_server and X.language_text('ウェブ','WEB') or (entry.kind=='Music' and X.language_text('音楽','AUDIO') or X.language_text('動画','VIDEO'))

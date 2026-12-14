@@ -24,7 +24,12 @@ def sprite(name, size):
     mask = Image.new("L", image.size)
     draw = ImageDraw.Draw(mask)
     # Accent the painted recesses in the artwork. The metal rims stay neutral.
-    if name == "link":
+    if name == "drive":
+        # Isolate the LED before mip filtering. The metal housing stays neutral.
+        red, green, blue, _ = image.split()
+        mask = ImageChops.subtract(ImageChops.darker(green, blue), red)
+        mask = mask.point(lambda v: 255 if v > 48 else 0).filter(ImageFilter.MaxFilter(5))
+    elif name == "link":
         # Accent the recessed interior, leaving the edges silver.
         mask = image.convert("L").point(lambda n: 125 if 38 < n < 92 else 0)
     elif name == "server":
@@ -252,7 +257,7 @@ def bake(output, sizes, icons, tinted):
 
 def build_sharing():
     # Keep the original control atlas and offsets stable. Match sharing_tiles in icons.lua.
-    names = ("transfers", "link", "server", "send-media", "receive-media", "jams", "watch-together")
+    names = ("transfers", "link", "server", "send-media", "receive-media", "jams", "watch-together", "drive")
     bake(OUTPUT.with_name("sharing-icons-v1.bgra"), (16, 24, 36, 56), names, names)
 
 

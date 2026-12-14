@@ -298,7 +298,7 @@ end
 function X.sync_thumbs(blocked)
     local sw,sh=X.osd_w,X.osd_h;if not sw or sw<=0 or not sh or sh<=0 then return end
     local wanted,best,priority={},nil,-math.huge
-    local grid=mode=='library' and X.upload_cover_grid and not uploads[63] and (#X.thumbs>=2 or prefs.menu_gpu=='yes' and #X.thumbs==1) and #X.thumbs<=42 and {}
+    local grid=mode=='library' and X.upload_cover_grid and not uploads[63] and (#X.thumbs>=2 or #X.thumbs==1 and (prefs.menu_gpu=='yes' or X.thumbs[1].flow)) and #X.thumbs<=42 and {}
     desired=wanted
     local clipped
     local reserved=(X.popup_image_bounds or X.osd_image_bounds) and {}
@@ -320,9 +320,9 @@ function X.sync_thumbs(blocked)
                             v.key=table.concat({key,v.offset,v.x,v.y,v.w,v.h,v.nw,v.nh,v.stride},':')
                             clipped[#clipped+1]=v
                         end
-                    elseif grid and not t.direct and off==0 and not t.stride and (t.item.preview_shape=='library-square'
+                    elseif grid and not t.direct and off==0 and not t.stride and (t.flow or t.item.preview_shape=='library-square'
                         or prefs.menu_gpu=='yes' and (t.item.preview_shape=='library-frame' or t.item.preview_shape=='library-poster')) then
-                        grid[#grid+1]={id=id,key=key,path=t.path,x=x,y=y,w=nw,h=nh,dw=dw,dh=dh}
+                        grid[#grid+1]={id=id,key=key,path=t.path,flow=t.flow,stage=t.flow and t or nil,x=x,y=y,w=nw,h=nh,dw=dw,dh=dh}
                     else
                         if reserved then reserved[id]=true end
                         submit(wanted,id,key,t.path,off,x,y,dw,dh,nw,nh,t.stride)

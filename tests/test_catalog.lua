@@ -113,6 +113,20 @@ for _,case in ipairs({{'Compact','5×3',15,5},{'Dense','6×4',24,6},{'Extra Dens
     assert(X.library_density_label()==case[2])
     assert(X.library_capacity()==case[3] and X.library_step()==case[4])
 end
+local saved_view=X.browser.view
+prefs.library_layout='Cover flow'
+for _,view in ipairs({'music','artists','albums'}) do
+    X.browser.view=view
+    assert(X.coverflow_view() and not X.card_view())
+    X.browser.album='Album'
+    assert(not X.coverflow_view() and not X.card_view())
+    X.browser.album=nil
+end
+for _,view in ipairs({'movies','series','all','folders','favorites'}) do
+    X.browser.view=view
+    assert(not X.coverflow_view() and X.card_view() and prefs.library_layout=='Cover flow')
+end
+X.browser.view=saved_view
 for _,layout in ipairs({'List','Details'}) do
     prefs.library_layout=layout
     assert(X.library_capacity('Compact')==10 and X.library_capacity('Dense')==12)

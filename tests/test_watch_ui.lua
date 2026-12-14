@@ -18,6 +18,7 @@ local function fixture(width)
     local X=env.X
     env.C=setmetatable({},{__index=function() return 'AAAAAA' end})
     local function noop() end
+    X.divider=noop
     env.mp={get_time=function() return 1 end,get_property_native=function(key) return props[key] end,
         get_property_number=function(key,default) return tonumber(props[key]) or default end,
         commandv=function(...) f.commands[#f.commands+1]={...};return true end}

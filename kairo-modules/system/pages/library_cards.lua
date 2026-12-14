@@ -24,7 +24,7 @@ function X.draw_album_tracks(data,x,y,w,h,count,actions)
         -- Keep the album fixed while the track list scrolls.
         local pane=math.floor(math.min(w*.32,h-94,266))
         local size=pane-20
-        grad(x,y,pane,h-4,C.panel,C.deep)
+        X.row_surface(x,y,pane,h-4,C.panel,C.deep)
         rect(x,y,pane,1,C.edge)
         rect(x+9,y+9,size+2,size+2,C.line)
         X.thumb(cover,x+10,y+10,size,size,'library-square')
@@ -37,7 +37,7 @@ function X.draw_album_tracks(data,x,y,w,h,count,actions)
         if actions then actions(x+10,y+h-45,size,30) end
         x=x+pane+10;w=w-pane-10;head=0
     else
-        grad(x,y,w,head,C.panel,C.deep)
+        X.row_surface(x,y,w,head,C.panel,C.deep)
         local tx=x+12
         if cover then
             X.thumb(cover,x+5,y+4,head-8,head-8,'library-square')
@@ -73,8 +73,7 @@ function X.draw_album_tracks(data,x,y,w,h,count,actions)
         local focus=input_mode=='keyboard' and X.browser.focus=='content' and sel==i
         local hot=input_mode=='mouse' and (hover_id=='librow'..i or hover_id=='rowact'..i or hover_id=='queue-track'..i)
         if focus or hot then
-            grad(x,by,w,row_h-1,C.chrome,mix(C.panel,C.jade,.24))
-            rect(x,by,3,row_h-1,C.jade)
+            X.row_surface(x,by,w,row_h-1,C.chrome,mix(C.panel,C.jade,.24))
         else
             rect(x,by,w,row_h-1,i%2==0 and C.deep or mix(C.deep,C.panel,.46))
         end
@@ -128,7 +127,8 @@ function X.card_image(v,x,y,w,h)
     local shape=X.card_shape(v);local ratio=shape=='poster' and 2/3 or shape=='square' and 1 or 16/9
     local dw=math.min(w,h*ratio);local dh=dw/ratio
     local dx=x+(w-dw)/2;local dy=y+(h-dh)/2
-    rect(dx-1,dy-1,dw+2,dh+2,C.line)
+    X.shadow(dx-1,dy-1,dw+2,dh+2,1)
+    rect(dx-1,dy-1,dw+2,dh+2,mix(C.edge,C.chrome,.50))
     rect(dx,dy,dw,dh,C.black)
     if v.thumb and prefs.thumbnails=='yes' then X.thumb(v.thumb,dx,dy,dw,dh,shape and ('library-'..shape) or 'library-frame')
     elseif v.card_icon then icon(x+w/2,y+h/2,v.card_icon,C.mute,C.deep,math.floor(math.min(42,dw*.55,dh*.55)))
@@ -174,7 +174,7 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
     local shine=mix(C.chrome,C.jade,.18)
     local normal=X.legible(C.deep)
     local muted=mix(normal,C.deep,.20)
-    local panel_key=surface_cache and not X.resize_until and table.concat({'card',C.panel,C.deep,C.black,
+    local panel_key=surface_cache and not X.resize_until and table.concat({'card',C.panel,C.deep,C.black,C.chrome,C.edge,
         prefs.color_theme,prefs.gradient_quality,shift or 0},':')
     -- Keep the original frame, bevels and font metrics at every scroll speed.
     -- Only captions and controls above this plane need to change on a page jump.
@@ -198,17 +198,17 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
             local first=key and #layers
             X.shadow(cx,cy,cw,ch,.65)
             rect(cx-1,cy-1,cw+2,ch+2,C.black,'54')
-            grad(cx,cy,cw,ch,C.panel,C.deep)
+            bevel(cx,cy,cw,ch,mix(C.chrome,C.panel,.30),C.deep,1)
             if key then surface_store(key,first) end
         end
         if a>.01 then X.hover_coat(cx,cy,cw,ch,shine,highlight,a*.88,C.jade) end
-        if a>.01 then rect(cx,cy,cw,2,mix(C.edge,C.jade,a)) end
+
         local dense=rows>=3
         local pad=dense and 6 or 8
         local footer_h=(dense and 32 or 43)+(v.progress and v.progress>0 and 5 or 0)
         local full_h=math.max(16,ch-footer_h)
-        local th=math.min(full_h-4,math.floor((cw-pad*2)*1.2))
-        local content_y=cy+math.floor((full_h-th)/2)+1
+        local th=math.min(math.max(8,full_h-10),math.floor((cw-pad*2)*1.2))
+        local content_y=cy+math.floor((full_h-th)/2)
         local title_y=cy+full_h+1
         local value_y=title_y+(dense and 14 or 18)
         local fg,subfg=normal,muted
@@ -218,6 +218,8 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
             subfg=mix(fg,low,.20)
         end
         if options or show_card_image(v) then
+            local base=mix(C.deep,highlight,a*.82)
+            grad(cx+2,cy+full_h,cw-4,footer_h-2,mix(base,C.chrome,.22),base,12)
             X.card_image(v,cx+pad,content_y,cw-pad*2,th)
         else
             title_y=cy+math.floor((ch-footer_h)/2)+5
@@ -287,119 +289,84 @@ function X.draw_coverflow(data,rx,y,rw,h,top_y)
     local top=top_y or (y+106)
     local available=math.max(120,h-75-(top-y))
     local center_idx=clamp(sel,1,#data)
-    local stage_h=available-54
-    local gap=12
-    local margin_x=38
-    local inner_l=rx+margin_x
-    local inner_r=rx+rw-margin_x
-    local inner_w=math.max(140,inner_r-inner_l)
-    local scales={.72,.48,.40,.34}
-    local side_count=(X.library_capacity()-1)/2
-    local span=1
-    for d=1,side_count do span=span+2*scales[d] end
-    local gap_total=side_count*2*gap
     local cv=data[center_idx]
-    local cshape=cv and X.card_shape(cv) or nil
-    local max_hero_h=math.max(100,stage_h-10)
-    local aspect=cshape=='poster' and .72 or (cshape=='square' and 1.0 or 1.28)
-    local hero_w=math.floor(math.min((inner_w-gap_total)/span,max_hero_h*aspect))
-    local hero_h=math.floor(math.min(max_hero_h,hero_w/aspect))
-    hero_w=math.max(1,hero_w)
-    hero_h=math.max(1,hero_h)
-    local mid_x=rx+rw/2
-    local mid_y=top+stage_h/2
-
-    local slots={{idx=center_idx,dist=0,cx=math.floor(mid_x-hero_w/2),cy=math.floor(mid_y-hero_h/2),cw=hero_w,ch=hero_h}}
-    local left_edge=slots[1].cx
-    local right_edge=slots[1].cx+hero_w
-    for d=1,side_count do
-        local sc=scales[d]
-        local cw=math.floor(hero_w*sc)
-        local ch=math.floor(hero_h*sc)
-        local cy=math.floor(mid_y-ch/2+d*8)
-        local lx=left_edge-gap-cw
-        local rx_slot=right_edge+gap
-        if lx>=inner_l and center_idx-d>=1 then
-            slots[#slots+1]={idx=center_idx-d,dist=-d,cx=lx,cy=cy,cw=cw,ch=ch}
-        end
-        if rx_slot+cw<=inner_r and center_idx+d<=#data then
-            slots[#slots+1]={idx=center_idx+d,dist=d,cx=rx_slot,cy=cy,cw=cw,ch=ch}
-        end
-        left_edge=lx
-        right_edge=rx_slot+cw
-    end
-
-    local function draw_slot(slot)
-        local idx,dist,cx,cy,cw,ch=slot.idx,slot.dist,slot.cx,slot.cy,slot.cw,slot.ch
+    local stage=available-52
+    local mid=math.floor(rx+rw/2)
+    local sides=math.floor((X.library_capacity()-1)/2)
+    local gap=math.max(5,math.min(12,math.floor(rw*.014)))
+    local shape=X.card_shape(cv)
+    local aspect=shape=='poster' and 2/3 or shape=='square' and 1 or 16/9
+    local hero=math.floor(math.min((stage-12)*.82*aspect,(rw-68)/(1+sides*.38)))
+    hero=math.max(26,hero)
+    local hh=math.floor(hero/aspect)
+    local baseline=top+math.floor((stage-hh*1.18)/2)+hh
+    local mid_y=baseline-math.floor(hh/2)
+    local room=math.max(0,(rw-hero)/2-34-sides*gap)
+    local weight=0
+    for d=1,sides do weight=weight+.83^(d-1) end
+    local wing=math.min(hero*.60,room/math.max(1,weight))
+    grad(rx,top,rw,stage,mix(C.deep,C.black,.35),mix(C.chrome,C.panel,.56),32)
+    grad(rx,baseline-7,rw,top+stage-baseline+7,mix(C.panel,C.deep,.55),C.deep,24)
+    local function slot(idx,d,x,w,h)
         local v=data[idx];if not v then return end
-        local hot=hover_id=='flow'..idx or hover_id=='flowact'..idx
-        local is_center=dist==0
-        local highlight=tween('flow'..idx,hot and 1 or 0)
-        X.shadow(cx,cy,cw,ch,is_center and .85 or .45)
-        rect(cx-1,cy-1,cw+2,ch+2,C.black,is_center and '30' or '58')
-        bevel(cx,cy,cw,ch,is_center and mix(C.panel,C.chrome,.32) or C.deep,C.deep,1)
-        if is_center then
-            rect(cx,cy,cw,2,mix(C.jade,C.lcd,highlight))
-            if X.optical_sheen then X.optical_sheen(cx+1,cy+2,cw-2,math.floor(ch*.26),.45) end
-        elseif highlight>0 then
-            rect(cx,cy,cw,2,C.edge,X.alpha(highlight*100))
-        end
-        local pad=is_center and 8 or 5
-        local img_h=math.max(24,ch-pad*2)
-        if show_card_image(v) then
-            X.card_image(v,cx+pad,cy+pad,cw-pad*2,img_h)
+        local id='flow'..idx
+        local hot=hover_id==id
+        local lift=d~=0 and math.floor(4*tween(id,hot and 1 or 0)) or 0
+        local cy=baseline-h-lift
+        local square=X.card_shape(v)=='square'
+        if show_card_image(v) and v.thumb and square then
+            if d==0 then
+                X.shadow(x-2,cy-2,w+4,h+4,1)
+                bevel(x-2,cy-2,w+4,h+4,C.edge,C.deep,1)
+            end
+            local n=#X.thumbs
+            X.thumb(v.thumb,x,cy,w,h,'library-square')
+            if #X.thumbs>n then X.thumbs[#X.thumbs].flow=d end
+        elseif show_card_image(v) then
+            X.card_image(v,x,cy,w,h)
         else
-            X.label(cx+cw/2,cy+ch/2,v.title,is_center and 16 or 13,C.pearl,5,'KAIRO_MEDIA_EN',
-                {cx+pad,cy+pad,cx+cw-pad,cy+ch-pad},is_center,true)
+            bevel(x,cy,w,h,C.chrome,C.deep,1)
+            X.label(x+w/2,cy+h/2,v.title,d==0 and 16 or 12,C.pearl,5,'KAIRO_MEDIA_EN',{x+2,cy,x+w-2,cy+h},false,true)
         end
-        X.mark_badge(v,cx+6,cy+5)
-        if is_center and (hot or input_mode=='keyboard') then
-            local mx_btn,my_btn=cx+cw-28,cy+8
-            local act_hot=hover_id=='flowact'..idx
-            local dot_color=X.key_face(mx_btn,my_btn,20,20,tween('flowact'..idx,act_hot and .85 or .22))
-            X.action_glyph('dots',mx_btn+10,my_btn+10,12,dot_color)
-            hit('flowact'..idx,mx_btn-2,my_btn-2,24,24,function(px,py)
-                sel=idx;X.browser.focus='content';X.context_open(v,px or mx_btn,py or (my_btn+20))
-            end)
-        end
-        hit('flow'..idx,cx,cy,cw,ch,function()
+        X.mark_badge(v,x+6,cy+5)
+        hit(id,x,cy,w,h,function()
             if sel==idx then v.fn() else sel=idx;offset=math.max(0,sel-1);X.browser.focus='content';dirty=true end
         end,idx);hits[#hits].library_row=v
     end
-
-    local first,last=center_idx,center_idx
-    for i=#slots,1,-1 do
-        draw_slot(slots[i])
-        first=math.min(first,slots[i].idx)
-        last=math.max(last,slots[i].idx)
-    end
-    preload_album_covers(data,first,last)
-
-    if cv then
-        local cap_y=top+stage_h+4
-        local cap_w=math.min(rw-80,520)
-        local cap_x=math.floor(mid_x-cap_w/2)
-        rect(cap_x,cap_y,cap_w,1,C.line)
-        local has_image=show_card_image(cv)
-        if has_image then
-            txt(mid_x,cap_y+14,cv.title,14,C.pearl,8,'KAIRO_MEDIA_EN',{cap_x,cap_y+4,cap_x+cap_w,cap_y+28},true,true)
+    local edge=math.floor(hero/2)
+    for d=1,sides do
+        local w=math.floor(wing*.83^(d-1))
+        local h=math.floor(hh*.82*.88^(d-1))
+        if w>=12 then
+            edge=edge+gap
+            slot(center_idx-d,-d,mid-edge-w,w,h)
+            slot(center_idx+d,d,mid+edge,w,h)
+            edge=edge+w
         end
-        local meta=(cv.sub and cv.sub~='' and cv.sub or '')..(cv.value and cv.value~='' and ('   ·   '..cv.value) or '')
-        txt(mid_x,cap_y+(has_image and 34 or 21),meta,10,C.jade,8,NUM,{cap_x,cap_y+26,cap_x+cap_w,cap_y+48},false,true)
     end
-
-    if center_idx>1 then
-        local lx,ly=rx+6,math.floor(mid_y-18)
-        local lhot=hover_id=='flow-prev'
-        local lfg=X.key_face(lx,ly,26,36,tween('flow-prev',lhot and .88 or .18))
-        txt(lx+13,ly+18,'‹',18,lfg,5,EN,nil,false,true)
-        hit('flow-prev',lx,ly,26,36,function() sel=math.max(1,sel-1);offset=math.max(0,sel-1);dirty=true end)
+    slot(center_idx,0,mid-math.floor(hero/2),hero,hh)
+    preload_album_covers(data,math.max(1,center_idx-sides),math.min(#data,center_idx+sides))
+    local cap=top+stage
+    grad(rx,cap,rw,52,C.deep,mix(C.deep,C.panel,.50),16)
+    local clip={rx+40,cap,rx+rw-40,cap+52}
+    X.label(mid,cap+14,cv.title,18,C.pearl,5,'KAIRO_MEDIA_EN',clip,false,true)
+    local sub=cv.sub or ''
+    local value=(cv.value or ''):gsub('%s*>%s*$','')
+    local meta=sub..(sub~='' and value~='' and '   ·   ' or '')..value
+    X.label(mid,cap+36,meta,13,C.jade,5,'KAIRO_MEDIA_EN',clip,false,true)
+    local act='flowact'..center_idx
+    local ax=rx+rw-21
+    X.action_glyph('dots',ax,cap+25,15,hover_id==act and C.pearl or C.jade)
+    hit(act,ax-15,cap+10,30,30,function(px,py) X.context_open(cv,px or ax,py or cap) end)
+    local function arrow(dir,id)
+        local target=center_idx+dir
+        if not data[target] then return end
+        local x=dir<0 and rx+16 or rx+rw-16
+        local a=tween(id,hover_id==id and 1 or 0)
+        polygon(x,mid_y,{-3*dir,-7,-dir,-7,6*dir,0,-dir,7,-3*dir,7,4*dir,0},mix(C.jade,C.pearl,a))
+        hit(id,x-16,mid_y-26,32,52,function()
+            sel=target;offset=math.max(0,sel-1);X.browser.focus='content';dirty=true
+        end)
     end
-    if center_idx<#data then
-        local rx_btn,ry_btn=rx+rw-32,math.floor(mid_y-18)
-        local rhot=hover_id=='flow-next'
-        local rfg=X.key_face(rx_btn,ry_btn,26,36,tween('flow-next',rhot and .88 or .18))
-        txt(rx_btn+13,ry_btn+18,'›',18,rfg,5,EN,nil,false,true)
-        hit('flow-next',rx_btn,ry_btn,26,36,function() sel=math.min(#data,sel+1);offset=math.max(0,sel-1);dirty=true end)
-    end
+    arrow(-1,'flow-prev');arrow(1,'flow-next')
 end

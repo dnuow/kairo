@@ -82,10 +82,10 @@ function X.draw_media_info()
             local active=focused('info-row'..i,sel==i)
             if j==1 then
                 txt(bx+5,y+62,row.section,11,C.jade,4,EN)
-                rect(bx,y+73,cw,1,C.line)
+                X.divider(bx,y+73,cw)
             end
             rect(bx,by,cw,rh-1,active and mix(C.deep,C.chrome,.55) or mix(C.deep,C.panel,j%2*.25))
-            if row.section~=previous then rect(bx,by,cw,1,C.line) end
+            if row.section~=previous then X.divider(bx,by,cw) end
             previous=row.section
             X.label(bx+5,center,label(row.j,row.title),11,C.mute,4,EN,{bx+4,by,split-5,by+rh},false,true)
             X.label(split,center,row.sub,12,C.pearl,4,'KAIRO_MEDIA_EN',{math.floor(split)-2,by,bx+cw-5,by+rh},false,true)

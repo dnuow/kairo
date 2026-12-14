@@ -51,6 +51,40 @@ end
 local L={}
 X.layout=L
 
+-- Shared KAIROLUA surface rules. Resolve the profile on demand so previews
+-- and restored preferences work without rebuilding the layout.
+local finishes={
+    Metallic={key_depth=2,rim=1,edge=1,light=.08,header=.36,glint='DC',sheen=true},
+    Matte={key_depth=1,rim=.42,edge=.38,light=0,header=.10,glint='F2',diffuse=.36},
+    Glass={key_depth=2,rim=1,edge=1,light=.10,header=.36,glint='DC',reflection=true},
+}
+function L.finish()
+    return finishes[prefs.material] or finishes.Metallic
+end
+local function brightness(c)
+    return 3*tonumber(c:sub(1,2),16)+6*tonumber(c:sub(3,4),16)+tonumber(c:sub(5,6),16)
+end
+function L.surface(top,bottom)
+    local f=L.finish()
+    if f.diffuse then return mix(top,bottom,f.diffuse),mix(bottom,top,f.diffuse) end
+    if f.reflection then
+        -- Preserve the direction of recessed fields.
+        local inset=brightness(top)<brightness(bottom)
+        return mix(top,inset and C.jade or C.pearl,inset and .025 or .12),mix(bottom,C.jade,.065)
+    end
+    return top,bottom
+end
+function L.raised_light(top,strength)
+    local light=L.finish().light
+    if light==0 or strength<=0 then return top end
+    return mix(top,C.pearl,clamp(strength*light,0,.30))
+end
+function L.surface_position(t,h)
+    -- Concentrate reflected light at the top and return a little at the foot.
+    if h>=12 and L.finish().reflection then return 1-(1-t)^3-.11*t^6 end
+    return t
+end
+
 -- Dialogs stay inset in full-window mode. Pages may fill the window.
 function L.dialog(width,height,portrait,margin)
     return math.min(width,W-24),math.min(X.portrait_layout and portrait or height,H-(margin or 24))

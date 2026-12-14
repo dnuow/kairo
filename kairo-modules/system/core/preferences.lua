@@ -111,8 +111,14 @@ for _,v in ipairs(theme_names) do if prefs.color_theme==v then valid_theme=true 
 if not valid_theme then prefs.color_theme=release_ui_defaults.color_theme end
 prefs.icon_pack=nil;prefs.detailed_icons=nil;prefs.icon_theme=nil
 function save_prefs()
-    local ok=write(pp,{ui=prefs,options=stored})
-    if not ok then toast('Preferences could not be saved') end
+    local ok,reason=write(pp,{ui=prefs,options=stored})
+    if not ok then
+        if reason=='File changed in another session' then
+            toast(X.language_text('別のウィンドウで設定が変更されました。開き直してください','Preferences changed in another window. Reopen KAIRO.'))
+        elseif reason=='File busy or replacement failed' then
+            toast(X.language_text('設定ファイルを更新できません。再試行してください','Cannot replace preferences file. Try again.'))
+        else toast('Preferences could not be saved') end
+    end
     return ok
 end
 

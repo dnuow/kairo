@@ -283,7 +283,6 @@ local function control(id,x,y,w,h,text,fn,active,sz)
     local fg,_,sink=X.button_face(id,x,y,w,h,false,nil,active and .73 or .21)
     local clip={x+4,y,x+w-4,y+h}
     X.label(x+w/2,y+h/2+sink,text,sz or 14,fg,5,EN,clip,false,true)
-    if active then rect(x+2,y+h-2,w-4,2,C.jade) end
     hit(id,x,y,w,h,fn)
 end
 local function draw_tabs(x,y,w,h)
@@ -368,7 +367,7 @@ local function draw_connection(left,top,width,bottom)
         end
 
         local sy=dy+48
-        rect(rx,sy-8,rw,1,C.line)
+        X.divider(rx,sy-8,rw)
         local external=c.has_shares and 'Shared folders managed by slskd' or 'No folder shared'
         local shared=c.share or X.ui_text(external)
         X.label(rx,sy,X.ui_text('Shared folder'),10,C.jade,7,EN,{rx,sy,tr,sy+13},false,true)
@@ -469,13 +468,13 @@ local function draw_rows(rows,left,top,width,body,count,pitch)
             local bg=mix(C.deep,C.chrome,i%2==0 and .22 or .08)
             if active then bg=mix(bg,C.jade,hot and .26 or .16) end
             rect(rx,ry,rw,rh,bg)
-            rect(rx,ry+rh,rw,1,C.line)
-            if selected then rect(rx,ry,3,rh,C.jade) end
+            X.row_edges(rx,ry,rw,rh,.7)
+            X.divider(rx,ry+rh,rw)
             fg=C.pearl;muted=active and C.jade or mix(C.mute,C.pearl,.32)
         else
             local amount=tween(id,focused(id,selected) and .72 or selected and .25 or 0)
             fg,muted=X.key_face(rx,ry,rw,rh,amount)
-            if selected then rect(rx+1,ry+2,2,rh-4,C.jade) end
+            if selected then X.panel_light(rx+1,ry+1,rw-2,9) end
         end
         local separate=v.key and mode~=search_page and mode~=downloads_page
         local reserve=v.key and math.min(rw*.35,math.max(91,X.text_width(X.ui_text(v.key),14,EN,false)+26)) or 0
@@ -620,7 +619,7 @@ local function draw_share_confirmation()
     X.label(left+4,top+13,X.ui_text(title),17,C.pearl,4,EN,{left,top,left+width,top+28},false,true)
     local py=top+34
     bevel(left,py,width,block,C.deep,C.line,1)
-    rect(left,py,3,block,C.jade)
+    X.panel_light(left+1,py+1,width-2,12)
     for i=1,lines do
         local line=folder[i]
         if i==lines and #folder>lines then line='… '..folder[#folder] end

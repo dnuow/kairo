@@ -219,7 +219,7 @@ local clean_since=nil
 local soft_trim_at=0
 function X.trim_memory(deep)
     local in_lib=mode=='library' or mode=='series' or mode=='library-actions' or mode=='metadata-edit' or mode=='global-search'
-    local in_set=mode=='settings' or mode=='setting-search' or mode=='setting-info' or mode=='setting-values' or mode=='font-presets' or mode=='font-preview'
+    local in_set=mode=='settings' or mode=='setting-search' or mode=='setting-info' or mode=='setting-values' or mode=='font-preview'
     local in_guide=mode=='guide' or mode=='guide-detail'
     if not in_lib then
         if X.release_cover_grid then X.release_cover_grid() end

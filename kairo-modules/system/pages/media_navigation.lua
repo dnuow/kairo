@@ -987,14 +987,13 @@ function X.draw_guide_detail()
     local side=212;local rx=x+side+22;local rw=w-side-34
     rect(x+10,y+52,side,h-106,C.deep);rect(x+10,y+52,side,1,C.edge)
     txt(x+20,y+60,label('セクション','SECTIONS'),10,C.jade,7,EN)
-    rect(x+16,y+76,side-12,1,C.line)
+    X.divider(x+16,y+76,side-12)
     for i,sec in ipairs(a) do
         local sy=y+84+(i-1)*38
         if sy+34<=y+h-58 then
             local active=sel==i
             local hot=hover_id=='guidesec'..i
             if active or hot then rect(x+14,sy,side-8,34,active and mix(C.deep,C.chrome,.65) or C.chrome) end
-            if active then rect(x+14,sy,3,34,C.jade) end
             X.label(x+24,sy+17,string.format('%02d  ',i)..sec.title,11,active and C.pearl or C.mute,4,EN,{x+22,sy,x+side+2,sy+34},active,true)
             hit('guidesec'..i,x+14,sy,side-8,34,function() sel=i;offset=0;dirty=true end)
         end
@@ -1003,7 +1002,7 @@ function X.draw_guide_detail()
     local pages=X.guide_pages();offset=clamp(offset,0,math.max(0,#pages-1));local page=pages[offset+1]
     if page then
         for i,v in ipairs(page.heading) do txt(rx+14,y+64+(i-1)*page.title_pitch,v,ts,C.pearl,7,EN,{rx+10,y+58,rx+rw-10,y+page.top-6},true,true,nil,true) end
-        rect(rx+14,y+page.top-8,rw-28,1,C.jade)
+        X.divider(rx+14,y+page.top-8,rw-28)
         for i,v in ipairs(page.lines) do txt(rx+14,y+page.top+(i-1)*page.body_pitch,v,bs,C.pearl,7,EN,{rx+10,y+page.top-2,rx+rw-10,y+h-62},false,true,nil,true) end
     end
     local indicator=label('項目','Topic')..string.format(' %02d / %02d',sel,#a)

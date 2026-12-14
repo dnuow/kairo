@@ -11,7 +11,7 @@ function X.base_settings_capacity()
 end
 function X.settings_capacity(sidebar)
     local count=X.base_settings_capacity()
-    if X.portrait_layout then
+    if sidebar or X.portrait_layout then
         local w,h=X.menu_size(912,488,850)
         local g=X.settings_layout(w,h,mode~='setting-search' and cats[category],count)
         return sidebar and g.nav or g.count
@@ -61,32 +61,47 @@ function X.scrollbar_thumb(id,left,x,y,h,top,thumb,position,idle_width)
     local a=tween('thumb-'..id,visible and 1 or 0,5)
     if a<.01 then return pane end
     local expand=tween('grip-'..id,hot and 1 or 0,5)
-    local thin=math.min(3,idle_width or 3)
+    local thin=math.min(5,idle_width or 5)
     local color=mix(C.jade,C.lcd,expand)
     local alpha=string.format('%02X',math.floor(255-a*(204+51*expand)+.5))
-    -- One closed path keeps the caps seamless at fractional UI scales.
     -- Snap the resting edges to device pixels, interpolating between aligned widths.
     local sx,sy=(X.osd_w or W)/W,(X.osd_h or H)/H
     local function snap(v,s) return math.floor(v*s+.5)/s end
-    local rest=math.max(1,math.floor(thin*sx+.5))
-    local full=math.max(rest,math.floor(5*sx+.5))
+    local rest=math.max(4,math.floor(thin*sx+.5))
+    local full=math.max(rest,math.floor(7*sx+.5))
     local pixels=rest+(full-rest)*expand
-    local center=x+2.5
-    local left=snap(center-thin/2,sx)*(1-expand)+snap(center-2.5,sx)*expand
     local function unit(v) return math.floor(v*64+.5) end
-    local l=unit(left)
+    local l=unit(snap(x+2.5-rest/(2*sx),sx)*(1-expand)+snap(x+2.5-full/(2*sx),sx)*expand)
     local r=l+unit(pixels/sx)
-    local c=math.floor((l+r)/2)
-    local radius=pixels/(2*sx)
     local t,b=unit(snap(top+shift,sy)),unit(snap(top+shift+thumb,sy))
-    local ry=math.min(unit(radius*sx/sy),math.floor((b-t)/2))
-    local dx,dy=unit(radius*.55228475),math.floor(ry*.55228475+.5)
-    local u,v=t+ry,b-ry
-    add(string.format('{\\an7\\pos(0,0)\\bord0\\shad0\\p7\\1c&H%s&\\1a&H%s&}'..
-        'm %d %d b %d %d %d %d %d %d b %d %d %d %d %d %d l %d %d '..
-        'b %d %d %d %d %d %d b %d %d %d %d %d %d l %d %d{\\p0}',
-        rgb(color),alpha,l,u, l,u-dy,c-dx,t,c,t, c+dx,t,r,u-dy,r,u, r,v,
-        r,v+dy,c+dx,b,c,b, c-dx,b,l,v+dy,l,v, l,u))
+    -- Keep the outline one device pixel wide at every menu scale.
+    local function box(x1,y1,x2,y2,ink)
+        add(string.format('{\\an7\\pos(0,0)\\bord0\\shad0\\p7\\1c&H%s&\\1a&H%s&}m %d %d l %d %d %d %d %d %d{\\p0}',
+            rgb(ink),alpha,x1,y1,x2,y1,x2,y2,x1,y2))
+    end
+    local dx,dy=unit(1/sx),unit(1/sy)
+    box(l,t,r,b,mix(C.black,C.line,.35))
+    if b-t>4*dy then
+        local light=mix(color,'FFFFFF',.48)
+        local shade=mix(color,C.deep,.46)
+        box(l+dx,t+dy,r-dx,b-dy,color)
+        box(l+dx,t+dy,r-dx,t+2*dy,light)
+        box(l+dx,t+2*dy,l+2*dx,b-2*dy,light)
+        box(r-2*dx,t+2*dy,r-dx,b-2*dy,shade)
+        box(l+dx,b-2*dy,r-dx,b-dy,shade)
+        -- Three recessed grooves with a bright lower lip, aligned to physical pixels.
+        local step=math.max(3,math.floor(3*sy+.5))
+        local center=unit(snap(top+shift+thumb/2,sy))
+        local inset=math.floor(pixels/4)*dx
+        if b-t>=(2*step+8)*dy and r-l-2*inset>=2*dx then
+            local groove=mix(color,C.deep,.67)
+            for i=-1,1 do
+                local mid=center+unit(i*step/sy)
+                box(l+inset,mid-dy,r-inset,mid,groove)
+                box(l+inset,mid,r-inset,mid+dy,light)
+            end
+        end
+    end
     return pane
 end
 function X.scrollbar(id,left,x,y,h,total,count,position,setter,idle_width)
@@ -144,6 +159,7 @@ function X.wheel(direction)
     if not mouse or not mouse.x or not sw or sw<=0 or not sh or sh<=0 then return end
     local px,py=mouse.x*W/sw,mouse.y*H/sh
     last_input=mp.get_time();input_mode='mouse'
+    if mode=='font-preview' then X.font_move(direction*3,true);return end
     if X.collection_focus then X.collection_focus=nil;dirty=true end
     if mode=='settings' or mode=='setting-search' then
         local g=X.settings_geometry;if not g then return end

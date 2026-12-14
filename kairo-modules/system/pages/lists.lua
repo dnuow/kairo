@@ -379,7 +379,7 @@ function get_list(first,last)
     end
     if mode=='saved-playlists' or mode=='playlist-picker' or mode=='saved-tracks' or mode=='saved-delete' or mode=='saved-options' or mode=='saved-track-actions' then return X.saved_playlist_rows() end
     if mode=='music-queue-clear' then return X.music_queue_clear_rows() end
-    local a={}; if mode=='language-priority' then return X.language_priority_rows() elseif mode=='language-priority-item' then return X.language_priority_item_rows() elseif mode=='language-priority-input' then return {} elseif mode=='file-browser' then return X.file_browser_rows() elseif mode=='browser-file-actions' then return X.browser_file_actions() elseif mode=='favorites' then return X.favorites_rows() elseif mode=='favorite-actions' then return X.favorite_actions() elseif mode=='favorite-remove' then return X.favorite_remove_rows() elseif mode=='online-media' then return X.online_rows() elseif mode=='online-format' then return X.online_formats() elseif mode=='online-clear' then return X.online_clear_rows() elseif mode=='global-search' then return X.global_search_rows() elseif mode=='guide' then return X.guide_rows() elseif mode=='guide-detail' then return X.guide_detail_rows() elseif mode=='category-reset' then return X.category_reset_rows() elseif mode=='font-presets' then return X.font_preset_rows() elseif mode=='setting-search' then return X.setting_search_rows() elseif mode=='setting-values' then return X.setting_value_rows() elseif mode=='library-actions' then return X.context_rows()
+    local a={}; if mode=='language-priority' then return X.language_priority_rows() elseif mode=='language-priority-input' then return {} elseif mode=='file-browser' then return X.file_browser_rows() elseif mode=='browser-file-actions' then return X.browser_file_actions() elseif mode=='favorites' then return X.favorites_rows() elseif mode=='favorite-actions' then return X.favorite_actions() elseif mode=='favorite-remove' then return X.favorite_remove_rows() elseif mode=='online-media' then return X.online_rows() elseif mode=='online-format' then return X.online_formats() elseif mode=='online-clear' then return X.online_clear_rows() elseif mode=='global-search' then return X.global_search_rows() elseif mode=='guide' then return X.guide_rows() elseif mode=='guide-detail' then return X.guide_detail_rows() elseif mode=='category-reset' then return X.category_reset_rows() elseif mode=='setting-search' then return X.setting_search_rows() elseif mode=='setting-values' then return X.setting_value_rows() elseif mode=='library-actions' then return X.context_rows()
     elseif mode=='metadata-edit' then return X.organization_rows()
     elseif mode=='cleanup' then return X.cleanup_rows()
     elseif mode=='cache' then return X.cache_rows()
@@ -432,7 +432,7 @@ function get_list(first,last)
 end
 allowed['audio-device']=true
 if stored['audio-device'] then setopt('audio-device',stored['audio-device']) end
-list_names={['sync-resume']={'キューを復元','RESTORE QUEUE'},['sync-confirm']={'GitHub 同期','GITHUB SYNC'},['saved-delete']={'削除','DELETE PLAYLIST'},['saved-playlists']={'プレイリスト','PLAYLISTS'},['playlist-picker']={'追加先','ADD TO PLAYLIST'},['saved-tracks']={'曲一覧','PLAYLIST TRACKS'},['saved-options']={'プレイリスト設定','PLAYLIST OPTIONS'},['saved-track-actions']={'楽曲操作','TRACK ACTIONS'},['category-reset']={'カテゴリ初期化','RESET CATEGORY'},['font-presets']={'書体組合せ','TYPOGRAPHY PRESETS'},['palette-color']={'色の編集','EDIT COLOR'},['setting-search']={'設定検索','SETTINGS SEARCH'},['setting-info']={'設定情報','SETTING INFORMATION'},['setting-values']={'値の選択','SELECT VALUE'},['library-actions']={'操作','MEDIA ACTIONS'},['metadata-edit']={'整理','EDIT ORGANIZATION'},cleanup={'索引整理','CLEAN INDEX'},cache={'キャッシュ','PREVIEW CACHE'},palette={'色の編集','CUSTOM PALETTE'},['import-confirm']={'設定読込','CONFIRM IMPORT'},['music-details']={'楽曲情報','MUSIC DETAILS'},profiles={'映像プロファイル','VIDEO PROFILES'},shaders={'シェーダー','SHADER MANAGER'},library={'ライブラリ','MEDIA LIBRARY'},series={'シリーズ','EPISODES'},folders={'フォルダ','LIBRARY FOLDERS'},history={'最近の再生','RECENT MEDIA'},playlist={'再生一覧','PLAYLIST'},chapters={'チャプター','CHAPTERS'},audio={'音声トラック','AUDIO TRACKS'},subtitles={'字幕トラック','SUBTITLE TRACKS'},secondary={'第二字幕','SECONDARY SUBTITLES'},devices={'出力機器','AUDIO DEVICES'}}
+list_names={['sync-resume']={'キューを復元','RESTORE QUEUE'},['sync-confirm']={'GitHub 同期','GITHUB SYNC'},['saved-delete']={'削除','DELETE PLAYLIST'},['saved-playlists']={'プレイリスト','PLAYLISTS'},['playlist-picker']={'追加先','ADD TO PLAYLIST'},['saved-tracks']={'曲一覧','PLAYLIST TRACKS'},['saved-options']={'プレイリスト設定','PLAYLIST OPTIONS'},['saved-track-actions']={'楽曲操作','TRACK ACTIONS'},['category-reset']={'カテゴリ初期化','RESET CATEGORY'},['palette-color']={'色の編集','EDIT COLOR'},['setting-search']={'設定検索','SETTINGS SEARCH'},['setting-info']={'設定情報','SETTING INFORMATION'},['setting-values']={'値の選択','SELECT VALUE'},['library-actions']={'操作','MEDIA ACTIONS'},['metadata-edit']={'整理','EDIT ORGANIZATION'},cleanup={'索引整理','CLEAN INDEX'},cache={'キャッシュ','PREVIEW CACHE'},palette={'色の編集','CUSTOM PALETTE'},['import-confirm']={'設定読込','CONFIRM IMPORT'},['music-details']={'楽曲情報','MUSIC DETAILS'},profiles={'映像プロファイル','VIDEO PROFILES'},shaders={'シェーダー','SHADER MANAGER'},library={'ライブラリ','MEDIA LIBRARY'},series={'シリーズ','EPISODES'},folders={'フォルダ','LIBRARY FOLDERS'},history={'最近の再生','RECENT MEDIA'},playlist={'再生一覧','PLAYLIST'},chapters={'チャプター','CHAPTERS'},audio={'音声トラック','AUDIO TRACKS'},subtitles={'字幕トラック','SUBTITLE TRACKS'},secondary={'第二字幕','SECONDARY SUBTITLES'},devices={'出力機器','AUDIO DEVICES'}}
 list_names['online-subs']={'字幕を検索','FIND SUBTITLES'}
 list_names['subtitle-tools']={'字幕設定','SUBTITLE TOOLS'}
 list_names['secondary-tools']={'第二字幕設定','SECONDARY SUBTITLE TOOLS'}
@@ -441,7 +441,7 @@ list_names['music-visualizer']={'ビジュアライザー','VISUALIZER'}
 list_names['music-queue-clear']={'再生一覧を消去','Clear queue?'}
 list_names['bookmarks']={'ブックマーク','BOOKMARKS'};list_names['bookmark-actions']={'操作','BOOKMARK ACTIONS'};list_names['bookmark-delete']={'削除','DELETE BOOKMARK'};list_names['keybind-conflict']={'競合','KEYBIND CONFLICT'}
 list_names['palette-presets']={'配色プリセット','COLOR PRESETS'};list_names['palette-delete']={'削除','DELETE PRESET'}
-list_names['language-priority']={'字幕の言語優先順位','SUBTITLE LANGUAGE PRIORITY'};list_names['language-priority-item']={'優先順位の変更','CHANGE PRIORITY'};list_names['language-priority-input']={'言語コードを編集','EDIT LANGUAGE CODES'}
+list_names['language-priority']={'字幕の言語優先順位','SUBTITLE LANGUAGE PRIORITY'};list_names['language-priority-input']={'言語コードを編集','EDIT LANGUAGE CODES'}
 list_names['online-input']={'URL 入力','OPEN URL'}
 list_names['media-info']={'メディア情報','MEDIA INFORMATION'}
 list_names['activity-log']={'操作ログ','Activity log'}
@@ -508,7 +508,7 @@ function X.draw_browser()
         hit('nav'..i,x+14,by,side-10,nav_row_h,function() X.nav_to(index) end)
     end
     X.scrollbar('scroll-library-nav',x,x+side+4,nav_top,nav_height,#X.nav,nav_count,X.nav_offset,function(value) X.nav_offset=value end,3)
-    rect(x+16,status_y,side-12,1,C.line)
+    X.divider(x+16,status_y,side-12)
     local status_str=X.scan_busy and (X.scan_stage=='tags' and X.scan_tag_total and ('TAGS '..tostring(X.scan_tag_done or 0)..' / '..tostring(X.scan_tag_total)) or X.scan_discovered and ('INDEXING '..tostring(X.scan_discovered)..'...') or 'INDEXING...') or (X.ui_text(#X.catalog_files()..' items'))
     X.label(x+22,status_y+16,status_str,11,C.jade,4,NUM,{x+16,status_y,x+side+4,status_y+31})
 
@@ -531,22 +531,24 @@ function X.draw_browser()
     local nested=#b.stack>0
     local back_w=nested and 62 or 0
     local rail=crumb_w-back_w
-    X.section_face(rx,y+51,rail,26)
+    X.section_face(rx,y+51,crumb_w,26)
     local root=X.ui_text('Library')
-    local inset=math.ceil(X.text_width(root,12,EN))+26
+    local inset=math.ceil(X.text_width(root,13,EN))+27
     local start=rx+11
     if rail>inset+90 then
-        txt(start,y+64,root,12,C.jade,4,EN)
+        txt(start,y+64,root,13,C.mute,4,EN)
         local cx=rx+inset-4
-        polygon(cx,y+64,{-3,-4,-1,-4,3,0,-1,4,-3,4,1,0},C.mute)
+        polygon(cx,y+64,{-2,-4,-1,-4,3,0,-1,4,-2,4,2,0},C.mute)
         start=cx+10
     end
     X.label(start,y+64,(X.ui_text(label):gsub(' / ','  ›  ')),14,C.pearl,4,'KAIRO_MEDIA_EN',{start-1,y+51,rx+rail-8,y+77},false,true)
     if nested then
         local bx=rx+rail+5
-        local ink,_,sink=X.button_face('crumb',bx,y+51,back_w-5,26,false)
-        polygon(bx+13,y+64+sink,{2,-5,0,-5,-5,0,0,5,2,5,-3,0},ink)
-        X.label(bx+34,y+64+sink,X.language_text('上へ','Up'),13,ink,5,EN,{bx+18,y+51,rx+crumb_w-2,y+77})
+        local a=tween('crumb',hover_id=='crumb' and 1 or 0)
+        local ink=mix(C.jade,C.pearl,a)
+        if a>.01 then X.hover_coat(rx+1,y+52,crumb_w-2,24,C.chrome,C.panel,a*.38) end
+        polygon(bx+12,y+64,{-5,0,0,-5,5,0,4,1,1,-2,1,5,-1,5,-1,-2,-4,1},ink)
+        X.label(bx+34,y+64,X.language_text('上へ','Up'),13,ink,5,EN,{bx+18,y+51,rx+crumb_w-2,y+77})
         hit('crumb',rx,y+51,crumb_w,26,X.browser_back)
     end
     if show_lib_search then
@@ -643,12 +645,12 @@ function X.draw_browser()
             local albums_on=prefs.music_library_view~='Tracks'
             local pill_x=dens_x-122;local pill_y=controls
             info_right=pill_x-12
+            rect(pill_x-1,pill_y-1,114,23,C.deep)
             for i,key in ipairs({'Albums','Tracks'}) do
                 local id=i==1 and 'music-view-albums' or 'music-view-tracks'
                 local bx=pill_x+(i-1)*57
                 local on=albums_on==(i==1)
-                local ink,_,sink=X.button_face(id,bx,pill_y,55,21,false,nil,on and .48 or 0)
-                if on then rect(bx,pill_y+20,55,1,C.jade) end
+                local ink,sink=X.tab_face(id,bx,pill_y,55,21,on,focused(id,false))
                 X.label(bx+27,pill_y+10+sink,i==1 and X.language_text('アルバム','Albums') or X.language_text('曲一覧','Tracks'),11,ink,5,EN,{bx+1,pill_y,bx+54,pill_y+21})
                 hit(id,bx,pill_y,55,21,function()
                     if prefs.music_library_view~=key then prefs.music_library_view=key;sel=1;offset=0;save_prefs();X.invalidate() end
@@ -724,7 +726,7 @@ function X.draw_browser()
             local managing=b.view=='manage' or b.view=='remove' or b.view=='root'
             if managing then
                 X.shadow(rx,by,rw,ch,.45)
-                grad(rx,by,rw,ch,C.panel,C.deep)
+                X.row_surface(rx,by,rw,ch,C.panel,C.deep)
             else
                 rect(rx,by,rw,ch,i%2==0 and C.deep or mix(C.deep,C.panel,.46))
             end
@@ -733,11 +735,10 @@ function X.draw_browser()
                 -- The second line sits on the darker end of the gradient.
                 -- Keep both stops light enough for the same foreground.
                 mid=mix(C.lcd,C.jade,.52)
-                grad(rx,by,rw,ch,C.lcd,mid)
+                X.row_surface(rx,by,rw,ch,C.lcd,mid)
             elseif a>.01 and not managing then
                 X.hover_coat(rx,by,rw,ch,mix(C.chrome,C.jade,.16),mix(C.panel,C.jade,.22),a*.86,C.jade)
             elseif managing then mid=C.panel end
-            if managing or a>.01 then rect(rx,by,3,ch,mix(C.jade,sel_here and C.pearl or C.lcd,a)) end
             local fg=X.legible(mid)
             local muted=fg=='000000' and mix(C.ink,'000000',.35) or C.mute
             if managing then muted=mix(muted,fg,.55) end
@@ -856,7 +857,15 @@ function X.draw_browser()
         back_action,
         {'検索','Search',X.search,false,'mode',icon='search'},
         {'絞込','Filter',X.filter_cycle,false,'mode',icon='filter'},
-        {'表示',prefs.library_layout,function() local all={'Cards','List','Details','Cover flow'};local n=1;for i,v in ipairs(all) do if v==prefs.library_layout then n=i end end;prefs.library_layout=all[n%#all+1];offset=0;sel=1;save_prefs();dirty=true end,false,'mode'},
+        {'表示',X.library_layout(),function()
+            local all={'Cards','List','Details'}
+            if X.music_layout_available() then all[4]='Cover flow' end
+            local current=X.library_layout()
+            for i,v in ipairs(all) do
+                if v==current then prefs.library_layout=all[i%#all+1];break end
+            end
+            offset=0;sel=1;save_prefs();dirty=true
+        end,false,'mode'},
         {'管理','Manage',function() X.nav_to(X.nav_index('manage')) end,false,'utility'},
         {'再読込','Reload page',function() X.reload_page(data,offset+1,count) end,false,'primary',icon='refresh'}
     }
@@ -1034,7 +1043,7 @@ local function draw_activity()
         local ry=top+4+(i-1)*pitch
         local current=input_mode=='keyboard' and not X.collection_focus and i+offset==sel
         if current then rect(left+4,ry,width-12,pitch,C.line) end
-        if i>1 then rect(left+7,ry,width-18,1,C.line) end
+        if i>1 then X.divider(left+7,ry,width-18) end
         txt(left+11,ry+pitch/2,entry.time,12,C.mute,4,NUM,{left+6,ry,left+78,ry+pitch})
         X.label(left+82,ry+pitch/2,X.ui_text(entry.area),12,C.jade,4,EN,{left+80,ry,message_x-7,ry+pitch},false,true)
         local accent=(entry.level=='error' or entry.level=='warn') and C.amber
@@ -1104,7 +1113,6 @@ local function draw_palette_gallery(data,w,h)
             rect(sx+54,sy+14,11,9,'!'..colors.jade)
             tx=sx+88
         end
-        if v.active then rect(bx+1,by+1,3,bh-2,C.jade) end
         local clip={tx,by,bx+bw-10,by+bh}
         local hint=v.active and 'Active palette' or v.sub
         X.label(tx,hint and cy-9 or cy,X.ui_text(v.title),14,fg,4,EN,clip,false,true)
@@ -1145,6 +1153,7 @@ function draw_list()
     if mode=='favorites' and X.draw_favorites_deck then X.draw_favorites_deck();return end
     if mode=='bookmarks' and X.draw_bookmarks_deck then X.draw_bookmarks_deck();return end
     if mode=='history' and X.draw_history_deck then X.draw_history_deck();return end
+    if mode=='language-priority' then X.draw_language_priority();return end
     if mode=='language-priority-input' then X.draw_language_priority_input();return end
     if mode=='sync-confirm' then X.draw_sync_confirm();return end
     if mode=='sync-resume' then draw_sync_resume();return end
@@ -1158,7 +1167,7 @@ function draw_list()
     end
     local search_view=mode=='setting-search'
     local item_actions=mode=='music-media-options' or mode=='library-actions' or mode=='browser-file-actions' or mode=='favorite-actions'
-    local appearance=mode=='font-presets' or mode=='palette'
+    local appearance=mode=='palette'
     local playlist_actions=mode=='saved-track-actions' or mode=='saved-delete'
     local details=mode=='music-details'
     local tracks=mode=='audio' or mode=='subtitles' or mode=='secondary'
@@ -1201,7 +1210,7 @@ function draw_list()
         bevel(x+12,y+52,w-24,h-118,mix(C.panel,C.deep,.25),C.deep,1)
         txt(x+48,y+65,X.language_text('チャプター','Chapter'),10,C.mute,4,EN)
         txt(x+w-29,y+65,X.language_text('開始時刻','Start time'),10,C.mute,6,EN)
-        rect(x+22,y+75,w-44,1,C.line)
+        X.divider(x+22,y+75,w-44)
     elseif tracks then
         top=123
         local active
@@ -1216,7 +1225,7 @@ function draw_list()
         txt(x+24,y+65,X.language_text('使用中','ACTIVE TRACK'),9,C.jade,4,EN)
         txt(x+24,y+85,active or '—',14,C.pearl,4,'KAIRO_MEDIA_EN',{x+22,y+74,x+w-65,y+100},false,true)
         txt(x+w-24,y+85,tostring(total),11,C.mute,6,NUM)
-        rect(x+22,y+99,w-44,1,C.line)
+        X.divider(x+22,y+99,w-44)
     end
     if item_actions then
         local target=mode=='library-actions' and X.context or nil
@@ -1306,7 +1315,6 @@ function draw_list()
             local base=(search_view or item_actions or playlist_actions or v.raw_title) and C.deep or mix(C.deep,C.chrome,.30)
             local bg=mix(base,C.chrome,a*.5+(selected and .22 or 0))
             rect(x+17,by,w-39,ch,bg)
-            if selected then rect(x+17,by,2,ch,C.jade) end
             if tracks and not v.raw_title then
                 rect(x+17,by+ch-1,w-39,1,C.edge)
             end
@@ -1367,13 +1375,6 @@ function draw_list()
             local side=math.min(28,math.floor(ch-8))
             X.swatch(x+24,by+math.floor((ch-side)/2),side,side,v.value,true)
             X.label(x+64,by+ch/2,X.ui_text(v.title),14,fg,4,EN,{x+64,by,x+w-134,by+ch},false,true)
-        elseif mode=='font-presets' then
-            local ui_f,timer_f=v.sub:match('^UI: (.-)  |  Timer: (.-)  |')
-            txt(x+24,by+ch*.34,v.title,14,fg,4,EN,{x+22,by,x+w*.59,by+ch},false,true)
-            if ui_f then
-                txt(x+24,by+ch*.73,ui_f..'  /  '..timer_f,10,subfg,4,EN,{x+22,by,x+w*.59,by+ch},false,true)
-                txt(x+w-28,by+ch/2,'Aa  0123',19,fg,6,'KAIRO_SPECIMEN:'..(ui_f=='Original' and EN or ui_f),{x+w*.61,by,x+w-22,by+ch},false,true)
-            end
         else
             X.row_text(tx,by,v,fg,subfg,x+w-162,by+ch,v.raw_title or mode=='history' or mode=='playlist' or mode=='devices')
         end
@@ -1386,7 +1387,7 @@ function draw_list()
         elseif not picker then
             txt(vx_val,by+10,v.value or '',11,fg,9,NUM,{vx_val-134,by,vx_val+6,by+30})
         end
-        if v.font_sample and mode~='font-presets' then txt(x+w-20,by+ch/2,'0123 / 再生',13,fg,6,'KAIRO_SPECIMEN:'..v.font_sample,{x+w-153,by,x+w-16,by+ch},false,true) end
+        if v.font_sample then txt(x+w-20,by+ch/2,'0123 / 再生',13,fg,6,'KAIRO_SPECIMEN:'..v.font_sample,{x+w-153,by,x+w-16,by+ch},false,true) end
         if mode=='history' and v.progress then X.recent_progress(X.history_remove_mode and (x+w-188) or (x+w-148),by+ch-11,126,v.progress) elseif v.progress then rect(x+w-148,by+ch-9,126,3,C.line);rect(x+w-148,by+ch-9,126*v.progress,3,C.jade) end
         local rm_row=(mode=='history' and v.history_item and X.history_remove_mode) or (mode=='playlist' and v.playlist_index~=nil and X.playlist_remove_mode)
         if rm_row then
@@ -1481,11 +1482,11 @@ function X.file_browser_toggle_pin()
     toast(removed and X.language_text('ピン留めを解除しました','Unpinned folder') or X.language_text('サイドバーにピン留めしました','Pinned folder to sidebar'))
 end
 
-local file_art={folder='file',pin='bookmark',audio='music',video='chapter'}
+local file_art={drive='drive',folder='file',pin='bookmark',audio='music',video='chapter'}
 local location_art={Videos='chapter',Music='music',Downloads='transfers',Documents='library'}
 local function browser_icon(kind,x,y,size,ink,art,compact)
     local name=art or file_art[kind]
-    if not compact and name and X.ui_icon(name,x,y,size,ink=='000000',ink) then return end
+    if (not compact or kind=='drive') and name and X.ui_icon(name,x,y,size,ink=='000000',ink) then return end
     -- Drives and the parent arrow stay sharp even when all image slots are used.
     local light=ink=='000000'
     local rim=light and C.deep or C.pearl
@@ -1521,7 +1522,10 @@ function X.draw_file_browser()
     local w,h=X.menu_size(1060,500,740);local x,y=frame(w,h,'ファイルブラウザー','FILE BROWSER')
     local side,rw=X.layout.sidebar(w,X.portrait_layout and math.min(156,math.floor(w*.28)) or 192,34)
     local rx=x+side+20
-    local count=X.file_browser_capacity();local top=y+108;local body_h=h-162;local pitch=body_h/count
+    local count=X.file_browser_capacity()
+    local list_y=b.dir and 108 or 84
+    local top,body_h=y+list_y,h-list_y-54
+    local pitch=body_h/count
 
     rect(x+9,y+51,side+2,1,C.black,'58');rect(x+9,y+h-55,side+2,1,C.black,'58');rect(x+9,y+52,1,h-107,C.black,'58');rect(x+10+side,y+52,1,h-107,C.black,'58')
     rect(x+10,y+52,side,h-107,C.deep);rect(x+10,y+52,side,1,C.edge)
@@ -1548,71 +1552,90 @@ function X.draw_file_browser()
     for _,p in ipairs(X.library.roots or {}) do add_loc(X.basename(p),p,'folder') end
 
     local nav_count=math.max(1,math.floor((h-146)/26))
+    -- Share bitmap slots with the file pane. Keep sidebar spacing stable
+    -- across pages and avoid stretching rows on tall portrait displays.
+    while nav_count>1 and (h-146)/(nav_count-1)<=34 and not X.utility_icons_fit(nav_count+count,0) do
+        nav_count=nav_count-1
+    end
+    local nav_pitch=math.floor((h-146)/nav_count)
     b.nav_count=nav_count;b.nav_total=#locations;b.nav_x=x+10;b.nav_w=side
-    b.nav_y=y+82;b.nav_h=nav_count*26
+    b.nav_y=y+82;b.nav_h=nav_count*nav_pitch
     b.nav_offset=clamp(b.nav_offset or 0,0,math.max(0,#locations-nav_count))
     for i=b.nav_offset+1,math.min(#locations,b.nav_offset+nav_count) do
-        local v=locations[i];local yy=y+82+(i-b.nav_offset-1)*26
+        local v=locations[i];local yy=y+82+(i-b.nav_offset-1)*nav_pitch
         local selected=b.dir and X.key(b.dir)==X.key(v.path)
         local hot=hover_id=='fileloc'..i
-        X.nav_face(x+14,yy,side-10,24,selected,hot and 1 or 0)
+        X.nav_face(x+14,yy,side-10,nav_pitch-2,selected,hot and 1 or 0)
         local ink=(selected or hot) and C.pearl or mix(C.pearl,C.mute,.32)
-        browser_icon(v.kind,x+28,yy+12,18,ink,v.art)
-        X.label(x+42,yy+12,v.label,13,ink,4,'KAIRO_MEDIA_EN',{x+41,yy,x+side-2,yy+24},false,true)
-        hit('fileloc'..i,x+14,yy,side-10,24,function() X.file_browser_scan(v.path) end)
+        browser_icon(v.kind,x+28,yy+nav_pitch/2-1,18,ink,v.art)
+        X.label(x+42,yy+nav_pitch/2-1,v.label,13,ink,4,'KAIRO_MEDIA_EN',{x+41,yy,x+side-2,yy+nav_pitch-2},false,true)
+        hit('fileloc'..i,x+14,yy,side-10,nav_pitch-2,function() X.file_browser_scan(v.path) end)
     end
     X.scrollbar('scroll-file-locations',x,x+side+4,y+82,h-146,#locations,nav_count,b.nav_offset,function(v) b.nav_offset=v end)
 
     local path_btn_w=rw>=440 and 82 or 66
-    X.section_face(rx,y+52,rw-path_btn_w-6,28)
-    local crumbs={{name=X.language_text('ドライブ','Drives'),path=false}}
-    if b.dir then
+    X.section_face(rx,y+52,rw,28)
+    if not b.dir then
+        X.label(rx+12,y+66,X.language_text('ドライブとフォルダ','Drives and folders'),13,C.pearl,4,EN,{rx+2,y+52,rx+rw-path_btn_w-4,y+80})
+    else
+        local crumbs={{name=X.language_text('ドライブ','Drives'),path=false}}
         local dir=b.dir:gsub('\\','/');local base='';local tail=dir
         local drive=dir:match('^%a:');local unc=dir:match('^(//[^/]+/[^/]+)')
         if drive then base=drive..'/';tail=dir:sub(#base+1);crumbs[#crumbs+1]={name=drive,path=base}
         elseif unc then base=unc;tail=dir:sub(#unc+1);crumbs[#crumbs+1]={name=unc,path=unc}
         elseif dir:sub(1,1)=='/' then base='/';tail=dir:sub(2);crumbs[#crumbs+1]={name='/',path=base} end
         for part in tail:gmatch('[^/]+') do base=base:gsub('/+$','')..'/'..part;crumbs[#crumbs+1]={name=part,path=base} end
-    end
-    local edge=rx+rw-path_btn_w-12
-    local cursor=rx+8
-    local first,total_w=#crumbs,0
-    for i=#crumbs,1,-1 do
-        local width=clamp(math.ceil(X.text_width(crumbs[i].name,13,EN))+20,42,184)
-        crumbs[i].width=width
-        if i<#crumbs and total_w+width+(i>1 and 30 or 0)>edge-cursor then break end
-        first=i;total_w=total_w+width
-    end
-    if first>1 then
-        local ink=X.button_face('file-crumb-up',cursor,y+55,25,22,false)
-        txt(cursor+12,y+66,'‹',17,ink,5,EN)
-        hit('file-crumb-up',cursor,y+52,25,28,X.file_browser_back)
-        cursor=cursor+30
-    end
-    for i=first,#crumbs do
-        local c=crumbs[i];local width=math.min(c.width,edge-cursor)
-        if width>14 then
-            local id='file-crumb'..i
-            local ink,_,sink=X.button_face(id,cursor,y+55,width-4,22,false,nil,i==#crumbs and .40 or .05)
-            X.label(cursor+(width-4)/2,y+66+sink,c.name,13,ink,5,'KAIRO_MEDIA_EN',{cursor+3,y+55,cursor+width-7,y+77},false,true)
-            hit(id,cursor,y+52,width,28,function() X.file_browser_scan(c.path or nil) end)
-            cursor=cursor+width
+        local edge=rx+rw-path_btn_w-12
+        local cursor=rx+8
+        local first,total_w=#crumbs,0
+        for i=#crumbs,1,-1 do
+            local width=clamp(math.ceil(X.text_width(crumbs[i].name,13,EN))+28,44,192)
+            crumbs[i].width=width
+            if i<#crumbs and total_w+width+(i>1 and 30 or 0)>edge-cursor then break end
+            first=i;total_w=total_w+width
+        end
+        if first>1 then
+            local a=tween('file-crumb-up',hover_id=='file-crumb-up' and 1 or 0)
+            X.hover_coat(cursor,y+54,25,24,C.chrome,C.panel,a*.45)
+            polygon(cursor+12,y+66,{2,-5,0,-5,-5,0,0,5,2,5,-3,0},a>.1 and C.jade or C.pearl)
+            hit('file-crumb-up',cursor,y+52,25,28,X.file_browser_back)
+            cursor=cursor+30
+        end
+        for i=first,#crumbs do
+            local c=crumbs[i];local width=math.min(c.width,edge-cursor)
+            if width>14 then
+                local id='file-crumb'..i
+                local current=i==#crumbs
+                local a=tween(id,hover_id==id and 1 or 0)
+                local span=current and width or width-10
+                X.hover_coat(cursor,y+54,span,24,C.chrome,C.panel,a*.5)
+                local ink=current and C.jade or (a>.1 and C.pearl or C.mute)
+                X.label(cursor+span/2,y+66,c.name,13,ink,5,'KAIRO_MEDIA_EN',{cursor+2,y+54,cursor+span-2,y+78},false,true)
+                if not current then
+                    polygon(cursor+width-5,y+66,{-2,-4,-1,-4,3,0,-1,4,-2,4,2,0},C.mute)
+                end
+                hit(id,cursor,y+52,width,28,function() X.file_browser_scan(c.path or nil) end)
+                cursor=cursor+width
+            end
         end
     end
     local pbx=rx+rw-path_btn_w
-    local path_ink,_,sink=X.button_face('file-path',pbx,y+52,path_btn_w,28,false,nil,.16)
-    X.label(pbx+path_btn_w/2,y+66+sink,X.language_text('パス入力','Path…'),13,path_ink,5,EN,{pbx+2,y+52,pbx+path_btn_w-2,y+80})
+    local path_hover=tween('file-path',hover_id=='file-path' and 1 or 0)
+    X.hover_coat(pbx,y+53,path_btn_w-1,26,C.chrome,C.panel,path_hover*.55)
+    local path_ink=mix(C.jade,C.pearl,path_hover)
+    local path_y=y+66+(X.press_feedback('file-path')>.35 and 1 or 0)
+    X.label(rx+rw-11,path_y,X.language_text('パス入力','Path…'),13,path_ink,6,EN,{pbx+1,y+52,rx+rw-2,y+80})
     hit('file-path',pbx,y+52,path_btn_w,28,X.file_browser_go)
 
-    if not b.dir then
+    if b.dir then
         X.section_face(rx,y+84,rw,21)
-        txt(rx+12,y+94,X.language_text('ドライブとフォルダ','Drives and folders'),13,C.pearl,4,EN)
-    else
         local function column(key,title,start,width,inset,right)
             local id='file-sort-'..key
             local active=(b.sort_by or 'name')==key
-            local ink,_,sink=X.button_face(id,start,y+84,width,21,false,nil,active and .32 or .06)
-            local mid=y+94+sink
+            local a=tween(id,hover_id==id and 1 or 0)
+            X.hover_coat(start+1,y+85,width-2,19,C.chrome,C.panel,a*.55)
+            local ink=active and C.jade or mix(C.mute,C.pearl,a)
+            local mid=y+94
             local tx=right and start+width-10 or start+inset
             X.label(tx,mid,title,12,ink,right and 6 or 4,EN,{start+2,y+84,start+width-2,y+105})
             if active then
@@ -1621,7 +1644,6 @@ function X.draw_file_browser()
                     local d=b.descending and 1 or -1
                     polygon(ax,mid,{-3,-2*d,3,-2*d,0,2*d},ink)
                 end
-                rect(start+1,y+104,width-2,1,C.jade)
             end
             hit(id,start,y+84,width,21,function()
                 if (b.sort_by or 'name')==key then b.descending=not b.descending
@@ -1639,9 +1661,13 @@ function X.draw_file_browser()
     local bitmap_rows=0
     for i=offset+1,math.min(offset+count,#data) do
         local kind=data[i].browser_kind
-        if kind~='drive' and kind~='up' then bitmap_rows=bitmap_rows+1 end
+        if kind~='up' then bitmap_rows=bitmap_rows+1 end
     end
     local compact_icons=not X.utility_icons_fit(bitmap_rows,0)
+    -- A single recessed tray for the whole listing, including empty space.
+    local tray=mix(C.deep,C.panel,.32)
+    rect(rx,top,rw,body_h,tray)
+    grad(rx,top,rw,5,mix(tray,C.black,.26),tray,5)
     if #data==0 then
         X.empty_pane(rx,top,rw,body_h,'browser',b.error or X.language_text('メディアが見つかりません','No matching folders or media files'))
     end
@@ -1650,40 +1676,35 @@ function X.draw_file_browser()
         local hot=hover_id=='row'..i
         local kb=input_mode=='keyboard' and sel==i
         local a=tween('fbrow'..i,(hot or kb) and 1 or 0)
+        local drive=v.browser_kind=='drive'
+        local group=j>1 and not b.dir and data[i-1].browser_kind~=v.browser_kind
+        if group then
+            X.divider(rx+3,yy-1,rw-6)
+        end
+        if j%2==0 then rect(rx+1,yy,rw-2,pitch,C.chrome,'EA') end
+        local ink,muted=C.pearl,C.mute
+        if a>.01 then
+            local hi,lo=mix(C.panel,C.jade,.26),mix(C.panel,C.jade,.16)
+            X.hover_coat(rx+2,yy+1,rw-4,ch-1,hi,lo,a,nil,tray,not b.dir)
+            ink=X.legible(mix(tray,mix(hi,lo,.5),a))
+            muted=mix(C.mute,ink,a*.68)
+        end
         if not b.dir and v.browser_path then
-            local top=mix(mix(C.panel,C.chrome,.22),mix(C.lcd,C.pearl,.16),a*.82)
-            local base=mix(C.deep,mix(C.chrome,C.lcd,.66),a*.82)
-            local bottom=mix(mix(base,top,.25),C.deep,a*.28)
-            local face_y,face_h=yy,ch
-            local center_y=math.floor(face_y+face_h/2+.5)
+            local center_y=math.floor(yy+ch/2+.5)
             local text_y=center_y-1
-            bevel(rx,face_y,rw,face_h,top,bottom,1)
-            local ink=X.legible(mix(top,bottom,.5))
-            local muted=X.legible(mix(top,bottom,.75))
-            local drive=v.browser_kind=='drive'
             local size=math.min(20,ch-4)
-            browser_icon(drive and 'drive' or 'folder',rx+19,center_y,size,ink,nil,compact_icons)
             local title=drive and v.title or X.basename(v.browser_path)
+            browser_icon(drive and 'drive' or 'folder',rx+19,center_y,size,ink,location_art[title],compact_icons)
             local tx=rx+37
-            local edge=rx+rw-23
+            local edge=rx+rw-10
             local wide=rw>=380
             local path_x=rx+rw*.43
             txt(tx,text_y,title,14,ink,4,'KAIRO_MEDIA_EN',{tx,yy,wide and path_x-10 or edge,yy+ch},false,true)
-            if wide then
-                local detail=drive and v.type_label or v.browser_path
-                txt(path_x,text_y,detail,11,muted,4,'KAIRO_MEDIA_EN',{path_x,yy,edge,yy+ch},false,true)
+            if wide and not drive then
+                txt(path_x,text_y,v.browser_path,11,muted,4,'KAIRO_MEDIA_EN',{path_x,yy,edge,yy+ch},false,true)
             end
-            txt(rx+rw-12,text_y,'›',16,muted,5,EN,nil,false,true)
         else
-            local bg=i%2==0 and mix(C.deep,C.panel,.54) or mix(C.deep,C.panel,.82)
-            local fg=X.legible(bg)
-            local subfg=mix(fg,bg,.22)
-            if a>.01 then
-                fg,subfg=X.key_face(rx,yy,rw,ch,a)
-            else
-                grad(rx,yy,rw,ch,mix(bg,C.chrome,.36),C.deep,8)
-                rect(rx,yy,rw,1,mix(C.chrome,C.panel,.45))
-            end
+            local fg,subfg=ink,muted
             local kind=v.browser_kind or 'folder'
             local glyph_kind=kind=='up' and 'up' or kind=='drive' and 'drive' or kind=='audio' and 'audio' or kind=='file' and 'video' or 'folder'
             browser_icon(glyph_kind,rx+16,yy+ch/2,math.min(19,ch-3),fg,nil,compact_icons)

@@ -43,10 +43,10 @@ if has_ffi and is_win then
         local from,to=wide(source),wide(dest)
         return from and to and kernel.MoveFileExW(from,to,9)~=0
     end
-    acquire=function()
+    acquire=function(wait_ms)
         local h=kernel.CreateMutexA(nil,0,'Local\\KAIRO-JSON-write-v1')
         if h==nil then return end
-        local result=kernel.WaitForSingleObject(h,0)
+        local result=kernel.WaitForSingleObject(h,wait_ms)
         if result~=0 and result~=128 then kernel.CloseHandle(h);return end
         return function() kernel.ReleaseMutex(h);kernel.CloseHandle(h) end
     end
@@ -75,7 +75,7 @@ local function save_failed(p,reason)
         local label=p:match('(kairo%-%a[%w%-]*%.json)$') or 'Player data'
         X.activity_log('Storage','Save failed',label..' | '..reason,'error')
     end
-    return false
+    return false,reason
 end
 function write(p,d,encoded)
     local bytes=encoded or utils.format_json(d)
@@ -88,13 +88,14 @@ function write(p,d,encoded)
     local tmp=p..'.tmp.'..utils.getpid()
     if not stage(tmp,bytes) then os.remove(tmp);return save_failed(p,'Could not write temporary file') end
     local ok=false
+    local wait_ms=p:match("kairo%-preferences%.json$") and 40 or 0
     if generation[p]==nil or generation[p]==raw then
         local backup_current=raw and (verified[p] or valid(raw)~=nil)
         if raw and not backup_current and not valid(contents(p..'.bak')) then
             os.remove(tmp);mp.msg.warn('Cannot recover either stored generation: '..p);return save_failed(p,'Invalid file and backup')
         end
         if acquire then
-            local release=acquire()
+            local release=acquire(wait_ms)
             if release then
                 local ran,result=pcall(function()
                     if contents(p)~=raw then return false end
@@ -129,7 +130,7 @@ function write(p,d,encoded)
             if not raw or stage(expected,raw) then
                 local function literal(v) return "'"..v:gsub("'","''").."'" end
                 local script="$ErrorActionPreference='Stop';$p="..literal(p)..";$t="..literal(tmp)..";$e="..literal(expected)..";"..
-                    "$m=New-Object Threading.Mutex($false,'Local\\KAIRO-JSON-write-v1');try{try{$got=$m.WaitOne(0)}catch [Threading.AbandonedMutexException]{$got=$true};if(!$got){exit 1};"..
+                    "$m=New-Object Threading.Mutex($false,'Local\\KAIRO-JSON-write-v1');try{try{$got=$m.WaitOne("..wait_ms..")}catch [Threading.AbandonedMutexException]{$got=$true};if(!$got){exit 1};"..
                     (raw and "if(![IO.File]::Exists($p) -or (Get-FileHash -LiteralPath $p).Hash -ne (Get-FileHash -LiteralPath $e).Hash){exit 1};" or "if([IO.File]::Exists($p)){exit 1};")..
                     (raw and ("[IO.File]::Replace($t,$p,"..(backup_current and "($p+'.bak')" or "$null")..")") or "[IO.File]::Move($t,$p)")..
                     "}finally{if($got){$m.ReleaseMutex()};$m.Dispose()}"

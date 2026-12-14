@@ -104,9 +104,25 @@ def build_navigation():
                     shade = max(0, min(1, (0.58 - level / alpha) / 0.30))
                     value = round(level * (1 - 0.31 * shade))
                     original[pos:pos+3] = bytes([value]) * 3
+            mask = bytearray(mask)
+            # The Library book's olive leather is baked into the neutral art.
+            # Use its green excess as coverage so the silver binding stays intact.
+            leather = set()
+            for j in range(SOURCE_TILES.index(0) * size * size, (SOURCE_TILES.index(0) + 1) * size * size):
+                pos = j * 4
+                b, g, r, _ = original[5*stride+pos:5*stride+pos+4]
+                excess = g - max(r, b)
+                if excess <= 0:
+                    continue
+                for bank in (5, 11):
+                    start = bank * stride + pos
+                    blue, green, red = original[start:start+3]
+                    level = (blue + 2 * green + red + 2) // 4
+                    original[start:start+3] = bytes([level]) * 3
+                mask[j] = max(mask[j], min(108, excess * 18))
+                leather.add(j)
             # Reconstruct the three slider inlays from the neutral master.
             # The old difference mask also picked up the brushed black panel.
-            mask = bytearray(mask)
             sliders = []
             start = SOURCE_TILES.index(8) * size * size
             for j in range(size * size):
@@ -147,7 +163,7 @@ def build_navigation():
                 b, g, r, a = original[5*stride+pos:5*stride+pos+4]
                 gray = (r + g + b) / (3 * a)
                 favorite = i // (size * size) == FAVORITES_TILE
-                light = inlay_light(gray)
+                light = gray if i in leather else inlay_light(gray)
                 if favorite:
                     light += 0.15 * (0.70 - gray)
                 pixels.append((pos, strength / 255, light - gray, favorite))

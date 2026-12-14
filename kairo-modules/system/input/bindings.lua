@@ -21,7 +21,8 @@ function X.settings_history_keys()
     else for _,id in ipairs({'settings-undo','settings-redo','settings-redo-alt'}) do mp.remove_key_binding(id) end end
 end
 mp.add_key_binding('Ctrl+f','settings-search',function()
-    if mode=='settings' or mode=='setting-search' then X.begin_settings_search()
+    if mode=='font-preview' then X.font_search()
+    elseif mode=='settings' or mode=='setting-search' then X.begin_settings_search()
     elseif mode=='soulseek' then X.soulseek_search_prompt() end
 end)
 mp.add_key_binding('Ctrl+k','global-search',function() if not X.editing and not X.dialog and not X.settings_search_edit then X.global_search_open() end end)
@@ -197,8 +198,8 @@ mp.add_key_binding(nil,'double-click',function()
     end
     X.toggle_fullscreen()
 end)
-mp.add_key_binding('PGUP','page-up',function() input_mode='keyboard';hover_id=nil;if mode=='settings' then if settings_focus=='categories' then X.settings_category(category-X.settings_capacity(true),'categories') else settings_row=math.max(1,settings_row-X.settings_capacity());rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then local count=X.list_capacity();sel=math.max(1,sel-count);X.scroll_selection(math.max(1,X.list_length()),count,X.list_step());dirty=true else mp.commandv('add','chapter','-1') end end)
-mp.add_key_binding('PGDWN','page-down',function() input_mode='keyboard';hover_id=nil;if mode=='settings' then if settings_focus=='categories' then X.settings_category(category+X.settings_capacity(true),'categories') else settings_row=math.min(#cats[category].rows,settings_row+X.settings_capacity());rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then local count=X.list_capacity();local total=math.max(1,X.list_length());sel=math.min(total,sel+count);X.scroll_selection(total,count,X.list_step());dirty=true else mp.commandv('add','chapter','1') end end)
+mp.add_key_binding('PGUP','page-up',function() input_mode='keyboard';hover_id=nil;if mode=='font-preview' then X.font_page(-1) elseif mode=='settings' then if settings_focus=='categories' then X.settings_category(category-X.settings_capacity(true),'categories') else settings_row=math.max(1,settings_row-X.settings_capacity());rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then local count=X.list_capacity();sel=math.max(1,sel-count);X.scroll_selection(math.max(1,X.list_length()),count,X.list_step());dirty=true else mp.commandv('add','chapter','-1') end end)
+mp.add_key_binding('PGDWN','page-down',function() input_mode='keyboard';hover_id=nil;if mode=='font-preview' then X.font_page(1) elseif mode=='settings' then if settings_focus=='categories' then X.settings_category(category+X.settings_capacity(true),'categories') else settings_row=math.min(#cats[category].rows,settings_row+X.settings_capacity());rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then local count=X.list_capacity();local total=math.max(1,X.list_length());sel=math.min(total,sel+count);X.scroll_selection(total,count,X.list_step());dirty=true else mp.commandv('add','chapter','1') end end)
 
 mp.add_key_binding("Ctrl+Shift+b","bookmarks",function() if not X.editing and not X.settings_search_edit then X.bookmark_open() end end)
 mp.add_key_binding("Ctrl+Alt+b","add-bookmark",function() if not X.editing and not X.settings_search_edit then X.bookmark_quick() end end)

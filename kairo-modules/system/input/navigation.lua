@@ -211,7 +211,8 @@ activate=function()
         X.home_last_sel=sel
         if menu[sel] then menu[sel][5]() end
     elseif mode=='settings' then if settings_focus=='categories' then select_cat(category) else local r=cats[category].rows[settings_row];if r then X.setting_select(r) end end
-    elseif mode=='setting-info' or mode=='font-preview' then back()
+    elseif mode=='font-preview' then X.apply_font()
+    elseif mode=='setting-info' then back()
     elseif mode=='palette-color' then X.palette_commit()
     elseif mode=='library' and X.browser.focus=='nav' then X.nav_to(X.browser.nav)
     elseif mode=='library' and X.library_find_soulseek() then return
@@ -282,6 +283,7 @@ function move(dir)
         X.home_last_sel=sel
     elseif mode=='global-search' and dir=='up' and sel==1 then X.global_search_prompt()
     elseif mode=='setting-search' then local rows=X.setting_search_rows();local count=X.settings_capacity();local d=({left=-count,right=count,up=-1,down=1})[dir];sel=clamp(sel+d,1,math.max(1,#rows));X.scroll_selection(#rows,count)
+    elseif mode=='font-preview' then X.font_direction(dir)
     elseif mode=='setting-info' then X.info_turn((dir=='left' or dir=='up') and -1 or 1)
     elseif mode=='settings' then local rows=cats[category].rows
         if settings_focus=='categories' then
@@ -325,6 +327,7 @@ function move(dir)
         local delta=({left=-1,right=1,up=-cols,down=cols})[dir]
         sel=clamp(sel+delta,1,math.max(1,total))
         X.scroll_selection(total,X.list_geometry.count,X.list_step())
+    elseif mode=='language-priority' then X.language_priority_move(dir)
     elseif list_names[mode] then
         local total=math.max(1,X.list_length())
         local count=X.list_capacity()

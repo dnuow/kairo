@@ -64,14 +64,35 @@ local function prefiltered_icon(atlas,choice,x,y,size)
         offset=atlas.offsets[mip]+choice*pixels*pixels*4,pixels=pixels,square=true}
     return true
 end
-local sharing_tiles={transfers=0,link=1,server=2,['send-media']=3,['receive-media']=4,jams=5,['watch-together']=6}
-local sharing_count=7
+local sharing_tiles={transfers=0,link=1,server=2,['send-media']=3,['receive-media']=4,jams=5,['watch-together']=6,drive=7}
+local sharing_count=8
 local sharing_art=prefiltered_atlas('sharing-icons-v1.bgra',{16,24,36,56},sharing_count*13*2*6)
 local icon_limit=20
 local utility_limit=icon_limit-8
 -- Reserve space before drawing a repeated column, never midway through it.
+-- The browser can borrow artwork planes while no thumbnails are visible.
+local browser_capacity=42
+local borrowed=false
+local function browser_planes()
+    return mode=='file-browser' and X.thumbs and #X.thumbs==0
+end
+function X.release_browser_icons()
+    if not borrowed or browser_planes() then return end
+    borrowed=false
+    for id in pairs(X.icon_shown) do
+        if id>icon_limit then
+            mp.commandv('overlay-remove',tostring(id))
+            X.icon_shown[id]=nil
+        end
+    end
+end
+local function icon_capacity()
+    if browser_planes() then return browser_capacity end
+    return mode=='file-browser' and icon_limit+1 or icon_limit
+end
+
 function X.utility_icons_fit(count,reserved)
-    return #X.icons+count<=(reserved and icon_limit-reserved or utility_limit)
+    return #X.icons+count<=(reserved and icon_capacity()-reserved or utility_limit)
 end
 -- Shared with the atlas builders. Match the actual painted hues, which
 -- are spaced more closely around warm metal and blue than around green.
@@ -109,10 +130,11 @@ local function metal_icon(name,x,y,size,foreground,unlit,style)
     local sharing=sharing_tiles[name]
     if not tile and not stamp and not sharing then return false end
     -- Leave space for transport icons after repeated utility actions, and keep
-    -- all icons clear of the artwork overlays which start at ID 21.
-    local limit=stamp and not tile and name~='stop' and utility_limit or icon_limit
+    -- artwork slots available whenever thumbnails are present.
+    local limit=stamp and not tile and name~='stop' and utility_limit or icon_capacity()
     -- Music checks the entire remove column against its transport budget first.
     if mode=='music' and name=='trash' then limit=icon_limit end
+    if mode=='file-browser' then limit=icon_capacity() end
     if #X.icons>=limit then return false end
     local color=rgb(C.jade)
     if color~=last_color or prefs.icon_color~=last_mode then
@@ -127,6 +149,7 @@ local function metal_icon(name,x,y,size,foreground,unlit,style)
     if sharing then
         local choice=((hue*sharing_count+sharing)*2+dark)*6+(opacity-50)/10
         if prefiltered_icon(sharing_art,choice,x,y,size) then return true end
+        if name=='drive' then return false end
         local fallback={transfers='queue',link='online',server='online',['send-media']='browser',
             ['receive-media']='online',jams='music',['watch-together']='chapter'}
         return metal_icon(fallback[name],x,y,size,foreground,unlit,'control')
@@ -294,14 +317,16 @@ function X.sync_icons(blocked,sw,sh)
                 end
             end
         end
+        local last_slot=browser_planes() and browser_capacity-1 or icon_limit
         local id=0
         for _,p in ipairs(pending) do
             while wanted[id] do id=id+1 end
-            if id>icon_limit then break end -- artwork starts at 21
+            if id>last_slot then break end
             local t=p.icon
             local pixels=t.pixels or 128
             local ok,ret=pcall(mp.commandv,'overlay-add',tostring(id),tostring(p.x),tostring(p.y),t.file,tostring(t.offset or 0),'bgra',tostring(pixels),tostring(t.nh or pixels),tostring(t.stride or pixels*4),tostring(p.w),tostring(p.h))
             if ok and ret then
+                if id>icon_limit then borrowed=true end
                 X.icon_shown[id]=p.key;wanted[id]=true
             else
                 X.icon_failed[t.file]=true;X.icon_retry=true

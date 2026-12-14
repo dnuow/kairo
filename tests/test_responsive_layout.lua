@@ -30,7 +30,10 @@ for _,w in ipairs({560,640,696,810,849,850,912,1280}) do
       assert(g.rows.x+g.rows.w<=w-20 and math.abs(g.pitch*g.count-(h-150))<.01)
       if g.preview then assert(g.preview.x==g.rows.x+g.rows.w+14 and g.preview.x+g.preview.w==w-20) end
       if not X.portrait_layout and w>=850 then
-       assert(g.nav==cap and g.count==cap and g.sidebar.w==184 and g.rows.x==210)
+       local dual=lang=='EN / JP' or lang=='JP / EN'
+       local expected=dual and cap or math.max(cap,math.min(#cats,math.floor((h-150)/(27*math.max(1,scale/100)))))
+       assert(g.nav==expected and math.abs(g.nav_pitch*g.nav-(h-150))<.01)
+       assert(g.count==cap and g.sidebar.w==184 and g.rows.x==210)
       elseif X.portrait_layout then
        if g.stacked then stacked=stacked+1 else inline=inline+1 end
       end

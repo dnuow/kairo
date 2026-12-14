@@ -19,13 +19,20 @@ function X.nav_index(view)
     for i,v in ipairs(X.nav) do if v[2]==view then return i end end
     return 1
 end
-function X.coverflow_view()
+function X.music_layout_available()
     local v=X.browser.view
-    return not X.browser.album and prefs.library_layout=='Cover flow' and v~='manage' and v~='remove' and v~='root' and v~='servers'
+    return not X.browser.album and (v=='music' or v=='albums' or v=='artists')
+end
+function X.library_layout()
+    if prefs.library_layout=='Cover flow' and not X.music_layout_available() then return 'Cards' end
+    return prefs.library_layout
+end
+function X.coverflow_view()
+    return X.library_layout()=='Cover flow'
 end
 function X.card_view()
     local v=X.browser.view
-    return not X.browser.album and prefs.library_layout=='Cards' and v~='manage' and v~='remove' and v~='root' and v~='servers'
+    return not X.browser.album and X.library_layout()=='Cards' and v~='manage' and v~='remove' and v~='root' and v~='servers'
 end
 local audio_extensions=X.audio_extensions
 function X.queue_track_title(entry)

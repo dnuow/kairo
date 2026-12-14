@@ -221,6 +221,7 @@ function X.settings_search_focus(inline)
     local blocked={'Ctrl+i','Ctrl+k','Ctrl+f','Ctrl+,','Ctrl+l','Ctrl+m','Ctrl+e','Ctrl+o','Ctrl+w','Ctrl+h','Ctrl+p','Ctrl+j','Ctrl+u','Ctrl+b','Ctrl+d','Ctrl+Shift+r','Ctrl+Shift+p','Ctrl+Shift+l','Ctrl+Shift+f','Ctrl+Shift+b','Ctrl+Alt+b','F1','F2','F3','F4','F9','F11','F12','Shift+F12','Alt+LEFT'}
     for i,k in ipairs(blocked) do bind(k,'block-'..i,function() end) end
     bind('DOWN','down',function()
+        if mode=='font-preview' then X.settings_search_finish();X.font_move(0);return end
         if not inline or mode=='global-search' or mode=='online-media' or mode=='soulseek' or mode=='media-server-browser' then
             X.settings_search_finish();sel=1;offset=0;X.collection_focus=nil;input_mode='keyboard';hover_id=nil;dirty=true
         end
@@ -263,6 +264,7 @@ function X.inline_field(r,x,y,w,h,bare)
 end
 function X.setting_value_click(r,x)
     if X.inline_setting and X.inline_setting.row==r then X.text_field_click(X.inline_setting.geometry,x);return end
+    if r.step and not r.read_only then X.setting_select(r);return end
     local now=mp.get_time();local previous=X.last_value_click;X.last_value_click={row=r,time=now}
     if previous and previous.row==r and now-previous.time<=.42 then X.last_value_click=nil;X.setting_select(r) end
 end
@@ -388,6 +390,66 @@ function X.dropdown_open_for_row(r)
     if rect_info then X.dropdown_open(r,rect_info.x,rect_info.y,rect_info.w,rect_info.h);return true end
     return false
 end
+local media_keys={PLAY='Play',PAUSE='Pause',PLAYPAUSE='Play/Pause',MUTE='Mute',NEXT='Next',PREV='Prev'}
+local key_names={SPACE='Space',LEFT='Left',RIGHT='Right',UP='Up',DOWN='Down',SHARP='#',BS='Backspace',ESC='Esc',ENTER='Enter'}
+local function draw_keycap(x,y,w,h,name,active)
+    local face=mix(C.panel,active and C.jade or C.chrome,active and .19 or .29)
+    local edge=mix(face,C.mute,.32)
+    local base=mix(C.deep,face,.35)
+    local depth=X.layout.finish().key_depth
+    rect(x+1,y+h,w-2,1,C.black,'B0')
+    rect(x,y+1,w,h-2,base)
+    rect(x+1,y,w-2,h,base)
+    rect(x+1,y,w-2,h-depth,edge)
+    grad(x+2,y+1,w-4,h-depth-2,mix(face,C.chrome,.25),face,8)
+    X.label(x+w/2,y+(h-depth)/2,name,#name==1 and 15 or 13,C.pearl,5,EN,{x+2,y,x+w-2,y+h-depth},false,true)
+end
+
+local function shortcut_summary(value,x,cy,w,h,active)
+    local keys,media={},{}
+    local edit=prefs.language=='Português' and 'Editar' or X.language_text('編集','Edit')
+    if value=='—' or value=='' then edit=X.language_text('追加','Add') end
+    local edit_w=X.text_width(edit,12,EN,false)+18
+    if value=='—' or value=='' then
+        local none=prefs.language=='Português' and 'Sem atalho' or X.language_text('未割り当て','Unassigned')
+        X.label(x,cy,none,12,C.mute,4,EN,{x,cy-h/2,x+w-edit_w,cy+h/2},false,true)
+    else
+        -- Preserve literal slash and plus keys while separating modifiers.
+        for key in (value..' / '):gmatch('(.-) / ') do
+            if media_keys[key] then media[#media+1]=media_keys[key] else keys[#keys+1]=key end
+        end
+        for _,name in ipairs(media) do keys[#keys+1]=name end
+    end
+    local caps,total={},0
+    for i,key in ipairs(keys) do
+        local chord=false
+        repeat
+            local modifier,rest=key:match('^(%a+)%+(.+)$')
+            local name=modifier or key_names[key] or key
+            local gap=chord and 14 or i==1 and 0 or 9
+            local width=math.max(27,math.ceil(X.text_width(name,12,EN,false))+16)
+            caps[#caps+1]={name=name,width=width,gap=gap,chord=chord}
+            total=total+width+gap
+            chord,key=true,rest
+        until not key
+    end
+    if total+edit_w<=w or #caps==0 then
+        X.label(x+w-4,cy,edit,12,active and C.pearl or C.jade,6,EN,{x+w-edit_w,cy-h/2,x+w,cy+h/2},false,true)
+        w=w-edit_w
+    end
+    local scale=math.min(1,w/math.max(total,1))
+    local height=math.min(24,h)
+    local y=math.floor(cy-height/2+.5)
+    for _,cap in ipairs(caps) do
+        local gap=cap.gap*scale
+        if cap.chord then txt(x+gap/2,cy,'+',12,C.mute,5,EN) end
+        x=x+gap
+        local bw=cap.width*scale
+        draw_keycap(x,y,bw,height,cap.name,active)
+        x=x+bw
+    end
+end
+
 local function control_face(cy,ch,index,id,bx,bw,active,label,fn,fg)
     local chot=hover_id==id
     local yy=math.floor(cy-ch/2+.5)
@@ -397,10 +459,35 @@ local function control_face(cy,ch,index,id,bx,bw,active,label,fn,fg)
     hit(id,bx,yy,bw,ch,fn,index)
 end
 
+local switch_boxes={}
 function X.setting_switch(i,cx,cy,width,ch,on,choose,index)
-    local half=width/2
-    control_face(cy,ch,index,'off'..i,cx,half-2,not on,prefs.language=='Japanese only' and '無効' or (prefs.language=='Português' and 'NÃO' or 'OFF'),function() choose('no') end)
-    control_face(cy,ch,index,'on'..i,cx+half+2,half-2,on,prefs.language=='Japanese only' and '有効' or (prefs.language=='Português' and 'SIM' or 'ON'),function() choose('yes') end)
+    local id='switch'..i
+    local hover=tween(id,hover_id==id and 1 or 0)
+    local yy=math.floor(cy-ch/2+.5)
+    local label=on and 'On' or 'Off'
+    if prefs.language=='Japanese only' then label=on and '有効' or '無効'
+    elseif prefs.language=='Português' then label=on and 'Sim' or 'Não' end
+    local w,h=math.min(width,68),math.min(ch,23)
+    local x,y=math.floor(cx+width-w+.5),math.floor(cy-h/2+.5)
+    local grip=math.floor(w*.35)
+    X.layout.split(switch_boxes,x+2,y+2,w-4,h-4,1,on and 0 or grip,on and grip or 0)
+    local text,slider=switch_boxes[on and 1 or 2],switch_boxes[on and 2 or 1]
+    local base=on and mix(C.deep,C.jade,.15) or C.deep
+    rect(x,y+1,w,h,C.line)
+    rect(x,y,w,h,mix(C.black,C.jade,hover*.8))
+    grad(x+1,y+1,w-2,h-2,base,mix(base,C.chrome,.25),8)
+    local top=on and C.lcd or mix(C.chrome,C.pearl,.32)
+    local bottom=on and C.jade or mix(C.panel,C.chrome,.7)
+    bevel(slider.x,slider.y,slider.w,slider.h,mix(top,C.pearl,hover*.45),bottom,1)
+    local mid=slider.x+math.floor(slider.w/2)
+    local grip_h=math.floor(h/3)
+    local grip_y=y+math.floor((h-grip_h)/2)
+    for dx=-3,3,3 do
+        rect(mid+dx,grip_y,1,grip_h,C.black,'96')
+        rect(mid+dx+1,grip_y,1,grip_h,'FFFFFF','AD')
+    end
+    X.label(text.x+text.w/2,y+h/2,label,12,on and C.pearl or mix(C.mute,C.pearl,.45+hover*.55),5,EN,{text.x,y,text.x+text.w,y+h},false,true)
+    hit(id,cx,yy,width,ch,function() choose(on and 'no' or 'yes') end,index)
 end
 
 function X.draw_choice_dropdown(fx,fy,fw,fh)
@@ -435,7 +522,7 @@ function X.draw_choice_dropdown(fx,fy,fw,fh)
     rect(px-2,py+1,pw+4,ph+2,C.black,'70')
     rect(px-1,py-1,pw+2,ph+2,C.black)
     grad(px,py,pw,ph,mix(C.chrome,C.panel,.65),C.deep,16)
-    rect(px,py,pw,1,mix(C.edge,C.jade,.55))
+    X.panel_light(px,py,pw,8)
     rect(px,py+1,1,ph-1,C.edge)
     rect(px+pw-1,py+1,1,ph-1,C.line)
     rect(px,py+ph-1,pw,1,C.line)
@@ -450,16 +537,15 @@ function X.draw_choice_dropdown(fx,fy,fw,fh)
             local hot=hover_id==id or (input_mode=='keyboard' and d.sel==idx)
             local bx=px+5
             local mid=iy+math.floor(ih/2)
-            if hot then
-                grad(bx,iy,iw,ih-1,mix(C.chrome,C.jade,.18),mix(C.panel,C.jade,.15),8)
-                rect(bx,iy,iw,1,mix(C.chrome,C.jade,.32))
+            if hot or it.selected then
+                local tint=it.selected and (hot and .29 or .20) or .06
+                X.row_surface(px+1,iy,pw-2,ih,mix(C.chrome,C.jade,tint),mix(C.panel,C.jade,tint*.78),24)
             end
-            if it.selected then rect(bx,iy+4,3,ih-9,C.jade) end
             local tx=bx+10
             if it.palette and iw>=108 then X.palette_swatches(tx,mid-4,7,it.palette);tx=tx+38 end
-            local fg=(it.custom or it.selected) and not hot and C.jade or C.pearl
+            local fg=it.custom and not hot and not it.selected and C.jade or C.pearl
             X.label(tx,mid,it.label,13,fg,4,EN,{tx,iy,bx+iw-5,iy+ih},false,true)
-            dd_hits[#dd_hits+1]={id=id,x=px+5,y=iy+shift,w=iw,h=ih,fn=it.fn}
+            dd_hits[#dd_hits+1]={id=id,x=px+1,y=iy+shift,w=pw-(needs_scroll and 13 or 2),h=ih,fn=it.fn}
         end
     end
     if needs_scroll then
@@ -500,8 +586,9 @@ function X.settings_layout(w,h,cat,capacity)
     local narrow=X.portrait_layout or w<850
     local scale=clamp(tonumber(prefs.text_scale) or 100,80,120)/100
     local m=narrow and measure(cat,scale) or false
-    if g.w==w and g.h==h and g.cat==cat and g.metrics==m and g.capacity==capacity
+    if g.w==w and g.h==h and g.cat==cat and g.metrics==m and g.capacity==capacity and g.language==prefs.language
         and g.portrait==X.portrait_layout and g.live==prefs.appearance_preview and g.scale==scale then return g end
+    g.language=prefs.language
     g.w,g.h,g.cat,g.metrics,g.capacity,g.portrait,g.live,g.scale=w,h,cat,m,capacity,X.portrait_layout,prefs.appearance_preview,scale
     local side=narrow and clamp(m.side,math.min(134,math.floor(w*.21)),math.min(168,math.floor(w*.26))) or 184
     local preview=0
@@ -524,14 +611,11 @@ function X.settings_layout(w,h,cat,capacity)
         if not g.stacked then g.count=math.max(3,math.floor(g.rows.h/pitch)) end
         g.nav=math.min(#cats,math.max(3,math.floor(g.sidebar.h/pitch)))
     end
+    if not X.portrait_layout and prefs.language~='JP / EN' and prefs.language~='EN / JP' then
+        g.nav=math.max(capacity,math.min(#cats,math.floor(g.sidebar.h/(27*math.max(1,scale)))))
+    end
     g.pitch,g.nav_pitch=g.rows.h/g.count,g.sidebar.h/g.nav
     return g
-end
-
-local function settings_hover(x,y,w,h,a)
-    if a<=.01 then return end
-    rect(x,y,w,h,C.jade,string.format('%02X',math.floor(255-46*a+.5)))
-    rect(x,y,2,h,C.jade,string.format('%02X',math.floor(255*(1-a)+.5)))
 end
 
 draw_settings=function()
@@ -543,21 +627,21 @@ draw_settings=function()
     rect(x+10,ry-2,cw+4,h-150,C.deep);rect(x+10,ry-2,cw+4,1,C.edge)
     X.category_offset=clamp(X.category_offset,0,math.max(0,#cats-nav))
     if input_mode=='keyboard' then if category<X.category_offset+1 then X.category_offset=category-1 elseif category>X.category_offset+nav then X.category_offset=category-nav end end
+    local dual=prefs.language=='JP / EN' or prefs.language=='EN / JP'
     local first=X.category_offset+1
     for i=first,math.min(#cats,first+nav-1) do
         local c=cats[i];local by=ry+(i-first)*rh
         local active_cat=category==i
         local hot=hover_id=='cat'..i
-        local a=tween('cat'..i,(active_cat or hot) and 1 or 0)
         if active_cat then
-            grad(x+12,by,cw,rh-3,C.chrome,mix(C.deep,C.panel,.5))
-            rect(x+12,by,4,rh-3,C.lcd)
+            X.row_surface(x+12,by,cw,rh-3,mix(C.chrome,C.jade,.24),mix(C.panel,C.jade,.16))
             if input_mode=='keyboard' and settings_focus=='categories' and not filtering then X.focus_ring(x+12,by,cw,rh-3) end
-        elseif a>.01 then
-            settings_hover(x+12,by,cw,rh-3,a)
+        elseif hot and not X.dropdown then
+            X.row_surface(x+12,by,cw,rh-3,mix(C.panel,C.chrome,.55),mix(C.deep,C.panel,.50),8)
         end
-        rect(x+16,by+rh-3,cw-8,1,C.line)
-        pair(x+22,by+(prefs.density=='Compact' and 3 or 7),c.j,c.e,prefs.density=='Compact' and 13 or 14,C.pearl,mix(C.mute,C.pearl,.35),7,{x+18,by,x+12+cw,by+rh-3})
+        local size=prefs.density=='Compact' and 13 or 14
+        local block=size+(dual and 11 or 0)
+        pair(x+22,by+math.max(0,math.floor((rh-3-block*g.scale)/2)),c.j,c.e,size,C.pearl,mix(C.mute,C.pearl,.35),7,{x+18,by,x+12+cw,by+rh-3})
         hit('cat'..i,x+12,by,cw,rh-3,function() if filtering then X.settings_search_finish();back() end;select_cat(i) end)
     end
     local results=filtering and X.setting_search_rows() or nil
@@ -575,57 +659,101 @@ draw_settings=function()
         X.empty_pane(rx,ry,rw,h-154,'search',X.language_text('一致する設定がありません','No matching settings'))
     end
 
-    local hovered_setting=nil
     X.choice_rects={}
     for j=1,count do local i=offset+j;local r=rows[i];if r then
         local by=ry+(j-1)*sh
-        local focus=input_mode=='keyboard' and (filtering and sel==i or not filtering and settings_focus=='rows' and settings_row==i)
-        local hot=hover_id=='setting'..i or hover_id=='value'..i or hover_id=='off'..i or hover_id=='on'..i or hover_id=='minus'..i or hover_id=='plus'..i or hover_id=='action'..i or hover_id=='info'..i
-        if hot and input_mode=='mouse' then hovered_setting=i end
-        local a=tween('setting'..i,(focus or hot) and 1 or 0)
+        local focus=not X.dropdown and input_mode=='keyboard' and (filtering and sel==i or not filtering and settings_focus=='rows' and settings_row==i)
+        local hot=hover_id=='setting'..i or hover_id=='value'..i or hover_id=='switch'..i or hover_id=='minus'..i or hover_id=='plus'..i or hover_id=='action'..i or hover_id=='info'..i
+        -- Keep the highlight, help icon and controls together as the pointer moves.
+        local highlighted=not X.dropdown and (focus or hot)
+        local a=highlighted and 1 or 0
         local stacked,control=g.stacked,g.control
+        if r.keybind then control=stacked and rw-10 or math.max(control,math.min(410,rw*.61)) end
         local pad=prefs.density=='Compact' and 2 or 4
         local ch=math.min(28,sh-pad-6)
-        local cx=stacked and rx+10 or rx+rw-control
+        -- Keep help in its own trailing column, including stacked controls.
+        local help_space=r.system_only and 0 or 26
+        control=math.min(control,rw-10-help_space)
+        local cx=stacked and rx+10 or rx+rw-control-help_space
         local cy=stacked and by+sh-pad-3-ch/2 or by+(sh-pad)/2
-        local info_x,info_y=stacked and rx+rw-17 or cx-19,stacked and by+16 or cy
-        local label_right=info_x-17
-        settings_hover(rx,by,rw,sh-pad,a)
-        rect(rx+4,by+sh-pad,rw-8,1,C.line)
-        if focus then X.focus_ring(rx,by,rw,sh-pad) end
+        local info_x,info_y=stacked and cx+control+8 or rx+rw-18,cy
+        local label_right=stacked and rx+rw-10 or cx-10
+        if highlighted then
+            local top,base=mix(C.panel,C.chrome,.56),mix(C.panel,C.deep,.24)
+            grad(rx+3,by+1,rw-6,sh-pad-2,top,base,10)
+            X.row_edges(rx+3,by+1,rw-6,sh-pad-2,.64)
+        end
+        X.divider(rx+4,by+sh-pad,rw-8)
+        if focus and not r.keybind then X.focus_ring(rx,by,rw,sh-pad) end
         local top=prefs.density=='Compact' and 3 or 7
-        if X.portrait_layout and not stacked and not filtering and prefs.language~='EN / JP' and prefs.language~='JP / EN' then
-            top=math.max(1,(sh-pad-13*g.scale)/2)
+        if not stacked and not filtering then
+            local block=(prefs.density=='Compact' and 13 or 14)+(dual and 11 or 0)
+            top=math.max(1,math.floor((sh-pad-block*g.scale)/2))
         end
         -- Use the same fit, baseline and weight before and after opening a dropdown.
         pair(rx+10,by+top,r.j,r.e,prefs.density=='Compact' and 13 or 14,C.pearl,mix(C.mute,C.pearl,.35),7,{rx+7,by,label_right,by+sh-3})
         if filtering and (prefs.language=='English only' or prefs.language=='Japanese only' or prefs.language=='Português') then txt(rx+10,by+(prefs.density=='Compact' and 19 or 24),X.ui_text(results[i].sub),9,C.mute,7,EN,{rx+7,by+17,label_right,by+sh-3}) end
         local function select() if X.inline_setting and X.inline_setting.row~=r then X.settings_search_finish() end;if filtering then if not X.inline_setting then X.settings_search_finish() end;sel=i else settings_focus='rows';settings_row=i;X.settings_store() end end
-        if not r.system_only then X.info_circle('info'..i,info_x,info_y,function() select();X.setting_info(r) end) end
+        if not r.system_only then X.setting_help('info'..i,info_x,info_y,highlighted,function() select();X.setting_info(r) end) end
         local kind=X.setting_kind(r)
         local function adjust(d) select();change(r,d) end
         local function choose(v) select();X.setting_choose(r,v) end
         if kind=='boolean' then
             X.setting_switch(i,cx,cy,control-12,ch,X.setting_value(r)=='yes',choose)
         elseif kind=='number' then
-            local b=math.min(26,math.floor(control*.22));local vw=control-2*b-12
+            local b=math.min(24,math.floor(control*.20));local vw=control-2*b-12
             local yy=math.floor(cy-ch/2+.5)
-            control_face(cy,ch,nil,'minus'..i,cx,b,false,'−',function() adjust(-1) end)
-            rect(cx+b+3,yy,vw-6,ch,C.deep);rect(cx+b+3,yy,vw-6,1,C.black,'60');rect(cx+b+3,yy+ch-1,vw-6,1,C.line)
-            if not X.inline_field(r,cx+b+3,yy,vw-6,ch) then txt(cx+b+vw/2,cy,displayval(r),12,C.lcd,5,NUM) end
-            hit('value'..i,cx+b+3,yy,vw-6,ch,function(px) select();X.setting_value_click(r,px) end)
-            control_face(cy,ch,nil,'plus'..i,cx+b+vw,b,false,'+',function() adjust(1) end)
+            rect(cx,yy,control-12,ch,C.deep)
+            grad(cx+1,yy+1,control-14,ch-2,C.deep,mix(C.panel,C.chrome,hover_id=='value'..i and .26 or .08),10)
+            local function step(id,left,delta)
+                local hover=tween(id,hover_id==id and 1 or 0)
+                local press=X.press_feedback(id)
+                local mx=math.floor(left+b/2+.5)
+                local my=math.floor(cy+.5)+(press>.35 and 1 or 0)
+                local ink=mix(C.jade,C.pearl,hover)
+                X.hover_coat(left+1,yy+1,b-2,ch-2,C.chrome,C.panel,hover*.65)
+                rect(mx-4,my,9,1,ink)
+                if delta>0 then rect(mx,my-4,1,9,ink) end
+                hit(id,left,yy,b,ch,function() adjust(delta) end)
+            end
+            step('minus'..i,cx,-1)
+            if not X.inline_field(r,cx+b,yy,vw,ch,true) then txt(cx+b+vw/2,cy,displayval(r),13,C.pearl,5,NUM) end
+            hit('value'..i,cx+b,yy,vw,ch,function(px) select();X.setting_value_click(r,px) end)
+            step('plus'..i,cx+b+vw,1)
         elseif kind=='choice' then
             local bw=control-12;local chot=hover_id=='value'..i;local yy=math.floor(cy-ch/2+.5)
             local is_open=X.dropdown and X.dropdown.row==r
             X.choice_rects[r]={x=cx,y=yy,w=bw,h=ch}
-            local ink=X.key_face(cx,yy,bw,ch,tween('choice'..i,is_open and .38 or chot and .26 or .07))
+            local amount=tween('choice'..i,is_open and 1 or chot and .65 or 0)
+            local ink=mix(C.jade,C.pearl,amount)
             local vx=cx+9
-            if r.k=='color_theme' and bw>=94 then X.palette_swatches(vx,cy-4,7);vx=vx+39 end
-            X.label(vx,cy,displayval(r),12,ink,4,EN,{vx,yy,cx+bw-25,yy+ch},false,false,nil,true)
-            rect(cx+bw-21,yy+5,1,ch-10,ink,'BC')
-            X.choice_arrow(cx+bw-11,cy,ink,is_open)
-            hit('value'..i,cx,yy,bw,ch,function() select();X.dropdown_open(r,cx,yy,bw,ch) end)
+            if r.language_priority then
+                local value=tostring(X.setting_value(r) or ''):gsub(',%s*',', ')
+                if value=='' then value=X.language_text('自動','Auto') end
+                X.label(cx+bw-22,cy,value,13,C.pearl,6,EN,{cx+4,yy,cx+bw-20,yy+ch},false,true)
+                polygon(cx+bw-10,cy,{-2,-4,-1,-4,3,0,-1,4,-2,4,2,0},ink)
+            elseif r.font then
+                local family=displayval(r)
+                local face=family=='Original' and EN or 'KAIRO_SPECIMEN:'..family
+                if bw>=124 then
+                    X.label(vx+10,cy,r.k=='font_timer' and '09' or 'Aa',18,ink,5,face,{cx,yy,cx+32,yy+ch},false,true)
+                    vx=vx+28
+                end
+                X.label(vx,cy,family,13,C.pearl,4,EN,{vx,yy,cx+bw-17,yy+ch},false,true)
+                polygon(cx+bw-10,cy,{-2,-4,-1,-4,3,0,-1,4,-2,4,2,0},ink)
+            else
+                rect(cx,yy,bw,ch,C.deep)
+                grad(cx+1,yy+1,bw-2,ch-2,mix(C.deep,C.chrome,.05+amount*.22),mix(C.panel,C.chrome,.10+amount*.23),14)
+                if r.k=='color_theme' and bw>=94 then X.palette_swatches(vx,cy-4,7);vx=vx+39 end
+                local value=displayval(r)
+                if value=='' then value=X.language_text('未設定','None') end
+                X.label(vx,cy,value,13,C.pearl,4,EN,{vx,yy,cx+bw-24,yy+ch},false,false,nil,true)
+                X.choice_arrow(cx+bw-11,cy,ink,is_open)
+            end
+            hit('value'..i,cx,yy,bw,ch,function()
+                select()
+                if r.font or r.language_priority then X.setting_select(r) else X.dropdown_open(r,cx,yy,bw,ch) end
+            end)
         elseif kind=='action' then
             local bw=control-12;local yy=math.floor(cy-ch/2+.5)
             if X.inline_setting and X.inline_setting.row==r then
@@ -634,39 +762,53 @@ draw_settings=function()
                 local raw_val=displayval(r)
                 local empty_text=r.text_entry and (raw_val=='' or raw_val==' ')
                 local value=empty_text and X.language_text('未設定','None') or raw_val
-                if r.e=='Randomize theme' then value=X.language_text('プリセットをシャッフル','Shuffle presets')
-                elseif value=='> ' or value=='>' then value=X.language_text('開く','Open') end
-                control_face(cy,ch,nil,'action'..i,cx,bw,false,value,function() select();if filtering then results[i].fn() end;X.setting_select(r) end,empty_text and C.mute or nil)
+                local function invoke()
+                    select()
+                    if filtering then results[i].fn() end
+                    X.setting_select(r)
+                end
+                if r.e=='Randomize theme' then value=X.language_text('プリセットをシャッフル','Shuffle presets') end
+                if r.keybind then
+                    shortcut_summary(raw_val,cx,cy,bw,ch,hot or focus)
+                    hit('action'..i,cx,yy,bw,ch,invoke)
+                elseif r.e=='Refresh installed fonts' then
+                    local id='action'..i
+                    local busy=X.font_scan_state=='Scanning'
+                    local ink=busy and C.mute or mix(C.jade,C.pearl,a)
+                    local sy=cy+(X.press_feedback(id)>.35 and 1 or 0)
+                    local right=cx+bw
+                    local has_icon=X.ui_icon('refresh',right-11,sy,14,false,ink)
+                    local single=tonumber(value)==1
+                    local label
+                    if busy then
+                        label=prefs.language=='Português' and 'Buscando…' or X.language_text('検索中','Scanning…')
+                    elseif prefs.language=='Português' then
+                        label=value..(single and ' fonte' or ' fontes')
+                    else
+                        label=value..X.language_text(' 書体',single and ' font' or ' fonts')
+                    end
+                    X.label(right-(has_icon and 23 or 8),sy,label,13,ink,6,EN,{cx,yy,right,yy+ch},false,true)
+                    if not busy then hit(id,cx,yy,bw,ch,invoke) end
+                elseif value=='>' or value=='> ' or value==X.language_text('開く','Open') then
+                    local ink=mix(C.jade,C.pearl,a)
+                    polygon(cx+bw-10,cy,{-2,-4,-1,-4,3,0,-1,4,-2,4,2,0},ink)
+                    hit('action'..i,cx,yy,bw,ch,invoke)
+                else
+                    control_face(cy,ch,nil,'action'..i,cx,bw,false,value,invoke,empty_text and C.mute or nil)
+                end
             end
-        elseif r.keybind then
-            local bw=control-12;local yy=math.floor(cy-ch/2+.5)
-            rect(cx,yy,bw,ch,C.deep);rect(cx,yy+ch-1,bw,1,C.line)
-            if not X.inline_field(r,cx,yy,bw,ch) then txt(cx+8,cy,displayval(r),11,C.pearl,4,NUM,{cx+4,by,cx+bw-4,by+sh-pad}) end
-            hit('value'..i,cx,yy,bw,ch,function(px) select();X.setting_value_click(r,px) end)
         elseif X.inline_setting and X.inline_setting.row==r then
             local bw=control-12;local yy=math.floor(cy-ch/2+.5)
             X.inline_field(r,cx,yy,bw,ch);hit('value'..i,cx,yy,bw,ch,function(px) X.text_field_click(X.inline_setting.geometry,px) end)
         else
             txt(rx+rw-12,cy,displayval(r),11,r.system_only and C.jade or C.mute,6,r.system_only and EN or NUM,{cx,by,rx+rw-8,by+sh-pad},false,true)
         end
-        local label_w=stacked and rw or (r.system_only and rw or math.max(1,cx-31-rx))
-        hit('setting'..i,rx,by,label_w,sh-4,function() select();if r.read_only then return end;if r.step or r.keybind or X.inline_setting and X.inline_setting.row==r then return end;if filtering and r.action then results[i].fn() end;X.setting_select(r) end,i)
+        local label_w=stacked and rw or (r.system_only and rw or math.max(1,cx-rx))
+        hit('setting'..i,rx,by,label_w,sh-4,function() select();if r.read_only then return end;if r.step or X.inline_setting and X.inline_setting.row==r then return end;if filtering and r.action then results[i].fn() end;X.setting_select(r) end,i)
         if X.blend_targets then hits[#hits].paint_w=rw;hits[#hits].paint_h=sh-pad end
     end end
     X.scrollbar('scroll-settings',rx,rx+rw+4,ry,h-154,#rows,count,offset,function(value) offset=value;if filtering then sel=clamp(sel,offset+1,math.max(offset+1,math.min(#rows,offset+count))) else settings_row=clamp(settings_row,offset+1,math.min(#rows,offset+count));X.settings_store() end end)
     X.scrollbar('scroll-categories',x,x+cw+15,ry,h-154,#cats,nav,X.category_offset,function(value) X.category_offset=value end)
-    local active_idx=#rows==0 and 0 or (hovered_setting or (filtering and sel or settings_row))
-    local vis_str=#rows>count and string.format('  ·  %d–%d',offset+1,math.min(#rows,offset+count)) or ''
-    local active_row=rows[active_idx]
-    local hint
-    if filtering then hint=X.language_text('検索結果','SEARCH RESULTS')
-    elseif settings_focus=='categories' and not hovered_setting then hint=X.language_text('右で項目を選択','Right to select a setting')
-    elseif active_row and active_row.read_only then hint=X.language_text('読み取り専用','Read only')
-    elseif active_row and active_row.action then hint=X.language_text('決定で開く','Enter to open')
-    else hint=X.language_text('左右: 変更','LEFT / RIGHT: ADJUST') end
-    if #rows>0 then
-        txt(rx,y+h-60,string.format('%02d / %02d%s   •   %s',active_idx,#rows,vis_str,hint),10,C.mute,7,EN,{rx,y+h-62,x+w-12,y+h-44},false,true)
-    end
     local function settings_footer(fx,fy,fw,items)
         for _,v in ipairs(items) do v[5]=v[2]:match('Reset') and 'danger' or (v[2]=='Back' or v[2]=='Close') and 'nav' or 'mode' end
         X.role_soft(fx,fy,fw,items,36)

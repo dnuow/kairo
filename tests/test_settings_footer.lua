@@ -23,9 +23,10 @@ X.adaptive_height=function() return 488 end
 X.base_settings_capacity=function() return 9 end;X.settings_capacity=X.base_settings_capacity
 X.settings_search_field=noop
 X.settings_store=noop
+X.bevel_shadow_strength=function() return 1 end
 X.hover_coat=noop
 X.focus_ring=noop
-X.info_circle=noop
+X.setting_help=noop
 X.setting_kind=function() return 'read-only' end
 X.scrollbar=noop
 X.role_soft=noop
@@ -47,13 +48,11 @@ X.setting_search_rows=function()
 end
 X.scroll_selection=function() end
 
-local captured
+local footer,rendered
+function hit(id) if id:match("^setting%d+$") then rendered=true end end
 function txt(x,y,s,...)
-    local first=#layers
     actual_txt(x,y,s,...)
-    if type(s)=='string' and s:match('^%d%d / %d%d') then
-        captured={input=s,ass=layers[first+1]}
-    end
+    if type(s)=='string' and s:match('^%d%d / %d%d') then footer=s end
 end
 local checks=0
 for _,language in ipairs({'English only','Japanese only','EN / JP','JP / EN','Português'}) do
@@ -63,15 +62,10 @@ for _,language in ipairs({'English only','Japanese only','EN / JP','JP / EN','Po
         for _,index in ipairs({4,14}) do
             settings_row,sel=index,index
             offset=index>9 and 5 or 0
-            layers={};captured=nil
+            layers={};footer=nil;rendered=false
             draw_settings()
-            assert(captured,language..' '..screen..': numeric footer was not rendered')
-            local prefix=string.format('%02d / 20',index)
-            local text=captured.ass:match('}(.*)$')
-            assert(text==captured.input,language..' '..screen..': already-localized footer was changed: '..tostring(text))
-            assert(text:sub(1,#prefix)==prefix,language..' '..screen..': lost current-row prefix')
-            local hint=screen=='settings' and X.language_text('読み取り専用','Read only') or X.language_text('検索結果','SEARCH RESULTS')
-            assert(text:sub(-#hint)==hint,language..' '..screen..': localized hint changed')
+            assert(rendered,'Settings did not render')
+            assert(not footer,language..' '..screen..': unexpected footer '..tostring(footer))
             checks=checks+1
         end
     end

@@ -35,9 +35,32 @@ local function base_commands(text)
     local map={};for line in text:gmatch('[^\r\n]+') do local k,c=line:match('^%s*([^%s#]+)%s+(.+)$');if k then map[k]=c end end;return map
 end
 local live,baseline,live_commands={},{},{}
+local function index_bindings(list)
+    local effective,by_command={},{}
+    for _,binding in ipairs(list) do
+        local key=binding.key
+        if type(key)=='string' then
+            local old=effective[key]
+            if not old or (tonumber(binding.priority) or 0)>=(tonumber(old.priority) or 0) then
+                effective[key]=binding
+            end
+        end
+    end
+    for key,binding in pairs(effective) do
+        local cmd=binding.cmd
+        if cmd then
+            local group=by_command[cmd] or {}
+            group[#group+1]=key
+            by_command[cmd]=group
+        end
+    end
+    return by_command
+end
 local function current(id,default,snapshot)
-    local list=snapshot and snapshot.list or bindings();local effective={};for _,b in ipairs(list) do if type(b.key)=='string' then local k=b.key;local old=effective[k];if not old or (tonumber(b.priority) or 0)>=(tonumber(old.priority) or 0) then effective[k]=b end end end
-    local keys={};for k,b in pairs(effective) do if b.cmd==command(id) then keys[#keys+1]=k end end
+    local list=snapshot and snapshot.list or bindings()
+    local index=snapshot and snapshot.index or index_bindings(list)
+    local keys={}
+    for i,key in ipairs(index[command(id)] or {}) do keys[i]=key end
     if #list==0 then for k in tostring(default or ''):gmatch('[^ /]+') do keys[#keys+1]=keynorm(k) or k end end
     for k,cmd in pairs(live_commands) do
         for i=#keys,1,-1 do if same(keys[i],k) then table.remove(keys,i) end end
@@ -54,7 +77,12 @@ local label_cache={};local binding_snapshot
 function X.keybind_value(id,default)
     local cached=label_cache[id];local now=mp.get_time()
     if cached and now-cached.time<.75 then return cached.value end
-    if not binding_snapshot or now-binding_snapshot.time>=.75 then local _,entries=split(raw());binding_snapshot={time=now,list=bindings(),entries=entries};label_cache={} end
+    if not binding_snapshot or now-binding_snapshot.time>=.75 then
+        local _,entries=split(raw())
+        local list=bindings()
+        binding_snapshot={time=now,list=list,index=index_bindings(list),entries=entries}
+        label_cache={}
+    end
     local keys=current(id,default,binding_snapshot);local value=#keys>0 and table.concat(keys,' / ') or '—';label_cache[id]={time=now,value=value};return value
 end
 local function apply_key(k,cmd)

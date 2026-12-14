@@ -73,7 +73,7 @@ cats={
     num('字幕同期','Subtitle delay (s)','sub-delay',-5,5,.1,0,false),
     opt('ASSスタイル','ASS style override','sub-ass-override',{'no','yes','force','scale'},'no'),
     opt('言語優先','Language preference','slang',nil,'eng,en,por,pt,jpn,ja'),
-    opt('自動読込','External subtitle autoload','sub-auto',{'no','exact','fuzzy','all'},'exact'),
+    opt('自動読込','External subtitle autoload','sub-auto',{'no','exact','fuzzy','all'},'all'),
     act('字幕トラック','Subtitle tracks',function() set_mode('subtitles') end),
     act('副字幕トラック','Secondary subtitles',function() set_mode('secondary') end),
     act('字幕を検索','Find subtitles',function() X.sub_open() end),
@@ -144,8 +144,8 @@ cats={
     ui('文字の太さ','Font weight','font_weight',{'Original','Thin','Light','Regular','Bold'},'Original'),
     uin('文字倍率','Text size (%)','text_scale',80,120,5,100),
     act('書体一覧更新','Refresh installed fonts',function() X.scan_fonts(true) end,function() return tostring(#X.font_inventory) end),
-    act('書体見本','Typeface preview',function() set_mode('font-preview') end),
-    act('書体組合せ','Typography presets',function() set_mode('font-presets') end)}},
+    act('書体見本','Typeface preview',function() X.open_fonts(1) end),
+    act('書体組合せ','Typography presets',function() X.open_fonts(5) end)}},
  {j='保存',e='Capture',rows={
     opt('画像形式','Image format','screenshot-format',{'png','jpg','webp'},'png'),
     ui('撮影範囲','Capture mode','capture',{'subtitles','video','window'},'subtitles'),
@@ -231,6 +231,8 @@ cats={
 X.keybind_specs={
  {'Play / Pause','再生／停止','Space','@cycle pause','Pause or resume media.'},
  {'Mute','消音','M','@cycle mute','Toggle audio mute.'},
+ {'Volume up','音量を上げる','','@add volume 5','Raise volume by 5 points.'},
+ {'Volume down','音量を下げる','','@add volume -5','Lower volume by 5 points.'},
  {'Fullscreen','全画面','F11 / F','fullscreen','Toggle fullscreen.'},
  {'Next in playlist','次の項目','N / Ctrl+Right','@playlist-next','Skip to the next item in the playlist.'},
  {'Previous in playlist','前の項目','B / Ctrl+Left','@playlist-prev','Return to the previous item in the playlist.'},
@@ -245,6 +247,12 @@ X.keybind_specs={
  {'Toggle subtitles','字幕表示','V','@cycle sub-visibility','Toggle subtitle visibility.'},
  {'Next subtitle track','字幕切替','J','@cycle sub','Cycle through available subtitle tracks.'},
  {'Next audio track','音声切替','A','@cycle audio','Cycle through available audio tracks.'},
+ {'Subtitles earlier','字幕を早める','','@add sub-delay -0.1','Advance subtitles by 100 ms.'},
+ {'Subtitles later','字幕を遅らせる','','@add sub-delay 0.1','Delay subtitles by 100 ms.'},
+ {'Reset subtitle timing','字幕同期をリセット','','@set sub-delay 0','Reset the timing offset for subtitles.'},
+ {'Audio earlier','音声を早める','','@add audio-delay -0.1','Advance audio by 100 ms.'},
+ {'Audio later','音声を遅らせる','','@add audio-delay 0.1','Delay audio by 100 ms.'},
+ {'Reset audio timing','音声同期をリセット','','@set audio-delay 0','Reset the timing offset for audio.'},
  {'Screenshot','画面保存','F12 / S','capture','Capture the current media.'},
  {'Record clip','録画開始／停止','Ctrl+R','record-clip','Start or stop lossless recording of the active media or stream.'},
  {'Main menu','メニュー','F2','menu','Open or dismiss Matrix. In Library, open item actions.'},
@@ -383,7 +391,7 @@ function X.language_priority_parse(value)
         local code=token:match('^%s*(.-)%s*$'):lower()
         if not code:match('^%a%a%a?$') and not code:match('^%a%a%a?%-[%w%-]+$') then return nil end
         if #code>35 or code:find('--',1,true) or code:sub(-1)=='-' then return nil end
-        code=({en='eng',ja='jpn',jp='jpn'})[code] or code
+        code=({en='eng',ja='jpn',jp='jpn',pt='por'})[code] or code
         if not seen[code] then list[#list+1]=code;seen[code]=true end
         if #list>32 then return nil end
     end
@@ -404,8 +412,20 @@ local function getval(r)
     if r.step then return gn(r.k,r.default) end
     return gp(r.k,tostring(r.default))
 end
-local value_labels={yes='ON',no='OFF',inf='INFINITE',['-1']='Original',jpg='JPEG',subtitles='With subtitles',video='Video only',window='Window + UI'}
+local subtitle_modes={
+    no={'オフ','Off','Desativado'}, exact={'完全一致','Exact match','Correspondência exata'},
+    fuzzy={'部分一致','Fuzzy match','Correspondência parcial'}, all={'すべて','All files','Todos os arquivos'}
+}
+local value_labels={yes='On',no='Off',inf='Infinite',png='PNG',webp='WebP',
+    ['auto-safe']='Automatic (safe)',stereo='Stereo',audio='Audio',['display-resample']='Display resample',
+    ewa_lanczossharp='EWA LanczosSharp',ewa_lanczos='EWA Lanczos',spline36='Spline36',
+    bilinear='Bilinear',mitchell='Mitchell',hermite='Hermite',
+    ['-1']='Original',jpg='JPEG',subtitles='With subtitles',video='Video only',window='Window + UI'}
 function X.setting_value_label(r,v)
+    if r.k=='sub-auto' and subtitle_modes[v] then
+        local label=subtitle_modes[v]
+        return prefs.language=='Português' and label[3] or X.language_text(label[1],label[2])
+    end
     if r.k=='language' then return v=='Japanese only' and '日本語のみ' or tostring(v) end
     if r.k=='hwdec' then return X.hwdec_label(v) end
     if type(v)=='number' then return string.format('%.2f',v):gsub('0+$',''):gsub('%.$','') end
@@ -516,6 +536,21 @@ function X.setting_undo(redo)
     if not ok then return false end
     table.remove(from);to[#to+1]=entries
     toast(redo and 'Setting redone' or 'Setting undone')
+    return true
+end
+function X.apply_font_group(values)
+    local changes={}
+    for _,key in ipairs(X.font_roles) do
+        local row=X.setting_specs[key]
+        local before=getval(row)
+        if values[key] and before~=values[key] then
+            changes[#changes+1]={row=row,before=before,after=values[key]}
+        end
+    end
+    if #changes==0 then return true end
+    if not apply_settings(changes,true) then return false end
+    X.setting_record(changes)
+    X.update_font_options()
     return true
 end
 function X.setting_apply(r,new)

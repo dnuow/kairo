@@ -23,7 +23,7 @@ do
         draw(name)
         return X.icons[1].offset
     end
-    for _,name in ipairs({'play','jams','music','info','sub','filter'}) do
+    for _,name in ipairs({'play','jams','drive','music','info','sub','filter'}) do
         assert(tile('98B3F3',name)~=tile('76C4EE',name),name)
         assert(tile('98B3F3',name,true)==tile('76C4EE',name,true),name)
         assert(tile('888888',name)==tile('76C4EE',name,true),name)
@@ -74,3 +74,23 @@ for i=1,4 do draw('queue');draw('trash') end
 for _,name in ipairs({'server','watch-together','jams'}) do draw(name) end
 assert(#X.icons==15)
 print('Icon slots, queue fallback and feature shortcuts passed')
+mode='file-browser'
+X.icons={}
+X.thumbs={}
+for i=1,13 do draw('file') end
+assert(X.utility_icons_fit(11,0))
+for i=1,11 do draw('music') end
+local removed={}
+mp={commandv=function(cmd,id)
+    if cmd=='overlay-remove' then removed[tonumber(id)]=true end
+    return true
+end}
+W,H=960,540
+X.sync_icons(false,W,H)
+assert(X.icon_shown[23])
+X.release_browser_icons()
+assert(X.icon_shown[23])
+X.thumbs={{}}
+X.release_browser_icons()
+assert(removed[21] and removed[23] and not removed[20])
+assert(not X.icon_shown[21] and X.icon_shown[20])

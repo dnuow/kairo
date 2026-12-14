@@ -86,15 +86,25 @@ If an old client gets stuck applying a patch, quit KAIRO completely, including t
 
 Press **Ctrl+L** and choose **Music → Albums**. Open a record to see its cover and track list together. **Play album** starts at the beginning. **Queue** adds the album after what’s already lined up. To pick just one song, hover over its row and use the queue icon.
 
+In **Library → Music → Albums**, open an album and choose **Play album** to start at the first track or **Queue** to save it for later. To browse by artwork, choose **Cover flow** in the Music layout menu. Other sections keep their regular layouts.
+
 The grid button shows how many covers fit in the window. Open it to change the spacing, or use the button beside it to sort by title, progress or when you last played something.
 
 For a folder you only need once, open **File browser**. Choose **Path…** to paste its location, click a folder in the path to go back to it, or use **Pin folder** to keep it in the sidebar. Pinning a folder leaves it out of the Library index.
+
+## Customize the interface
+
+In **Settings → Appearance**, choose a color theme, then try **Surface material**. Metallic gives buttons a defined bevel, Matte softens the highlights, and Glass adds a curved reflection. All three work with custom palettes and **Sync to wallpaper**. Use **Bevel intensity** to adjust the edges.
+
+Open **Settings → Typography → Typography presets** to preview font combinations. In **Settings → Keybinds**, select an action to edit its shortcuts. A plus sign joins keys you press together, and separate groups show alternative shortcuts.
 
 ## Find subtitles while you watch
 
 Open **Subtitles → Find subtitles** and KAIRO uses the filename to suggest a title and episode. If a release group or a season number throws off the search, choose **Search** and edit the title. The source button cycles through the Japanese, English, Chinese and Korean catalogs on Kitsunekko.
 
 Choose an ASS, SSA, SRT or VTT file, or open a ZIP and pick the episode you want. KAIRO loads the track for this session and leaves the video untouched. To keep your current subtitles visible, start from **Secondary subtitles → Find subtitles**. ZIP support uses PowerShell on Windows and Python 3 on Linux. For optional Jimaku searches, set the environment variable `JIMAKU_API_KEY` before starting KAIRO. Choosing Jimaku sends your search terms to that service.
+
+To choose which subtitle tracks KAIRO tries first, open **Settings → Subtitles → Language preference**. Use the arrows to reorder languages or the trash icon to remove one. New installations use **All files** for external subtitle autoload. Choose **Exact match** if you keep several episodes and their subtitles in one folder.
 
 ## Features
 

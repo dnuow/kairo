@@ -303,8 +303,7 @@ function X.draw_library_popup()
         local id='context-'..i
         local hot=hover_id==id or (input_mode=='keyboard' and (popup.sel or 1)==i)
         if hot then
-            grad(bx,by,col_w,pitch-2,mix(C.chrome,C.lcd,.48),mix(C.panel,C.jade,.28))
-            rect(bx,by,2,pitch-2,C.jade)
+            X.row_surface(bx,by,col_w,pitch-2,mix(C.chrome,C.lcd,.48),mix(C.panel,C.jade,.28))
         end
         local fg=hot and X.legible(mix(C.chrome,C.lcd,.42)) or C.pearl
         X.label(bx+10,by+math.floor((pitch-2)/2),X.ui_text(r.title),11,fg,4,EN,{bx+8,by,bx+col_w-8,by+pitch-2},false,true)

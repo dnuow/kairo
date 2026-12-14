@@ -80,17 +80,25 @@ function X.key_face(x,y,w,h,amount,opacity)
 end
 -- Recessed navigation rails use the same material and edge lighting as keys.
 function X.section_face(x,y,w,h)
-    bevel(x,y,w,h,mix(C.chrome,C.panel,.24),mix(C.panel,C.deep,.72),1)
-    rect(x+1,y+1,2,h-2,C.jade)
+    rect(x,y,w,h,C.deep)
+    grad(x+1,y+1,w-2,h-2,mix(C.panel,C.deep,.52),mix(C.panel,C.chrome,.16),8)
+end
+
+-- Keep the selected tab brighter than a hovered neighbour.
+function X.tab_face(id,x,y,w,h,active,hot)
+    local a=tween(id,hot and 1 or 0)
+    local sink=X.press_feedback(id)>.35 and 1 or 0
+    local level=active and .78+.14*a or .04+.26*a
+    local fg=X.key_face(x,y+sink,w,h-sink,level)
+    return fg,sink
 end
 
 function X.nav_face(x,y,w,h,active,amount)
     if active or amount>.01 then
         local light=math.max(active and .22 or 0,amount*.32)
         bevel(x,y,w,h,mix(C.chrome,C.jade,light),mix(C.panel,C.jade,light*.68),1)
-        rect(x+1,y+1,3,h-2,C.jade)
     else
-        grad(x,y,w,h,mix(C.panel,C.chrome,.05),mix(C.panel,C.deep,.68),6)
+        X.row_surface(x,y,w,h,mix(C.panel,C.chrome,.05),mix(C.panel,C.deep,.68),6)
         rect(x,y,w,1,mix(C.chrome,C.panel,.78))
     end
 end
@@ -211,7 +219,7 @@ function frame(w,h,j,e,short_title)
     rect(x,y,w,h,C.panel)
     grad(x,y,w,44,C.chrome,C.deep)
     X.optical_sheen(x,y,w,44,.95)
-    rect(x,y,w,1,mix(C.edge,C.pearl,.36))
+    rect(x,y,w,1,mix(C.edge,C.pearl,X.layout.finish().header))
     rect(x,y+43,w,1,C.black,'50')
     rect(x,y+44,w,1,C.line)
     rect(x+1,y+h-1,w-2,1,mix(C.line,C.black,.45))

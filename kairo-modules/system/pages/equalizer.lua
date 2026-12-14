@@ -21,7 +21,7 @@ function X.draw_equalizer()
         local selected=X.eq_band==i
         local hovered=hover_id=='eq'..i or X.eq_drag==i
         if selected or hovered then rect(cx-width/2+3,top-28,width-6,bottom-top+62,selected and C.deep or mix(C.panel,C.deep,.55)) end
-        if selected then rect(cx-width/2+3,top-28,width-6,1,C.jade) end
+        if selected then X.panel_light(cx-width/2+3,top-28,width-6,10) end
         rect(cx-2,top,4,bottom-top,C.line)
         rect(cx-14,mid,28,1,C.chrome)
         local sy=bottom-(gain+12)/24*(bottom-top)

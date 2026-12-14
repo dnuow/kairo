@@ -54,7 +54,7 @@ for _,width in ipairs({460,536,890}) do
     env.mode='sharing-files';env.list_names={[env.mode]={'','Sharing'}}
     env.prefs={thumbnails='no'};env.offset=0;env.sel=1
     env.frame=function() return 0,0 end
-    env.grad=noop;env.icon=noop;env.mix=noop;env.back=noop
+    env.X.row_surface=noop;env.X.panel_light=noop;env.X.divider=noop;env.grad=noop;env.icon=noop;env.mix=noop;env.back=noop
     env.focused=function() return false end
     env.clamp=function(x,a,b) return math.min(math.max(x,a),b) end
     env.button=function(id,x,y,w,h,j,e,fn,focus,index,depth,opacity,highlight,glyph)

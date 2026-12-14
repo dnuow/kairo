@@ -259,7 +259,9 @@ gpu_grid=function(list,key,left,top,w,h,kind)
         current[source]=id
         if not box or (t.x<box[3] and t.y<box[4] and t.x+t.dw>box[1] and t.y+t.dh>box[2]) then
             local result=native.km_tile(id,t.x,t.y,t.dw,t.dh,t.w,t.h,nil)
-            if result==1 and can_defer and t.w==384 and t.h==384 and t.dw<=192 and t.dh<=192 then
+            if result==1 and t.pixels then
+                result=native.km_tile(id,t.x,t.y,t.dw,t.dh,t.w,t.h,t.pixels)
+            elseif result==1 and can_defer and t.w==384 and t.h==384 and t.dw<=192 and t.dh<=192 then
                 t.pending=true
                 deferred[#deferred+1]={id=id,path=t.path}
                 result=0
@@ -286,7 +288,7 @@ gpu_grid=function(list,key,left,top,w,h,kind)
     return true
 end
 function X.menu_gpu_icons(list,sw,sh)
-    if #list==0 or #list>21 then return false end
+    if #list==0 or #list>42 then return false end
     local keys={'icons',sw,sh}
     local left,top,right,bottom=sw,sh,0,0
     for i,p in ipairs(list) do
@@ -546,9 +548,10 @@ local function shrink(src,w,h,dw,dh)
     local dst=ffi.new('uint8_t[?]',dw*dh*4)
     local floor=math.floor
     for y=0,dh-1 do
-        local y0,y1=floor(y*h/dh+.5),floor((y+1)*h/dh+.5)
+        local y0,y1=math.min(h-1,floor(y*h/dh+.5)),floor((y+1)*h/dh+.5)
         for x=0,dw-1 do
-            local x0,x1=floor(x*w/dw+.5),floor((x+1)*w/dw+.5)
+            local x0,x1=math.min(w-1,floor(x*w/dw+.5)),floor((x+1)*w/dw+.5)
+            x1=math.max(x0+1,x1);y1=math.max(y0+1,y1)
             local b,g,r,a=0,0,0,0
             for sy=y0,y1-1 do
                 for sx=x0,x1-1 do
@@ -576,16 +579,80 @@ local function get_tile(t)
     return tile.pixels
 end
 
+-- Project a cached album sleeve into a transparent tile. Only the display
+-- dimensions and side of the carousel affect the result, never its position.
+local function sleeve(t,sh,gpu)
+    local w,h=t.dw,math.max(t.dh,math.floor(t.stage.h*sh/H+.5))
+    local top=math.floor(t.stage.y*sh/H+.5)
+    if top<0 or top+h>sh then return end
+    local base=h
+    local dw,dh=w,h+math.min(math.floor(h*.18),sh-top-h)
+    if gpu then
+        local scale=math.min(1,t.w/w,t.h/h,512/dh)
+        w,h=math.max(1,math.floor(w*scale)),math.max(1,math.floor(h*scale))
+    elseif w>1024 or h>1024 then return end
+    local height=math.floor(h*dh/base+.5)
+    if gpu then height=math.min(512,height) end
+    local reflection=height-h
+    t={id=t.id,x=t.x,y=top,w=t.w,h=t.h,dw=w,dh=h,path=t.path,flow=t.flow}
+    local key=table.concat({'flow',t.path,w,h,height,t.flow},':')
+    local tile=tiles[key]
+    if not tile then
+        local src=get_tile(t)
+        if not src then return end
+        local dst=ffi.new('uint8_t[?]',w*height*4)
+        local distance=math.abs(t.flow)
+        for x=0,w-1 do
+            local u=(x+.5)/w
+            local depth=t.flow<0 and u or 1-u
+            local inset=distance==0 and 0 or math.floor(h*.11*depth)
+            local light=distance==0 and 1 or .98-distance*.06-depth*.20
+            local sx=distance==0 and x or math.floor(w*u/(1+.24*(1-u)*(t.flow<0 and 1 or -1)))
+            sx=math.min(w-1,sx)
+            local span=h-2*inset
+            for y=inset,h-inset-1 do
+                local sy=math.floor((y-inset)*h/span)
+                local i=(sy*w+sx)*4
+                local j=(y*w+x)*4
+                for c=0,2 do dst[j+c]=src[i+c]*light end
+                dst[j+3]=src[i+3]
+                local row=h-inset-y
+                if row<reflection then
+                    local k=((h-inset+row)*w+x)*4
+                    local fade=.32*(1-row/reflection)^2
+                    for c=0,3 do dst[k+c]=dst[j+c]*fade end
+                end
+            end
+        end
+        tile={pixels=dst,size=w*height*4}
+        tiles[key]=tile;bytes=bytes+tile.size
+    end
+    tile.used=serial
+    return {id=t.id,x=t.x,y=t.y,w=w,h=height,dw=dw,dh=dh,path=t.path,source=key,key=key..':'..t.x..':'..t.y..':'..dw..':'..dh,pixels=tile.pixels}
+end
+
 function X.upload_cover_grid(list,wanted,sw,sh)
     if #list<1 or #list>42 then return false end
-    local gpu_only=#list==1
+    local flow=list[1].flow~=nil and not X.popup_image_bounds and not X.osd_image_bounds
+    if flow then
+        for _,t in ipairs(list) do
+            if not t.flow or t.w~=t.h or not t.stage then flow=false;break end
+        end
+    end
+    local project_gpu=flow and enabled()
+    local gpu_only=project_gpu or (#list==1 and not flow)
+    if flow then list={(table.unpack or unpack)(list)} end
     local left,top,right,bottom=sw,sh,0,0
     local keys={'grid'}
     for i,t in ipairs(list) do
         if t.dw%1~=0 or t.dh%1~=0 or t.w%1~=0 or t.h%1~=0 or t.x%1~=0 or t.y%1~=0
-            or t.dw<1 or t.dh<1 or t.dw>t.w or t.dh>t.h or t.w>512 or t.h>512
+            or t.dw<1 or t.dh<1 or t.w<1 or t.h<1 or (not flow and (t.dw>t.w or t.dh>t.h)) or t.w>512 or t.h>512
             or t.x<0 or t.y<0 or t.x+t.dw>sw or t.y+t.dh>sh then return false end
-        if t.w~=t.h then gpu_only=true end
+        if flow then
+            t=sleeve(t,sh,project_gpu)
+            if not t then return false end
+            list[i]=t
+        elseif t.w~=t.h then gpu_only=true end
         keys[i+1]=t.key
         left=math.min(left,t.x);top=math.min(top,t.y)
         right=math.max(right,t.x+t.dw);bottom=math.max(bottom,t.y+t.dh)
@@ -595,6 +662,10 @@ function X.upload_cover_grid(list,wanted,sw,sh)
     local w,h=right-left,bottom-top
     local size=w*h*4
     if size<=0 or size>12*1024*1024 then return false end
+    if flow and bytes>limit then
+        -- The current list retains its pixel buffers until the upload finishes.
+        tiles,bytes={},0
+    end
     if gpu_grid(list,key,left,top,w,h) then X.menu_gpu_used=true;return true end
     if gpu_only or X.canvas_live then return false end
     if X.shown[slot]==key then wanted[slot]=key;return true end
@@ -602,7 +673,7 @@ function X.upload_cover_grid(list,wanted,sw,sh)
     else ffi.fill(plane,size) end
     serial=serial+1
     for _,t in ipairs(list) do
-        local pixels=get_tile(t)
+        local pixels=t.pixels or get_tile(t)
         if not pixels then X.release_cover_grid();return false end
         for y=0,t.dh-1 do
             ffi.copy(plane+((t.y-top+y)*w+t.x-left)*4,pixels+y*t.dw*4,t.dw*4)

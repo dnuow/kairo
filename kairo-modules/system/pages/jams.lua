@@ -140,8 +140,7 @@ local function lobby_card(row,i,x,y,w,h,stacked,watch)
     local id='row'..i
     local fg,sub,sink=X.button_face(id,x,y,w,h,sel==i,nil,.12)
     y=y+sink
-    local accent=fg=='000000' and C.ink or C.jade
-    rect(x+1,y+1,w-2,2,mix(C.edge,accent,.78))
+    X.panel_light(x+1,y+1,w-2,12)
 
     local title,alternate,font,alt_font=names(row.j,row.e)
     local well=stacked and 54 or 60
@@ -258,7 +257,7 @@ local function display(x,y,w,h,track,status,room,guest_count)
                 or tr('接続中のゲスト','Guests connected')..'  ·  '..guest_count
             local presence_left=right-math.min(w*.42,math.ceil(X.text_width(presence,13,EN))+18)
             rect(presence_left,y+13,right-presence_left,21,mix(C.deep,C.panel,.38))
-            rect(presence_left,y+33,right-presence_left,1,C.line)
+            X.divider(presence_left,y+33,right-presence_left)
             X.label(right-8,y+23,presence,13,guest_count>0 and C.lcd or C.pearl,6,EN,
                 {presence_left+7,y+11,right-6,y+35},false,true)
             right=presence_left-9

@@ -532,7 +532,7 @@ function X.draw_update_confirm()
     local kind_tag=u.is_patch and label('高速パッチ','Instant patch') or (u.asset_name or '')
     local sub=KAIRO_VERSION..'  ->  '..(u.latest or '')..(kind_tag~='' and ('   •   '..kind_tag) or '')..(sz~='' and (' ('..sz..')') or '')
     txt(x+20,y+84,sub,11,C.jade,7,NUM,clip)
-    rect(x+20,y+106,w-40,1,C.line)
+    X.divider(x+20,y+106,w-40)
     local body_bottom=(u.state=='downloading' or u.state=='installing' or u.state=='updated') and (y+h-92) or (y+h-56)
     local ly=y+116
     if u.state=='available' and has_session() then

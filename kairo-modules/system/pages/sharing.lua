@@ -43,8 +43,8 @@ local function viewport(x,y,w,h,total,pitch,base,passive)
 end
 
 local function mast(x,y,w,title,detail,stat,badge)
-    grad(x,y,w,54,C.chrome,C.deep)
-    rect(x,y,3,54,C.jade)
+    X.row_surface(x,y,w,54,C.chrome,C.deep)
+    X.panel_light(x,y,w,14)
     local inset=w>470 and 60 or 14
     if inset==60 then icon(x+31,y+27,badge,C.pearl,C.deep,34) end
     local room=stat and math.min(w*.44,270) or 0
@@ -116,7 +116,7 @@ local function file_row(r,i,x,y,w,h,send,host)
     local type_width=w<430 and 38 or 87
     if hot then
         rect(x,y,w,h,mix(C.deep,C.jade,.18))
-        rect(x,y,3,h,C.jade)
+        X.panel_light(x,y,w,9)
     elseif i%2==0 then rect(x,y,w,h,mix(C.deep,C.chrome,.18)) end
     local edge_size=math.min(28,h-4)
     rect(x+8,mid-edge_size/2,edge_size,edge_size,C.panel)
@@ -177,7 +177,7 @@ local function files(rows,x,y,w,foot)
     if n>0 then
         local h=foot-y-31
         local count,width,pitch=viewport(x,y+23,w,h,n,30,base,host)
-        grad(x,y,w,23,C.chrome,C.panel)
+        X.row_surface(x,y,w,23,C.chrome,C.panel)
         local action=host and 0 or (width<490 and 75 or 100)
         label(x+10,y+12,width-action-120,host and (ui('ORIGINAL FILES')..'   /   '..n) or ui('FILE NAME'),10,C.jade,false,true)
         label(x+width-action-95,y+12,83,ui('SIZE'),10,C.mute,true,true)
@@ -231,8 +231,8 @@ local function preferences_grid(rows,x,y,w,foot)
         local left=x+side*(col+gap)
         local title=side==0 and 'Room permissions' or 'Downloads'
         local summary=side==0 and (enabled..' / 3') or ui(rows[6].value)
-        grad(left,y,col,47,C.chrome,C.deep)
-        rect(left,y,3,47,C.jade)
+        X.row_surface(left,y,col,47,C.chrome,C.deep)
+        X.panel_light(left,y,col,12)
         icon(left+29,y+23,side==0 and 'jams' or 'transfers',C.pearl,C.deep,30)
         local reserve=side==0 and 54 or math.min(col*.33,121)
         label(left+52,y+23,col-reserve-58,ui(title),18,C.pearl)
@@ -246,9 +246,8 @@ local function preferences_grid(rows,x,y,w,foot)
             local toggle=r.value=='ON' or r.value=='OFF'
             local on=r.value=='ON'
             local bg=mix(C.deep,C.jade,hot and .17 or on and .075 or 0)
-            grad(left,top,col,pitch-5,mix(bg,C.chrome,.24),bg)
-            rect(left,top,col,1,hot and C.jade or C.line)
-            if hot or on then rect(left,top,3,pitch-5,C.jade) end
+            X.row_surface(left,top,col,pitch-5,mix(bg,C.chrome,.24),bg)
+            if hot or on then X.panel_light(left,top,col,9) end
             local bw=math.min(col*.36,148)
             local bx=left+col-bw-13
             local mid=top+(pitch-5)/2
@@ -282,7 +281,7 @@ local function activity(rows,x,y,w,foot)
     mast(x,y,w,heading,rows.transfer_status or note,rows.transfer_count,
         settings and 'settings' or room and X.sharing_room_icon() or 'transfers')
     if rows.room_state then
-        rect(x,y+52,w,2,rows.active and C.jade or C.line)
+        if rows.active then X.panel_light(x,y,w,10) end
     end
     if rows.transfer_ratio then
         rect(x,y+52,w,2,C.line)
@@ -318,10 +317,9 @@ local function activity(rows,x,y,w,foot)
             rect(x,top,width,pitch,mix(C.deep,C.jade,hot and .24 or .12))
         elseif hot and not read_only then
             rect(x,top,width,pitch,mix(C.deep,C.jade,.20))
-            rect(x,top,3,pitch,C.jade)
         end
-        rect(x,top+pitch-1,width,1,C.line)
-        if r.value=='ON' or r.value=='Revoke' then rect(x,top+6,3,pitch-12,C.jade) end
+        X.divider(x,top+pitch-1,width)
+        if r.value=='ON' or r.value=='Revoke' then X.panel_light(x,top,width,8) end
         local inset=13
         if r.job then
             inset=61

@@ -90,9 +90,8 @@ function X.draw_profiles()
         local id='profile-tab'..i
         local tx=lx+(i-1)*tab_w
         local active=X.profile_tab==i
-        local fg=X.button_face(id,tx,ry,tab_w-6,32,X.profile_tab_focus and active,nil,active and .45 or 0)
+        local fg=X.button_face(id,tx,ry,tab_w-6,32,X.profile_tab_focus and active,nil,active and .78 or 0)
         X.label(tx+(tab_w-6)/2,ry+16,X.ui_text(name),15,fg,5,EN,{tx+4,ry,tx+tab_w-10,ry+32})
-        if active then rect(tx+2,ry+30,tab_w-10,2,C.jade) end
         hit(id,tx,ry,tab_w-6,32,function() X.profile_tab_focus=false;select_group(i) end)
     end
     ry=ry+40
@@ -116,8 +115,7 @@ function X.draw_profiles()
         local fg=X.key_face(cx,cy+sink,cw,ch,a)
         local etch=fg~='000000' and C.black or nil
         if active then
-            rect(cx,cy+sink,cw,2,C.jade)
-            rect(cx,cy+sink,3,ch,C.jade)
+            X.panel_light(cx+1,cy+sink+1,cw-2,math.min(14,ch-2))
         end
         local tag=profile_tag(def)
         local tag_col=fg=='000000' and mix(C.ink,'000000',.35) or mix(C.mute,C.pearl,.24)
@@ -144,7 +142,7 @@ function X.draw_profiles()
             local bottom=ry+grid_h
             bevel(rx,ry,right_w,grid_h,C.deep,C.line,1)
             grad(rx+1,ry+1,right_w-2,48,mix(C.chrome,C.panel,.55),C.deep)
-            rect(rx+1,ry+1,3,48,C.jade)
+            X.panel_light(rx+1,ry+1,right_w-2,14)
             X.label(rx+14,ry+14,X.ui_text(profile_tag(insp)),12,C.jade,4,EN,{rx+10,ry,edge-10,ry+24},false,true)
             X.label(rx+14,ry+33,X.ui_text(insp.name),18,C.pearl,4,EN,{rx+10,ry+20,edge-12,ry+48},false,true)
             if is_active then
@@ -171,14 +169,14 @@ function X.draw_profiles()
             end
             local chain=insp.pipeline and X.shader_models and X.shader_models[insp.pipeline]
             local limit=bottom-32
-            rect(rx+12,sy,right_w-24,1,C.line)
+            X.divider(rx+12,sy,right_w-24)
             sy=sy+4
             if sy+80+40<=limit then
                 row('scale',label('拡大','Upscaler'),'default')
                 row('dscale',label('縮小','Downscaler'),'default')
                 row('cscale',label('色差','Chroma'),'Auto')
                 row('deband',label('階調補正','Debanding'),'no')
-                rect(rx+12,sy+3,right_w-24,1,C.line)
+                X.divider(rx+12,sy+3,right_w-24)
                 sy=sy+6
             end
             X.label(rx+13,sy+10,label('シェーダー構成','SHADER CHAIN'),11,C.jade,4,EN,{rx+10,sy,edge-36,sy+20},false,true)
@@ -201,7 +199,7 @@ function X.draw_profiles()
             end
             local issue=is_active and (processing.state=='missing' or processing.state=='unsupported' or processing.state=='inactive') and processing.reason
             local hint=issue and X.ui_text(issue) or label('Ctrl+B: 再生中に元映像と処理後を切替','Ctrl+B: Toggle before / after during playback')
-            rect(rx+12,bottom-27,right_w-24,1,C.line)
+            X.divider(rx+12,bottom-27,right_w-24)
             X.label(rx+13,bottom-14,hint,11,issue and C.amber or C.mute,4,EN,{rx+10,bottom-26,edge-12,bottom-2},false,true)
         end
     end

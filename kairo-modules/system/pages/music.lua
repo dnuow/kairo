@@ -354,7 +354,7 @@ local function pane_body(x,y,w,h,transparent)
     end
     X.shadow(x,y,w,h,strength)
     if not transparent then
-        local top,bottom=X.material(mix(C.panel,C.deep,.22),C.deep)
+        local top,bottom=mix(C.panel,C.deep,.22),C.deep
         grad(x+1,y+1,w-2,h-2,top,bottom)
     end
     rect(x,y,w,1,C.edge)
@@ -617,9 +617,8 @@ function X.draw_music()
             music_button('jam-music-add',action_x,qby,add_w,20,'楽曲を追加','Add track',X.jam_choose_track)
         end
         if not guest then
-        local fg,_,sink=X.button_face('music-auto-dj',dj_x,qby,dj_w,20,false,nil,dj_on and .32 or .12)
+        local fg,_,sink=X.button_face('music-auto-dj',dj_x,qby,dj_w,20,false,nil,dj_on and .78 or .12)
         X.label(dj_x+dj_w/2,qby+10+sink,dj_text,10,fg,5,EN,{dj_x+3,qby,dj_x+dj_w-3,qby+20})
-        if dj_on then rect(dj_x+2,qby+18,dj_w-4,1,C.lcd) end
         hit('music-auto-dj',dj_x,qby,dj_w,20,function()
             X.setting_apply(X.setting_specs.music_auto_dj,dj_on and 'no' or 'yes')
         end)
@@ -636,7 +635,6 @@ function X.draw_music()
         do
             local qfg,_,sink=X.button_face('music-queue-search',qbx,qby,qbw,19,false,nil,q_open and .48 or nil)
             if q_open then
-                rect(qbx,qby+18,qbw,1,C.jade)
                 X.label(qbx+qbw/2,qby+9+sink,X.ui_text('Clear'),9,qfg,5,EN,{qbx+3,qby,qbx+qbw-3,qby+19},false,true)
             else
                 local label=names('検索','Search')
@@ -721,7 +719,7 @@ function X.draw_music()
                 intensity=tween(id,intensity,hot and 6 or 9)
             end
             local ink,muted=X.key_face(left,y,right-left,height,intensity)
-            if active then rect(left,y,2,height,C.jade) end
+            if active then X.panel_light(left+1,y+1,right-left-2,8) end
             if reorder and (not guest or v.place~='unavailable') then
                 draw_queue_grip(id..'-drag',left,y,height,muted,dragging,function()
                     if guest and guest.editing then return end
@@ -994,7 +992,7 @@ function X.draw_visualizers()
         local id='visualizer-'..i
         local fg,sub,sink=X.button_face(id,cx,cy,cw,ch,sel==i,nil,active and .35 or 0)
         local top=cy+sink
-        if active then rect(cx,top,3,ch,C.jade) end
+        if active then X.panel_light(cx,top,cw,8) end
         local box={cx+8,top,cx+cw-8,top+ch}
         X.label(cx+12,top+17,X.ui_text(name),14,fg,4,EN,box)
         if active then X.label(cx+cw-12,top+17,X.ui_text('ACTIVE'),9,fg,6,EN,box) end

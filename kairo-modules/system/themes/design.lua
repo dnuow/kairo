@@ -5,11 +5,6 @@ function X.motion_ms()
     if prefs.motion_style=='Instant' then return 0 end
     return tonumber(prefs.motion) or 180
 end
-function X.material(top,bottom)
-    if prefs.material=='Matte' then local mid=mix(top,bottom,.5);return mix(mid,top,.15),mix(mid,bottom,.15) end
-    if prefs.material=='Glass' then return mix(top,C.pearl,.17),mix(bottom,top,.23) end
-    return top,bottom
-end
 function X.timer_enabled()
     return prefs.timer_visible~='no'
 end

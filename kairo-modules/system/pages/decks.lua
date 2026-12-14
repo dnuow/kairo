@@ -113,7 +113,7 @@ function X.draw_online_deck()
     X.shadow(px,py,pw,ph,.55)
     bevel(px,py,pw,ph,mix(C.panel,C.deep,.25),C.deep,1)
     if X.optical_sheen then X.optical_sheen(px+1,py+1,pw-2,24,.38) end
-    rect(px,py,pw,2,C.jade)
+    X.panel_light(px+1,py+1,pw-2,14)
     local stream_left=px+12
     if X.ui_icon('link',px+19,py+13,15,false,C.pearl) then stream_left=px+31 end
     txt(stream_left,py+13,X.language_text('ストリーム URL','STREAM URL'),9,C.jade,4,EN,nil,false,true)
@@ -145,7 +145,6 @@ function X.draw_online_deck()
     end
     local by=py+66;local bh=26
     local ph1=focused('online-play-btn',false);local fg1=X.key_face(px+12,by,play_w,bh,ph1 and .92 or .34)
-    rect(px+12,by+bh-1,play_w,1,C.jade)
     X.icon_button_label('play',px+12,by,play_w,bh,X.language_text('再生','Play URL'),fg1,false)
     hit('online-play-btn',px+12,by,play_w,bh,function() online_deck_submit(false) end)
     local qx=px+12+play_w+8
@@ -333,7 +332,7 @@ function X.draw_playlist_deck()
         local hot=hover_id=='del'..i
         local a=tween('row'..i,not removing and (focused('row'..i,sel==i) or sel_here) and 1 or 0)
         local fg,subfg=X.key_face(x+12,by,w-24,ch,is_cur and math.max(a,.32) or a)
-        if is_cur then rect(x+12,by,3,ch,C.jade) end
+        if is_cur then X.panel_light(x+13,by+1,w-26,10) end
         txt(x+24,by+ch/2,is_cur and '▶' or string.format('%02d',i),10,is_cur and (fg=='000000' and fg or C.jade) or (a>.3 and fg or C.mute),4,NUM)
         local tx=x+48
         if v.thumb and prefs.thumbnails=='yes' then
@@ -409,9 +408,8 @@ function X.draw_favorites_deck()
     for _,tab in ipairs(tab_items) do
         local key,lbl,tw=tab.key,tab.label,tab.width
         local act=X.fav_filter==key;local hot=hover_id=='fav-tab-'..key
-        local fg=X.key_face(tx,bar_y,tw,bar_h,tween('fav-tab-'..key,hot and .88 or (act and .45 or .14)))
-        if act then rect(tx,bar_y+bar_h-1,tw,1,C.jade) end
-        X.label(tx+tw/2,bar_y+bar_h/2,lbl,9,act and C.pearl or fg,5,EN,{tx+4,bar_y,tx+tw-4,bar_y+bar_h},false,true)
+        local fg=X.tab_face('fav-tab-'..key,tx,bar_y,tw,bar_h,act,hot)
+        X.label(tx+tw/2,bar_y+bar_h/2,lbl,9,fg,5,EN,{tx+4,bar_y,tx+tw-4,bar_y+bar_h},false,true)
         hit('fav-tab-'..key,tx,bar_y,tw,bar_h,function() X.fav_filter=key;sel=1;offset=0;dirty=true end)
         tx=tx+tw+6
     end
@@ -437,7 +435,6 @@ function X.draw_favorites_deck()
         end)
         rx_r=rx_r-6-pw
         local phot=hover_id=='fav-play-all';local pfg=X.key_face(rx_r,controls_y,pw,bar_h,tween('fav-play-all',phot and .90 or .30))
-        rect(rx_r,controls_y+bar_h-1,pw,1,C.jade)
         X.icon_button_label('play',rx_r,controls_y,pw,bar_h,play_label,pfg,false)
         hit('fav-play-all',rx_r,controls_y,pw,bar_h,function()
             if X.jam_music_media and X.jam_music_media() then
@@ -467,10 +464,10 @@ function X.draw_favorites_deck()
         local a=tween('favcard'..idx,(hot or sel_here) and 1 or 0)
         X.shadow(cx,cy,cw,ch,.60)
         rect(cx-1,cy-1,cw+2,ch+2,C.black,'50')
-        grad(cx,cy,cw,ch,C.panel,C.deep)
+        X.row_surface(cx,cy,cw,ch,C.panel,C.deep)
         local hi_top,hi_bottom=mix(C.chrome,C.lcd,.54),mix(C.panel,C.jade,.26)
         if a>.01 then X.hover_coat(cx,cy,cw,ch,hi_top,hi_bottom,a*.86,C.jade) end
-        rect(cx,cy,cw,2,sel_here and C.pearl or (hot and C.lcd or C.jade))
+        X.panel_light(cx+1,cy+1,cw-2,9)
         local pad=7;local th=math.max(28,ch-48)
         local caption=clamp((pad+th+22)/ch,0,1)
         local fg=X.legible(mix(mix(C.panel,C.deep,caption),mix(hi_top,hi_bottom,caption),a*.86))
@@ -524,19 +521,16 @@ function X.draw_bookmarks_deck()
         local add_lbl='+  '..X.language_text('しおり追加','Add bookmark at')..' '..pos_s
         local aw=math.min(220,math.max(150,math.ceil(X.text_width(add_lbl,10,EN,false))+20))
         local ahot=focused('bm-add-now',false);local afg=X.key_face(x+18,bar_y+3,aw,bar_h-6,tween('bm-add-now',ahot and .92 or .34))
-        rect(x+18,bar_y+bar_h-4,aw,1,C.jade)
         X.label(x+18+aw/2,bar_y+bar_h/2,add_lbl,10,afg,5,EN,{x+21,bar_y,x+18+aw-3,bar_y+bar_h},false,true)
         hit('bm-add-now',x+18,bar_y+3,aw,bar_h-6,function() X.bookmark_prompt() end)
         if wrapped then bar_y=bar_y+bar_h end
         local sw1,sw2=106,86
         local sx2=x+w-18-sw2;local sx1=sx2-sw1-6
-        local h1=focused('bm-scope-cur',false);local f1=X.key_face(sx1,bar_y+4,sw1,bar_h-8,h1 and .86 or (scope=='current' and .45 or .14))
-        if scope=='current' then rect(sx1,bar_y+bar_h-5,sw1,1,C.jade) end
-        X.label(sx1+sw1/2,bar_y+bar_h/2,X.language_text('現在のメディア','Current media'),9,X.bm_scope=='current' and C.pearl or f1,5,EN,{sx1+3,bar_y,sx1+sw1-3,bar_y+bar_h},false,true)
+        local h1=focused('bm-scope-cur',false);local f1=X.key_face(sx1,bar_y+4,sw1,bar_h-8,scope=='current' and (h1 and .92 or .78) or (h1 and .30 or .04))
+        X.label(sx1+sw1/2,bar_y+bar_h/2,X.language_text('現在のメディア','Current media'),9,f1,5,EN,{sx1+3,bar_y,sx1+sw1-3,bar_y+bar_h},false,true)
         hit('bm-scope-cur',sx1,bar_y+3,sw1,bar_h-6,function() X.bm_scope='current';sel=1;offset=0;dirty=true end)
-        local h2=focused('bm-scope-all',false);local f2=X.key_face(sx2,bar_y+4,sw2,bar_h-8,h2 and .86 or (scope=='all' and .45 or .14))
-        if scope=='all' then rect(sx2,bar_y+bar_h-5,sw2,1,C.jade) end
-        X.label(sx2+sw2/2,bar_y+bar_h/2,X.language_text('すべて','All saved'),9,X.bm_scope=='all' and C.pearl or f2,5,EN,{sx2+3,bar_y,sx2+sw2-3,bar_y+bar_h},false,true)
+        local h2=focused('bm-scope-all',false);local f2=X.key_face(sx2,bar_y+4,sw2,bar_h-8,scope=='all' and (h2 and .92 or .78) or (h2 and .30 or .04))
+        X.label(sx2+sw2/2,bar_y+bar_h/2,X.language_text('すべて','All saved'),9,f2,5,EN,{sx2+3,bar_y,sx2+sw2-3,bar_y+bar_h},false,true)
         hit('bm-scope-all',sx2,bar_y+3,sw2,bar_h-6,function() X.bm_scope='all';sel=1;offset=0;dirty=true end)
     else
         txt(x+22,bar_y+bar_h/2,tostring(#items)..' '..X.language_text('件のしおり','saved bookmarks')..'   ·   '..X.language_text('再生中にしおりを追加できます','Play media to add new bookmarks'),10,C.mute,4,EN,{x+20,bar_y,x+w-20,bar_y+bar_h},false,true)
@@ -625,9 +619,8 @@ function X.draw_history_deck()
     for _,tab in ipairs(tab_items) do
         local key,lbl,tw=tab.key,tab.label,tab.width
         local act=X.recent_filter==key;local hot=hover_id=='hist-tab-'..key
-        local fg=X.key_face(tx,bar_y,tw,bar_h,tween('hist-tab-'..key,hot and .88 or (act and .45 or .14)))
-        if act then rect(tx,bar_y+bar_h-1,tw,1,C.jade) end
-        X.label(tx+tw/2,bar_y+bar_h/2,lbl,9,act and C.pearl or fg,5,EN,{tx+4,bar_y,tx+tw-4,bar_y+bar_h},false,true)
+        local fg=X.tab_face('hist-tab-'..key,tx,bar_y,tw,bar_h,act,hot)
+        X.label(tx+tw/2,bar_y+bar_h/2,lbl,9,fg,5,EN,{tx+4,bar_y,tx+tw-4,bar_y+bar_h},false,true)
         hit('hist-tab-'..key,tx,bar_y,tw,bar_h,function() X.recent_filter=key;sel=1;offset=0;dirty=true end)
         tx=tx+tw+6
     end
@@ -663,7 +656,6 @@ function X.draw_history_deck()
         local sel_here=input_mode=='keyboard' and sel==idx
         local a=tween('hrow'..idx,not rm_on and (hot or sel_here) and 1 or 0)
         local fg,subfg=X.key_face(x+12,by,w-24,ch,a)
-        if not rm_on and (hot or sel_here) then rect(x+12,by,2,ch,C.jade) end
         local ix=x+22
         local title,art=entry.title,nil
         if entry.is_server then art=X.recent_server_art(it)
