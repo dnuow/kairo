@@ -318,7 +318,7 @@ begin
   if FileExists(Previous) then
     Result := Previous
   else
-    Result := FileSearch(Name, ExpandConstant('{localappdata}\Programs\KAIRO\bin;{programfiles64}\mpv;{localappdata}\Programs\mpv;{userappdata}\mpv;') + GetEnv('PATH'));
+    Result := FileSearch(Name, ExpandConstant('{localappdata}\Programs\KAIRO\bin;{commonpf64}\mpv;{localappdata}\Programs\mpv;{userappdata}\mpv;') + GetEnv('PATH'));
 end;
 
 function PlayerPath(Param: String): String;

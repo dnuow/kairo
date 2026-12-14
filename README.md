@@ -1,6 +1,6 @@
 # KAIRO Media Player
 
-KAIRO is a media player for Windows and Linux built around [mpv](https://mpv.io/). Browse your record collection by cover, watch a film with two subtitle tracks, or put on an album for a friend halfway around the world.
+KAIRO is a media player for Windows and Linux built around [mpv](https://mpv.io/). Browse your albums in Cover flow, watch a film with two subtitle tracks, or invite a friend to a listening room.
 
 To get a feel for it, open a file and press `F2`. You can look through the Library, change how the picture looks or start a listening room while the file plays. Press `F2` again to get back to it.
 
@@ -24,11 +24,11 @@ To get a feel for it, open a file and press `F2`. You can look through the Libra
 | **Media servers in Library** | **Browsing a server** |
 | ![Multiple saved media servers in the Library sidebar](docs/screenshots/media-servers.png) | ![Nisemonogatari on a WebDAV server with Add server to Library](docs/screenshots/server-library.png) |
 | **Music System** | **File browser** |
-| ![Fishmans’ ナイトクルージング in the bilingual Teal Music System, with lyrics, cover art, and queue](docs/screenshots/music.png) | ![KAIRO file browser](docs/screenshots/file-browser.png) |
+| ![Fishmans’ ナイトクルージング in the bilingual Teal Music System, with lyrics, cover art, and queue](docs/screenshots/music.png) | ![Matte File Browser with pinned folders, drive icons and sortable columns](docs/screenshots/file-browser.png) |
 | **Music Jams** | **Watch Together** |
 | ![Start or join a music Jam](docs/screenshots/jams-lobby.png) | ![Start watching the current video or join a Watch Together room](docs/screenshots/watch-together.png) |
 | **Appearance preview** | **Queue URLs** |
-| ![Appearance settings with the Pearl theme and Music icon preview](docs/screenshots/appearance-preview.png) | ![Add files and Add URL actions in Queue](docs/screenshots/queue-add-url.png) |
+| ![Glass controls with a wallpaper palette and live preview](docs/screenshots/appearance-preview.png) | ![Add files and Add URL actions in Queue](docs/screenshots/queue-add-url.png) |
 | **Global Search** | **Album tracks** |
 | ![Live search results for preview settings](docs/screenshots/search.png) | ![Luv(sic) Hexalogy with album art, disc heading and numbered tracks](docs/screenshots/album.png) |
 
@@ -93,6 +93,8 @@ The grid button shows how many covers fit in the window. Open it to change the s
 For a folder you only need once, open **File browser**. Choose **Path…** to paste its location, click a folder in the path to go back to it, or use **Pin folder** to keep it in the sidebar. Pinning a folder leaves it out of the Library index.
 
 ## Customize the interface
+
+![Keyboard shortcuts for playback, volume, fullscreen and seeking in Metallic](docs/screenshots/keybinds.png)
 
 In **Settings → Appearance**, choose a color theme, then try **Surface material**. Metallic gives buttons a defined bevel, Matte softens the highlights, and Glass adds a curved reflection. All three work with custom palettes and **Sync to wallpaper**. Use **Bevel intensity** to adjust the edges.
 
