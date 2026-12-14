@@ -41,14 +41,33 @@ function X.scrollbar_thumb(id,x,y,h,top,thumb,position,idle_width)
     end
     local a=tween('thumb-'..id,visible and 1 or 0,5)
     if a<.01 then return end
-    local width=hot and 5 or math.min(3,idle_width or 3)
-    local left=x+math.floor((5-width)/2)
-    local alpha=string.format('%02X',math.floor(255-a*(hot and 255 or 204)+.5))
-    local color=hot and C.lcd or C.jade
-    if hot then rect(x+2,y,1,h,C.line) end
-    rect(left,top+1,width,thumb-2,color,alpha)
-    rect(left+1,top,width-2,1,color,alpha)
-    rect(left+1,top+thumb-1,width-2,1,color,alpha)
+    local expand=tween('grip-'..id,hot and 1 or 0,5)
+    local thin=math.min(3,idle_width or 3)
+    local color=mix(C.jade,C.lcd,expand)
+    local alpha=string.format('%02X',math.floor(255-a*(204+51*expand)+.5))
+    -- One closed path keeps the caps seamless at fractional UI scales.
+    -- Snap the resting edges to device pixels, interpolating between aligned widths.
+    local sx,sy=(X.osd_w or W)/W,(X.osd_h or H)/H
+    local function snap(v,s) return math.floor(v*s+.5)/s end
+    local rest=math.max(1,math.floor(thin*sx+.5))
+    local full=math.max(rest,math.floor(5*sx+.5))
+    local pixels=rest+(full-rest)*expand
+    local center=x+2.5
+    local left=snap(center-thin/2,sx)*(1-expand)+snap(center-2.5,sx)*expand
+    local function unit(v) return math.floor(v*64+.5) end
+    local l=unit(left)
+    local r=l+unit(pixels/sx)
+    local c=math.floor((l+r)/2)
+    local radius=pixels/(2*sx)
+    local t,b=unit(snap(top+shift,sy)),unit(snap(top+shift+thumb,sy))
+    local ry=math.min(unit(radius*sx/sy),math.floor((b-t)/2))
+    local dx,dy=unit(radius*.55228475),math.floor(ry*.55228475+.5)
+    local u,v=t+ry,b-ry
+    add(string.format('{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\1a&H%s&\\p7}'..
+        'm %d %d b %d %d %d %d %d %d b %d %d %d %d %d %d l %d %d '..
+        'b %d %d %d %d %d %d b %d %d %d %d %d %d l %d %d{\\p0}',
+        rgb(color),alpha,l,u, l,u-dy,c-dx,t,c,t, c+dx,t,r,u-dy,r,u, r,v,
+        r,v+dy,c+dx,b,c,b, c-dx,b,l,v+dy,l,v, l,u))
 end
 function X.scrollbar(id,x,y,h,total,count,position,setter,idle_width)
     if total<=count or prefs.scrollbars=='Hidden' then return end
