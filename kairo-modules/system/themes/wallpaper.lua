@@ -120,11 +120,22 @@ local function unavailable()
     toast(X.ui_text('Could not read the desktop wallpaper.'))
 end
 
+local function wallpaper_stamp()
+    local info=utils.file_info(file)
+    if info and info.size and info.size>0 then return tostring(info.mtime)..':'..info.size end
+end
+
+local missing
 local function check()
     if job or X.quitting or prefs.color_theme~='Sync to wallpaper' then return end
-    local info=utils.file_info(file)
-    if not info or not info.size or info.size==0 then return unavailable() end
-    local key=tostring(info.mtime)..':'..info.size
+    local key=wallpaper_stamp()
+    if not key then
+        -- Windows can briefly remove the cache while replacing the image.
+        if missing then unavailable() end
+        missing=true
+        return
+    end
+    missing=nil
     if stamp==key or failed==key then return end
     local binary=read(path('~~/kairo-runtime.json')).ffmpeg or 'ffmpeg'
     local owner=timer
@@ -135,10 +146,12 @@ local function check()
         capture_stdout=true,capture_stderr=true,capture_size=8192},function(ok,result)
         if owner~=timer or X.quitting or prefs.color_theme~='Sync to wallpaper' then return end
         job=nil
+        -- A second wallpaper may already have replaced this one during decode.
+        if wallpaper_stamp()~=key then return check() end
         local colors=ok and result and result.status==0 and X.wallpaper_palette(result.stdout)
         if not colors then
             -- Retry a partial write once. A missing decoder should not start
-            -- a new process every 15 seconds for an unchanged picture.
+            -- a new process on every poll for an unchanged picture.
             if warned then failed=key end
             return unavailable()
         end
@@ -158,11 +171,11 @@ end
 function X.wallpaper_watch(enabled)
     if enabled then
         if timer then return end
-        timer=mp.add_periodic_timer(15,check)
+        timer=mp.add_periodic_timer(.35,check)
         check()
     elseif timer then
         timer:kill();timer=nil
         if job then mp.abort_async_command(job);job=nil end
-        warned=nil;failed=nil
+        missing=nil;warned=nil;failed=nil
     end
 end

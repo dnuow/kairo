@@ -14,7 +14,8 @@ function toast() warnings=warnings+1 end
 function save_prefs() return true end
 utils={join_path=function(_,v) return v end,file_info=function() return file end}
 mp={set_property=function() return true end,
-    add_periodic_timer=function(_,fn)
+    add_periodic_timer=function(interval,fn)
+        assert(interval<=.5)
         timer={check=fn,kill=function(self) self.dead=true end}
         return timer
     end,
@@ -62,6 +63,9 @@ local initial=C.bg
 timer.check();assert(reads==1 and initial~='121212')
 file.mtime=2;timer.check()
 assert(reads==2)
+file.size=500
+pending(true,{status=0,stdout=pixels(100,255,0)})
+assert(C.bg==initial and reads==3,'Skip stale result and immediately sample the newest wallpaper')
 pending(true,{status=0,stdout=pixels(255,10,20)})
 assert(C.bg~=initial)
 local second=C.bg
@@ -72,5 +76,6 @@ assert(timer.dead and aborts==1)
 late(true,{status=0,stdout=pixels(70,210,50)})
 assert(C.bg==second and prefs.color_theme=='Frozen')
 file=nil;prefs.color_theme=key;X.palette_apply()
+assert(warnings==0)
 timer.check();assert(C.bg==second and warnings==1)
 print('Wallpaper colors, neutral contrast, refresh, snapshot and cancellation passed')
