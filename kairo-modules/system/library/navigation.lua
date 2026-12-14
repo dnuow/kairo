@@ -92,10 +92,14 @@ function X.route(view,folder,group,season,album)
     b.view=view;b.folder=folder;b.group=group;b.season=season;b.album=album;b.focus='content'
     X.invalidate();sel=1;offset=0;anim={}
 end
+function X.reveal_library_nav(i)
+    local count=X.library_nav_geometry and X.library_nav_geometry.count or 7
+    X.nav_offset=clamp(X.nav_offset,math.max(0,i-count),math.max(0,math.min(i-1,#X.nav-count)))
+end
 function X.nav_to(i)
     local b=X.browser;b.stack[#b.stack+1]=X.snapshot()
     b.nav=i;b.view=X.nav[i][2];b.folder=nil;b.group=nil;b.season=nil;b.album=nil
-    if i<=X.nav_offset then X.nav_offset=i-1 elseif i>X.nav_offset+7 then X.nav_offset=i-7 end
+    X.reveal_library_nav(i)
     b.focus='content';X.query='';sel=1;offset=0;X.invalidate()
     X.collection_focus=nil
     if b.view=='search' then X.search() end
@@ -184,9 +188,4 @@ function X.remove_root(root)
 end
 function X.natural(s)
     return s:lower():gsub('%d+',function(n) return string.format('%012d',tonumber(n) or 0) end)
-end
-function X.sort()
-    local choices={'Title','Title Z-A','Episode','Progress','Recently watched'}
-    local i=1;for n,v in ipairs(choices) do if prefs.library_sort==v then i=n end end
-    prefs.library_sort=choices[i%#choices+1];save_prefs();sel=1;offset=0;X.invalidate()
 end

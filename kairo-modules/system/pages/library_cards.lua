@@ -13,19 +13,46 @@ function X.library_offline(row)
     if not id and row.path and X.library.server_media and X.library.server_media[row.path] then id=X.media_server_parse(row.path) end
     return id and X.server_offline(id)
 end
-function X.draw_album_tracks(data,x,y,w,h,count)
-    local first=data[offset+1]
+function X.draw_album_tracks(data,x,y,w,h,count,actions)
+    local first=data[1]
     if not first then return end
-    local head=math.min(72,math.floor(h*.23))
-    grad(x,y,w,head,C.panel,C.deep)
-    local tx=x+12
-    if prefs.thumbnails=='yes' and prefs.library_covers=='yes' and first.thumb then
-        local cover=first.thumb.server_art and first.thumb or {path=first.path,art_key='album:'..X.browser.album,library_preview=true}
-        X.thumb(cover,x+5,y+4,head-8,head-8,'library-square')
-        tx=x+head+6
+    local artwork=prefs.thumbnails=='yes' and prefs.library_covers=='yes' and first.thumb
+    local cover=artwork and (first.thumb.server_art and first.thumb or
+        {path=first.path,art_key='album:'..X.browser.album,library_preview=true})
+    local head=math.min(70,math.floor(h*.23))
+    if cover and w>=530 and h>=276 then
+        -- Keep the album fixed while the track list scrolls.
+        local pane=math.floor(math.min(w*.32,h-94,266))
+        local size=pane-20
+        grad(x,y,pane,h-4,C.panel,C.deep)
+        rect(x,y,pane,1,C.edge)
+        rect(x+9,y+9,size+2,size+2,C.line)
+        X.thumb(cover,x+10,y+10,size,size,'library-square')
+        local cy=y+size+26
+        X.label(x+10,cy,first.album or '',17,C.pearl,4,'KAIRO_MEDIA_EN',{x+8,cy-13,x+pane-9,cy+13},false,true)
+        local tracks=X.ui_text(#data..(#data==1 and ' track' or ' tracks'))
+        local artist=first.artist or ''
+        local meta=artist~='' and (artist..'   ·   '..tracks) or tracks
+        X.label(x+10,cy+21,meta,12,C.jade,4,'KAIRO_MEDIA_EN',{x+8,cy+10,x+pane-9,cy+32},false,true)
+        if actions then actions(x+10,y+h-45,size,30) end
+        x=x+pane+10;w=w-pane-10;head=0
+    else
+        grad(x,y,w,head,C.panel,C.deep)
+        local tx=x+12
+        if cover then
+            X.thumb(cover,x+5,y+4,head-8,head-8,'library-square')
+            tx=x+head+6
+        end
+        local right=x+w-8
+        if actions then
+            local width=math.min(186,math.floor(w*.44))
+            local bh=math.min(30,math.floor(head-8))
+            actions(right-width,y+math.floor((head-bh)/2),width,bh)
+            right=right-width-10
+        end
+        X.label(tx,y+head*.36,first.album or '',18,C.pearl,4,'KAIRO_MEDIA_EN',{tx,y,right,y+head*.68},false,true)
+        X.label(tx,y+head*.77,first.artist or '',12,C.mute,4,'KAIRO_MEDIA_EN',{tx,y+head*.55,right,y+head},false,true)
     end
-    X.label(tx,y+head*.36,first.album or '',18,C.pearl,4,'KAIRO_MEDIA_EN',{tx,y,x+w-8,y+head*.68},true,true)
-    X.label(tx,y+head*.77,first.artist or '',12,C.mute,4,'KAIRO_MEDIA_EN',{tx,y+head*.55,x+w-8,y+head},false,true)
     local last=math.min(#data,offset+count)
     local breaks=0
     for i=offset+1,last do
@@ -34,7 +61,7 @@ function X.draw_album_tracks(data,x,y,w,h,count)
     local room=h-head-4
     local label_h=math.min(19,room/(count+breaks)*.62)
     local row_h=(room-breaks*label_h)/count
-    local by=y+head+3
+    local by=y+head+(head>0 and 3 or 0)
     for i=offset+1,last do
         local row=data[i]
         if i==offset+1 or (row.disc or 1)~=(data[i-1].disc or 1) then
@@ -45,27 +72,42 @@ function X.draw_album_tracks(data,x,y,w,h,count)
         end
         local focus=input_mode=='keyboard' and X.browser.focus=='content' and sel==i
         local hot=input_mode=='mouse' and (hover_id=='librow'..i or hover_id=='rowact'..i or hover_id=='queue-track'..i)
-        rect(x,by,w,row_h-1,(focus or hot) and C.chrome or C.panel)
-        if focus then X.focus_ring(x,by,w,row_h-1) end
+        if focus or hot then
+            grad(x,by,w,row_h-1,C.chrome,mix(C.panel,C.jade,.24))
+            rect(x,by,3,row_h-1,C.jade)
+        else
+            rect(x,by,w,row_h-1,i%2==0 and C.deep or mix(C.deep,C.panel,.46))
+        end
         local cy=by+row_h/2
         if X.playing and X.key(X.playing)==X.key(row.path) then txt(x+11,cy,'▶',11,C.lcd,5,EN) end
         txt(x+28,cy,row.track and row.track>0 and string.format('%02d',row.track) or '–',12,C.mute,4,NUM)
         X.mark_badge(row,x+52,cy-9)
         local title_x=x+(X.mark_count>0 and 76 or 56)
         local title=X.library_offline(row) and X.ui_text('Offline')..'  ·  '..row.title or row.title
-        X.label(title_x,cy,title,14,C.pearl,4,'KAIRO_MEDIA_EN',{title_x,by,x+w-122,by+row_h},focus,true)
+        X.label(title_x,cy,title,14,C.pearl,4,'KAIRO_MEDIA_EN',{title_x,by,x+w-112,by+row_h},false,true)
         local duration=row.thumb and tonumber(row.thumb.duration)
         txt(x+w-73,cy,duration and duration>0 and clock(duration) or '–',11,C.mute,6,NUM)
         if focus or hot then
-            local function small(id,label,right,fn,icon_name)
-                local bw=24;local bh=math.min(24,row_h-3);local bx=x+w-right;local sy=cy-bh/2
-                local ink,_,sink=X.button_face(id,bx,sy,bw,bh,false,nil,.2)
-                if icon_name then X.icon_button_label(icon_name,bx,sy+sink,bw,bh,label,ink,true)
-                else txt(bx+bw/2,cy+sink,label,14,ink,5,EN) end
+            local function small(id,right,fn,queue)
+                local bw,bh=24,math.min(24,row_h-3)
+                local bx=x+w-right
+                local sy=cy-bh/2
+                local cx=bx+bw/2
+                local ink=C.pearl
+                if hover_id==id then
+                    rect(bx,sy,bw,bh,C.jade)
+                    ink=X.legible(C.jade)
+                end
+                if queue then
+                    for n=0,2 do rect(cx-6,cy-4+3*n,n==2 and 5 or 11,1,ink) end
+                    rect(cx+1,cy+2,5,1,ink);rect(cx+3,cy,1,5,ink)
+                else
+                    for n=-1,1 do rect(cx+5*n-1,cy-1,2,2,ink) end
+                end
                 hit(id,bx,sy,bw,bh,fn)
             end
-            small('queue-track'..i,'+',59,function() X.queue_library_track(row.path) end,'queue')
-            small('rowact'..i,'⋯',30,function(px,py) sel=i;X.context_open(row,px,py) end,'dots')
+            small('queue-track'..i,59,function() X.queue_library_track(row.path) end,true)
+            small('rowact'..i,30,function(px,py) sel=i;X.context_open(row,px,py) end)
         end
         hit('librow'..i,x,by,w,row_h,function() sel=i;X.browser.focus='content';row.fn() end,i)
         hits[#hits].library_row=row
@@ -129,7 +171,7 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
     local tight=prefs.library_preview_size=='Dense' or prefs.library_preview_size=='Extra Dense'
     local gap=tight and 5 or 8
     local highlight=mix(C.panel,C.jade,.28)
-    local shine=mix(C.chrome,C.lcd,.56)
+    local shine=mix(C.chrome,C.jade,.18)
     local normal=X.legible(C.deep)
     local muted=mix(normal,C.deep,.20)
     local panel_key=surface_cache and not X.resize_until and table.concat({'card',C.panel,C.deep,C.black,
@@ -160,15 +202,15 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
             if key then surface_store(key,first) end
         end
         if a>.01 then X.hover_coat(cx,cy,cw,ch,shine,highlight,a*.88,C.jade) end
-        rect(cx,cy,cw,2,mix(C.jade,sel_here and C.pearl or C.lcd,a))
+        if a>.01 then rect(cx,cy,cw,2,mix(C.edge,C.jade,a)) end
         local dense=rows>=3
         local pad=dense and 6 or 8
-        local footer_h=dense and 40 or 58
-        local full_h=math.max(24,ch-footer_h)
-        local th=math.min(full_h,math.floor((cw-pad*2)*1.2))
-        local content_y=cy+math.floor((full_h-th)/2)
-        local title_y=content_y+th+(dense and 9 or 14)
-        local value_y=content_y+th+footer_h-(dense and 17 or 22)
+        local footer_h=(dense and 32 or 43)+(v.progress and v.progress>0 and 5 or 0)
+        local full_h=math.max(16,ch-footer_h)
+        local th=math.min(full_h-4,math.floor((cw-pad*2)*1.2))
+        local content_y=cy+math.floor((full_h-th)/2)+1
+        local title_y=cy+full_h+1
+        local value_y=title_y+(dense and 14 or 18)
         local fg,subfg=normal,muted
         if a>.01 then
             local low=mix(C.deep,highlight,a*.82)
@@ -176,7 +218,7 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
             subfg=mix(fg,low,.20)
         end
         if options or show_card_image(v) then
-            X.card_image(v,cx+pad,content_y+pad,cw-pad*2,th)
+            X.card_image(v,cx+pad,content_y,cw-pad*2,th)
         else
             title_y=cy+math.floor((ch-footer_h)/2)+5
             value_y=title_y+(dense and 17 or 23)
@@ -186,24 +228,26 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
         -- Reserve the action column only while its button is visible.
         local show_action=(options and v.actions) or (not options and (sel_here or hot))
         local title_right=cx+cw-(show_action and (dense and 28 or 34) or pad)
-        local value=not options and X.library_offline(v) and X.ui_text('Offline') or v.value
+        local album=not options and v.art_key and v.art_key:match('^album:') and v.sub and v.sub~=''
+        local offline=not options and X.library_offline(v)
+        local value=offline and X.ui_text('Offline') or album and v.sub or v.value
         local slot=style and i%128
         local saved=slot and caption_slots[slot]
         local plain=not not (v.path or v.source)
         if saved and saved.style==style and saved.title==v.title and saved.value==value
             and saved.x==cx and saved.w==cw and saved.y==title_y and saved.y2==value_y
-            and saved.right==title_right and saved.bold==sel_here and saved.plain==plain
+            and saved.right==title_right and saved.artist==(album and not offline) and saved.plain==plain
             and saved.fg==fg and saved.sub==subfg then
             add(saved.payload)
         else
             local start=#layers
-            txt(cx+pad+2,title_y,v.title,dense and 11 or 13,fg,7,'KAIRO_MEDIA_EN',{cx+pad,title_y-4,title_right,title_y+(dense and 15 or 19)},sel_here,v.path or v.source)
-            txt(cx+pad+2,value_y,value or '',dense and 9 or 10,subfg,7,NUM,{cx+pad,value_y-4,cx+cw-(dense and 28 or 34),value_y+(dense and 12 or 14)})
+            X.label(cx+pad+2,title_y,v.title,dense and 12 or 14,fg,7,'KAIRO_MEDIA_EN',{cx+pad,title_y-3,title_right,title_y+(dense and 16 or 19)},false,plain)
+            X.label(cx+pad+2,value_y,value or '',dense and 10 or 11,subfg,7,album and 'KAIRO_MEDIA_EN' or NUM,{cx+pad,value_y-2,title_right,value_y+(dense and 13 or 15)},false,album and not offline)
             if slot and #layers>start then
                 local payload=table.concat(layers,'\n',start+1)
                 if #payload<=2048 then
                     caption_slots[slot]={style=style,title=v.title,value=value,x=cx,w=cw,y=title_y,
-                        y2=value_y,right=title_right,bold=sel_here,plain=plain,fg=fg,sub=subfg,payload=payload}
+                        y2=value_y,right=title_right,artist=album and not offline,plain=plain,fg=fg,sub=subfg,payload=payload}
                 end
             end
         end

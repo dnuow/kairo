@@ -292,9 +292,8 @@ function move(dir)
     elseif mode=='library' then
         local b=X.browser
         if b.focus=='nav' then
-            if b.nav<=X.nav_offset then X.nav_offset=b.nav-1 elseif b.nav>X.nav_offset+7 then X.nav_offset=b.nav-7 end
             if dir=='up' then b.nav=math.max(1,b.nav-1) elseif dir=='down' then b.nav=math.min(#X.nav,b.nav+1) elseif dir=='right' then X.nav_to(b.nav) else X.browser_back() end
-            if b.nav<=X.nav_offset then X.nav_offset=b.nav-1 elseif b.nav>X.nav_offset+7 then X.nav_offset=b.nav-7 end
+            X.reveal_library_nav(b.nav)
         elseif b.view=='servers' then
             if dir=='left' then b.focus='nav'
             elseif dir=='right' then activate()

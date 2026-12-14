@@ -82,6 +82,14 @@ KAIRO checks for updates at startup. You can turn off **Auto-check updates** ind
 
 If an old client gets stuck applying a patch, quit KAIRO completely, including the tray icon. Run the Windows installer with **Keep existing mpv.conf and input.conf** selected, or rerun the Linux installer. Both keep your library and preferences.
 
+## Browse your music and files
+
+Press **Ctrl+L** and choose **Music → Albums**. Open a record to see its cover and track list together. **Play album** starts at the beginning. **Queue** adds the album after what’s already lined up. To pick just one song, hover over its row and use the queue icon.
+
+The grid button shows how many covers fit in the window. Open it to change the spacing, or use the button beside it to sort by title, progress or when you last played something.
+
+For a folder you only need once, open **File browser**. Choose **Path…** to paste its location, click a folder in the path to go back to it, or use **Pin folder** to keep it in the sidebar. Pinning a folder leaves it out of the Library index.
+
 ## Find subtitles while you watch
 
 Open **Subtitles → Find subtitles** and KAIRO uses the filename to suggest a title and episode. If a release group or a season number throws off the search, choose **Search** and edit the title. The source button cycles through the Japanese, English, Chinese and Korean catalogs on Kitsunekko.
@@ -199,7 +207,7 @@ The preview interval sets the spacing between frames. Hover over the timeline to
 
 ### Web audio and video
 
-Open **Online Media** and paste a direct stream URL or a link from a supported service such as YouTube, Twitch, SoundCloud, or Bandcamp. Play it right away or add it to the queue next to your local media. Recent Streams gives you a quick way back, and supported streams can show titles and artwork in Favorites and Bookmarks.
+Open **Online Media** and paste a direct stream URL or a link from a supported service such as YouTube, Twitch, SoundCloud, or Bandcamp. Open the quality menu to pick a resolution limit or **Audio only**. Then play the link or add it to the queue alongside your local files. Recent Streams gives you a quick way back, and supported streams can show titles and artwork in Favorites and Bookmarks.
 
 ### Media servers
 

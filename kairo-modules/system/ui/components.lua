@@ -78,6 +78,28 @@ function X.key_face(x,y,w,h,amount,opacity)
     if opacity and opacity<80 and q<.65 then return C.pearl,C.pearl end
     return fg,sub
 end
+-- Recessed navigation rails use the same material and edge lighting as keys.
+function X.section_face(x,y,w,h)
+    bevel(x,y,w,h,mix(C.chrome,C.panel,.24),mix(C.panel,C.deep,.72),1)
+    rect(x+1,y+1,2,h-2,C.jade)
+end
+
+function X.nav_face(x,y,w,h,active,amount)
+    if active or amount>.01 then
+        local light=math.max(active and .22 or 0,amount*.32)
+        bevel(x,y,w,h,mix(C.chrome,C.jade,light),mix(C.panel,C.jade,light*.68),1)
+        rect(x+1,y+1,3,h-2,C.jade)
+    else
+        grad(x,y,w,h,mix(C.panel,C.chrome,.05),mix(C.panel,C.deep,.68),6)
+        rect(x,y,w,1,mix(C.chrome,C.panel,.78))
+    end
+end
+
+function X.choice_arrow(cx,cy,ink,open)
+    local d=open and -1 or 1
+    polygon(cx,cy,{-4,-2*d,-2,-2*d,0,0,2,-2*d,4,-2*d,0,2*d},ink)
+end
+
 function X.button_face(id,x,y,w,h,focus,opacity,minimum_highlight)
     local a=tween(id,focused(id,focus) and 1 or 0)
     local press=X.settings_search_edit and 0 or X.press_feedback(id)

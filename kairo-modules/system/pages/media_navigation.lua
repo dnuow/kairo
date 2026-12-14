@@ -288,12 +288,21 @@ local function format_choice() for _,v in ipairs(formats) do if v[1]==X.online.f
 X.online.metadata=type(X.online.metadata)=='table' and X.online.metadata or {}
 local function online_save() if not write(online_file,{history=X.online.history,format=X.online.format,metadata=X.online.metadata}) then toast(label('履歴を保存できません','Online preferences could not be saved'));return false end;return true end
 function X.online_format_label() return format_choice()[1] end
-function X.online_cycle_format()
-    local cur=format_choice()[1];local idx=1
-    for i,v in ipairs(formats) do if v[1]==cur then idx=i;break end end
-    X.online.format=formats[idx%#formats+1][1]
-    online_save();dirty=true
-    toast(label('画質: ','Quality: ')..X.ui_text(X.online.format))
+function X.online_quality_menu(x,y,w,h)
+    local items,sel_index={},1
+    local current=format_choice()[1]
+    for i,format in ipairs(formats) do
+        local name=format[1]
+        if name==current then sel_index=i end
+        items[i]={label=X.ui_text(name),selected=name==current,fn=function()
+            X.dropdown=nil
+            X.online.format=name
+            online_save()
+            dirty=true
+        end}
+    end
+    X.dropdown={row=formats,x=x,y=y,w=w,h=h,items=items,sel=sel_index,offset=0,vis=#items}
+    dirty=true
 end
 local function online_record(url)
     if type(url)~='string' or not url:match('^https?://') then return end

@@ -1,7 +1,7 @@
 local captured,actions
 local noop=function() end
 local X={ui_text=function(t) return t end,menu_size=function() return 640,380 end,
-    label=noop,wake=noop,scrollbar=noop,scroll_selection=noop,
+    section_face=noop,label=noop,wake=noop,scrollbar=noop,scroll_selection=noop,
     role_soft=function(_,_,_,buttons) actions=buttons end,
     text_input=function(_,_,handle) handle('watch') end}
 local env=setmetatable({X=X,mode='activity-log',stored={},allowed={},KAIRO_VERSION='test',

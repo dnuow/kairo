@@ -1,11 +1,10 @@
 local online_url_row={}
 function X.deck_heading(hx,hy,hw,jp,en,badge)
-    bevel(hx,hy,hw,25,mix(C.panel,C.chrome,.26),C.deep,1)
-    rect(hx,hy,hw,1,C.edge)
+    X.section_face(hx,hy,hw,25)
     local title=jp==en and en or X.language_text(jp,en)
     local count=type(badge)=='number'
     local reserve=badge and badge~='' and math.min(hw*.4,count and 67 or X.text_width(tostring(badge),10,NUM,false)+26) or 10
-    X.label(hx+10,hy+12,title,10,C.jade,4,EN,{hx+8,hy,hx+hw-reserve,hy+25},true,true)
+    X.label(hx+10,hy+12,title,12,C.pearl,4,EN,{hx+8,hy,hx+hw-reserve,hy+25},false,true)
     if badge and badge~='' then
         local draw_badge=count and txt or X.label
         draw_badge(hx+hw-10,hy+12,tostring(badge),10,C.mute,6,NUM,{hx+hw-reserve+4,hy,hx+hw-8,hy+25},false,true,nil,true)
@@ -154,9 +153,12 @@ function X.draw_online_deck()
     X.icon_button_label('queue',qx,by+q_sink,queue_w,bh,X.language_text('追加','Queue'),fg2,false)
     hit('online-queue-btn',qx,by,queue_w,bh,function() online_deck_submit(true) end)
     local qual_x=qx+queue_w+12
-    local ph3=focused('online-qual-btn',false);local fg3=X.key_face(qual_x,by,qual_w,bh,ph3 and .86 or .14)
-    txt(qual_x+qual_w/2,by+bh/2,qual_lbl..'  ▾',10,fg3,5,EN,{qual_x+4,by,qual_x+qual_w-4,by+bh},false,true)
-    hit('online-qual-btn',qual_x,by,qual_w,bh,function() if X.online_cycle_format then X.online_cycle_format() else set_mode('online-format') end end)
+    local picker=X.dropdown
+    if picker then picker.x,picker.y,picker.w,picker.h=qual_x,by,qual_w,bh end
+    local ph3=picker or focused('online-qual-btn',false);local fg3=X.key_face(qual_x,by,qual_w,bh,ph3 and .86 or .14)
+    X.label(qual_x+qual_w/2-6,by+bh/2,qual_lbl,11,fg3,5,EN,{qual_x+4,by,qual_x+qual_w-18,by+bh},false,true)
+    X.choice_arrow(qual_x+qual_w-11,by+bh/2,fg3,picker)
+    hit('online-qual-btn',qual_x,by,qual_w,bh,function() X.online_quality_menu(qual_x,by,qual_w,bh) end)
     if wrap then by=by+32 end
     local gx=px+pw-12-guide_w
     local ph5=focused('online-guide-btn',false);local fg5=X.key_face(gx,by,guide_w,bh,ph5 and .86 or .12)
@@ -252,6 +254,7 @@ function X.draw_online_deck()
         {'一緒に観る','Watch Together',function() X.jam_open(true) end,false,'nav',icon='watch-together'},
         {'ジャム','Jams',X.jam_open,false,'nav',icon='jams'}
     })
+    X.draw_choice_dropdown(x,y,w,h)
 end
 
 function X.draw_playlist_deck()

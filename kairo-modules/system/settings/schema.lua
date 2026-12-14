@@ -28,6 +28,7 @@ local function randomize_theme()
     end
 end
 local yn={'no','yes'}
+X.library_sort_setting=ui('並び順','Sort order','library_sort',{'Title','Title Z-A','Episode','Progress','Recently watched'},'Title')
 X.library_preview_setting=ui('プレビューサイズ','Preview size','library_preview_size',{'Extra Dense','Dense','Compact','Small','Medium','Large','Extra Large'},'Small')
 cats={
  {j='映像',e='Video',rows={
@@ -168,7 +169,7 @@ cats={
     ui('音楽ライブラリ','Music browsing','music_library_view',{'Albums','Tracks'},'Albums'),
     ui('表示形式','Library layout','library_layout',{'Cards','List','Details','Cover flow'},'Cards'),
     X.library_preview_setting,
-    ui('並び順','Sort order','library_sort',{'Title','Title Z-A','Episode','Progress','Recently watched'},'Title'),
+    X.library_sort_setting,
     ui('絞り込み','Media filter','library_filter',{'All','Video','Music','Local files','Media servers','Unwatched','In progress','Watched'},'All'),
     act('ライブラリ','Media library',X.open_library),
     act('メディアサーバー','Media servers',function() X.media_servers_open() end),
@@ -523,6 +524,7 @@ function X.setting_apply(r,new)
     if tostring(old)==tostring(new) then return true end
     local entries={{row=r,before=old,after=new}}
     if not apply_settings(entries,true) then return false end
+    if mode=='library' and r==X.library_sort_setting then sel=1;offset=0 end
     X.setting_record(entries)
     return true
 end

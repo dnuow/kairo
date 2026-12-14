@@ -406,50 +406,60 @@ end
 function X.draw_choice_dropdown(fx,fy,fw,fh)
     local d=X.dropdown;if not d then return end
     local items=d.items or {};if #items==0 then X.dropdown=nil;return end
-    local vis=math.min(#items,8);d.vis=vis
+    local ih=math.ceil(28*clamp(tonumber(prefs.text_scale) or 100,90,120)/100)
+    local vis=math.min(#items,8,math.max(1,math.floor((fh-106)/ih)))
+    if d.vis~=vis then
+        local focus=d.sel or 1
+        d.offset=clamp(d.offset or 0,math.max(0,focus-vis),math.max(0,focus-1))
+    end
+    d.vis=vis
     d.offset=clamp(d.offset or 0,0,math.max(0,#items-vis))
-    local ih=math.max(26,math.ceil(22*clamp(tonumber(prefs.text_scale) or 100,80,120)/100))
-    local ph=vis*ih+6
+    local ph=vis*ih+10
     local width_sig=table.concat({tostring(d.w),tostring(fw),tostring(prefs.language),tostring(prefs.font_ui),tostring(prefs.font_weight),tostring(prefs.text_scale),tostring(prefs.ui_scale),tostring(W),tostring(H),tostring(#items),tostring(d.cur or '')},'\0')
     local pw=d.cached_pw
     if d.width_sig~=width_sig or not pw then
-        pw=math.max(d.w,168)
+        pw=math.max(d.w,138)
         local max_pw=fw-16
         for _,it in ipairs(items) do
-            local reserve=40+(it.palette and 38 or 0)
-            pw=math.max(pw,math.ceil(X.text_width(it.label,11,EN,it.selected))+reserve)
+            local reserve=41+(it.palette and 38 or 0)
+            pw=math.max(pw,math.ceil(X.text_width(it.label,13,EN,false))+reserve)
             if pw>=max_pw then pw=max_pw;break end
         end
         pw=math.min(pw,max_pw)
         d.width_sig=width_sig
         d.cached_pw=pw
     end
-    local px,py=X.layout.anchor(d.x,d.y+d.h+2,pw,ph,d.y-2,fx+8,fy+48,fx+fw-8,fy+fh-48)
-    X.popup_image_bounds={px-3,py-2+shift,px+pw+3,py+ph+3+shift}
-    rect(px-3,py-2,pw+6,ph+5,C.black,'64')
-    rect(px-1,py-1,pw+2,ph+2,C.jade)
-    rect(px,py,pw,ph,C.deep)
+    local anchor=d.x+pw>fx+fw-8 and d.x+d.w-pw or d.x
+    local px,py=X.layout.anchor(anchor,d.y+d.h+4,pw,ph,d.y-4,fx+8,fy+48,fx+fw-8,fy+fh-48)
+    X.popup_image_bounds={px-2,py-1+shift,px+pw+2,py+ph+3+shift}
+    rect(px-2,py+1,pw+4,ph+2,C.black,'70')
+    rect(px-1,py-1,pw+2,ph+2,C.black)
+    grad(px,py,pw,ph,mix(C.chrome,C.panel,.65),C.deep,16)
+    rect(px,py,pw,1,mix(C.edge,C.jade,.55))
+    rect(px,py+1,1,ph-1,C.edge)
+    rect(px+pw-1,py+1,1,ph-1,C.line)
+    rect(px,py+ph-1,pw,1,C.line)
     local needs_scroll=#items>vis and prefs.scrollbars~='Hidden'
-    local iw=needs_scroll and (pw-14) or (pw-4)
+    local iw=pw-(needs_scroll and 19 or 10)
     local dd_hits={}
     for j=1,vis do
         local idx=d.offset+j;local it=items[idx]
         if it then
-            local iy=py+3+(j-1)*ih
+            local iy=py+5+(j-1)*ih
             local id='dd'..idx
             local hot=hover_id==id or (input_mode=='keyboard' and d.sel==idx)
+            local bx=px+5
+            local mid=iy+math.floor(ih/2)
             if hot then
-                grad(px+2,iy,iw,ih,C.chrome,mix(C.panel,C.deep,.4))
-                rect(px+2,iy,2,ih,C.jade)
-            elseif it.selected then
-                rect(px+2,iy,iw,ih,mix(C.panel,C.deep,.6))
+                grad(bx,iy,iw,ih-1,mix(C.chrome,C.jade,.18),mix(C.panel,C.jade,.15),8)
+                rect(bx,iy,iw,1,mix(C.chrome,C.jade,.32))
             end
-            local tx=px+10
-            if it.palette and iw>=108 then X.palette_swatches(tx,iy+math.floor((ih-8)/2),7,it.palette);tx=tx+38 end
-            local fg=it.custom and C.jade or (hot and C.pearl or (it.selected and C.lcd or C.pearl))
-            X.label(tx,iy+ih/2,it.label,11,fg,4,EN,{tx,iy,px+iw-14,iy+ih},it.selected,true)
-            if it.selected then txt(px+iw-8,iy+ih/2,'•',12,C.jade,5,EN) end
-            dd_hits[#dd_hits+1]={id=id,x=px+2,y=iy+shift,w=iw,h=ih,fn=it.fn}
+            if it.selected then rect(bx,iy+4,3,ih-9,C.jade) end
+            local tx=bx+10
+            if it.palette and iw>=108 then X.palette_swatches(tx,mid-4,7,it.palette);tx=tx+38 end
+            local fg=(it.custom or it.selected) and not hot and C.jade or C.pearl
+            X.label(tx,mid,it.label,13,fg,4,EN,{tx,iy,bx+iw-5,iy+ih},false,true)
+            dd_hits[#dd_hits+1]={id=id,x=px+5,y=iy+shift,w=iw,h=ih,fn=it.fn}
         end
     end
     if needs_scroll then
@@ -609,14 +619,12 @@ draw_settings=function()
             local bw=control-12;local chot=hover_id=='value'..i;local yy=math.floor(cy-ch/2+.5)
             local is_open=X.dropdown and X.dropdown.row==r
             X.choice_rects[r]={x=cx,y=yy,w=bw,h=ch}
-            rect(cx-1,yy-1,bw+2,ch+2,C.black,'54')
-            grad(cx,yy,bw,ch,(chot or is_open) and C.chrome or mix(C.deep,C.panel,.5),C.deep)
-            rect(cx,yy,bw,1,(chot or is_open) and C.jade or C.line)
-            rect(cx,yy+ch-1,bw,1,is_open and C.jade or C.line)
+            local ink=X.key_face(cx,yy,bw,ch,tween('choice'..i,is_open and .38 or chot and .26 or .07))
             local vx=cx+9
             if r.k=='color_theme' and bw>=94 then X.palette_swatches(vx,cy-4,7);vx=vx+39 end
-            X.label(vx,cy,displayval(r),11,C.pearl,4,EN,{vx,yy,cx+bw-20,yy+ch},false,false,nil,true)
-            txt(cx+bw-10,cy,is_open and '▴' or '▾',12,C.jade,5,EN)
+            X.label(vx,cy,displayval(r),12,ink,4,EN,{vx,yy,cx+bw-25,yy+ch},false,false,nil,true)
+            rect(cx+bw-21,yy+5,1,ch-10,ink,'BC')
+            X.choice_arrow(cx+bw-11,cy,ink,is_open)
             hit('value'..i,cx,yy,bw,ch,function() select();X.dropdown_open(r,cx,yy,bw,ch) end)
         elseif kind=='action' then
             local bw=control-12;local yy=math.floor(cy-ch/2+.5)

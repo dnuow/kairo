@@ -185,7 +185,7 @@ local function draw_protocol(left,top,width,height)
     local open=X.dropdown and X.dropdown.row==protocol_picker
     local fg=X.key_face(left,top,width,height,(open or focused(id,false)) and .72 or .16)
     X.label(left+10,top+height/2,protocol(edit.type).label,12,fg,4,EN,{left+8,top,left+width-25,top+height},false,true)
-    X.label(left+width-12,top+height/2,open and '▴' or '▾',10,fg,5,EN)
+    X.choice_arrow(left+width-12,top+height/2,fg,open)
     hit(id,left,top,width,height,function()
         if edit.busy then return end
         X.settings_search_finish()
@@ -526,9 +526,10 @@ local function server_view_controls(left,top,width,height,showing,detail)
             local cols,rows=server_grid(size,width-14,height)
             return cols..'×'..rows
         end
-        rect(x,top,62,22,hover_id=='media-action-density' and C.chrome or C.deep)
-        rect(x,top+21,62,1,hover_id=='media-action-density' and C.jade or C.line)
-        txt(x+31,top+11,density()..'  ▾',10,C.jade,5,NUM)
+        local opened=X.dropdown and X.dropdown.row==X.library_preview_setting
+        local ink=X.button_face('media-action-density',x,top,62,22,opened)
+        X.label(x+25,top+11,density(),11,ink,5,NUM,{x+1,top,x+46,top+22})
+        X.choice_arrow(x+52,top+11,ink,opened)
         hit('media-action-density',x,top,62,22,function() X.dropdown_open(X.library_preview_setting,x,top,62,22) end)
         local picker=X.dropdown
         if picker and picker.row==X.library_preview_setting then
@@ -647,9 +648,10 @@ function X.draw_media_servers(embedded)
         if syncing then breadcrumb=syncing..'  ·  '..breadcrumb end
         local downloading=(S.download_count or 0)>0
         local reserve=downloading and math.min(162,width*.44) or 0
-        X.label(left+2,y+88,breadcrumb,11,C.mute,4,EN,{left,y+78,left+width-reserve,y+99},false,true)
+        X.section_face(left,y+78,width,21)
+        X.label(left+10,y+88,breadcrumb,12,C.pearl,4,EN,{left,y+78,left+width-reserve,y+99},false,true)
         if downloading then
-            X.label(left+width-3,y+88,tr('Downloading…')..'  '..S.download_count,11,C.jade,6,EN,
+            X.label(left+width-8,y+88,tr('Downloading…')..'  '..S.download_count,11,C.jade,6,EN,
                 {left+width-reserve,y+78,left+width,y+99},false,true)
         end
         draw_search(left,y+105,width,31)

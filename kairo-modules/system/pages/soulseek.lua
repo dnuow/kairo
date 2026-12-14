@@ -575,7 +575,7 @@ local function draw_filters(x,y,w)
     local label_x=x+10
     if X.ui_icon('filter',x+16,y+h/2,15,fg=='000000',fg) then label_x=x+28 end
     X.label(label_x,y+h/2,label,14,fg,4,EN,{label_x,y,x+fw-22,y+h},false,true)
-    X.label(x+fw-12,y+h/2,open and '▴' or '▾',10,fg,5,EN,{x+fw-22,y,x+fw-3,y+h},false,true)
+    X.choice_arrow(x+fw-12,y+h/2,fg,open)
     hit(id,x,y,fw,h,function()
         if open then X.dropdown=nil;dirty=true;return end
         local items,index={},1
@@ -865,8 +865,7 @@ function X.draw_soulseek()
         if controls>0 then
             local right=left+width-controls-6
             local reserve=math.min(115,(right-left)*.38)
-            grad(left,heading_y,right-left,28,C.chrome,C.deep)
-            rect(left,heading_y,3,28,C.jade)
+            X.section_face(left,heading_y,right-left,28)
             X.label(left+11,heading_y+14,heading or '',15,C.pearl,4,EN,{left+9,heading_y,right-reserve,heading_y+28},false,true)
             X.label(right-10,heading_y+14,tostring(range),14,C.jade,6,NUM,{right-reserve,heading_y,right-7,heading_y+28},false,true)
         else X.deck_heading(left,heading_y,width,heading or '',heading or '',range) end
