@@ -294,6 +294,9 @@ Filename: "ms-settings:defaultapps"; Flags: shellexec nowait skipifsilent; Tasks
 Filename: "{app}\bin\mpv.exe"; WorkingDir: "{app}\bin"; Description: "Launch KAIRO Media Player"; Flags: nowait postinstall skipifsilent
 #endif
 
+[UninstallDelete]
+Type: files; Name: "{userstartup}\KAIRO - Tray.lnk"
+
 [Code]
 function IsExistingInstall(): Boolean;
 var

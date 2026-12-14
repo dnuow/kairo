@@ -44,7 +44,29 @@ end
 local session_approvals={}
 local approvals_file=path('~~/kairo-jam-sites.json')
 
-function X.watch_site_approved(site)
+-- Only validated Watch Together links carry a URL. Music Jams pass a host only.
+local function popular_video(site,url)
+    local route=url:sub(#site+9)
+    local path=route:match('^[^?]*')
+    if site=='youtube.com' or site=='www.youtube.com' or site=='m.youtube.com' or site=='music.youtube.com' then
+        if path=='/watch' then return route:match('[?&]v=[%w_-]+')~=nil end
+        return path:match('^/shorts/[%w_-]+$') or path:match('^/live/[%w_-]+$')
+    elseif site=='youtu.be' then return path:match('^/[%w_-]+$')
+    elseif site=='vimeo.com' or site=='www.vimeo.com' then return path:match('^/%d+$')
+    elseif site=='player.vimeo.com' then return path:match('^/video/%d+$')
+    elseif site=='clips.twitch.tv' then return path:match('^/[%w_-]+$')
+    elseif site=='twitch.tv' or site=='www.twitch.tv' then
+        return path:match('^/videos/%d+$') or path:match('^/[%w_]+/clip/[%w_-]+$')
+    end
+end
+
+function X.watch_site_approved(site,link)
+    if link then
+        local valid,domain=X.watch_direct_url(link)
+        if valid~=link or domain~=site then return false end
+        local policy=prefs and prefs.watch_trust_sites
+        if policy=='Trust all sites' or policy=='Popular video links' and popular_video(site,link) then return true end
+    end
     return session_approvals[site] or read(approvals_file)[site]==true
 end
 

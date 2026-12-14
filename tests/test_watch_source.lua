@@ -45,7 +45,7 @@ local function fixture()
     if setfenv then chunk=assert(loadfile(module));setfenv(chunk,env)
     else chunk=assert(loadfile(module,'t',env)) end
     chunk()
-    f.X=env.X
+    f.X=env.X;f.prefs={};env.prefs=f.prefs
     function f:open(original,stream,info,tracks)
         self.X.watch_source_cancel()
         self.props={path=original,['playlist-pos']=0,['playlist/0/id']=1,
@@ -314,3 +314,22 @@ do
 end
 
 print('Watch source selection, private headers, repeated refresh, cancellation, live capabilities and URL guards passed')
+
+do
+    local f=fixture()
+    local allow=f.X.watch_site_approved
+    f.prefs.watch_trust_sites='Popular video links'
+    for _,url in ipairs({'https://youtu.be/a-b','https://www.youtube.com/watch?v=abc','https://vimeo.com/123','https://www.twitch.tv/videos/123'}) do
+        local _,site=f.X.watch_direct_url(url)
+        assert(allow(site,url) and not allow(site))
+    end
+    assert(not allow('www.youtube.com','https://www.youtube.com/redirect?q=other'))
+    assert(not allow('youtu.be.example.org','https://youtu.be.example.org/abc'))
+    f.prefs.watch_trust_sites='Ask for new sites'
+    assert(not allow('youtu.be','https://youtu.be/abc'))
+    f.prefs.watch_trust_sites='Trust all sites'
+    assert(allow('video.example.org','https://video.example.org/play'))
+    assert(not allow('video.example.org'))
+    assert(not allow('localhost','https://localhost/test'))
+    assert(not allow('example.org','https://example.org/play?token=private'))
+end

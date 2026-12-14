@@ -325,11 +325,22 @@ table.insert(cats,{j='外部サービス',e='Integrations',rows=integration_rows
 table.insert(cats,{j='共有',e='Sharing',rows={
     ui('ホスト側で字幕を描画','Render embedded ASS on host','watch_host_fonts',yn,'no'),
     ui('共有画質','Watch Together quality','watch_quality',{'Auto','High','Balanced','Low','Economy'},'Auto'),
+    ui('視聴ルームのサイト許可','Watch Together site access','watch_trust_sites',{'Ask for new sites','Popular video links','Trust all sites'},'Popular video links'),
     act('サイトの許可をリセット','Clear shared site approvals',function() X.watch_clear_site_approvals() end),
 }})
 local byname={};for _,cat in ipairs(cats) do byname[cat.e]=cat end
 if package.config:sub(1,1)=='\\' and X.menu_gpu_seek then
     table.insert(byname.Interface.rows,ui('メニューのハードウェアアクセラレーション','Menu hardware acceleration','menu_gpu',yn,'no'))
+end
+if package.config:sub(1,1)=='\\' then
+    local system=byname.System.rows
+    for i,r in ipairs(system) do
+        if r.k=='minimize_to_tray' then
+            table.insert(system,i,act('Windows 起動時にトレイに格納','Start with Windows in tray',
+                function() X.startup_toggle() end,function() return X.startup_label() end))
+            break
+        end
+    end
 end
 local music=byname.Music.rows
 local function take(rows,name) for i,r in ipairs(rows) do if r.e==name then return table.remove(rows,i) end end end

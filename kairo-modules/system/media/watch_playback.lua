@@ -469,7 +469,7 @@ function X.watch_playback_update(r,received)
     if state.direct_url then link,site=X.watch_direct_url(state.direct_url) end
     local direct=link~=nil and link==state.direct_url
     if state.direct_url and not direct then return end
-    if epoch and direct and not X.watch_site_approved(site) then
+    if epoch and direct and not X.watch_site_approved(site,r.watch and not s.music and link or nil) then
         if s.pending_site~=site then
             s.pending_site=site
             put(s,'pause',true)

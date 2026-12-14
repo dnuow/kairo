@@ -1,5 +1,72 @@
 local windows=package.config:sub(1,1)=='\\'
 local executable=path('~~/kairo-modules/system/assets/kairo-tray.exe')
+-- The shortcut is the setting. Query it lazily, never on normal playback.
+local startup,busy,failed
+local function update_startup(toggle)
+    if busy or not windows then return end
+    local code=[[
+$ErrorActionPreference='Stop'
+$link=Join-Path ([Environment]::GetFolderPath('Startup')) 'KAIRO - Tray.lnk'
+]]
+    if toggle then
+        if startup==nil then return end
+        if startup then
+            code=code..[[if(Test-Path -LiteralPath $link){Remove-Item -LiteralPath $link}
+]]
+        else
+            local binary=(read(path('~~/kairo-runtime.json')) or {}).mpv
+            if not binary or not utils.file_info(binary) or not utils.file_info(executable) then
+                toast(X.ui_text('KAIRO runtime is unavailable'));return
+            end
+            local config=path('~~/scripts/kairo.lua'):gsub('[/\\]scripts[/\\]kairo%.lua$','')
+            local args='--config-dir="'..config..'" --idle=yes --force-window=immediate --window-minimized=yes --script-opts-append=kairo-start-tray=yes'
+            code=code..'$bin='..X.psquote(binary)..'\n$argsText='..X.psquote(args)..'\n$icon='..X.psquote(path('~~/kairo.ico'))..'\n'..[[
+$shortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
+$shortcut.TargetPath=$bin
+$shortcut.WorkingDirectory=Split-Path -Parent $bin
+$shortcut.Arguments=$argsText
+$shortcut.IconLocation=$icon+',0'
+$shortcut.WindowStyle=7
+$shortcut.Save()
+]]
+        end
+    end
+    busy=true
+    X.ps(code.."if(Test-Path -LiteralPath $link){'yes'}else{'no'}",function(ok,result)
+        busy=false
+        local state=result:match('^%s*(%a+)%s*$')
+        if ok and (state=='yes' or state=='no') then
+            startup=state=='yes';failed=false
+        else
+            startup=nil;failed=true
+            toast(X.ui_text('Could not access the Windows Startup folder'))
+        end
+        dirty=true;X.wake()
+    end)
+end
+function X.startup_label()
+    if startup==nil and not busy and not failed then update_startup(false) end
+    if busy then return '...' end
+    if failed then return X.ui_text('Retry') end
+    return startup and X.language_text('無効にする','Disable') or X.language_text('有効にする','Enable')
+end
+function X.startup_toggle() update_startup(not failed) end
+
+if windows and mp.get_property_native then
+    local opts=mp.get_property_native('script-opts')
+    if type(opts)=='table' and opts['kairo-start-tray']=='yes' then
+        local tries=0
+        local function start_hidden()
+            if X.quitting or X.tray_session then return end
+            tries=tries+1
+            if not mp.get_property_native('window-id') and tries<25 then
+                mp.add_timeout(.1,start_hidden)
+            elseif not X.tray_start() then mp.set_property_native('window-minimized',false) end
+        end
+        mp.add_timeout(.15,start_hidden)
+    end
+end
+
 local function poll(s)
     local f=io.open(s.mail,'rb');if not f then return end
     f:seek('set',s.offset);local commands=f:read(128) or '';f:close();s.offset=s.offset+#commands

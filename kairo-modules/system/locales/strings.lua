@@ -1,4 +1,9 @@
 X.translations={
+    ["Could not access the Windows Startup folder"]="Windows スタートアップフォルダーにアクセスできません",
+    ["KAIRO runtime is unavailable"]="KAIRO の実行ファイルが見つかりません",
+    ["Ask for new sites"]="新しいサイトは確認",
+    ["Popular video links"]="主要な動画リンク",
+    ["Trust all sites"]="すべてのサイトを許可",
     ["Add URL"]="URL を追加",
     ["Add files"]="ファイル追加",
     ["Add files or a URL to start your queue"]="ファイルまたは URL を追加してください",
