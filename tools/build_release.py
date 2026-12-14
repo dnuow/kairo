@@ -117,6 +117,10 @@ def validate() -> tuple[str, dict[str, bytes]]:
     for name in required:
         if not read_file(name):
             raise ValueError(f"Required release file is empty: {name}")
+    for name, size in (("control-icons-v6", 103612416), ("navigation-icons-v2", 80913984),
+                       ("sharing-icons-v1", 26277888), ("utility-icons-v1", 40894464)):
+        if (ROOT / MODULE_ROOT / "assets" / (name + ".bgra")).stat().st_size != size:
+            raise ValueError(f"Invalid icon atlas: {name}")
     app = {"scripts/kairo.lua": read_file("scripts/kairo.lua")}
     for file in sorted((ROOT / MODULE_ROOT).rglob("*")):
         if "__pycache__" in file.relative_to(ROOT).parts or file.suffix == ".pyc":
@@ -186,8 +190,8 @@ still running 0.6.9; the new loader migrates it to `system`. Do not manually
 rename the paths inside this archive.
 
 The complete source snapshot includes the Windows and Linux installer
-definitions. Full installation packages need their external fonts and icon
-banks, plus the Windows runtime binaries and Inno Setup for Windows builds.
+definitions. Full installation packages need their external fonts and sound
+files, plus the Windows runtime binaries and Inno Setup for Windows builds.
 Use the platform installers for a new installation.
 
 `MANIFEST.sha256` covers every other file in this archive.

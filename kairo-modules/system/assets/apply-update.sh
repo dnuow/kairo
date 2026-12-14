@@ -211,4 +211,22 @@ installed[2]=1
 committed=1
 rm -- "$backup/.pending"
 printf 'KAIRO %s application installed in %s. Previous application files: %s\n' "$version" "$config" "$backup"
+# Only remove known, unchanged distribution artwork after the commit.
+retire_icons() {
+    local root="$config/kairo-modules" file hash rel
+    local assets="$root/system/assets"
+    [[ -f "$assets/retired-icons.sha256" && -f "$assets/utility-icons-v1.bgra" ]] || return 0
+    [[ "$(sha256sum < "$assets/retired-icons.sha256")" == '8eb0918c2cc765af28bc66507abcfaa2c8a6aa422e13b682e213d8e37e24d803  -' ]] || return 0
+    [[ "$(sha256sum < "$assets/utility-icons-v1.bgra")" == '727dfe2daf56728547a5dd99d8e1f47d6358b17153b99477255a6b10701b3753  -' ]] || return 0
+    [[ $(stat -c %s "$assets/control-icons-v6.bgra") == 103612416 &&
+       $(stat -c %s "$assets/navigation-icons-v2.bgra") == 80913984 &&
+       $(stat -c %s "$assets/sharing-icons-v1.bgra") == 26277888 ]] || return 0
+    while read -r hash rel; do
+        file="$root/$rel"
+        [[ -f "$file" && ! -L "$file" ]] || continue
+        [[ "$(realpath -e -- "$file")" == "$file" ]] || continue
+        if [[ "$(sha256sum < "$file")" == "$hash  -" ]]; then rm -f -- "$file"; fi
+    done < "$assets/retired-icons.sha256"
+}
+retire_icons || printf 'Skipped optional icon cleanup.\n' >&2
 # The calling mpv updater/full Linux installer owns its runtime JSON marker.

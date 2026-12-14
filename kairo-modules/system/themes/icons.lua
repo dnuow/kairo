@@ -11,18 +11,17 @@ local function icon_path(relative)
     end
     return file
 end
-local function valid_icon_file(file)
-    if X.icon_files[file]==nil then local f=utils.file_info(file);X.icon_files[file]=f and f.size==65536 or false end
-    return X.icon_files[file] and not X.icon_failed[file]
-end
 function X.matrix_icon_file()
     return nil
 end
 function X.icon_collection_available(theme)
     return theme=='Universal'
 end
-local tiles={library=0,bookmark=1,file=2,history=3,playlist=4,chapter=5,sub=6,audio=7,settings=8,help=9,exit=10,play=11,pause=12,close=13,prev=14,next=15,ff=16,rew=17,fullscreen=18,windowed=19,info=20,browser=21,online=22,music=23,guide=24,favorites=25,['bookmark-add']=26}
-local control_tiles={['repeat']=0,['repeat-one']=1,shuffle=2,['favorite-off']=3,['favorite-on']=4}
+-- These four originals retain their 128px sampling and non-square OSD rounding.
+local original_tiles={help=0,exit=1,close=2,guide=3}
+-- Controls that previously shared the full overlay budget with navigation.
+local utility_only={trash=true,search=true,queue=true,copy=true,refresh=true,dots=true,
+    ['repeat-off']=true,['shuffle-off']=true,filter=true}
 local compact_names={'stop','trash','search','queue','copy','refresh','dots',
     'repeat-off','shuffle-off','favorite-off','favorite-on',
     'play','pause','prev','next','ff','rew','repeat','repeat-one','shuffle',
@@ -122,16 +121,15 @@ local function nearest_inlay(hue)
 end
 local last_color,last_mode,tone
 local function metal_icon(name,x,y,size,foreground,unlit,style)
-    local extension=control_tiles[name]~=nil
-    local tile=extension and control_tiles[name] or tiles[name]
+    local tile=original_tiles[name]
     local outlined=unlit and (name=='repeat' or name=='shuffle')
     local stamp=(style=='control' or not nav_tiles[name]) and compact_tiles[outlined and name..'-off' or name]
     local nav=not stamp and nav_tiles[name]
     local sharing=sharing_tiles[name]
-    if not tile and not stamp and not sharing then return false end
+    if not tile and not stamp and not nav and not sharing then return false end
     -- Leave space for transport icons after repeated utility actions, and keep
     -- artwork slots available whenever thumbnails are present.
-    local limit=stamp and not tile and name~='stop' and utility_limit or icon_capacity()
+    local limit=stamp and utility_only[name] and utility_limit or icon_capacity()
     -- Music checks the entire remove column against its transport budget first.
     if mode=='music' and name=='trash' then limit=icon_limit end
     if mode=='file-browser' then limit=icon_capacity() end
@@ -155,7 +153,7 @@ local function metal_icon(name,x,y,size,foreground,unlit,style)
         return metal_icon(fallback[name],x,y,size,foreground,unlit,'control')
     end
     if nav then
-        -- Retain the themed artwork above 88 px too. Legacy banks are optional.
+        -- Retain the themed artwork above 88 px too.
         -- Only the neutral bank stores the unshaded clapperboard.
         local variant=dark*6+(opacity-50)/10
         local choice
@@ -171,19 +169,18 @@ local function metal_icon(name,x,y,size,foreground,unlit,style)
         local bank=hue~=12 and tinted and hue*#tinted_names+tinted or neutral_start+stamp
         local choice=(bank*2+dark)*6+(opacity-50)/10
         if prefiltered_icon(compact_art,choice,x,y,size) then return true end
-        if name=='stop' then tile=tiles.close
-        elseif not tile then return false end
+        if name=='stop' then tile=original_tiles.close end
     end
+    if not tile then return false end
     if unlit then opacity=clamp(math.floor(preferred_opacity*.70/10+.5)*10,50,100) end
-    local function atlas(t)
-        local bank=extension and 'r6.2.3-universal-metal' or 'r5.9-navigation'
-        local f=icon_path('~~/kairo-modules/'..bank..'/assets/icons/Universal/'..t..'-'..dark..'-'..opacity..'.bgra')
-        if X.icon_files[f]==nil then local info=utils.file_info(f);X.icon_files[f]=info and info.size==(extension and 5 or 27)*65536 or false end
-        if X.icon_files[f] and not X.icon_failed[f] then return f end
+    local file=icon_path('~~/kairo-modules/system/assets/utility-icons-v1.bgra')
+    if X.icon_files[file]==nil then
+        local info=utils.file_info(file)
+        X.icon_files[file]=info and info.size==13*2*6*4*65536 or false
     end
-    local file=atlas(hue) or atlas(12)
-    if not file then return false end
-    X.icons[#X.icons+1]={file=file,x=x-size/2,y=y+shift-size/2,size=size,offset=tile*65536,pixels=128}
+    if not X.icon_files[file] or X.icon_failed[file] then return false end
+    local variant=(hue*2+dark)*6+(opacity-50)/10
+    X.icons[#X.icons+1]={file=file,x=x-size/2,y=y+shift-size/2,size=size,offset=(variant*4+tile)*65536,pixels=128}
     return true
 end
 function icon(x,y,k,c,bg,size)

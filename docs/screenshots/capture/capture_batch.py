@@ -24,8 +24,6 @@ script_dir = Path(__file__).resolve().parent
 for destination, target in (
     (config/'kairo-modules/system', source/'kairo-modules/system'),
     (config/'fonts', assets/'fonts'),
-    (config/'kairo-modules/r5.9-navigation', assets/'kairo-modules/r5.9-navigation'),
-    (config/'kairo-modules/r6.2.3-universal-metal', assets/'kairo-modules/r6.2.3-universal-metal'),
     (config/'kairo-shaders', source/'config/kairo-shaders'),
 ):
     if not target.exists():

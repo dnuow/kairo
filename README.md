@@ -6,6 +6,14 @@ To get a feel for it, open a file and press `F2`. You can look through the Libra
 
 [Download KAIRO](https://github.com/dnuow/kairo/releases/latest) · [Installation](#download-and-install) · [Update an existing installation](#update-an-existing-installation)
 
+## What's new in 0.7.0
+
+- **Smaller Windows installation.** The Full installer uses lossless compression for the bundled player, tools and icon files on supported Windows drives. On one Windows installation, KAIRO used about 475 MB on disk excluding the media cache, down from 1.11 GB. Your library, cache and update history affect the total. Portable and UI Only have different storage requirements.
+- **Jellyfin compilations.** Tracks with the same Jellyfin album ID now share one card, even when every track has a different performer. Open **Media servers → Library sync → Sync now** for the affected source. If you imported a folder manually, use **Add to Library** again for that folder.
+- **Recent Media.** New profiles wait for 30 seconds of playback before adding an item. Set **Settings → History → Add to Recent Media after (s)** to **0** for immediate updates. Existing choices are preserved.
+
+[Read the full release notes](docs/releases/0.7.0.md)
+
 ## Playback
 
 ![Playback](docs/screenshots/playback.png)
@@ -40,7 +48,7 @@ Video keeps playing behind the menus by default. Turn on **Pause video in menus*
 
 ## Download and install
 
-Start with a package from [Releases](https://github.com/dnuow/kairo/releases). The source archives GitHub adds at the bottom leave out the fonts and icon banks you’ll need to run the interface.
+Start with a package from [Releases](https://github.com/dnuow/kairo/releases). The source archives include the icon artwork. Use a release package for the bundled fonts, sounds and runtime files.
 
 ### Windows
 

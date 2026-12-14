@@ -1,6 +1,6 @@
 # Gallery captures
 
-Capture the native KAIRO window with its installed fonts and icon banks. For refreshed README images, capture the entire Windows window including its title bar and minimize, maximize, and close buttons. Use a separate mpv configuration with copies of preferences, catalog, history and cache. Keep custom palette overrides in that copy. Disable automatic updates, Discord, Last.fm and tray actions there. Select the **interface language** for each shot.
+Capture the native KAIRO window with its installed fonts and the icon artwork from the source revision being captured. For refreshed README images, capture the entire Windows window including its title bar and minimize, maximize, and close buttons. Use a separate mpv configuration with copies of preferences, catalog, history and cache. Keep custom palette overrides in that copy. Disable automatic updates, Discord, Last.fm and tray actions there. Select the **interface language** for each shot.
 
 | Image | Theme | Language | State | Window pixels |
 | --- | --- | --- | --- | --- |

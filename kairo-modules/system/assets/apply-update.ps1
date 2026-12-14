@@ -5,7 +5,9 @@ param(
     [Parameter(Mandatory = $true, ParameterSetName = 'Archive')][string]$Archive,
     [Parameter(Mandatory = $true)][string]$ConfigDir,
     [string]$ExpectedVersion = '',
-    [switch]$RequireClosed
+    [switch]$RequireClosed,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Optimize')][switch]$Optimize,
+    [Parameter(ParameterSetName = 'Optimize')][string]$BundledBin
 )
 
 Set-StrictMode -Version 2.0
@@ -24,6 +26,65 @@ function Assert-KairoFile([string]$Path) {
     Assert-KairoPlainPath $Path
     if (-not [IO.File]::Exists($Path) -or (Get-Item -LiteralPath $Path -Force).Length -eq 0) {
         throw ('[MISSING_FILE] Required update file is missing or empty: ' + $Path)
+    }
+}
+
+function Get-KairoDigest([string]$File) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $stream = [IO.File]::OpenRead($File)
+        try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') }
+        finally { $stream.Dispose() }
+    } finally { $sha.Dispose() }
+}
+
+# Compression is transparent to mpv's mapped reads. Never compress an external player.
+function Optimize-KairoInstall([string]$Config, [string]$Bin) {
+    $root = Join-Path $Config 'kairo-modules'
+    $assets = Join-Path $root 'system/assets'
+    foreach ($dir in @($Config,$root,(Join-Path $root 'system'),$assets)) { Assert-KairoPlainPath $dir }
+    $files = @('control-icons-v6.bgra','navigation-icons-v2.bgra','sharing-icons-v1.bgra','utility-icons-v1.bgra') |
+        ForEach-Object { Join-Path $assets $_ }
+    $sizes = @(103612416,80913984,26277888,40894464)
+    for ($i=0; $i -lt $files.Count; $i++) {
+        Assert-KairoPlainPath $files[$i]
+        if (-not [IO.File]::Exists($files[$i]) -or (Get-Item -LiteralPath $files[$i]).Length -ne $sizes[$i]) { return }
+    }
+    $manifest = Join-Path $assets 'retired-icons.sha256'
+    Assert-KairoPlainPath $manifest
+    if (-not [IO.File]::Exists($manifest)) { return }
+    if ((Get-KairoDigest $manifest) -ne '8eb0918c2cc765af28bc66507abcfaa2c8a6aa422e13b682e213d8e37e24d803' -or
+        (Get-KairoDigest $files[3]) -ne '727dfe2daf56728547a5dd99d8e1f47d6358b17153b99477255a6b10701b3753') { return }
+    if ($Bin) {
+        Assert-KairoPlainPath $Bin
+        foreach ($name in @('ffmpeg.exe','mpv.exe','deno.exe')) {
+            $file = Join-Path $Bin $name
+            Assert-KairoPlainPath $file
+            if ([IO.File]::Exists($file)) { $files += $file }
+        }
+    }
+    $compact = Join-Path $env:SystemRoot 'System32/compact.exe'
+    if ([IO.File]::Exists($compact)) {
+        try { & $compact /C /EXE:XPRESS4K /I /Q @files *> $null } catch { }
+    }
+    # Only retire exact distribution files. Preserve modified artwork and extra files.
+    $lines = [IO.File]::ReadAllLines($manifest)
+    foreach ($bank in @('r5.9-navigation','r6.2.3-universal-metal')) {
+        $dir = Join-Path $root $bank
+        if (-not [IO.Directory]::Exists($dir)) { continue }
+        Assert-KairoPlainPath $dir
+        foreach ($part in @('assets','icons','Universal')) {
+            $dir = Join-Path $dir $part
+            Assert-KairoPlainPath $dir
+        }
+        foreach ($line in $lines) {
+            if ($line -notmatch '^([a-f0-9]{64})  ([^/]+)/assets/icons/Universal/([a-z0-9-]+\.(?:bgra|png))$' -or $Matches[2] -ne $bank) { continue }
+            $file = Join-Path $dir $Matches[3]
+            $digest = $Matches[1]
+            if (-not [IO.File]::Exists($file)) { continue }
+            Assert-KairoPlainPath $file
+            if ((Get-KairoDigest $file) -eq $digest) { [IO.File]::Delete($file) }
+        }
     }
 }
 
@@ -304,6 +365,7 @@ function Invoke-KairoUpdate([string]$Payload, [string]$TarArchive, [string]$Conf
         }
         [IO.File]::Delete($pending)
         $pending = $null
+        try { Optimize-KairoInstall $config '' } catch { Write-Verbose $_.Exception.Message }
         [Console]::Out.WriteLine('KAIRO ' + $incoming.Version + ' installed in ' + $config + '. Previous application files: ' + $backup)
     } catch {
         $failure = $_.Exception.Message
@@ -334,6 +396,7 @@ function Invoke-KairoUpdate([string]$Payload, [string]$TarArchive, [string]$Conf
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
+    if ($Optimize) { Optimize-KairoInstall $ConfigDir $BundledBin; exit 0 }
     try { Invoke-KairoUpdate $PayloadRoot $Archive $ConfigDir $ExpectedVersion ([bool]$RequireClosed); exit 0 }
     catch { [Console]::Error.WriteLine('KAIRO update failed: ' + $_.Exception.Message); exit 1 }
 }

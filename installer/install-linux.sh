@@ -43,13 +43,12 @@ mkdir -p "$MPV_DIR"
 MPV_DIR="$(cd "$MPV_DIR" && pwd -P)"
 bash "$MOD_SRC/system/assets/apply-update.sh" --payload "$SOURCE_ROOT" --config-dir "$MPV_DIR" --expected-version "$KAIRO_RELEASE_VERSION"
 mkdir -p "$MPV_DIR/kairo-shaders" "$MPV_DIR/fonts" "$MPV_DIR/screenshots" "$MPV_DIR/kairo-cache"
-# These are bundled icon/sound banks, separate from the application module tree.
-for bank in r5.9-navigation r6.2.3-universal-metal r5.8.6-resize; do
-    if [ -d "$MOD_SRC/$bank" ]; then
-        mkdir -p "$MPV_DIR/kairo-modules/$bank"
-        cp -a "$MOD_SRC/$bank/." "$MPV_DIR/kairo-modules/$bank/"
-    fi
-done
+# Only the sound effects still live outside the system module.
+sounds=r5.8.6-resize
+if [ -d "$MOD_SRC/$sounds" ]; then
+    mkdir -p "$MPV_DIR/kairo-modules/$sounds"
+    cp -a "$MOD_SRC/$sounds/." "$MPV_DIR/kairo-modules/$sounds/"
+fi
 
 if [ -d "$CFG_SRC/kairo-shaders" ]; then
     cp -a "$CFG_SRC/kairo-shaders/." "$MPV_DIR/kairo-shaders/"

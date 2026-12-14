@@ -85,6 +85,7 @@ Name: "{userappdata}\mpv\screenshots"; Flags: uninsneveruninstall
 Name: "{userappdata}\mpv\kairo-cache"; Flags: uninsneveruninstall
 
 [Files]
+Source: "{#StageDir}\config\kairo-modules\system\assets\apply-update.ps1"; DestDir: "{tmp}"; DestName: "kairo-optimize.ps1"; Flags: deleteafterinstall
 #if Variant != "ui"
 Source: "{#StageDir}\bin\*"; DestDir: "{app}\bin"; Flags: ignoreversion recursesubdirs createallsubdirs
 #endif
@@ -504,6 +505,19 @@ begin
     RegDeleteKeyIncludingSubkeys(HKCU, Key);
 end;
 
+procedure OptimizeInstall;
+var
+  Args: String;
+  Code: Integer;
+begin
+  Args := ExpandConstant('-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "{tmp}\kairo-optimize.ps1" -Optimize -ConfigDir "{userappdata}\mpv"');
+#if Variant != "ui"
+  Args := Args + ExpandConstant(' -BundledBin "{app}\bin"');
+#endif
+  if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Args, '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+    Log('Optional KAIRO disk optimization was skipped.');
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   RuntimePath, MpvExe, FfmpegExe, Json: String;
@@ -519,6 +533,7 @@ begin
   end;
   if CurStep = ssPostInstall then
   begin
+    OptimizeInstall;
     RuntimePath := ExpandConstant('{userappdata}\mpv\kairo-runtime.json');
 #if Variant == "ui"
     Json := '{"version":"{#KairoVersion}","variant":"ui"';

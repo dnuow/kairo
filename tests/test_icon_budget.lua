@@ -94,3 +94,26 @@ X.thumbs={{}}
 X.release_browser_icons()
 assert(removed[21] and removed[23] and not removed[20])
 assert(not X.icon_shown[21] and X.icon_shown[20])
+-- Original 128px glyphs use one atlas and retain independent X/Y scaling.
+local old_mode=mode
+mode='home'
+local file='~~/kairo-modules/system/assets/utility-icons-v1.bgra'
+X.icon_files[file]=true
+prefs.icon_color='Monochrome'
+for name,tile in pairs({help=0,exit=1,close=2,guide=3}) do
+    for alpha=50,100,10 do
+        prefs.icon_opacity=alpha
+        for _,ink in ipairs({'000000','FFFFFF'}) do
+            X.icons={}
+            assert(X.ui_icon(name,50,60,32,false,ink))
+            local t=X.icons[1]
+            local dark=X.legible(ink)=='000000' and 0 or 1
+            local variant=(12*2+dark)*6+(alpha-50)/10
+            assert(t.file==file and t.offset==(variant*4+tile)*65536)
+            assert(t.pixels==128 and not t.square and t.x==34 and t.y==44)
+        end
+    end
+end
+X.icon_failed[file]=true
+assert(not X.ui_icon('guide',50,60,32,false,C.pearl))
+mode=old_mode
