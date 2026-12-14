@@ -689,7 +689,8 @@ function X.draw_music()
             local y=q_top+(i-off-1)*rowh
             local active=guest and v.current or local_playing and (v.real_index==index or v.current)
             local id='music-track'..i
-            local hot=hover_id==id or X.music_queue_focus and X.music_queue_selected==i
+            local hot=input_mode=='mouse' and (hover_id==id or hover_id==id..'-drag')
+                or input_mode=='keyboard' and X.music_queue_focus and X.music_queue_selected==i
             local left,right=g.qx+4,g.qx+g.qw-17
             local height=rowh-3
             if (guest and editable and v.place~='unavailable') or (not guest and not active) then
@@ -710,7 +711,9 @@ function X.draw_music()
             local dragging=X.music_queue_drag and X.music_queue_drag.id==v.id
             local intensity=hot and .84 or dragging and .63 or active and .44 or 0
             if not X.music_queue_drag and (not guest or interactive and not active and v.place~='unavailable') then
-                intensity=tween(id,intensity)
+                -- The drag handle and play target share one surface. Animate its ink
+                -- and bevel together instead of blending only the play hit box.
+                intensity=tween(id,intensity,hot and 6 or 9)
             end
             local ink,muted=X.key_face(left,y,right-left,height,intensity)
             if active then rect(left,y,2,height,C.jade) end

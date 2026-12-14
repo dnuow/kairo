@@ -22,6 +22,46 @@ pcall(ffi.cdef,[[
     LONG_PTR SetClassLongPtrW(HWND hWnd, int nIndex, LONG_PTR dwNewLong);
     int MultiByteToWideChar(UINT CodePage, DWORD dwFlags, const char* lpMultiByteStr, int cbMultiByte, wchar_t* lpWideCharStr, int cchWideChar);
 ]])
+pcall(function()
+    -- The IME expects client pixels, whereas all text fields use menu coordinates.
+    local imm=ffi.load('imm32')
+    ffi.cdef[[
+        typedef struct { long x,y; } KairoPoint;
+        typedef struct { long left,top,right,bottom; } KairoRect;
+        typedef struct { DWORD style; KairoPoint pos; KairoRect area; } KairoComposition;
+        typedef struct { DWORD index,style; KairoPoint pos; KairoRect area; } KairoCandidate;
+        HWND ImmGetDefaultIMEWnd(HWND);
+    ]]
+    local pid=ffi.C.GetCurrentProcessId()
+    local owner=ffi.new('DWORD[1]')
+    local comp,cand=ffi.new('KairoComposition'),ffi.new('KairoCandidate')
+    local last
+    function X.position_ime(caret,y,h)
+        if not X.osd_w or not X.osd_h then return end
+        local id=tonumber(mp.get_property_native('window-id'))
+        if not id or id<=0 then return end
+        local hwnd=ffi.cast('HWND',id)
+        local x=math.floor(caret*X.osd_w/W+.5)
+        local top=math.floor((y+shift)*X.osd_h/H+.5)
+        local bottom=math.ceil((y+shift+h)*X.osd_h/H)
+        if last==hwnd and comp.pos.x==x and cand.area.top==top and cand.area.bottom==bottom then return end
+        if ffi.C.GetWindowThreadProcessId(hwnd,owner)==0 or owner[0]~=pid then return end
+        local win=imm.ImmGetDefaultIMEWnd(hwnd)
+        if win==nil or ffi.C.GetWindowThreadProcessId(win,owner)==0 or owner[0]~=pid then return end
+        comp.style=2 -- CFS_POINT
+        comp.pos.x,comp.pos.y=x,top+math.floor((bottom-top)*.2)
+        cand.style=128 -- CFS_EXCLUDE
+        cand.pos.x,cand.pos.y=x,bottom
+        cand.area.left,cand.area.right=x,x+1
+        cand.area.top,cand.area.bottom=top,bottom
+        -- mpv owns the input context on its window thread. Direct ImmSet calls
+        -- on the Lua thread fail, so let that window process WM_IME_CONTROL.
+        local a=ffi.C.SendMessageW(win,0x283,12,ffi.cast('intptr_t',ffi.cast('void*',comp)))
+        local b=ffi.C.SendMessageW(win,0x283,8,ffi.cast('intptr_t',ffi.cast('void*',cand)))
+        last=(a==0 and b==0) and hwnd or nil
+    end
+    function X.reset_ime_position() last=nil end
+end)
 local function to_wide(s)
     local n=ffi.C.MultiByteToWideChar(65001,0,s,-1,nil,0)
     if n<=0 then return nil end

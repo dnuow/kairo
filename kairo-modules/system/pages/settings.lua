@@ -14,6 +14,7 @@ function X.settings_search_finish()
     if mode=='online-input' and X.url_entry and X.inline_setting then X.url_entry.text=X.inline_setting.text end
     X.settings_search_edit=false;X.inline_setting=nil;X.settings_clear_text=nil;X.search_geometry=nil
     for _,id in ipairs(search_keys) do mp.remove_key_binding(id) end
+    if X.reset_ime_position then X.reset_ime_position() end
     if restore_ime then
         mp.set_property_native('input-ime',false)
         restore_ime=false

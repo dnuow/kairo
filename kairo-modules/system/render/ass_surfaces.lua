@@ -392,6 +392,7 @@ function X.text_field_layout(q,cursor,anchor,x,y,w,h,face)
     local from,to=width(q:sub(left+1,a)),math.min(total,width(q:sub(left+1,b)))
     if to>from then rect(x+from,y+3,to-from,h-6,C.chrome) end
     local caret=x+math.min(total,width(q:sub(left+1,cursor)))
+    if X.settings_search_edit and X.position_ime then X.position_ime(caret,y,h) end
     return {q=q,left=left,x=x,y=y,w=w,h=h,face=face,size=size,caret=caret,value=q:sub(left+1)}
 end
 function X.text_field_click(g,x)
