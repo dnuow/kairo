@@ -32,8 +32,22 @@ function rgb(s)
     cache[s]=result;cache._n=(cache._n or 0)+1
     return result
 end
+-- Repeated gradient stops are shared by buttons, menus and overlays.
+-- Keep exact blend factors and bound memory during animated transitions.
+local blends,blend_count={},0
 function mix(a,b,t)
-    t=clamp(t,0,1); local o={}
-    for i=1,5,2 do local x,y=tonumber(a:sub(i,i+1),16),tonumber(b:sub(i,i+1),16); o[#o+1]=string.format('%02X',math.floor(x+(y-x)*t+.5)) end
-    return table.concat(o)
+    t=clamp(t,0,1)
+    local key=a..':'..b
+    local pair=blends[key]
+    if pair and pair[t] then return pair[t] end
+    local function channel(i)
+        local x,y=tonumber(a:sub(i,i+1),16),tonumber(b:sub(i,i+1),16)
+        return math.floor(x+(y-x)*t+.5)
+    end
+    local result=string.format('%02X%02X%02X',channel(1),channel(3),channel(5))
+    if blend_count>=2048 then blends,blend_count,pair={},0,nil end
+    if not pair then pair={};blends[key]=pair end
+    pair[t]=result
+    blend_count=blend_count+1
+    return result
 end

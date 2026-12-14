@@ -134,16 +134,29 @@ function X.thumbnail_process(item,p,done,job)
         local id=mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=true,capture_stderr=true},callback)
         if job then job.id=id end;return id
     end
-    local function bundled(callback)
+    local function bundled(callback,fast)
         if job and job.canceled then return end
         local runtime=read(path('~~/kairo-runtime.json'))
         local binary=runtime.mpv or (package.config:sub(1,1)=='\\' and 'mpv.exe' or 'mpv')
         local args={binary,'--no-config','--load-scripts=no','--scripts=','--osc=no','--force-window=no','--vo=lavc','--vd-lavc-threads=2','--ao=null','--audio=no','--sub=no','--idle=no','--keep-open=no','--frames=1'}
+        -- Library artwork can sample a nearby keyframe. Keep the multi-frame
+        -- filter and avoid buffering playback or looking for external files.
+        if fast then
+            for _,v in ipairs({'--hr-seek=no','--demuxer-readahead-secs=0','--cache=no','--autoload-files=no','--sub-auto=no','--audio-file-auto=no'}) do args[#args+1]=v end
+        end
         if seek_preview then for _,v in ipairs({'--hr-seek=no','--vd-lavc-skiploopfilter=all','--vd-lavc-fast=yes'}) do args[#args+1]=v end end
         if not cover then args[#args+1]='--start='..(unknown and (tostring(percent)..'%') or tostring(pos)) end
         for _,v in ipairs({'--of=rawvideo','--ovc=rawvideo','--vf=lavfi=['..mpv_vf..'],format=bgra','--o='..p..'.tmp','--',item.path}) do args[#args+1]=v end
         local id=mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=true,capture_stderr=true},callback)
         if job then job.id=id end;return id
+    end
+    if library_frame and not item.path:find('://',1,true) and (unknown or prefs.thumbnail_engine=='Bundled mpv' or X.use_bundled_thumbs) then
+        return bundled(function(ok,res)
+            if job and job.canceled then return done(ok,res) end
+            if ok and res and res.status==0 and X.thumb_ok(p..'.tmp',w,h) then return done(ok,res) end
+            os.remove(p..'.tmp')
+            bundled(done)
+        end,true)
     end
     if unknown then return bundled(done) end
     if cover and prefs.thumbnail_engine=='Auto' then return ffmpeg(function(ok,res) if ok and res and res.status==0 and X.thumb_ok(p..'.tmp',w,h) then done(ok,res) else bundled(done) end end) end

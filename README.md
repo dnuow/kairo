@@ -8,35 +8,33 @@ To get a feel for it, open a file and press `F2`. You can look through the Libra
 
 ## Playback
 
-![KAIRO playing Tsukihi Phoenix, Part 4, with Watch Together in the top playback bar](docs/screenshots/playback.png)
-
-*Nisemonogatari*, Tsukihi Phoenix, Part 4. The Obsidian playback bar shows elapsed and remaining time.
+![Playback](docs/screenshots/playback.png)
 
 ## Explore the interface
 
 | Matrix over video | Media library |
 | :---: | :---: |
-| ![Indigo Matrix over Karen Bee, Part 1 with English and Japanese controls and three recent episodes](docs/screenshots/home.png) | ![Nisemonogatari episodes in the Library, sorted by episode with video previews](docs/screenshots/library.png) |
+| ![Main menu](docs/screenshots/home.png) | ![Library](docs/screenshots/library.png) |
 | **Video profiles** | **10-band equalizer** |
-| ![KAIRO video profiles](docs/screenshots/profiles.png) | ![KAIRO 10-band equalizer](docs/screenshots/equalizer.png) |
+| ![Profiles](docs/screenshots/profiles.png) | ![Equalizer](docs/screenshots/equalizer.png) |
 | **Settings** | **Online Media** |
-| ![Library settings with the server layout and download folder](docs/screenshots/settings.png) | ![Bad Apple!! with its video thumbnail in Recent Streams](docs/screenshots/online-media.png) |
+| ![Settings](docs/screenshots/settings.png) | ![Online media](docs/screenshots/online-media.png) |
 | **Media servers in Library** | **Browsing a server** |
-| ![Multiple saved media servers in the Library sidebar](docs/screenshots/media-servers.png) | ![Nisemonogatari on a WebDAV server with Add server to Library](docs/screenshots/server-library.png) |
+| ![Media servers](docs/screenshots/media-servers.png) | ![Server library](docs/screenshots/server-library.png) |
 | **Music System** | **File browser** |
-| ![Fishmans’ ナイトクルージング in the bilingual Teal Music System, with lyrics, cover art, and queue](docs/screenshots/music.png) | ![Matte File Browser with pinned folders, drive icons and sortable columns](docs/screenshots/file-browser.png) |
+| ![Music](docs/screenshots/music.png) | ![File browser](docs/screenshots/file-browser.png) |
 | **Music Jams** | **Watch Together** |
-| ![Start or join a music Jam](docs/screenshots/jams-lobby.png) | ![Start watching the current video or join a Watch Together room](docs/screenshots/watch-together.png) |
+| ![Music Jam lobby](docs/screenshots/jams-lobby.png) | ![Watch together](docs/screenshots/watch-together.png) |
 | **Appearance preview** | **Queue URLs** |
-| ![Glass controls with a wallpaper palette and live preview](docs/screenshots/appearance-preview.png) | ![Add files and Add URL actions in Queue](docs/screenshots/queue-add-url.png) |
+| ![Appearance preview](docs/screenshots/appearance-preview.png) | ![Add URL to queue](docs/screenshots/queue-add-url.png) |
 | **Global Search** | **Album tracks** |
-| ![Live search results for preview settings](docs/screenshots/search.png) | ![Luv(sic) Hexalogy with album art, disc heading and numbered tracks](docs/screenshots/album.png) |
+| ![Search](docs/screenshots/search.png) | ![Album tracks](docs/screenshots/album.png) |
 
 ### How much of the video do you want to see?
 
 Choose **Hanging panel** to keep an eye on the video while you browse. For a large library, **Full window** gives the covers more room. You’ll find both under **Settings → Interface → App presentation**.
 
-![Full-window Matrix in Marine with bilingual tiles and recent media](docs/screenshots/matrix-full.png)
+![Full-window Matrix](docs/screenshots/matrix-full.png)
 
 Video keeps playing behind the menus by default. Turn on **Pause video in menus** if you’d rather pick up where you left off. KAIRO resumes when you close the last menu, provided you’ve left the same video paused. Music keeps playing either way.
 
@@ -86,7 +84,7 @@ If an old client gets stuck applying a patch, quit KAIRO completely, including t
 
 Press **Ctrl+L** and choose **Music → Albums**. Open a record to see its cover and track list together. **Play album** starts at the beginning. **Queue** adds the album after what’s already lined up. To pick just one song, hover over its row and use the queue icon.
 
-In **Library → Music → Albums**, open an album and choose **Play album** to start at the first track or **Queue** to save it for later. To browse by artwork, choose **Cover flow** in the Music layout menu. Other sections keep their regular layouts.
+To browse by artwork, choose **Cover flow** in the Music layout menu. Other sections keep their regular layouts.
 
 The grid button shows how many covers fit in the window. Open it to change the spacing, or use the button beside it to sort by title, progress or when you last played something.
 
@@ -94,7 +92,7 @@ For a folder you only need once, open **File browser**. Choose **Path…** to pa
 
 ## Customize the interface
 
-![Keyboard shortcuts for playback, volume, fullscreen and seeking in Metallic](docs/screenshots/keybinds.png)
+![Keyboard shortcuts](docs/screenshots/keybinds.png)
 
 In **Settings → Appearance**, choose a color theme, then try **Surface material**. Metallic gives buttons a defined bevel, Matte softens the highlights, and Glass adds a curved reflection. All three work with custom palettes and **Sync to wallpaper**. Use **Bevel intensity** to adjust the edges.
 
@@ -149,7 +147,7 @@ To send a friend a few tracks, open **Media Sharing → Send media**. For an alb
 
 | Send or receive | Review original files |
 | :---: | :---: |
-| ![Media Sharing with Send media, Receive media and folder controls](docs/screenshots/sharing.png) | ![Eight original Fishmans FLAC tracks with covers and individual selection controls](docs/screenshots/share-review.png) |
+| ![Sharing](docs/screenshots/sharing.png) | ![Share review](docs/screenshots/share-review.png) |
 
 Choose **Receive media**, paste the invite and check **Save to** before downloading. Save individual files or accept the whole selection. In **Settings**, you can change the folder, limit bandwidth and add completed downloads to the Library automatically.
 
@@ -183,11 +181,11 @@ For video, open **Playback source**. Guests can stay on the stream, play the ori
 
 | Hosting a Jam | Hosting Watch Together |
 | :---: | :---: |
-| ![Fishmans playing in a Jam with one connected guest and Interactive enabled](docs/screenshots/jams.png) | ![Watch Together host with Playback source and High streaming quality](docs/screenshots/watch-room.png) |
+| ![Music Jam host](docs/screenshots/jams.png) | ![Watch room](docs/screenshots/watch-room.png) |
 
 | Listening as a guest | Watching as a guest |
 | :---: | :---: |
-| ![Fishmans in a Music Jam with synchronized lyrics and controls to reorder or remove tracks](docs/screenshots/music-jam-guest.png) | ![Karen Bee, Part 1 in the Watch Together guest player at 03:31](docs/screenshots/watch-guest.png) |
+| ![Music jam guest](docs/screenshots/music-jam-guest.png) | ![Watch guest](docs/screenshots/watch-guest.png) |
 
 Jams uses Iroh to connect the players directly when possible. If a download stops moving, open **Activity log** to check the route and see when the transfer stalled or resumed. A relayed connection goes through a shared server with a rate limit. Even on a direct route, the sender’s upload speed matters. Hosting requires FFmpeg. [Read the Jams guide](docs/jams.md).
 
