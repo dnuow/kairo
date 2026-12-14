@@ -109,7 +109,7 @@ end
 function X.abort_thumbnail()
     local job=X.thumb_job;if not job then return end
     X.thumb_job=nil;X.busy=false;job.canceled=true
-    if job.id then pcall(mp.abort_async_command,job.id) end
+    if job.id then pcall(job.server_request and X.cancel_server_request or mp.abort_async_command,job.id) end
     os.remove(job.temp..'.tmp')
     if job.input then os.remove(job.input) end
     if job.resume_batch then job.resume_batch() end
@@ -148,7 +148,9 @@ function X.make_thumb(item,p)
     end
     if item.server_art then
         local art=item.server_art
+        job.server_request=true
         job.id=X.media_server_request({action='artwork',source_id=art.source,cover_id=art.cover},function(result)
+            job.server_request=nil
             if job.canceled or X.thumb_job~=job then return end
             local hex=result and result.cover
             if type(hex)~='string' or #hex>2097152 or #hex%2~=0 or not hex:match('^%x+$')

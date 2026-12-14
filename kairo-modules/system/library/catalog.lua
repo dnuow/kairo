@@ -101,7 +101,8 @@ local function disc_folder(folder)
 end
 
 function X.album_sort_key(row)
-    row.album_filename=X.natural(X.basename(row.path))
+    local remote=(X.library.server_media or {})[row.path]
+    row.album_filename=X.natural(remote and remote.title or X.basename(row.path))
     row.album_path=X.natural(row.path)
     return row
 end
@@ -119,7 +120,7 @@ end
 function X.tags(p,key)
     local remote=X.media_server_metadata and X.media_server_metadata(p)
     if remote then return {title=remote.title,artist=remote.artist or 'Unknown artist',
-        album=remote.album or 'Unknown album',year='',track=remote.track or 0,disc=remote.disc} end
+        album=remote.album or ((X.library.server_media or {})[p] or {}).folder or 'Unknown album',year='',track=remote.track or 0,disc=remote.disc} end
     if not key then X.ensure_library();key=X.key(p) end
     local rec=X.records_by_key and X.records_by_key[key]
     if rec and X.records_rev==(X.index_rev or 0) then
@@ -205,10 +206,11 @@ local function record_fields(p,key)
         local title=o and o.title or saved.title
         local kind=o and o.kind~='Auto' and o.kind or (saved.kind=='audio' and 'Music' or 'Movies')
         local artist=o and o.artist or saved.artist or 'Unknown artist'
-        local album=o and o.album or saved.album or title
+        local album=o and o.album or saved.album or saved.folder or (kind=='Music' and 'Unknown album' or title)
+        local owner=saved.albumartist or saved.folder_key or artist
         local group='server:'..source
         return title,kind,o and o.series or saved.source_name,artist,album,
-            tonumber(o and o.episode),tonumber(o and o.season) or 1,nil,p,saved.source_name,o,saved,group,group..':'..artist:lower()
+            tonumber(o and o.episode),tonumber(o and o.season) or 1,nil,p,saved.source_name,o,saved,group,group..':'..owner:lower()
     end
     local norm=X.path_slashes(p):gsub('/+$','')
     local dir=norm:match('^(.*)/[^/]+$') or ''
@@ -537,12 +539,50 @@ local function make_rows(records,checkpoint)
             action('Rescan all roots',X.scan_busy and 'Indexing in background...' or 'Refresh files and music tags',X.rescan_all,X.scan_busy and 'BUSY' or #records..' files')
             action('Library options','Filtering, recursion, resume and organization',function() X.open_settings('Library') end,'>')
             action('Remove unavailable entries','Review the missing-file count before cleaning the index',X.cleanup_review,'>')
+            local servers={}
+            local function server(id,name)
+                if not id then return end
+                local entry=servers[id] or {count=0}
+                entry.name=name or entry.name or X.ui_text('Media server')
+                servers[id]=entry
+                return entry
+            end
+            for uri,item in pairs(X.library.server_media or {}) do
+                local entry=server(X.media_server_parse(uri),item.source_name)
+                if entry then entry.count=entry.count+1 end
+            end
+            local job=X.media_servers and X.media_servers.server_import
+            if job then server(job.source,job.name) end
+            for id,sub in pairs(X.library.server_sync or {}) do server(id,sub.name) end
+            local ids={}
+            for id in pairs(servers) do ids[#ids+1]=id end
+            table.sort(ids)
+            for _,id in ipairs(ids) do
+                local entry=servers[id]
+                local label=entry.name..'  ·  '..entry.count
+                local busy=job and job.source==id
+                action(label,busy and X.ui_text('Import in progress') or X.ui_text('Media servers'),
+                    function() X.route('manage',id,'Remove server items') end,X.ui_text('Remove')..'  >')
+            end
             for _,root in ipairs(X.library.roots) do
                 local r=root;local rk=X.key(r);local prefix=rk..'/';local count=0
                 for i=1,#records do if checkpoint and i%64==0 then checkpoint() end; local k=records[i].key;if k==rk or k:sub(1,#prefix)==prefix then count=count+1 end end
                 action(X.basename(r),r,function() X.route('root',r) end,count..' files  >')
                 rows[#rows].folder_path=r
             end
+        elseif b.group=='Remove server items' then
+            local id=b.folder
+            local job=X.media_servers and X.media_servers.server_import
+            local sub=(X.library.server_sync or {})[id]
+            local name=job and job.source==id and job.name or sub and sub.name or X.ui_text('Media server')
+            local total=0
+            for uri,item in pairs(X.library.server_media or {}) do
+                if X.media_server_parse(uri)==id then total=total+1;name=item.source_name or name end
+            end
+            action('Cancel',name..'  ·  '..total,X.browser_back,'<')
+            action('Remove from library',X.ui_text('Stop importing and syncing. Keep the connection and all files.'),function()
+                if X.media_server_unlink(id) then X.browser_back();toast(X.ui_text('Removed from library')) end
+            end,'Confirm')
         elseif b.group=='Artwork' then
             action(X.cover_batch and 'Stop caching covers' or 'Cache album covers','Prepare album artwork within the cache limit',X.toggle_cover_batch)
             action('Manage thumbnail cache','Usage, size limit and cleanup',function() set_mode('cache') end,'>')

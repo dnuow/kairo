@@ -95,15 +95,91 @@ function X.media_server_library_record(uri,item)
     local cover=cover_id(item.cover)
     local scope=type(item.cover_scope)=='string' and item.cover_scope:match('^%x+$') or nil
     return {kind=item.kind,title=text(item.title,'Media server item'),artist=text(item.artist),album=text(item.album),
+        folder=text(item.folder),folder_key=text(item.folder_key),stamp=text(item.stamp),
+        albumartist=text(item.albumartist),tags_read=item.tags_read==true or nil,
         source_name=text(item.source_name,'Media server'),cover=cover,cover_scope=scope and scope:sub(1,64),
         duration=bounded_number(item.duration,604800),added=bounded_number(item.added,1000000000000),
         track=bounded_number(item.track,9999),disc=bounded_number(item.disc,999)}
 end
 
-local function refresh_catalog()
+function X.refresh_server_catalog()
     metadata,order={},{}
     X.bump_index();X.invalidate()
     if X.search_index_reset then X.search_index_reset() end
+end
+
+-- Resolve one directory at a time after committing the listing. Batch disk
+-- writes and index invalidation, and ignore records replaced during a scan.
+local tag_jobs={}
+function X.cancel_dav_tags(id)
+    local job=tag_jobs[id]
+    tag_jobs[id]=nil
+    if job and job.request then X.cancel_server_request(job.request) end
+end
+local function scan_dav(source,current)
+    X.cancel_dav_tags(source.id)
+    local batches,folders={},{}
+    local pending={}
+    for uri,entry in pairs(current) do
+        if entry.kind=='audio' and entry.folder_key and not entry.tags_read then
+            local id,key=X.media_server_parse(uri)
+            if id==source.id then pending[#pending+1]=key end
+        end
+    end
+    table.sort(pending)
+    for _,key in ipairs(pending) do
+        local rec=current[X.media_server_uri(source,key)]
+        if rec then
+            local batch=folders[rec.folder_key]
+            if not batch or #batch.ids>=48 or batch.size+#key>20000 then
+                batch={ids={},size=0,records={}}
+                batches[#batches+1]=batch
+                folders[rec.folder_key]=batch
+            end
+            batch.ids[#batch.ids+1]=key
+            batch.size=batch.size+#key+3
+            batch.records[key]=rec
+        end
+    end
+    if #batches==0 then return end
+    local job={}
+    tag_jobs[source.id]=job
+    local index,dirty,read,missed=0,0,0,0
+    local function advance()
+        if X.quitting or tag_jobs[source.id]~=job or current~=X.library.server_media then return end
+        index=index+1
+        local batch=batches[index]
+        if dirty>0 and (dirty>=64 or not batch or index==2) then
+            X.refresh_server_catalog()
+            if not X.save_library(true) then return end
+            dirty=0
+        end
+        if not batch then
+            tag_jobs[source.id]=nil
+            if X.activity_log then X.activity_log('Media servers','WebDAV metadata',read..' checked, '..missed..' unavailable') end
+            return
+        end
+        job.request=X.media_server_request({action='dav-tags',source_id=source.id,ids=batch.ids},function(data)
+            job.request=nil
+            if tag_jobs[source.id]~=job or current~=X.library.server_media then return end
+            local rows=data and data.items or {}
+            missed=missed+#batch.ids-#rows
+            for _,row in ipairs(rows) do
+                local rec=batch.records[row.id]
+                local uri=X.media_server_uri(source,row.id)
+                if rec and current[uri]==rec and row.stamp==rec.stamp then
+                    for _,k in ipairs({'title','artist','album','albumartist'}) do rec[k]=text(row[k],rec[k]) end
+                    rec.track=bounded_number(row.track,9999) or rec.track
+                    rec.disc=bounded_number(row.disc,999) or rec.disc
+                    rec.tags_read=true
+                    dirty=dirty+1;read=read+1
+                end
+            end
+            if not data then index=#batches end
+            mp.add_timeout(.05,advance)
+        end)
+    end
+    advance()
 end
 
 -- A complete sync owns only its own additions. Manual links survive a missing item.
@@ -114,7 +190,7 @@ function X.media_server_library_add(source,items,sync)
     local changed,seen={},{}
     local scope,added=X.hash(source.url or ''),os.time()
     local count,updated,removed=0,0,0
-    local fields={'title','artist','album','cover','track','disc','duration','kind','source_name','cover_scope','managed'}
+    local fields={'title','artist','album','cover','track','disc','duration','kind','source_name','cover_scope','managed','folder','folder_key','stamp','albumartist','tags_read'}
     local function stage(uri,record)
         changed[uri]=current[uri] or false
         current[uri]=record
@@ -129,6 +205,9 @@ function X.media_server_library_add(source,items,sync)
                     local record=X.media_server_library_record(uri,item)
                     record.source_name=text(source.name,'Media server')
                     record.cover_scope=scope
+                    if old and old.tags_read and old.stamp==record.stamp and old.cover_scope==scope then
+                        for _,k in ipairs({'title','artist','album','albumartist','track','disc','tags_read'}) do record[k]=old[k] end
+                    end
                     record.added=old and old.added or added
                     if sync and (not old or old.managed==sync.token) then record.managed=sync.token end
                     if not old then
@@ -154,8 +233,9 @@ function X.media_server_library_add(source,items,sync)
             for uri,old in pairs(changed) do current[uri]=old or nil end
             return false
         end
-        refresh_catalog()
+        X.refresh_server_catalog()
     end
+    if source.type=='webdav' then scan_dav(source,current) end
     if sync then
         local detail=string.format('+%d  /  %d updated  /  %d removed',count,updated,removed)
         if X.activity_log then X.activity_log('Media servers','Library sync complete',detail) end
@@ -176,7 +256,7 @@ function X.media_server_library_remove(uri)
         if sync then sync.excluded[uri]=nil end
         return
     end
-    refresh_catalog()
+    X.refresh_server_catalog()
     X.library_popup=nil
     if mode=='library-actions' then X.ui_back() end
     toast(X.ui_text('Removed from Library'))

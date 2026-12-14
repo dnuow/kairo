@@ -207,6 +207,10 @@ Open **Library → Media servers → Add server**. If you run Jellyfin on the sa
 
 You can play a track straight from the server or use its **⋯** menu to add it to your Library. KAIRO saves the link, tags and available cover art. The server still supplies the audio or video. To keep a local copy, choose **Download**. You can set the destination under **Settings → Library → Server download location**.
 
+**WebDAV music.** Leave KAIRO open while it works through the folders. You can switch tabs or go back to playback. For FLAC files, KAIRO reads the beginning of each track for album, artist, disc and track information. If you imported before this change, add the same folder again to update its links in place.
+
+To undo a partial import, open **Manage library → Folders and indexing**, select the server and confirm **Remove from library**. This stops the import and scheduled sync for that server. Your login, local downloads and files on the server stay put.
+
 **Want just a few albums?** Open a folder and choose **Add to Library → Add folder to Library** for a one-time import. To follow changes, choose **Keep in sync hourly** instead. Open another folder and choose **Library sync → Sync this folder too** to include it. Start at the server root if you want the whole collection.
 
 Under **Library sync**, you can check for changes every 1, 6 or 24 hours while KAIRO is open, pause checks or run one immediately. Sync starts only when you enable it. If a scan fails or returns an incomplete or empty result, your last successful import stays in the Library.

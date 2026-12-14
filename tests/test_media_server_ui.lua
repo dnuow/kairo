@@ -364,7 +364,34 @@ do
     local function rec(id) return X.library.server_media[X.media_server_uri(src,id)] end
     local function reply(items) f:reply(f.serial,{ok=true,items=items}) end
     local function step() table.remove(pending,1)() end
+    local dav={name='Music',id='source-dav',type='webdav',url='https://example.org'}
+    local files={}
+    for i=1,3 do
+        files[i]={id='dav'..i,title=i..'.flac',kind='audio',folder='Music',folder_key=i<3 and 'one' or 'two',stamp='v1'}
+    end
+    assert(X.media_server_library_add(dav,files))
+    assert(f:request(f.serial).action=='dav-tags' and #f:request(f.serial).ids==2)
+    reply({{id='dav1',stamp='v1',title='First',artist='A',album='Set',albumartist='Both',track=1},
+           {id='dav2',stamp='v1',title='Second',artist='B',album='Set',albumartist='Both',track=2}})
+    step()
+    assert(#f:request(f.serial).ids==1)
+    reply({{id='dav3',stamp='v1'}});step()
+    local first=X.library.server_media[X.media_server_uri(dav,'dav1')]
+    assert(first.title=='First' and first.track==1 and first.albumartist=='Both')
+    local before=f.serial
+    assert(X.media_server_library_add(dav,files) and before==f.serial)
+    assert(X.library.server_media[X.media_server_uri(dav,'dav1')].album=='Set')
     assert(X.media_server_library_add(src,{track('manual')}))
+    X.media_server_import_library(dav)
+    reply({{id='album-dir',kind='folder'}});step()
+    assert(f:request(f.serial).container=='album-dir')
+    local late=f.serial
+    f.fail=true
+    assert(not X.media_server_unlink(dav.id) and X.media_servers.server_import)
+    f.fail=false
+    assert(X.media_server_unlink(dav.id) and not X.media_servers.server_import)
+    f:reply(late,{ok=true,items=files})
+    assert(not X.library.server_media[X.media_server_uri(dav,'dav1')] and rec('manual'))
     X.media_server_set_sync(src,true)
     reply({{id='first',kind='folder'},{id='last',kind='folder'}})
     reply({track('one'),track('two')});step()

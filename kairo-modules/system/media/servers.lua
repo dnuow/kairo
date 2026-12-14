@@ -62,7 +62,7 @@ function X.media_server_request(request,callback)
     local clock=mp.get_time or os.clock
     local start=clock()
     local actions={list='List',browse='Browse',search='Search',download='Download',discover='Discovery',
-        ['library-items']='Library import',test='Test connection',save='Save settings'}
+        ['library-items']='Library import',['dav-tags']='WebDAV tags',artwork='Artwork',resolve='Playback',proxy='Playback proxy',test='Test connection',save='Save settings'}
     local action=actions[request.action] or 'Request'
     local function report(reason,level)
         if X.activity_log then
@@ -101,7 +101,8 @@ function X.media_server_request(request,callback)
         if job then requests[job]=nil end
         if X.quitting then return end
         if not ok or not result or result.status~=0 then
-            report('helper failed. Check the server connection','error')
+            if result and result.killed_by_us then callback(nil,'Canceled');return end
+            report('helper failed (exit '..tostring(result and result.status or 'unavailable')..')','error')
             callback(nil,'Media server request failed. Check the server address and connection.');return
         end
         local data=type(result.stdout)=='string' and utils.parse_json(result.stdout)
@@ -127,7 +128,7 @@ function X.media_server_request(request,callback)
         end
         reachable(request.source_id,false)
         if action=='Library import' or action=='Test connection' or action=='Download' or action=='Discovery' or action=='Search' or clock()-start>3 then
-            report('completed'..(type(data.items)=='table' and ' ('..#data.items..' items)' or ''))
+            report((data.limited and 'partial' or 'completed')..(type(data.items)=='table' and ' ('..#data.items..' items)' or ''))
         end
         callback(data)
     end)
@@ -135,6 +136,10 @@ function X.media_server_request(request,callback)
     return job
 end
 
+function X.cancel_server_request(job)
+    requests[job]=nil
+    mp.abort_async_command(job)
+end
 local function cancel_read()
     S.generation=S.generation+1
     if S.read_job then
@@ -415,6 +420,27 @@ function X.media_server_cancel_import()
     repaint()
 end
 
+function X.media_server_unlink(id)
+    local entries=X.library.server_media or {}
+    local subs=subscriptions()
+    local old,removed=subs[id],{}
+    for uri,entry in pairs(entries) do
+        if X.media_server_parse(uri)==id then removed[uri]=entry;entries[uri]=nil end
+    end
+    subs[id]=nil
+    if not X.save_library(true) then
+        subs[id]=old
+        for uri,entry in pairs(removed) do entries[uri]=entry end
+        return false
+    end
+    if S.server_import and S.server_import.source==id then X.media_server_cancel_import() end
+    if X.cancel_dav_tags then X.cancel_dav_tags(id) end
+    X.media_server_clear_checkpoint(id)
+    X.refresh_server_catalog()
+    repaint()
+    return true
+end
+
 function X.media_server_sync(source,background)
     if not source or not source.id then return end
     if S.server_import then
@@ -432,6 +458,7 @@ function X.media_server_sync(source,background)
     end
     local saved=read(checkpoint(id))
     local scope=X.hash(source.url or '')
+    if source.type=='webdav' then scope=X.hash(scope..':dav-pages') end
     if sub.folders then
         if type(sub.folders)~='table' or #sub.folders==0 then return end
         for _,key in ipairs(sub.folders) do
@@ -446,7 +473,7 @@ function X.media_server_sync(source,background)
     local scan=resume and saved or {id=id,scope=scope,token=sub.token,index=1,folders={},names={},items={},time=os.time()}
     local seen={}
     for _,item in ipairs(scan.items) do if type(item)=='table' and item.id then seen[item.id]=true end end
-    local job={source=id,scan=scan,started=os.time()}
+    local job={source=id,name=source.name,scan=scan,started=os.time()}
     S.server_import=job
     next_sync[id]=os.time()+interval(sub)
     schedule_sync()
@@ -481,7 +508,9 @@ function X.media_server_sync(source,background)
             repaint()
         end)
     end
-    local function folder()
+    local queued={}
+    for _,key in ipairs(scan.folders) do queued[key]=true end
+    local function folder(offset)
         if S.server_import~=job then return end
         local key=scan.folders[scan.index]
         if not key then
@@ -494,6 +523,29 @@ function X.media_server_sync(source,background)
             health[id]=X.ui_text('Synced')..'  '..os.date('%H:%M')
             X.media_server_clear_pages()
             repaint()
+            return
+        end
+        if source.type=='webdav' then
+            request('browse',key,offset or 0,function(data)
+                for _,item in ipairs(data.items) do
+                    if item.kind=='folder' and not queued[item.id] then
+                        if #scan.folders>=20000 then fail('Import limit reached. Choose a smaller folder.');return end
+                        queued[item.id]=true
+                        scan.folders[#scan.folders+1]=item.id
+                        scan.names[#scan.folders]=item.title
+                    elseif (item.kind=='audio' or item.kind=='video') and not append(item) then
+                        fail('Import limit reached. Choose a smaller folder.');return
+                    end
+                end
+                local more=tonumber(data.next_offset)
+                if more then
+                    if more<=(offset or 0) or more>20000 then fail('Import limit reached. Choose a smaller folder.');return end
+                    folder(more);return
+                end
+                scan.index=scan.index+1
+                if scan.index%20==0 then pause_scan(job);job.saved=true end
+                mp.add_timeout(.05,folder)
+            end)
             return
         end
         request('library-items',key,nil,function(data)
@@ -533,7 +585,7 @@ function X.media_server_sync(source,background)
     if resume then folder()
     elseif sub.folders then
         for i,key in ipairs(sub.folders) do
-            scan.folders[i]=key
+            queued[key]=true;scan.folders[i]=key
             scan.names[i]=X.ui_text('Folder')..' '..i
         end
         folder()
@@ -606,6 +658,7 @@ function X.media_server_set_sync(source,enabled,folder)
             folders[#folders+1]=folder
             sub={token=sub.token,hours=sub.hours,folders=folders,excluded=sub.excluded}
         end
+        sub.name=source.name
         subs[id]=sub
     else
         if not old then return end
@@ -625,9 +678,48 @@ if X.library and X.library.server_sync and mp.add_timeout then schedule_sync() e
 function X.media_server_import_library(source,container)
     if not source or not source.id then return end
     if S.server_import then toast(X.ui_text('Import already in progress'));return end
-    local job={source=source.id}
+    local job={source=source.id,name=source.name}
     S.server_import=job
     repaint()
+    if X.invalidate then X.invalidate() end
+    if source.type=='webdav' then
+        local folders,seen,items={container or false},{},{}
+        if container then seen[container]=true end
+        local index=1
+        local function page(offset)
+            if S.server_import~=job then return end
+            job.request=X.media_server_request({action='browse',source_id=source.id,container=folders[index] or nil,
+                offset=offset or 0,limit=200},function(data,err)
+                if S.server_import~=job then return end
+                if not data or type(data.items)~='table' then
+                    S.server_import=nil;toast(X.ui_text(err or 'Could not open media'));repaint();return
+                end
+                local limited=false
+                for _,item in ipairs(data.items) do
+                    if not seen[item.id] then
+                        seen[item.id]=true
+                        if #items>=20000 or #folders>=20000 then limited=true;break end
+                        if item.kind=='folder' then folders[#folders+1]=item.id
+                        elseif item.kind=='audio' or item.kind=='video' then items[#items+1]=item end
+                    end
+                end
+                local more=tonumber(data.next_offset)
+                if more and (more<=(offset or 0) or more>20000) then limited=true end
+                if not more then index=index+1 end
+                if not limited and index<=#folders then
+                    mp.add_timeout(.01,function() page(more) end);return
+                end
+                S.server_import=nil
+                if #items>0 then X.media_server_library_add(source,items)
+                else toast(X.ui_text('This folder has no playable media.')) end
+                if limited then toast(X.ui_text('Import limit reached. Choose a smaller folder.')) end
+                if X.activity_log then X.activity_log('Media servers',limited and 'Partial WebDAV import' or 'WebDAV listing complete',#items..' items') end
+                repaint()
+            end)
+        end
+        page()
+        return
+    end
     job.request=X.media_server_request({action='library-items',source_id=source.id,container=container},function(data,err)
         if S.server_import~=job then return end
         S.server_import=nil

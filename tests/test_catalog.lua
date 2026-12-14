@@ -58,6 +58,30 @@ local function run(separator)
     X.library.media[renamed].title='New tag'
     X.bump_index()
     assert(projection()[renamed]:find('New tag',1,true))
+    X.media_server_library_thumb=function() end
+    local original_parse=X.media_server_parse
+    X.media_server_parse=function() return 'server' end
+    X.library.files={}
+    X.library.server_media={}
+    for i=1,3 do
+        X.library.server_media['kairo-media://server/'..i]={kind='audio',title=i..'.flac',artist='Singer '..i,
+            source_name='Server',albumartist=i<3 and 'Various' or nil,album=i<3 and 'Tagged' or nil,folder='No tags',folder_key='one'}
+    end
+    X.bump_index();X.library_rows();drain()
+    rows=X.library_rows()
+    assert(#rows==2 and rows[1].title=='No tags' and rows[2].title=='Tagged' and #rows[2].members==2)
+    X.browser={view='manage',group='Folders and indexing',stack={}}
+    X.library.roots={}
+    X.invalidate();X.library_rows();drain()
+    local list=X.library_rows()
+    assert(list[6].title=='Server  ·  3')
+    list[6].fn()
+    assert(X.browser.folder=='server' and X.browser.group=='Remove server items')
+    local removed
+    X.media_server_unlink=function(id) removed=id;return false end
+    X.library_rows();drain();X.library_rows()[2].fn()
+    assert(removed=='server')
+    X.media_server_parse=original_parse;X.library.server_media={}
     -- A warm video view should draw in the same tick, even when the
     -- audio collection is large enough to require a background index.
     X.library.files={'/Series/Show S01E01.mkv','/Series/Show S01E02.mkv'}
