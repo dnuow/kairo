@@ -662,7 +662,15 @@ class Client:
         tags = entry.get("ImageTags") or {}
         primary = tags.get("Primary") if isinstance(tags, dict) else None
         cover = entry["Id"] if primary else entry.get("AlbumId")
-        return {"id": item_id(kind, entry["Id"]), "title": safe_label(entry.get("Name")), "kind": kind,
+        album_id = entry.get("AlbumId")
+        album_fields = {}
+        if kind == "audio":
+            if isinstance(album_id, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", album_id):
+                album_fields["album_id"] = album_id
+            album_artist = safe_label(entry.get("AlbumArtist"), "")
+            if album_artist:
+                album_fields["albumartist"] = album_artist
+        return {**album_fields, "id": item_id(kind, entry["Id"]), "title": safe_label(entry.get("Name")), "kind": kind,
                 "cover": item_id("jelly-cover", cover) if isinstance(cover, str) and 0 < len(cover) <= 128 else None,
                 "track": int(number(entry.get("IndexNumber"))) or None,
                 "disc": int(number(entry.get("ParentIndexNumber"))) or None,
@@ -1254,8 +1262,8 @@ def library_items(client, container):
     pending = deque([(container, 0)])
     folders = {container}
     items = {}
-    metadata = ("id", "title", "kind", "artist", "album", "cover", "duration", "track", "disc", "folder", "folder_key", "stamp")
-    budget = 7 * 1024 * 1024
+    metadata = ("id", "title", "kind", "artist", "album", "album_id", "albumartist", "cover", "duration", "track", "disc", "folder", "folder_key", "stamp")
+    budget = (11 if client.type in {"jellyfin", "emby"} else 7) * 1024 * 1024
     deadline = time.monotonic() + 90
     pages = 0
     while pending:

@@ -96,6 +96,7 @@ function X.media_server_library_record(uri,item)
     local scope=type(item.cover_scope)=='string' and item.cover_scope:match('^%x+$') or nil
     return {kind=item.kind,title=text(item.title,'Media server item'),artist=text(item.artist),album=text(item.album),
         folder=text(item.folder),folder_key=text(item.folder_key),stamp=text(item.stamp),
+        album_id=type(item.album_id)=='string' and #item.album_id<=128 and item.album_id:match('^[%w_%-]+$') or nil,
         albumartist=text(item.albumartist),tags_read=item.tags_read==true or nil,
         source_name=text(item.source_name,'Media server'),cover=cover,cover_scope=scope and scope:sub(1,64),
         duration=bounded_number(item.duration,604800),added=bounded_number(item.added,1000000000000),
@@ -190,7 +191,7 @@ function X.media_server_library_add(source,items,sync,progress)
     local changed,seen={},{}
     local scope,added=X.hash(source.url or ''),os.time()
     local count,updated,removed=0,0,0
-    local fields={'title','artist','album','cover','track','disc','duration','kind','source_name','cover_scope','managed','folder','folder_key','stamp','albumartist','tags_read'}
+    local fields={'title','artist','album','cover','track','disc','duration','kind','source_name','cover_scope','managed','folder','folder_key','stamp','album_id','albumartist','tags_read'}
     local function stage(uri,record)
         changed[uri]=current[uri] or false
         current[uri]=record

@@ -70,6 +70,22 @@ local function run(separator)
     X.bump_index();X.library_rows();drain()
     rows=X.library_rows()
     assert(#rows==2 and rows[1].title=='No tags' and rows[2].title=='Tagged' and #rows[2].members==2)
+    local before=X.library.server_media
+    X.library.server_media={}
+    for i=1,7 do
+        X.library.server_media['kairo-media://server/'..i]={kind='audio',title='Track '..i,artist='Singer '..i,
+            source_name='Server',album='#THVA 01',album_id=i<=6 and 'release1' or 'release2',track=i}
+    end
+    X.bump_index();X.library_rows();drain()
+    rows=X.library_rows()
+    assert(#rows==2)
+    local compilation=rows[1].count==6 and rows[1] or rows[2]
+    assert(compilation.count==6 and compilation.sub=='Various artists')
+    X.browser.stack={}
+    compilation.fn();X.library_rows();drain()
+    rows=X.library_rows()
+    assert(#rows==6 and rows[1].artist=='Singer 1' and rows[6].artist=='Singer 6')
+    X.library.server_media=before;X.bump_index()
     X.browser={view='manage',group='Folders and indexing',stack={}}
     X.library.roots={}
     X.invalidate();X.library_rows();drain()

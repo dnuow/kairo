@@ -80,7 +80,7 @@ function X.media_server_request(request,callback)
         callback(nil,'The server settings are too long.');return
     end
     local spec={name='subprocess',args=args,playback_only=false,capture_stdout=true,capture_stderr=true,
-        capture_size=8*1024*1024}
+        capture_size=(request.action=='library-items' and 12 or 8)*1024*1024}
     if windows then
         if not utils.get_env_list then callback(nil,'Update mpv to use media servers.');return end
         local env={}

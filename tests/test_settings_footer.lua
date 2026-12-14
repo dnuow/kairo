@@ -26,14 +26,15 @@ X.settings_store=noop
 X.bevel_shadow_strength=function() return 1 end
 X.hover_coat=noop
 X.focus_ring=noop
-X.setting_help=noop
+local info_x,checked
+X.setting_help=function(_,x) info_x=x end
 X.setting_kind=function() return 'read-only' end
 X.scrollbar=noop
 X.role_soft=noop
 X.resettable=function() return false end
 X.category_offset=0
 X.portrait_layout=false
-displayval=function() return '' end
+displayval=function() return 'Automatic (safe)' end
 tween=function() return 0 end
 input_mode='keyboard'
 settings_focus='rows'
@@ -51,6 +52,11 @@ X.scroll_selection=function() end
 local footer,rendered
 function hit(id) if id:match("^setting%d+$") then rendered=true end end
 function txt(x,y,s,...)
+    if s=='Automatic (safe)' then
+        local clip=select(5,...)
+        assert(x<=info_x-22 and clip[3]<=info_x-18,'value overlaps information button')
+        checked=true
+    end
     actual_txt(x,y,s,...)
     if type(s)=='string' and s:match('^%d%d / %d%d') then footer=s end
 end
@@ -62,9 +68,9 @@ for _,language in ipairs({'English only','Japanese only','EN / JP','JP / EN','Po
         for _,index in ipairs({4,14}) do
             settings_row,sel=index,index
             offset=index>9 and 5 or 0
-            layers={};footer=nil;rendered=false
+            layers={};footer=nil;rendered=false;checked=false
             draw_settings()
-            assert(rendered,'Settings did not render')
+            assert(rendered and checked,'Settings value did not render')
             assert(not footer,language..' '..screen..': unexpected footer '..tostring(footer))
             checks=checks+1
         end

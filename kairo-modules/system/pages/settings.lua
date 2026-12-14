@@ -801,7 +801,9 @@ draw_settings=function()
             local bw=control-12;local yy=math.floor(cy-ch/2+.5)
             X.inline_field(r,cx,yy,bw,ch);hit('value'..i,cx,yy,bw,ch,function(px) X.text_field_click(X.inline_setting.geometry,px) end)
         else
-            txt(rx+rw-12,cy,displayval(r),11,r.system_only and C.jade or C.mute,6,r.system_only and EN or NUM,{cx,by,rx+rw-8,by+sh-pad},false,true)
+            -- Keep the value clear of the entire help target, even before hover.
+            local right=r.system_only and rx+rw-8 or info_x-18
+            txt(right-4,cy,displayval(r),11,r.system_only and C.jade or C.mute,6,r.system_only and EN or NUM,{cx,by,right,by+sh-pad},false,true)
         end
         local label_w=stacked and rw or (r.system_only and rw or math.max(1,cx-rx))
         hit('setting'..i,rx,by,label_w,sh-4,function() select();if r.read_only then return end;if r.step or X.inline_setting and X.inline_setting.row==r then return end;if filtering and r.action then results[i].fn() end;X.setting_select(r) end,i)

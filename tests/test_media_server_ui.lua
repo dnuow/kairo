@@ -364,6 +364,9 @@ do
     local function rec(id) return X.library.server_media[X.media_server_uri(src,id)] end
     local function reply(items) f:reply(f.serial,{ok=true,items=items}) end
     local function step() table.remove(pending,1)() end
+    local album=X.media_server_library_record(X.media_server_uri(src,'song'),{
+        kind='audio',album_id='release1',albumartist='Various',artist='Singer'})
+    assert(album.album_id=='release1' and album.albumartist=='Various' and album.artist=='Singer')
     local dav={name='Music',id='source-dav',type='webdav',url='https://example.org'}
     local files={}
     for i=1,3 do

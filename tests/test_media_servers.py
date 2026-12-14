@@ -199,7 +199,7 @@ class Fixture:
         if not self.require(h, valid):
             return
         views = [{"Id": "view" + str(i), "Name": "Library " + str(i), "IsFolder": True} for i in range(3)]
-        tracks = [{"Id": "track" + str(i), "Name": "Track " + str(i), "MediaType": "Audio", "Type": "Audio", "IndexNumber": i+1, "ParentIndexNumber": 2, "Artists": ["Artist"], "Album": "Album", "RunTimeTicks": 1800000000} for i in range(self.track_count)]
+        tracks = [{"Id": "track" + str(i), "Name": "Track " + str(i), "MediaType": "Audio", "Type": "Audio", "IndexNumber": i+1, "ParentIndexNumber": 2, "Artists": ["Singer " + str(i)], "Album": "Album", "AlbumId": "release1", "AlbumArtist": "Various", "ImageTags": {"Primary": "track-art"}, "RunTimeTicks": 1800000000} for i in range(self.track_count)]
         if endpoint == "UserViews" and self.modern_views:
             return h.reply({"Items": views, "TotalRecordCount": len(views)})
         if endpoint == "Users/user1/Views":
@@ -530,6 +530,9 @@ class MediaServers(unittest.TestCase):
                 result = self.success("library-items", source_id=source, container=container)
                 self.assertFalse(result["limited"])
                 self.assertEqual(len(result["items"]), 601)
+                self.assertEqual({r["album_id"] for r in result["items"]}, {"release1"})
+                self.assertEqual(result["items"][0]["albumartist"], "Various")
+                self.assertEqual(result["items"][1]["artist"], "Singer 1")
                 self.assertEqual((result["items"][0]["track"], result["items"][0]["disc"]), (1, 2))
                 self.assertEqual(self.fixture.calls[-1]["query"]["Recursive"], ["true"])
                 self.assertEqual({row["title"] for row in result["items"]}, {"Track " + str(i) for i in range(601)})

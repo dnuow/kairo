@@ -268,11 +268,16 @@ local function build_records(files,rev,yield_work)
                 if not album_dir or album_dir=='' then album_dir=dir_key end
                 local album_norm=album:lower():gsub('^%s+',''):gsub('%s+$','')
                 local album_key=(album_dir~='' and album_dir or artist:lower())..'\n'..album_norm
+                -- A Jellyfin compilation can have a different performer on every track.
+                -- Preserve explicit album overrides and scope release IDs to their server.
+                if m and m.album_id and (X.library.server_media or {})[p] and not (o and o.album) then
+                    album_key=dir_key..'\nalbum-id:'..m.album_id
+                end
                 local hay=(raw_title..' '..key..' '..series..' '..artist..' '..album):lower()
                 local rec={
                     path=p,norm=norm,key=key,dir=dir,dir_key=dir_key,server=(X.library.server_media or {})[p]~=nil,
                     kind=kind,title=raw_title,series=series,ep=ep,season=season,
-                    artist=artist,album=album,album_key=album_key,year=year,track=track,disc=disc,duration=tonumber(m and m.duration),
+                    artist=artist,album=album,albumartist=m and m.albumartist,album_key=album_key,year=year,track=track,disc=disc,duration=tonumber(m and m.duration),
                     added=tonumber(added_map[key] or (m and m.added)) or 0,
                     hay=hay,sort_title=X.natural(raw_title)
                 }
@@ -707,8 +712,20 @@ local function make_rows(records,checkpoint)
                     elseif album_mode then
                         local akey=rec.album_key
                         local g=groups[akey]
-                        if g then g.members[#g.members+1]=rec.path;g.count=g.count+1;if rec.added>g.added then g.added=rec.added end
-                        else local artist,album=rec.artist,rec.album;local cur_view=view;bucket(akey,album,artist,function() X.route(cur_view,nil,artist,nil,akey) end,rec,dur,'album:'..akey) end
+                        if g then
+                            g.members[#g.members+1]=rec.path
+                            g.count=g.count+1
+                            if rec.added>g.added then g.added=rec.added end
+                            if rec.server and not g.albumartist then
+                                g.albumartist=rec.albumartist
+                                g.sub=rec.albumartist or (g.sub~=rec.artist and X.ui_text('Various artists') or g.sub)
+                            end
+                        else
+                            local cur_view=view
+                            bucket(akey,rec.album,rec.albumartist or rec.artist,function() X.route(cur_view,nil,g.sub,nil,akey) end,rec,dur,'album:'..akey)
+                            g=groups[akey]
+                            g.albumartist=rec.albumartist
+                        end
                     else
                         rows[#rows+1]=record_to_row(rec,prog,fav_map[rec.key],completed_pct,track_label)
                     end
