@@ -61,7 +61,7 @@ function X.wallpaper_palette(pixels)
                 local k=j%24
                 local w=weight*math.max(0,1-math.abs(j-h/15)/1.5)
                 base[k]=base[k]+w*(1.35-L)
-                light[k]=light[k]+w*(.25+L*L)
+                light[k]=light[k]+w*(.14+L*L)
             end
         end
     end
@@ -71,40 +71,46 @@ function X.wallpaper_palette(pixels)
         local left,right=bins[(p-1)%24],bins[(p+1)%24]
         return (p+(right-left)/(bins[p]+left+right))*15%360
     end
-    local h=total>0 and hue(base,peak) or 265
-    local strength=math.min(1,total/(size*size*.060))
-    local accent,best=nil,0
+    local h=total>0 and hue(base,peak) or 0
+    local strength=math.min(1,total/(size*size*.085))
+    -- Score highlights by their brightness and distance from the shadows.
+    -- A nearby hue still wins when the image has a narrow color range.
+    local target,best=h,0
     for i=0,23 do
-        local candidate=light[i]>0 and hue(light,i) or h
-        local separation=math.abs(distance(candidate,h))
-        local score=light[i]*math.min(1,separation/110)
-        if separation>=60 and score>best and score>=light[peak]*.12 then
-            accent,best=candidate,score
+        if light[i]>0 then
+            local candidate=hue(light,i)
+            local score=light[i]*(.14+math.min(1,math.abs(distance(candidate,h))/65))
+            if score>best then target,best=candidate,score end
         end
     end
-    if strength<.06 then
-        -- Charcoal and platinum for light monochrome pictures, warm
-        -- champagne on graphite for dark ones.
-        h=265
-        accent=brightness>size*size*.55 and 230 or 82
-    elseif not accent then
-        -- A single-hue picture needs a companion color to define controls.
-        if h>=220 and h<286 then accent=62+(h-220)*.4
-        elseif h>=145 and h<220 then accent=32+(h-145)*.4
-        elseif h>=95 and h<145 then accent=300+(h-95)*.9
-        elseif h>=286 then accent=164+(h-286)*.6
-        else accent=192+h*.55 end
+    -- Average actual pixels around the winning hue. Use the midtones for
+    -- the bevels only when they form a bridge between shadow and highlight.
+    local sum,angle,chroma,value,mid,midWeight=0,0,0,0,0,0
+    for i=1,#pixels,3 do
+        local L,C,t=sample(pixels:byte(i,i+2))
+        local delta=distance(t,target)
+        local w=math.max(0,1-math.abs(delta)/30)*math.min(1,C*30)*(.1+L*L)
+        sum=sum+w;angle=angle+w*delta;chroma=chroma+w*C;value=value+w*L
+        local shift=distance(t,h)
+        if math.abs(shift)<55 and shift*distance(target,h)>0 then
+            local m=math.max(0,1-math.abs(L-.54)*3)*C
+            mid=mid+m*shift;midWeight=midWeight+m
+        end
     end
-    -- Match Midnight Gold's lightness steps, including its warm white
-    -- highlights and cool secondary labels, without copying its colors.
-    local depth=.23+.77*strength
-    local shine=.36+.64*strength
-    return {black=paint(h,.138,.028*depth),bg=paint(h,.167,.031*depth),
-        deep=paint(h,.217,.041*depth),panel=paint(h,.280,.047*depth),
-        line=paint(h,.403,.056*depth),chrome=paint(h,.406,.058*depth),
-        edge=paint(h,.571,.042*depth),mute=paint(h,.835,.033*depth),
-        jade=paint(accent,.841,.108*shine),lcd=paint(accent,.889,.086*shine),
-        pearl=paint(accent,.970,.030*shine),ink=paint(h,.255,.028*depth),
+    local accent=sum>0 and target+angle/sum or h
+    local trim=h+(midWeight>0 and mid/midWeight or 0)
+    local shine=sum>0 and math.min(.125,chroma/sum*1.15) or 0
+    local glow=sum>0 and math.max(.805,math.min(.88,value/sum)) or .82
+    local tone=brightness/(size*size)
+    -- Keep nearly neutral pictures neutral. Use lightness to distinguish
+    -- controls even if the image is entirely grayscale.
+    local depth=.145+.035*tone
+    return {black=paint(h,depth-.038,.020*strength),bg=paint(h,depth,.033*strength),
+        deep=paint(h,depth+.050,.046*strength),panel=paint(h,depth+.111,.060*strength),
+        line=paint(trim,.39,.058*strength),chrome=paint(trim,.405,.072*strength),
+        edge=paint(trim,.57,.060*strength),mute=paint(trim,.835,.036*strength),
+        jade=paint(accent,glow,shine),lcd=paint(accent,glow+.045,shine*.78),
+        pearl=paint(accent,.973,shine*.29),ink=paint(h,.215,.036*strength),
         amber=paint(math.abs(distance(accent,52))<45 and 28 or 64,.783,.113)}
 end
 
