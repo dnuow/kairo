@@ -551,6 +551,16 @@ function X.watch_playback_update(r,received)
             ['cache-pause-initial']='yes',['cache-pause-wait']='0.6',['demuxer-lavf-format']='hls',
             ['demuxer-lavf-o']='live_start_index='..start_index..',seg_max_retry=3,max_reload=120'}
         options.vid='auto'
+        -- Center the room video without carrying local pan or side margins
+        -- into a shared stream. mpv restores these options on the next file.
+        if not s.music then
+            options['video-align-x']='0'
+            options['video-align-y']='0'
+            options['video-pan-x']='0'
+            options['video-pan-y']='0'
+            options['video-margin-ratio-left']='0'
+            options['video-margin-ratio-right']='0'
+        end
         if original then
             options.ytdl='no'
             options['access-references']='no'

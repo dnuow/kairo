@@ -87,6 +87,12 @@ local function fixture()
             audio_tracks={{id=1}},subtitle_tracks={{id=2},{id=3}}}}}
     function f:load()
         self.X.watch_playback_enter(self.room);self.X.watch_playback_update(self.room,true)
+        if self.room.watch and self.commands[1] and self.commands[1][1]=='loadfile' then
+            local opts=self.commands[1][5]
+            for _,key in ipairs({'align-x','align-y','pan-x','pan-y','margin-ratio-left','margin-ratio-right'}) do
+                assert(opts['video-'..key]=='0','Guest video inherited '..key)
+            end
+        end
         self.props['time-pos']=2;self.props['demuxer-start-time']=12;self.props['demuxer-cache-duration']=1.2
         self.props['track-list']={{type='audio',id=1}}
         assert(self.X.watch_playback_loaded())
