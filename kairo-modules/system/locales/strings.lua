@@ -244,6 +244,7 @@ X.translations={
     ["Hide delay (ms)"]="非表示までの時間 (ms)",
     ["Auto-hide controls"]="操作パネルの自動非表示",
     ["History could not be saved"]="履歴を保存できませんでした",
+    ["Remove finished items from Recent Media"]="再生済みの項目を最近の再生から除く",
     ["History limit"]="保存件数",
     ["Home"]="ホーム",
     ["Home, recent media and all tools"]="ホーム・最近の再生・各種ツール",

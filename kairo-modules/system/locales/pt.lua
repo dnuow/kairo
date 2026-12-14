@@ -745,6 +745,7 @@ X.translations_pt={
     ["Add to Recent Media after (s)"]="Adicionar às mídias recentes após (s)",
     ["Wait for this many seconds of playback before adding or moving an item to Recent Media."]="Aguarda esse tempo de reprodução antes de adicionar ou mover um item nas mídias recentes.",
     ["Zero adds immediately. Pauses, buffering and skipped time do not count. Each new file starts its own timer."]="Zero adiciona imediatamente. Pausas, carregamento e tempo pulado não contam. A contagem recomeça a cada arquivo.",
+    ["Remove finished items from Recent Media"]="Remover itens concluídos das mídias recentes",
     ["History limit"]="Limite do histórico",
     ["Thumbnails"]="Miniaturas",
     ["Thumbnail position (%)"]="Posição da miniatura (%)",

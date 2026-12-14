@@ -34,3 +34,24 @@ assert(not X.history_candidate and #env.history==3)
 env.prefs.history='yes';env.prefs.history_delay=0;env.remember()
 assert(env.current.path=='four.flac' and #env.history==4)
 print('Recent Media playback delay passed')
+
+local home='kairo-modules/system/pages/home.lua'
+if setfenv then local chunk=assert(loadfile(home));setfenv(chunk,env);chunk()
+else assert(loadfile(home,'t',env))() end
+X.library={progress={old={completed=true}}}
+X.key=function(path) return path end
+env.history={{path='movie',duration=100,pos=95},{path='old',pos=0},
+    {path='four.flac',pos=0,finished=true},{path='partial',duration=100,pos=94},
+    {path='unknown',duration=0,pos=9},{path='https://example.org/a',finished=true}}
+assert(X.home_history()==env.history)
+env.prefs.hide_completed_recent='yes'
+local visible=X.home_history()
+assert(#visible==2 and visible[1].path=='partial' and visible[2].path=='unknown')
+assert(#env.history==6,'Home filtering must preserve full history')
+env.prefs.library_completed=100
+assert(#X.home_history()==3)
+props['time-pos']=0;env.remember()
+assert(#X.home_history()==4 and X.home_history()[1].path=='four.flac')
+env.prefs.hide_completed_recent='no'
+assert(#X.home_history()==6)
+print('Recent Media completion threshold, replay and full history passed')

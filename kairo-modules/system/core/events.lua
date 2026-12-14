@@ -113,7 +113,7 @@ mp.register_event('end-file',function(e)
     end
     X.cancel_menu_pause();X.loading_media=nil;X.buffering=false;X.music_visualizer_full=nil;if X.timeline_sheet_stop then X.timeline_sheet_stop() end;if X.integration_track_end then X.integration_track_end() end; if e.reason=='quit' then X.begin_shutdown() end;X.osd_event=nil;X.osd_seek_pending=nil;X.media_loaded=false;X.music_session=false;if not X.quitting then X.visualizer_restore() end;X.audio_only=false;X.capture_progress(e.reason=='eof')
     X.playing=nil
-    if current and e.reason=='eof' then current.pos=0 end
+    if current and e.reason=='eof' then current.pos=0;current.finished=true end
     X.defer_playback_save();current=nil
     if e.reason=='error' then if X.online_failed then X.online_failed(e,media_error) end;pending=nil;toast(media_error or 'Could not open media') end end)
 mp.register_event('shutdown',function()

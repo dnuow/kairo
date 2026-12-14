@@ -555,7 +555,8 @@ function X.online_display(url,fallback,request)
     return title,art
 end
 
-function X.recent_entries(filter,query,first,last)
+function X.recent_entries(filter,query,first,last,source)
+    source=source or history
     filter=filter or 'All'
     query=tostring(query or ''):lower():match('^%s*(.-)%s*$')
     local rows,counts={},{All=0,Music=0,Videos=0,Online=0}
@@ -564,8 +565,8 @@ function X.recent_entries(filter,query,first,last)
     -- Home already knows the unfiltered count. Avoid looking up stream
     -- metadata and progress for cards outside its preview.
     local window=first and filter=='All' and query==''
-    for index=window and first or 1,window and math.min(last,#history) or #history do
-        local item=history[index]
+    for index=window and first or 1,window and math.min(last,#source) or #source do
+        local item=source[index]
         local p=item.path or ''
         local server=X.media_server_is_uri and X.media_server_is_uri(p)
         local web=server or item.web or p:match('^https?://')~=nil

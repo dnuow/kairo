@@ -1,6 +1,8 @@
 -- Loaded only when Portuguese setting details or the guide are opened.
 -- Keys are source text, independent of menu/shortcut order.
 return {
+    ["Hide finished items on the main menu. View history still shows them."]="Oculta os itens concluídos no menu principal. Eles continuam no histórico.",
+    ["Uses Completed at (%) in Library settings. Playing an item again brings it back to Recent Media."]="Usa o percentual de conclusão da Biblioteca. Reproduza o item novamente para que ele volte aos recentes.",
     ["Choose when KAIRO generates timeline previews."]="Escolha quando gerar prévias na linha do tempo.",
     ["Adaptive pauses the scan when playback struggles and resumes when stable. Background keeps scanning. On-demand loads frames on hover. Web streams always use hover."]="O modo adaptativo pausa a geração se a reprodução ficar lenta e retoma quando estabilizar. Em segundo plano continua gerando. Sob demanda e em transmissões da web, passe o mouse para ver as prévias.",
     ["Pause KAIRO shaders if playback keeps falling behind."]="Pausa os shaders do KAIRO se a reprodução continuar atrasada.",

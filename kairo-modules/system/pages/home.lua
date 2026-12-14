@@ -59,6 +59,26 @@ local function home_footer(x,y,w)
     },36,nil,true)
 end
 
+-- Home is a view of history. Keep the full list for replay and search.
+function X.home_history()
+    if prefs.hide_completed_recent~='yes' then return history end
+    local visible={}
+    local threshold=tonumber(prefs.library_completed) or 95
+    local progress=X.library and X.library.progress
+    for _,item in ipairs(history) do
+        local duration=tonumber(item.duration) or 0
+        local finished=item.finished or duration>0 and (tonumber(item.pos) or 0)*100>=duration*threshold
+        -- Older entries reset to zero at EOF. Use library progress only
+        -- when no newer playback session explicitly cleared the flag.
+        if not finished and item.finished==nil and progress and (tonumber(item.pos) or 0)==0 then
+            local record=progress[X.key(item.path)]
+            finished=record and record.completed
+        end
+        if not finished then visible[#visible+1]=item end
+    end
+    return visible
+end
+
 function X.recent_progress(x,y,width,progress)
     if width<=2 then return end
     rect(x-1,y-1,width+2,7,mix('B8B8B8',C.chrome,.35))
@@ -122,11 +142,12 @@ local function draw_home_matrix()
     local body_top=fy+fh+7
     local avail=ry+rh-44-body_top
     local card_step=66
-    local filtered=recent_filter~='All' and X.recent_entries(recent_filter)
-    local total=filtered and #filtered or #history
+    local source=X.home_history()
+    local filtered=recent_filter~='All' and X.recent_entries(recent_filter,nil,nil,nil,source)
+    local total=filtered and #filtered or #source
     local max_cards=math.min(X.full_app_presentation() and total or 3,total,math.max(0,math.floor((avail+6)/card_step)))
     X.recent_offset=clamp(X.recent_offset or 0,0,math.max(0,total-max_cards))
-    local entries=filtered or X.recent_entries('All',nil,X.recent_offset+1,X.recent_offset+max_cards)
+    local entries=filtered or X.recent_entries('All',nil,X.recent_offset+1,X.recent_offset+max_cards,source)
     pair(rx+12,ry+5,'再生履歴','RECENT MEDIA',13,C.pearl,C.mute)
     if total>0 then txt(rx+rw-12,ry+12,tostring(total),11,C.jade,9,NUM,nil,false,true) end
     local ftabs={{'All','すべて','All'},{'Music','音楽','Music'},{'Videos','動画','Videos'}}

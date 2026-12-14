@@ -1,4 +1,5 @@
 function X.feature_changed(key)
+    if key=='hide_completed_recent' or key=='library_completed' then X.recent_offset=0 end
     if key=='shader_protection' and X.shader_guard_restore then X.shader_guard_restore() end
     if key=='watch_quality' and X.watch_quality_changed then X.watch_quality_changed() end
     if key=='pause_video_in_menus' and prefs[key]~='yes' then X.cancel_menu_pause() end

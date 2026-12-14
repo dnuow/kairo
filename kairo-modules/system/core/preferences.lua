@@ -21,7 +21,7 @@ release_ui_defaults={
     library_view='All media', library_sort='Title', library_filter='All', library_layout='Cards',
     library_preview_size='Small', library_recursive='yes', library_limit=50000, library_read_tags='yes',
     library_covers='yes', media_server_layout='Cards', media_server_download_dir='', library_progress='yes', library_resume='yes', library_completed=95,
-    history='yes', history_delay=0, history_limit=40, thumbnails='yes', thumbnail_engine='Auto', thumbnail_position=20,
+    history='yes', history_delay=0, hide_completed_recent='no', history_limit=40, thumbnails='yes', thumbnail_engine='Auto', thumbnail_position=20,
     cache_limit_mb=500, cache_max_days=90,
     -- Timeline and capture
     timeline_preview='yes', preview_mode='Adaptive', timeline_interval=10, timeline_threads=2, timeline_fps=60,
