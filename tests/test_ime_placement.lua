@@ -52,3 +52,7 @@ for _,initial in ipairs({false,true}) do
     check({row={ime=false}},false)
     check({row={}},true)
 end
+X.position_ime(755,60,60,120)
+local modal=calls[#calls]
+assert(modal[3]==126 and modal[4]==30)
+X.reset_ime_position()

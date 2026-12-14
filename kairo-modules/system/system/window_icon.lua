@@ -46,8 +46,10 @@ function X.position_ime(caret,y,h,remaining)
         if not bridge then return end
     end
     local x=math.floor(caret*X.osd_w/W+.5)
-    local top=math.floor((y+shift+5)*X.osd_h/H+.5)
-    local height=math.max(1,math.ceil((h-10)*X.osd_h/H))
+    -- A single-line EDIT paints from the top, even in tall modal fields.
+    local line=math.min(20,h-10)
+    local top=math.floor((y+shift+(h-line)/2)*X.osd_h/H+.5)
+    local height=math.max(1,math.ceil(line*X.osd_h/H))
     local width=math.max(1,math.floor(remaining*X.osd_w/W)-2)
     local bg,fg=tonumber(rgb(C.deep),16),tonumber(rgb(C.pearl),16)
     if last==id and cx==x and cy==top and ch==height and cw==width and cbg==bg and cfg==fg then return end
