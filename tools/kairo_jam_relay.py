@@ -435,6 +435,13 @@ class Handler(BaseHTTPRequestHandler):
         raise RequestError(416)
 
     def send_payload(self, status, data=b"", content_type="application/json"):
+        try:
+            self._send_payload(status, data, content_type)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # A cancelled seek can disconnect during the headers or any chunk.
+            self.close_connection = True
+
+    def _send_payload(self, status, data, content_type):
         if isinstance(data, dict):
             data = json.dumps(data, ensure_ascii=True).encode("ascii")
         # Compress only negotiated subtitle responses, outside the room lock.
