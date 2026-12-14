@@ -432,6 +432,7 @@ function X.media_server_play(source,item,append)
         update_current();save_history();pending=nil
     end
     local ok=mp.commandv('loadfile',uri,append and 'append' or 'replace')
+    if not append then X.start_selection(ok) end
     if not ok then toast(X.ui_text('Could not open media'));return false end
     if append then toast(X.ui_text('Added to queue')) else close_ui() end
     return true

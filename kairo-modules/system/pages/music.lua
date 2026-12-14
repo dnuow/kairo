@@ -171,7 +171,7 @@ function X.music_queue_action(id,action,before)
     local active=not idle() and gn('playlist-pos',-1)==index-1
     local ok
     if action=='play' then
-        if not active then ok=mp.set_property_number('playlist-pos',index-1) end
+        ok=X.start_selection(active or mp.set_property_number('playlist-pos',index-1))
     elseif action=='remove' and not active then
         ok=mp.commandv('playlist-remove',tostring(index-1))
         if ok then toast(X.language_text('再生一覧から削除しました','Removed from queue')) end

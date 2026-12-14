@@ -31,6 +31,7 @@ local function open_path(p,append)
     if is_url(p) and X.online_load then return X.online_load(p,append) end
     if not append then X.return_library=false;update_current();save_history();pending=nil end
     local ok=mp.commandv('loadfile',p,append and 'append' or 'replace')
+    if not append then X.start_selection(ok) end
     if not ok then toast(label('再生できません','Could not open media'));return false end
     if append then toast(label('再生一覧に追加しました','Added to queue')) end
     return true
@@ -704,6 +705,7 @@ function X.online_load(p,append)
     local format=twitch_url(p) and twitch_format(choice) or choice[2]
     if not append then X.return_library=false;update_current();save_history();pending=nil;X.online_pending=p end
     local ok=load_online(p,append,format,choice[1]=='Audio only')
+    if not append then X.start_selection(ok) end
     if not ok then X.online_pending=nil;toast(label('URL を開けません','Could not open URL'));return false end
     online_record(p)
     X.online_display(p,nil,true)
@@ -842,7 +844,7 @@ local function search_results(q,checkpoint)
     for i,v in ipairs(mp.get_property_native('playlist') or {}) do local id=v.id;local p=v.filename or '';put(v.title or p,p,function()
         for n,item in ipairs(mp.get_property_native('playlist') or {}) do
             if (id and item.id==id) or (not id and item.filename==p) then
-                mp.set_property_number('playlist-pos',n-1);close_ui();return
+                X.start_selection(mp.set_property_number('playlist-pos',n-1));close_ui();return
             end
         end
         X.global_results=X.global_search_build(X.global_query or '');X.invalidate()

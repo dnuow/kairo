@@ -14,7 +14,7 @@ end
 local function fixture(initial, windows)
     local f = {saved = clone(initial or {}), commands = {}, messages = {}, files = {}, writes = 0, stack = {}}
     local env = setmetatable({
-        X = {}, prefs = {playlist_export_paths = 'Portable'},
+        X = {start_selection=function(ok) if ok then f.starts=(f.starts or 0)+1 end end}, prefs = {playlist_export_paths = 'Portable'},
         mode = 'saved-playlists', sel = 1, offset = 0,
         package = {config = windows and '\\\n;\n?\n!\n-' or '/\n;\n?\n!\n-'},
         path = function(value) return value:gsub('^~~/', '/config/') end,
@@ -107,7 +107,9 @@ do
     check(#f.saved[1].items == 2 and f.saved[1].items[1].path == '/music/first.flac', 'Queue save resolves relative filenames')
     f.action('Play all')
     check(#f.commands == 2 and f.commands[1][3] == 'replace' and f.commands[2][3] == 'append', 'Play all replaces once then appends')
+    check(f.starts==1,'Play all starts playback once')
     f.commands = {}; f.action('Add to queue')
+    check(f.starts==1,'Appending leaves pause alone')
     check(#f.commands == 2 and f.commands[1][3] == 'append' and f.commands[2][3] == 'append', 'Append preserves the active queue')
     f.action('Second'); f.action('Move up')
     check(f.saved[1].items[1].title == 'Second' and f.env.sel == 4, 'Move up persists order and selection')

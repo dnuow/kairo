@@ -18,7 +18,8 @@ toast=noop
 history={{web=true,path=a,title='From playback history'}}
 mp={get_property_native=function() return {} end,get_property_number=function() return 0 end,
     commandv=noop,set_property=noop,remove_key_binding=noop,add_forced_key_binding=function(k,_,fn) keys[k]=fn end}
-X={language_text=function(_,en) return en end,list_capacity=function() return 2 end,
+local starts=0
+X={start_selection=function(ok) if ok then starts=starts+1 end end,language_text=function(_,en) return en end,list_capacity=function() return 2 end,
     cache_prune=function() prunes=prunes+1 end,invalidate=noop,wake=noop}
 X.catalog_files=function() return X.library.files end
 dofile(root..'pages/media_navigation.lua')
@@ -166,7 +167,9 @@ assert(select_format=='ytdl-format=best[height<=?720]/bestvideo[height<=?720]+be
 X.online.format='Automatic'
 assert(X.online_load('https://twitch.tv.example/audio',true))
 assert(#commands[#commands]==3)
+assert(starts==0,'Adding URLs must not resume playback')
 assert(X.online_load('https://clips.twitch.tv/sample',false))
+assert(starts==1,'Opening a URL should play immediately')
 assert(commands[#commands][3]=='replace' and commands[#commands][5]=='ytdl-format=best/bestvideo+bestaudio/bestvideo')
 version='mpv 0.37.0'
 assert(X.online_load(twitch,true))

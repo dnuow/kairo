@@ -37,6 +37,15 @@ function X.transport_command(command)
 end
 mp.register_script_message('kairo-transport',X.transport_command)
 
+-- Only explicit Play/Open commands should release an inherited pause.
+-- Queue appends, session restoration and room loads have their own policy.
+function X.start_selection(ok)
+    if not ok or (X.watch_native_guest and X.watch_native_guest()) then return ok end
+    X.cancel_menu_pause()
+    if gb('pause',false) then mp.set_property_bool('pause',false) end
+    return ok
+end
+
 function X.cancel_menu_pause()
     if X.menu_pause_timer then X.menu_pause_timer:kill();X.menu_pause_timer=nil end
     if X.menu_paused_path then

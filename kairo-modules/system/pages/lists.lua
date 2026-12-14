@@ -422,7 +422,7 @@ function get_list(first,last)
                 local n=i-1
                 a[#a+1]={title=title,sub=v.current and X.language_text('再生中','Now playing') or '',
                     value=string.format('%02d',i),playlist_index=n,
-                    fn=function() mp.set_property_number('playlist-pos',n);close_ui() end}
+                    fn=function() X.start_selection(mp.set_property_number('playlist-pos',n));close_ui() end}
             end
         end
         X.playlist_view={rows=a,index=index,count=count,rev=X.index_rev,q=X.query,language=prefs.language,title=title_now}

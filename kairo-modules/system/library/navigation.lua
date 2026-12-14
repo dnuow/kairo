@@ -148,7 +148,7 @@ function X.play(p,force_reload)
     X.return_library=true
     local v=X.progress(p)
     if prefs.library_resume=='yes' and not v.completed and (tonumber(v.pos) or 0)>0 then
-        update_current();X.defer_playback_save();pending={path=p,pos=v.pos};mp.commandv('loadfile',p,'replace')
+        update_current();X.defer_playback_save();pending={path=p,pos=v.pos};X.start_selection(mp.commandv('loadfile',p,'replace'))
     else recent({path=p,pos=0},true);X.return_library=true end
 end
 function X.remove_root(root)
