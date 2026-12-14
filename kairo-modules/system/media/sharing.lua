@@ -215,7 +215,7 @@ local function load_status(s)
     s.raw=bytes;s.data=data
     if X.activity_log and (data.route=='Direct' or data.route=='Relayed') and data.route~=s.logged_route then
         s.logged_route=data.route
-        X.activity_log('Media Sharing',(s.host and 'Upload' or 'Download')..' ('..data.route..')')
+        X.activity_log('Media Sharing','Sharing connection',data.route..' | '..(s.host and 'sender' or 'receiver'))
     end
     if s.revoking and data.count==0 then
         s.revoking=nil;s.room_notice='Sharing stopped'

@@ -70,21 +70,28 @@ local function replace(p,tmp,raw,backup_current)
     return atomic_move(tmp,p)
 end
 
+local function save_failed(p,reason)
+    if X and X.activity_log then
+        local label=p:match('(kairo%-%a[%w%-]*%.json)$') or 'Player data'
+        X.activity_log('Storage','Save failed',label..' | '..reason,'error')
+    end
+    return false
+end
 function write(p,d,encoded)
     local bytes=encoded or utils.format_json(d)
-    if not bytes then return false end
+    if not bytes then return save_failed(p,'JSON encoding failed') end
     local raw=contents(p)
     if raw==bytes and (generation[p]==nil or generation[p]==raw) then
         generation[p]=bytes;verified[p]=true
         return true
     end
     local tmp=p..'.tmp.'..utils.getpid()
-    if not stage(tmp,bytes) then os.remove(tmp);return false end
+    if not stage(tmp,bytes) then os.remove(tmp);return save_failed(p,'Could not write temporary file') end
     local ok=false
     if generation[p]==nil or generation[p]==raw then
         local backup_current=raw and (verified[p] or valid(raw)~=nil)
         if raw and not backup_current and not valid(contents(p..'.bak')) then
-            os.remove(tmp);mp.msg.warn('Cannot recover either stored generation: '..p);return false
+            os.remove(tmp);mp.msg.warn('Cannot recover either stored generation: '..p);return save_failed(p,'Invalid file and backup')
         end
         if acquire then
             local release=acquire()
@@ -134,6 +141,10 @@ function write(p,d,encoded)
     end
     os.remove(tmp)
     if ok then generation[p]=bytes;verified[p]=true
-    else mp.msg.warn('Could not commit state (write failure or concurrent change): '..p) end
+    else
+        mp.msg.warn('Could not commit state (write failure or concurrent change): '..p)
+        local changed=generation[p]~=nil and generation[p]~=raw or contents(p)~=raw
+        return save_failed(p,changed and 'File changed in another session' or 'File busy or replacement failed')
+    end
     return ok
 end

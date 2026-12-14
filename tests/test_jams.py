@@ -518,6 +518,7 @@ local function consume()
     if not room then if passed.joined then once('guest-ended') end;return end
     once('joined')
     once('guest-url',room.url)
+    if room.watch and mp.get_property_number('video-params/w',0)>0 then once('video-before-song') end
     if room.native_music and os.getenv('JAM_HEALTH_PROBE') then
         if room.listener_ready and room.native_audio.loaded then
             once('healthy-'..starts,X.jam_audio_diagnostics(room))
@@ -527,6 +528,9 @@ local function consume()
             local peak=tonumber((mp.get_property('af-metadata/signal/lavfi.astats.Overall.Peak_level')))
             if peak and peak>-80 then
                 once('pcm-'..starts,tostring(peak))
+                if c.mode=='music' and not room.watch and room.state.track and room.state.track.title=='Alpha.wav' then
+                    once('song-after-video',tostring(peak))
+                end
                 if room.music_copy_id and room.audio_info then
                     local key='signal-'..room.audio_info.codec
                     if passed[key]~=starts then mark(key,tostring(starts));passed[key]=starts end
@@ -861,6 +865,10 @@ mp.add_periodic_timer(.15,function()
     if role=='guest' and read_marker('rejoin-room') then
         os.remove(root..'/rejoin-room')
         X.jam_join(os.getenv('JAM_INVITE'))
+    end
+    if role=='host' and read_marker('open-song') and not passed.song then
+        passed.song=true
+        mp.commandv('loadfile',root..'/Alpha.wav','replace')
     end
     if role=='host' then serve() else consume() end
     if restore_probe and restore_probe.restarted and not X.jam_room() and not X.watch_restoring()
@@ -1734,6 +1742,24 @@ end)
                     self.assertTrue((guest / "offline").exists())
                     (guest / "exit").touch()
                 self.assertFalse(list((guest / "spool").glob("*-receive-*.mka")))
+
+    def test_open_song_during_watch_keeps_guest_and_plays_music(self):
+        with Relay(("127.0.0.1", 0)) as relay, tempfile.TemporaryDirectory() as tmp:
+            server = threading.Thread(target=relay.serve_forever, daemon=True)
+            server.start()
+            try:
+                host, guest = Path(tmp)/"host", Path(tmp)/"guest"
+                with player(host, "host", JAM_RELAY=f"http://127.0.0.1:{relay.server_port}", JAM_WATCH="1"):
+                    wait_until((host/"invite").exists, "video invite", 35)
+                    make_tone(host/"Alpha.wav", 660, 35)
+                    with player(guest, "guest", JAM_INVITE=(host/"invite").read_text(), JAM_HEALTH_PROBE="1"):
+                        wait_until((guest/"video-before-song").exists, "guest decoded video", 25)
+                        (host/"open-song").touch()
+                        wait_until((guest/"song-after-video").exists, "guest music view and PCM", 25)
+                        self.assertGreater(float((guest/"song-after-video").read_text()), -80)
+            finally:
+                relay.shutdown()
+                server.join()
 
     def test_watch_together_decodes_and_resumes_in_the_same_player(self):
         with Relay(("127.0.0.1", 0)) as relay, tempfile.TemporaryDirectory(prefix="kairo-watch-") as tmp:

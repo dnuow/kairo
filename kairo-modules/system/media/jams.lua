@@ -1303,8 +1303,20 @@ local function download_track_copy(r,state)
     end,true)
 end
 
+local switch_media
 local function host_tick(r)
     local status,p,id=playback_snapshot(r)
+    -- A newly opened song cannot supply a video epoch. Keep the room and
+    -- its invite, but do not undo a deliberate switch while the old song plays.
+    if r.watch and id and id~=r.waiting_video_id and status=='unsupported'
+        and X.audio_only and gn('aid',0)>0 and not X.playing_video_track()
+        and not r.polling and not r.offer_job and not r.resolving and not r.taking_offer then
+        local file=gp('path','')
+        local remote=X.media_server_metadata and X.media_server_metadata(file)
+        if local_audio(file) or remote and remote.kind=='audio' then
+            if switch_media(r,true) then return end
+        end
+    end
     if not r.watch and status=='waiting' and p==r.path and id==r.track and gb('seeking',false) then return end
     if r.stream_item and (id~=r.stream_item or p~=r.path) then r.stream_item=nil end
     local direct=not r.stream_item and r.allow_direct and (status=='playing' or status=='paused') and X.watch_direct_source(p,not r.watch) or nil
@@ -1844,7 +1856,15 @@ local function guest_tick(r)
             if r.offline_since or not r.state or r.state.epoch~=state.epoch then r.music_rtt=nil end
             r.offline_since=nil
             r.state=state
-            if r.watch and state.media_kind~='video' then
+            local video=state.media_kind=='video'
+            if X.activity_log and (r.last_room_status~=state.status or r.last_room_video~=video) then
+                r.last_room_status=state.status;r.last_room_video=video
+                X.activity_log(video and 'Watch Together' or 'Jams','Guest playback',
+                    tostring(state.status)..' | '..(state.track and 'track present' or 'no track')..
+                    ' | '..(state.epoch and state.epoch~='' and 'stream available' or 'no stream'),
+                    state.status=='unsupported' and 'warn' or 'info')
+            end
+            if r.watch and not video then
                 if r.feedback_job then mp.abort_async_command(r.feedback_job);r.feedback_job=nil end
                 if option.native_music then X.room_playback_enter(r,true)
                 else X.watch_playback_stop(r,true) end
@@ -2084,8 +2104,7 @@ function X.jam_quality_changed()
     if room and room.role=='host' and room.watch then room.seek=true;room.next_poll=0 end
 end
 
-function X.jam_switch_media()
-    local r=room
+switch_media=function(r,automatic)
     if not r or r.role~='host' then return end
     if r.live_reload or r.offer_job or r.resolving or r.taking_offer then toast('Please wait');return end
     cancel_probe(r)
@@ -2098,13 +2117,22 @@ function X.jam_switch_media()
     end
     r.video_invite=nil;r.video_generation=(r.video_generation or 0)+1
     r.watch=not r.watch
+    r.waiting_video_id=r.watch and X.audio_only and mp.get_property_number('playlist/'..gn('playlist-pos',-1)..'/id') or nil
     r.guest_videos=false;r.interactive=false;r.original_only=nil;r.queue_signature=nil
     r.track=nil;r.path=nil;r.source=nil;r.direct_url=nil;r.stream_item=nil
     if X.share_room_started then X.share_room_started(r) end
     r.next_poll=0;r.seek=true;r.seek_ready_at=nil;r.playback=nil;r.live_paused=nil
     if r.watch then X.watch_sync_start(r) end
-    X.jam_open(r.watch)
+    X.activity_log(r.watch and 'Watch Together' or 'Jams','Room mode changed',
+        automatic and 'Host opened a music track' or 'Host switched modes')
+    if not automatic or mode=='watch-together' then X.jam_open(r.watch) end
+    if automatic then toast(X.language_text('音楽ジャムに切り替えました','Switched to music Jam')) end
     repaint()
+    return true
+end
+
+function X.jam_switch_media()
+    return switch_media(room,false)
 end
 
 function X.jam_offer_video(r,code)

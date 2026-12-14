@@ -101,6 +101,7 @@ function X.watch_media()
     local state=r.state or {}
     local track=state.track or {}
     local now=mp.get_time()
+    if not state.track and (state.status=='unsupported' or state.status=='waiting') then return r,track,0,0 end
     local position=source_position(s) or target_position(s,now)
     return r,track,position,finite(track.duration,0)/1000
 end
