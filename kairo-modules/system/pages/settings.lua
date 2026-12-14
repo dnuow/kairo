@@ -609,21 +609,22 @@ draw_settings=function()
             X.setting_switch(i,cx,cy,control-12,ch,X.setting_value(r)=='yes',choose)
         elseif kind=='number' then
             local width=control-12
-            local bw=math.min(ch+4,math.floor(width*.24))
+            local bw=math.min(25,ch,math.floor(width*.22))
             local yy=math.floor(cy-ch/2+.5)
             local mid=yy+math.floor(ch/2)
             local vx,vw=cx+bw+1,width-2*bw-2
             local function step_button(id,left,delta)
-                local ink,_,sink=X.button_face(id,left,yy,bw,ch,false,nil,.12)
                 local center=left+math.floor(bw/2)
-                local arm=math.min(4,math.floor(bw/4),math.floor(ch/4))
+                local half=math.min(9,math.floor((bw-4)/2))
+                local ink,_,sink=X.button_face(id,center-half,mid-half,half*2+1,half*2+1,false,nil,.12)
+                local arm=math.min(3,math.floor(half/2))
                 rect(center-arm,mid+sink,arm*2+1,1,ink)
                 if delta>0 then rect(center,mid+sink-arm,1,arm*2+1,ink) end
                 hit(id,left,yy,bw,ch,function() adjust(delta) end)
             end
             rect(cx,yy,width,ch,C.black)
-            grad(vx,yy+1,vw,ch-2,mix(C.deep,C.black,.25),mix(C.chrome,C.panel,.62),8)
-            rect(vx,yy+ch-1,vw,1,hover_id=='value'..i and C.jade or C.edge)
+            grad(cx+1,yy+1,width-2,ch-2,mix(C.deep,C.black,.25),mix(C.chrome,C.panel,.62),8)
+            rect(cx,yy+ch-1,width,1,hover_id=='value'..i and C.jade or C.line)
             if not X.inline_field(r,vx,yy,vw,ch) then
                 X.label(vx+vw/2,mid,displayval(r),14,C.lcd,5,NUM,{vx+2,yy,vx+vw-2,yy+ch})
             end
