@@ -15,7 +15,7 @@ function save_prefs() return true end
 utils={join_path=function(_,v) return v end,file_info=function() return file end}
 mp={set_property=function() return true end,
     add_periodic_timer=function(interval,fn)
-        assert(interval<=.5)
+        assert(interval<=.10)
         timer={check=fn,kill=function(self) self.dead=true end}
         return timer
     end,
@@ -38,6 +38,10 @@ assert(sky.jade:sub(5)>sky.jade:sub(1,2),'Blue alone must never produce gold')
 local dusk=X.wallpaper_palette(blue:rep(360)..string.char(241,203,249):rep(216))
 assert(dusk.jade:sub(1,2)>dusk.jade:sub(3,4) and dusk.jade:sub(5)>dusk.jade:sub(3,4),
     'Nearby lilac highlights should be retained on blue wallpapers')
+local blossom=X.wallpaper_palette(string.char(226,219,222):rep(400)
+    ..string.char(27,86,80):rep(56)..string.char(20,19,21):rep(120))
+assert(blossom.jade:sub(1,2)>blossom.jade:sub(3,4) and blossom.chrome:sub(1,2)<blossom.chrome:sub(3,4),
+    'Keep pale pink blossoms in the highlights and teal in the trim')
 assert(not X.wallpaper_palette('bad'))
 local function luminance(hex)
     local function channel(i)

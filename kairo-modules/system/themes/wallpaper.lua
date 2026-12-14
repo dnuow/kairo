@@ -102,13 +102,40 @@ function X.wallpaper_palette(pixels)
     local shine=sum>0 and math.min(.125,chroma/sum*1.15) or 0
     local glow=sum>0 and math.max(.805,math.min(.88,value/sum)) or .82
     local tone=brightness/(size*size)
+    local trimStrength=strength
+    -- A large pale field can carry the image's identity even at very low
+    -- chroma. Keep its hue in the highlights and darker colors in the trim.
+    if strength<.28 and tone>.56 then
+        local pastel,shadow={},{}
+        for i=0,23 do pastel[i]=0;shadow[i]=0 end
+        for i=1,#pixels,3 do
+            local L,C,t=sample(pixels:byte(i,i+2))
+            local k=math.floor(t/15+.5)%24
+            if C>.006 and L>.68 then pastel[k]=pastel[k]+1 end
+            if L<.58 then shadow[k]=shadow[k]+math.max(0,C-.014) end
+        end
+        local bright,dark=0,0
+        for k=1,23 do
+            if pastel[k]>pastel[bright] then bright=k end
+            if shadow[k]>shadow[dark] then dark=k end
+        end
+        if pastel[bright]>size*size*.12 then
+            accent=hue(pastel,bright)
+            glow=math.max(glow,.855)
+            shine=math.max(shine,.054)
+            strength=.22
+            trimStrength=.58
+            h=accent
+            trim=shadow[dark]>.10 and hue(shadow,dark) or accent
+        end
+    end
     -- Keep nearly neutral pictures neutral. Use lightness to distinguish
     -- controls even if the image is entirely grayscale.
     local depth=.145+.035*tone
     return {black=paint(h,depth-.038,.020*strength),bg=paint(h,depth,.033*strength),
         deep=paint(h,depth+.050,.046*strength),panel=paint(h,depth+.111,.060*strength),
-        line=paint(trim,.39,.058*strength),chrome=paint(trim,.405,.072*strength),
-        edge=paint(trim,.57,.060*strength),mute=paint(trim,.835,.036*strength),
+        line=paint(trim,.39,.058*trimStrength),chrome=paint(trim,.405,.072*trimStrength),
+        edge=paint(trim,.57,.060*trimStrength),mute=paint(trim,.835,.036*trimStrength),
         jade=paint(accent,glow,shine),lcd=paint(accent,glow+.045,shine*.78),
         pearl=paint(accent,.973,shine*.29),ink=paint(h,.215,.036*strength),
         amber=paint(math.abs(distance(accent,52))<45 and 28 or 64,.783,.113)}
@@ -120,7 +147,24 @@ local function unavailable()
     toast(X.ui_text('Could not read the desktop wallpaper.'))
 end
 
+-- mp.utils can round modification times to whole seconds. Use Windows'
+-- full write timestamp so even two equally sized images can be distinguished.
+local function windows_reader()
+    local ffi=require 'ffi'
+    if ffi.os~='Windows' then return end
+    ffi.cdef[[int __stdcall GetFileAttributesExW(const unsigned short*, int, void*);]]
+    local kernel=ffi.load('kernel32')
+    local wide=ffi.new('unsigned short[?]',#file+1)
+    if kernel.MultiByteToWideChar(65001,8,file,-1,wide,#file+1)==0 then return end
+    local data=ffi.new('unsigned long[9]') -- WIN32_FILE_ATTRIBUTE_DATA
+    return function()
+        if kernel.GetFileAttributesExW(wide,0,data)==0 or data[8]==0 and data[7]==0 then return end
+        return ffi.string(data+5,16) -- last write time and file size
+    end
+end
+local native_stamp
 local function wallpaper_stamp()
+    if native_stamp then return native_stamp() end
     local info=utils.file_info(file)
     if info and info.size and info.size>0 then return tostring(info.mtime)..':'..info.size end
 end
@@ -141,7 +185,7 @@ local function check()
     local owner=timer
     local args={binary,'-nostdin','-v','error','-threads','1','-protocol_whitelist','file',
         '-f','image2','-pattern_type','none','-i',file,'-frames:v','1','-filter_threads','1',
-        '-vf','scale=24:24:flags=area','-pix_fmt','rgb24','-f','rawvideo','pipe:1'}
+        '-vf','scale=24:24:flags=area','-pix_fmt','rgb24','-threads:v','1','-f','rawvideo','pipe:1'}
     job=mp.command_native_async({name='subprocess',args=args,playback_only=false,
         capture_stdout=true,capture_stderr=true,capture_size=8192},function(ok,result)
         if owner~=timer or X.quitting or prefs.color_theme~='Sync to wallpaper' then return end
@@ -171,10 +215,14 @@ end
 function X.wallpaper_watch(enabled)
     if enabled then
         if timer then return end
-        timer=mp.add_periodic_timer(.35,check)
+        if package.config:sub(1,1)=='\\' and mp.register_event then
+            local ok,reader=pcall(windows_reader)
+            if ok then native_stamp=reader end
+        end
+        timer=mp.add_periodic_timer(native_stamp and .06 or .10,check)
         check()
     elseif timer then
-        timer:kill();timer=nil
+        timer:kill();timer=nil;native_stamp=nil
         if job then mp.abort_async_command(job);job=nil end
         missing=nil;warned=nil;failed=nil
     end
