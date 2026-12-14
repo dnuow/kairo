@@ -608,13 +608,28 @@ draw_settings=function()
         if kind=='boolean' then
             X.setting_switch(i,cx,cy,control-12,ch,X.setting_value(r)=='yes',choose)
         elseif kind=='number' then
-            local b=math.min(26,math.floor(control*.22));local vw=control-2*b-12
+            local width=control-12
+            local bw=math.min(ch+4,math.floor(width*.24))
             local yy=math.floor(cy-ch/2+.5)
-            control_face(cy,ch,nil,'minus'..i,cx,b,false,'−',function() adjust(-1) end)
-            rect(cx+b+3,yy,vw-6,ch,C.deep);rect(cx+b+3,yy,vw-6,1,C.black,'60');rect(cx+b+3,yy+ch-1,vw-6,1,C.line)
-            if not X.inline_field(r,cx+b+3,yy,vw-6,ch) then txt(cx+b+vw/2,cy,displayval(r),12,C.lcd,5,NUM) end
-            hit('value'..i,cx+b+3,yy,vw-6,ch,function(px) select();X.setting_value_click(r,px) end)
-            control_face(cy,ch,nil,'plus'..i,cx+b+vw,b,false,'+',function() adjust(1) end)
+            local mid=yy+math.floor(ch/2)
+            local vx,vw=cx+bw+1,width-2*bw-2
+            local function step_button(id,left,delta)
+                local ink,_,sink=X.button_face(id,left,yy,bw,ch,false,nil,.12)
+                local center=left+math.floor(bw/2)
+                local arm=math.min(5,math.floor(bw/4),math.floor(ch/4))
+                rect(center-arm,mid+sink-1,arm*2,2,ink)
+                if delta>0 then rect(center-1,mid+sink-arm,2,arm*2,ink) end
+                hit(id,left,yy,bw,ch,function() adjust(delta) end)
+            end
+            rect(cx,yy,width,ch,C.black)
+            grad(vx,yy+1,vw,ch-2,mix(C.deep,C.black,.25),mix(C.chrome,C.panel,.62),8)
+            rect(vx,yy+ch-1,vw,1,hover_id=='value'..i and C.jade or C.edge)
+            if not X.inline_field(r,vx,yy,vw,ch) then
+                X.label(vx+vw/2,mid,displayval(r),14,C.lcd,5,NUM,{vx+2,yy,vx+vw-2,yy+ch})
+            end
+            hit('value'..i,vx,yy,vw,ch,function(px) select();X.setting_value_click(r,px) end)
+            step_button('minus'..i,cx,-1)
+            step_button('plus'..i,cx+width-bw,1)
         elseif kind=='choice' then
             local bw=control-12;local chot=hover_id=='value'..i;local yy=math.floor(cy-ch/2+.5)
             local is_open=X.dropdown and X.dropdown.row==r
