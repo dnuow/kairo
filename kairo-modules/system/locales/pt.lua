@@ -1,4 +1,13 @@
 X.translations_pt={
+    ["Search Kitsunekko for subtitles for the current video."]="Busca legendas no Kitsunekko para o vídeo atual.",
+    ["Choose a title, then a file or an episode inside a ZIP. Use Secondary subtitles to keep the first track."]="Escolha o título e depois um arquivo ou episódio dentro de um ZIP. Use as legendas secundárias para manter a primeira faixa.",
+    ["Find subtitles"]="Buscar legendas",
+    ["FIND SUBTITLES"]="BUSCAR LEGENDAS",
+    ["Search subtitles"]="Buscar legendas",
+    ["Subtitle loaded"]="Legenda carregada",
+    ["Episode match"]="Mesmo episódio",
+    ["No supported subtitles in ZIP"]="Nenhuma legenda compatível no ZIP",
+    ["Could not fetch catalog"]="Não foi possível carregar o catálogo",
     ["Disable"]="Desativar",
     ["Clears saved permissions for both room types. Watch Together site access still applies."]="Remove as permissões salvas dos dois tipos de sala. A regra de acesso do Assistir Juntos continua valendo.",
     ["Could not access the Windows Startup folder"]="Não foi possível acessar a pasta de inicialização do Windows",

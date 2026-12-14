@@ -75,6 +75,7 @@ cats={
     opt('自動読込','External subtitle autoload','sub-auto',{'no','exact','fuzzy','all'},'exact'),
     act('字幕トラック','Subtitle tracks',function() set_mode('subtitles') end),
     act('副字幕トラック','Secondary subtitles',function() set_mode('secondary') end),
+    act('字幕を検索','Find subtitles',function() X.sub_open() end),
     act('外部字幕','Load subtitle file',function() open_media('sub') end)}},
  {j='再生',e='Playback',rows={
     num('再生速度','Speed','speed',.25,3,.05,1,false),

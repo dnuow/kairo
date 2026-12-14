@@ -82,6 +82,12 @@ KAIRO checks for updates at startup. You can turn off **Auto-check updates** ind
 
 If an old client gets stuck applying a patch, quit KAIRO completely, including the tray icon. Run the Windows installer with **Keep existing mpv.conf and input.conf** selected, or rerun the Linux installer. Both keep your library and preferences.
 
+## Find subtitles while you watch
+
+Open **Subtitles → Find subtitles** and KAIRO uses the filename to suggest a title and episode. If a release group or a season number throws off the search, choose **Search** and edit the title. The source button cycles through the Japanese, English, Chinese and Korean catalogs on Kitsunekko.
+
+Choose an ASS, SSA, SRT or VTT file, or open a ZIP and pick the episode you want. KAIRO loads the track for this session and leaves the video untouched. To keep your current subtitles visible, start from **Secondary subtitles → Find subtitles**. ZIP support uses PowerShell on Windows and Python 3 on Linux. For optional Jimaku searches, set the environment variable `JIMAKU_API_KEY` before starting KAIRO. Choosing Jimaku sends your search terms to that service.
+
 ## Features
 
 | Area | Controls and behavior |
@@ -93,14 +99,17 @@ If an old client gets stuck applying a patch, quit KAIRO completely, including t
 | Recent Media | Want a shorter list on the home screen? Turn on **Settings → History → Remove finished items from Recent Media**. Completed items stay in History. |
 | Scrollbars | In **Settings → Appearance**, choose **Auto-hide**, **Always** or **Hidden**. Auto-hide reveals the scrollbar for the pane you’re using. |
 | Wallpaper colors on Windows | Choose **Settings → Appearance → Color theme → Sync to wallpaper** to follow your desktop colors. If you like a combination, save it under **Color presets → New color preset**. This option uses FFmpeg, which comes with Full. |
+| Windows startup | Enable **Settings → System → Start with Windows in tray** to keep KAIRO in the notification area after you sign in. Open it from the tray when you’re ready. |
 | Music player | `Ctrl+M` opens the Music player with album art, lyrics, queue controls, and audio visualizers |
 | Jams | Share music using a short invite. Temporary track copies help guests play through connection hiccups. The host can give guests playback and queue controls. |
-| Watch Together | Share a local video or supported web video already playing in the host's player. Start and join video rooms from a dedicated lobby. |
+| Watch Together | Share a local video or supported web video already playing in the host's player. When the host opens a local song or an audio track from a media server, the room switches to a music Jam. Everyone keeps the same invite. |
+| Shared links | **Settings → Sharing → Watch Together site access** lets you choose when to approve a link. Common YouTube, Vimeo and Twitch video links open by default. Choose **Ask for new sites** for more control. With **Trust all sites**, the host can direct your player to supported HTTPS sites, which can see your IP address. |
 | Last.fm | Scrobble music and queue eligible listens while offline. |
 | Discord on Windows | Show music and video activity with customizable details and artwork. |
 | Queue and playlists | `Ctrl+P` opens the queue. **Add files** and **Add URL** append media without replacing the current track. Use `Tab` and `Shift+Tab` to reach actions in Queue, Saved Playlists, and Bookmarks. Saved playlists support portable M3U8 export. |
 | Auto DJ | Turn it on in the Music queue or **Settings → Music** to keep playing from the current media server or your local Library when the queue runs out. |
 | Equalizer | `Ctrl+E` opens the equalizer with ten bands, draggable faders, presets, and automatic headroom |
+| Online subtitles | Open **Subtitles → Find subtitles** while a video plays. Use **Secondary subtitles** for a second language alongside your existing track. |
 | Video profiles | `Ctrl+Shift+P` opens General and Anime presets. Press `Ctrl+B` to compare the picture with the original |
 | Web audio and video | `Ctrl+U` opens Online media to play or queue URLs, choose a quality limit, and revisit recent streams. |
 | Media servers | Save multiple servers in the Library. Browse Subsonic/OpenSubsonic, Jellyfin, Emby, WebDAV, UPnP/DLNA, and HTTP playlists. |

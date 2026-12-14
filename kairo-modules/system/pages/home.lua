@@ -10,6 +10,7 @@ menu={
  {'favorites','お気に入り','Favorites','Manage favorite media.',function() X.favorites_open() end}
 }
 function back()
+    if mode=='online-subs' and X.sub_back() then return end
     if X.editing or X.dialog then return end
     if X.dropdown then X.dropdown=nil;dirty=true;return end
     if mode=='library' and X.library_popup then X.library_popup=nil;dirty=true;return end

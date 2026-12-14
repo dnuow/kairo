@@ -187,6 +187,7 @@ local modules = {
     'pages/media_navigation',
     'pages/home',
     'media/open_subtitles',
+    'media/subtitle_search',
     'pages/lists',
     'media/playlists',
     'pages/decks',

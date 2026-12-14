@@ -1,4 +1,5 @@
 X.translations={
+    ["Search subtitles"]="字幕を検索",
     ["Could not access the Windows Startup folder"]="Windows スタートアップフォルダーにアクセスできません",
     ["KAIRO runtime is unavailable"]="KAIRO の実行ファイルが見つかりません",
     ["Ask for new sites"]="新しいサイトは確認",

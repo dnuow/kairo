@@ -362,6 +362,7 @@ function X.list_length()
 end
 
 function get_list(first,last)
+    if mode=='online-subs' then return X.sub_rows() end
     if mode:match('^sharing') then return X.sharing_rows() end
     if mode=='activity-log' then return filtered_activity() end
     if mode=='watch-queue' then return X.watch_queue_rows() end
@@ -432,6 +433,7 @@ end
 allowed['audio-device']=true
 if stored['audio-device'] then setopt('audio-device',stored['audio-device']) end
 list_names={['sync-resume']={'キューを復元','RESTORE QUEUE'},['sync-confirm']={'GitHub 同期','GITHUB SYNC'},['saved-delete']={'削除','DELETE PLAYLIST'},['saved-playlists']={'プレイリスト','PLAYLISTS'},['playlist-picker']={'追加先','ADD TO PLAYLIST'},['saved-tracks']={'曲一覧','PLAYLIST TRACKS'},['saved-options']={'プレイリスト設定','PLAYLIST OPTIONS'},['saved-track-actions']={'楽曲操作','TRACK ACTIONS'},['category-reset']={'カテゴリ初期化','RESET CATEGORY'},['font-presets']={'書体組合せ','TYPOGRAPHY PRESETS'},['palette-color']={'色の編集','EDIT COLOR'},['setting-search']={'設定検索','SETTINGS SEARCH'},['setting-info']={'設定情報','SETTING INFORMATION'},['setting-values']={'値の選択','SELECT VALUE'},['library-actions']={'操作','MEDIA ACTIONS'},['metadata-edit']={'整理','EDIT ORGANIZATION'},cleanup={'索引整理','CLEAN INDEX'},cache={'キャッシュ','PREVIEW CACHE'},palette={'色の編集','CUSTOM PALETTE'},['import-confirm']={'設定読込','CONFIRM IMPORT'},['music-details']={'楽曲情報','MUSIC DETAILS'},profiles={'映像プロファイル','VIDEO PROFILES'},shaders={'シェーダー','SHADER MANAGER'},library={'ライブラリ','MEDIA LIBRARY'},series={'シリーズ','EPISODES'},folders={'フォルダ','LIBRARY FOLDERS'},history={'最近の再生','RECENT MEDIA'},playlist={'再生一覧','PLAYLIST'},chapters={'チャプター','CHAPTERS'},audio={'音声トラック','AUDIO TRACKS'},subtitles={'字幕トラック','SUBTITLE TRACKS'},secondary={'第二字幕','SECONDARY SUBTITLES'},devices={'出力機器','AUDIO DEVICES'}}
+list_names['online-subs']={'字幕を検索','FIND SUBTITLES'}
 list_names['subtitle-tools']={'字幕設定','SUBTITLE TOOLS'}
 list_names['secondary-tools']={'第二字幕設定','SECONDARY SUBTITLE TOOLS'}
 list_names['music-media-options']={'メディア操作','MEDIA OPTIONS'}
@@ -1332,7 +1334,8 @@ function draw_list()
     local function add(jp,en,fn,role)
         buttons[#buttons+1]={jp,en,fn,false,role}
     end
-    if mode=='shaders' then
+    if mode=='online-subs' then X.sub_buttons(add)
+    elseif mode=='shaders' then
         local enabled=data.enabled
         if #enabled>0 then
             local caption=X.ui_text('Active shader')..'  ·  '..#enabled
@@ -1361,6 +1364,7 @@ function draw_list()
         local tools=mode=='secondary' and 'secondary-tools' or 'subtitle-tools'
         add('字幕設定','Subtitle tools',function() set_mode(tools) end,'mode')
         add('字幕を追加','Load external subtitle',function() open_media('sub') end,'primary')
+        add('字幕を検索','Find subtitles',X.sub_open,'mode')
     elseif mode=='palette' then
         add('適用','Apply',X.palette_apply_current,'primary')
         X.label(x+w-20,y+h-26,X.ui_text(X.palette_target or 'Custom'),12,C.jade,6,EN,
