@@ -229,7 +229,7 @@ class Fixture:
         if not self.require(h, r["headers"].get("Authorization") == auth):
             return
         if r["method"] == "GET" and unquote(r["path"]) == "/dav/Café & Song.flac":
-            return h.reply(b"fLaCfixture", mime="audio/flac")
+            return h.reply(getattr(self, "flac", b"fLaCfixture"), mime="audio/flac")
         if getattr(self, "dav_artwork", False) and r["method"] == "GET" and r["path"] in {"/dav/cover.jpg", "/dav/movie.jpg"}:
             return h.reply(b"\xff\xd8\xff" + r["path"].encode(), mime="image/jpeg")
         if r["method"] == "GET" and self.dav_playlists:
@@ -589,6 +589,22 @@ class MediaServers(unittest.TestCase):
         rows = self.success("browse", source_id=source["id"], limit=2)["items"]
         self.assertEqual([x["title"] for x in rows], ["Track 0", "Track 1"])
         self.assertFalse(any(x["path"] == "/jelly/Users" for x in self.fixture.calls))
+
+    def test_webdav_album_tags_in_bounded_signed_range(self):
+        source = self.save("webdav", "/dav/", username="listener", password="pässword")
+        def field(value):
+            data = value.encode()
+            return len(data).to_bytes(4, "little") + data
+        comments = field("test") + (5).to_bytes(4, "little") + b"".join(map(field, [
+            "ALBUM=桜", "ALBUM ARTIST=Various", "ARTIST=Singer", "TRACKNUMBER=02/12", "DISCNUMBER=1"]))
+        self.fixture.flac = b"fLaC" + bytes([132]) + len(comments).to_bytes(3, "big") + comments
+        track = self.success("browse", source_id=source["id"])["items"][1]
+        self.fixture.signature = "new"
+        result = self.success("dav-tags", source_id=source["id"], ids=[track["id"]])
+        self.assertEqual(result["items"], [dict(id=track["id"], album="桜", albumartist="Various",
+                                               artist="Singer", track=2, disc=1, stamp=track["stamp"])])
+        self.assertEqual(self.fixture.calls[-1]["headers"]["Range"], "bytes=0-65535")
+        self.assertEqual(self.fixture.calls[-1]["query"]["token"], ["new"])
 
     def test_webdav_namespaces_unicode_folders_auth_and_signed_href_refresh(self):
         source = self.save("webdav", "/dav/", username="listener", password="pässword")

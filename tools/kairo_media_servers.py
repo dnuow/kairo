@@ -725,7 +725,7 @@ class Client:
         endpoint = self.dav_url(path)
         headers = self.basic_headers(endpoint)
         headers.update({"Depth": "1", "Content-Type": "application/xml; charset=utf-8"})
-        body = b'<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:displayname/><d:resourcetype/><d:getcontenttype/><d:getcontentlength/></d:prop></d:propfind>'
+        body = b'<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:displayname/><d:resourcetype/><d:getcontenttype/><d:getcontentlength/><d:getetag/><d:getlastmodified/></d:prop></d:propfind>'
         try:
             raw, _, final = request_url(endpoint, "PROPFIND", headers, body)
         except MediaError as exc:
@@ -779,6 +779,13 @@ class Client:
             identity = raw_path.rstrip("/") + ("/" if folder else "")
             entries.append({"id": item_id(kind, identity), "title": safe_label(child_text(prop, "displayname"), unquote(raw_path.rstrip("/").rsplit("/", 1)[-1])),
                             "kind": kind, "size": number(child_text(prop, "getcontentlength")), "_url": target})
+            if kind == "audio":
+                folder = raw_path.rsplit("/", 1)[0]
+                entry = entries[-1]
+                entry["folder"] = safe_label(unquote(folder.split("/")[-1]), "Unknown album")
+                entry["folder_key"] = hashlib.sha256(folder.encode()).hexdigest()[:20]
+                stamp = child_text(prop, "getetag") or child_text(prop, "getlastmodified") or ""
+                entry["stamp"] = hashlib.sha256((str(entry["size"]) + stamp).encode()).hexdigest()[:20]
         for entry in entries:
             if entry["kind"] in {"audio", "video"}:
                 stem = unquote(urlsplit(entry["_url"]).path).rsplit("/", 1)[-1].rpartition(".")[0]
@@ -1155,11 +1162,99 @@ class Client:
         return {key: value for key, value in result.items() if not key.startswith("_")}
 
 
+def flac_tags(stream):
+    # Read metadata blocks only. Stop at the first comment block, before
+    # padding, embedded covers and audio in typical FLAC files.
+    remaining = 65536
+
+    def take(n):
+        nonlocal remaining
+        if n > remaining:
+            raise ValueError()
+        remaining -= n
+        data = stream.read(n)
+        if len(data) != n:
+            raise ValueError()
+        return data
+
+    if take(4) != b"fLaC":
+        return {}
+    for _ in range(32):
+        header = take(4)
+        size = int.from_bytes(header[1:], "big")
+        if (header[0] & 127) == 4:
+            import io
+            block = take(size)
+            stream = io.BytesIO(block)
+            remaining = size
+
+            def integer():
+                return int.from_bytes(take(4), "little")
+
+            take(integer())
+            tags = {}
+            for _ in range(min(integer(), 512)):
+                key, _, value = take(integer()).decode("utf-8", "replace").partition("=")
+                key = key.lower().replace(" ", "")
+                value = safe_label(value, "")
+                if value and key in ("title", "artist", "album", "albumartist"):
+                    tags.setdefault(key, value)
+                elif key in ("tracknumber", "discnumber"):
+                    n = number(value.split("/")[0])
+                    if 0 < n < 10000:
+                        tags[key[:-6]] = int(n)
+            return tags
+        if header[0] & 128:
+            break
+        take(size)
+    return {}
+
+
+def dav_tags(client, ids):
+    from concurrent.futures import ThreadPoolExecutor
+    if client.type != "webdav" or not isinstance(ids, list) or len(ids) > 48:
+        raise MediaError("Invalid WebDAV metadata request.")
+    deadline = time.monotonic() + 24
+
+    if not ids:
+        return {"items": []}
+    paths = [parse_id(identifier, ("audio",))["i"] for identifier in ids]
+    parent = paths[0].rsplit("/", 1)[0] + "/"
+    for path in paths:
+        client.dav_url(path)
+        if path.rsplit("/", 1)[0] + "/" != parent:
+            raise MediaError("Choose one WebDAV folder at a time.")
+    targets = {entry["id"]: entry for entry in client.dav_entries(parent) if entry["kind"] == "audio"}
+
+    def read(identifier):
+        entry = targets.get(identifier)
+        if not entry:
+            return None
+        url = entry["_url"]
+        row = {"id": identifier, "stamp": entry["stamp"]}
+        if not unquote(urlsplit(url).path).lower().endswith(".flac"):
+            return row
+        if time.monotonic() >= deadline:
+            return None
+        try:
+            headers = {**client.basic_headers(url), "Range": "bytes=0-65535", "Accept-Encoding": "identity"}
+            with media_opener(url, RestrictedRedirect()).open(Request(url, headers=headers), timeout=5) as response:
+                row.update(flac_tags(response))
+        except (URLError, OSError, http.client.HTTPException):
+            return None
+        except ValueError:
+            pass
+        return row
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return {"items": [row for row in pool.map(read, ids) if row]}
+
+
 def library_items(client, container):
     pending = deque([(container, 0)])
     folders = {container}
     items = {}
-    metadata = ("id", "title", "kind", "artist", "album", "cover", "duration", "track", "disc")
+    metadata = ("id", "title", "kind", "artist", "album", "cover", "duration", "track", "disc", "folder", "folder_key", "stamp")
     budget = 7 * 1024 * 1024
     deadline = time.monotonic() + 90
     pages = 0
@@ -1406,6 +1501,8 @@ def handle_request(request):
             offset = max(0, min(int(request.get("offset", 0)), 100000000))
             limit = max(1, min(int(request.get("limit", PAGE_SIZE)), 200))
             result = client.browse(request.get("container"), query, offset, limit)
+        elif action == "dav-tags":
+            result = dav_tags(client, request.get("ids"))
         elif action == "library-items":
             result = library_items(client, request.get("container"))
         elif action == "download":
