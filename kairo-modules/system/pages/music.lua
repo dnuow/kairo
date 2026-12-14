@@ -27,6 +27,11 @@ function X.music_tags()
     local now=mp.get_time();local p=gp('path','');local cache=X.music_tag_cache
     if cache and cache.path==p and now-cache.at<.5 then return cache.tags end
     local t={};for k,v in pairs(mp.get_property_native('metadata') or {}) do t[tostring(k):lower()]=tostring(v) end
+    -- mpv exposes the SoundCloud profile as uploader on untagged tracks.
+    if t.uploader and t.uploader:find('%S') and (not t.artist or not t.artist:find('%S') or t.artist=='Unknown artist') then
+        local host=p:lower():match('^https?://([^/:?#]+)')
+        if host=='soundcloud.com' or (host and host:match('%.soundcloud%.com$')) then t.artist=t.uploader end
+    end
     local remote=X.media_server_metadata and X.media_server_metadata(p)
     if remote then for _,key in ipairs({'title','artist','album'}) do if not t[key] or t[key]=='' then t[key]=remote[key] end end end
     X.music_tag_cache={path=p,at=now,tags=t};return t
