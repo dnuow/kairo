@@ -410,6 +410,7 @@ function X.media_server_cancel_import()
     local job=S.server_import
     if not job then return end
     S.server_import=nil
+    if X.invalidate then X.invalidate() end
     if job.request then requests[job.request]=nil;mp.abort_async_command(job.request) end
     if job.scan then
         pause_scan(job)
@@ -678,12 +679,39 @@ if X.library and X.library.server_sync and mp.add_timeout then schedule_sync() e
 function X.media_server_import_library(source,container)
     if not source or not source.id then return end
     if S.server_import then toast(X.ui_text('Import already in progress'));return end
-    local job={source=source.id,name=source.name}
+    local job={source=source.id,name=source.name,added=0,updated=0}
     S.server_import=job
+    local function finish()
+        if S.server_import~=job then return end
+        S.server_import=nil
+        -- The final page may be empty or unchanged. Clear the cached
+        -- "Import in progress" row even when no records were written.
+        if X.invalidate then X.invalidate() end
+    end
+    local function commit(items,finished)
+        job.finished=finished
+        if not X.media_server_library_add(source,items,nil,job) then
+            finish()
+            repaint()
+            return false
+        end
+        if not finished then job.last_commit=mp.get_time() end
+        return true
+    end
+    -- Only seed from the exact folder being added. Search results may be
+    -- server-wide even when the user is browsing a particular directory.
+    if S.source and S.source.id==source.id and S.container==container
+        and not S.loading and not S.error and (not S.query or S.query=='') then
+        local visible={}
+        for _,item in ipairs(S.items) do
+            if item.kind=='audio' or item.kind=='video' then visible[#visible+1]=item end
+        end
+        if #visible>0 and not commit(visible,false) then return end
+    end
     repaint()
     if X.invalidate then X.invalidate() end
     if source.type=='webdav' then
-        local folders,seen,items={container or false},{},{}
+        local folders,seen,items,total={container or false},{},{},0
         if container then seen[container]=true end
         local index=1
         local function page(offset)
@@ -692,28 +720,38 @@ function X.media_server_import_library(source,container)
                 offset=offset or 0,limit=200},function(data,err)
                 if S.server_import~=job then return end
                 if not data or type(data.items)~='table' then
-                    S.server_import=nil;toast(X.ui_text(err or 'Could not open media'));repaint();return
+                    finish();toast(X.ui_text(err or 'Could not open media'));repaint();return
                 end
                 local limited=false
                 for _,item in ipairs(data.items) do
                     if not seen[item.id] then
                         seen[item.id]=true
-                        if #items>=20000 or #folders>=20000 then limited=true;break end
+                        if total>=20000 or #folders>=20000 then limited=true;break end
                         if item.kind=='folder' then folders[#folders+1]=item.id
-                        elseif item.kind=='audio' or item.kind=='video' then items[#items+1]=item end
+                        elseif item.kind=='audio' or item.kind=='video' then
+                            items[#items+1]=item
+                            total=total+1
+                        end
                     end
                 end
                 local more=tonumber(data.next_offset)
                 if more and (more<=(offset or 0) or more>20000) then limited=true end
                 if not more then index=index+1 end
                 if not limited and index<=#folders then
+                    -- Show the first playable page immediately. Bound later
+                    -- full-library saves and rebuilds on large folder trees.
+                    if #items>0 and (not job.last_commit or mp.get_time()-job.last_commit>=3) then
+                        if not commit(items,false) then return end
+                        items={}
+                    end
                     mp.add_timeout(.01,function() page(more) end);return
                 end
-                S.server_import=nil
-                if #items>0 then X.media_server_library_add(source,items)
+                finish()
+                if total>0 then
+                    if not commit(items,true) then return end
                 else toast(X.ui_text('This folder has no playable media.')) end
                 if limited then toast(X.ui_text('Import limit reached. Choose a smaller folder.')) end
-                if X.activity_log then X.activity_log('Media servers',limited and 'Partial WebDAV import' or 'WebDAV listing complete',#items..' items') end
+                if X.activity_log then X.activity_log('Media servers',limited and 'Partial WebDAV import' or 'WebDAV listing complete',total..' items') end
                 repaint()
             end)
         end
@@ -722,12 +760,12 @@ function X.media_server_import_library(source,container)
     end
     job.request=X.media_server_request({action='library-items',source_id=source.id,container=container},function(data,err)
         if S.server_import~=job then return end
-        S.server_import=nil
+        finish()
         if not data then toast(X.ui_text(err or 'Could not open media'))
         elseif type(data.items)~='table' then toast(X.ui_text('Media server helper returned an invalid response.'))
         elseif #data.items==0 and data.limited then toast(X.ui_text('Import limit reached. Choose a smaller folder.'))
         elseif #data.items==0 then toast(X.ui_text('This folder has no playable media.'))
-        elseif X.media_server_library_add(source,data.items) and data.limited then
+        elseif commit(data.items,true) and data.limited then
             toast(X.ui_text('Imported part of the server. Add folders individually to import more.'))
         end
         repaint()

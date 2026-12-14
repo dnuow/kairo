@@ -71,4 +71,19 @@ for y=100,131 do for x=100,131 do
 end end
 X.popup_image_bounds=nil
 assert(not X.visible_bitmap(100,100,32,32,64,64,0,nil,1280,720,2),'OSD must retain its own icon')
+-- A notice and loader can coexist. The later panel may cover the OSD's
+-- own icon, but the first panel must never clip that icon.
+X.osd_image_bounds=nil
+X.icons={icon('jams',100,100)}
+X.mask_osd_images(100,100,16,32)
+X.icons[2]=icon('volume',100,100)
+X.mask_osd_images(116,100,16,32)
+local function clipped(index)
+    return X.visible_bitmap(100,100,32,32,64,64,0,nil,1920,1080,index)
+end
+assert(#clipped(1)==0 and #clipped(nil)==0)
+assert(#clipped(2)==1 and clipped(2)[1].w==16 and clipped(2)[1].x==100)
+assert(not clipped(3))
+X.osd_image_bounds=nil
+assert(not clipped(1))
 print('Popup, OSD, atlas, slot reuse and fractional scaling checks passed')

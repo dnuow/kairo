@@ -382,6 +382,44 @@ do
     assert(X.media_server_library_add(dav,files) and before==f.serial)
     assert(X.library.server_media[X.media_server_uri(dav,'dav1')].album=='Set')
     assert(X.media_server_library_add(src,{track('manual')}))
+    -- A manual import publishes playable pages before the final folder.
+    local function davrec(id) return X.library.server_media[X.media_server_uri(dav,id)] end
+    local now=5
+    e.mp.get_time=function() return now end
+    X.media_server_import_library(dav)
+    reply({track('early'),{id='next',kind='folder'}})
+    assert(davrec('early') and X.media_servers.server_import)
+    step()
+    reply({track('middle'),{id='last',kind='folder'}})
+    assert(not davrec('middle'))
+    step()
+    now=9
+    reply({track('late'),{id='empty',kind='folder'}})
+    assert(davrec('late') and X.media_servers.server_import)
+    step()
+    local invalidated=false
+    X.invalidate=function() invalidated=true end
+    reply({})
+    assert(invalidated)
+    X.invalidate=function() end
+    assert(davrec('middle') and davrec('late') and f.message:find('Added to Library'))
+    assert(not X.media_servers.server_import)
+    local S=X.media_servers
+    S.source=dav;S.items={track('visible')};S.container='exact'
+    X.media_server_import_library(dav,'exact')
+    assert(davrec('visible'))
+    reply({track('visible')})
+    assert(f.message:find('Added to Library'))
+    S.query='global';S.items={track('outside')}
+    X.media_server_import_library(dav,'exact')
+    assert(not davrec('outside'))
+    X.media_server_cancel_import()
+    S.source=nil;S.container=nil;S.query=''
+    X.media_server_import_library(dav)
+    f.fail=true
+    reply({track('rollback'),{id='next',kind='folder'}})
+    assert(not davrec('rollback') and not S.server_import and davrec('early'))
+    f.fail=false
     X.media_server_import_library(dav)
     reply({{id='album-dir',kind='folder'}});step()
     assert(f:request(f.serial).container=='album-dir')

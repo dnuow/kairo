@@ -190,6 +190,11 @@ end
 function X.control_icon_size(w,h,name)
     return math.min(25,math.min(w,h)*(name=='transport-stop' and .55 or .62))
 end
+-- Each foreground panel covers only images queued before it. The frame
+-- resets the chain, so closing a notification restores the original tiles.
+function X.mask_osd_images(x,y,w,h)
+    X.osd_image_bounds={x,y,x+w,y+h,icons=#X.icons,previous=X.osd_image_bounds}
+end
 -- Bitmap planes sit above the menu. Draw the exposed strips directly from
 -- the original BGRA rows, retaining the source stride and atlas offset.
 -- nil means unchanged, an empty list means completely hidden.
@@ -218,7 +223,10 @@ function X.visible_bitmap(x,y,w,h,nw,nh,offset,stride,sw,sh,icon)
     end
     if X.popup_image_bounds then subtract(X.popup_image_bounds) end
     local osd=X.osd_image_bounds
-    if osd and (not icon or icon<=osd.icons) then subtract(osd) end
+    while osd and (not icon or icon<=osd.icons) do
+        subtract(osd)
+        osd=osd.previous
+    end
     if not parts then return end
     stride=stride or nw*4
     for _,v in ipairs(parts) do

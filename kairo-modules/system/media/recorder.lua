@@ -229,6 +229,7 @@ function X.draw_recording_badge(now)
     local ss=elapsed%60
     local text=string.format('REC  %02d:%02d',mm,ss)
     local bx,by,bw,bh=16,16,112,26
+    X.mask_osd_images(bx-1,by-1,bw+2,bh+2)
     rect(bx-1,by-1,bw+2,bh+2,C.black,'54',true)
     rect(bx,by,bw,bh,C.deep,'18',true)
     rect(bx,by,bw,1,C.edge,nil,true)

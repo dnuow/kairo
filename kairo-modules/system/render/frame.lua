@@ -185,6 +185,7 @@ render=function(now,sw,sh)
         local ly=(notice and now<notice_until) and 54 or 16
         local native_loader=X.motion_loader and X.motion_loader(gpu_motion and lx or nil,ly)
         if not native_loader then active_animation=true end
+        X.mask_osd_images(lx-1,ly-1,lw+2,lh+2)
         rect(lx-4,ly-3,lw+8,lh+8,C.black,'64',true)
         rect(lx-1,ly-1,lw+2,lh+2,mix(C.edge,C.jade,.35),nil,true)
         bevel(lx,ly,lw,lh,mix(C.panel,C.chrome,.38),C.deep,1)

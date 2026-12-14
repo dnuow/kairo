@@ -134,6 +134,7 @@ function X.capture_media()
     end)
 end
 function X.notice_outline(x,y,w,h)
+    X.mask_osd_images(x-1,y-1,w+2,h+2)
     local function ring(left,top,width,height,stroke,color)
         rect(left,top,width,stroke,color)
         rect(left,top+height-stroke,width,stroke,color)
@@ -169,9 +170,6 @@ function X.osd_draw(now)
     local x,y,w,h=osd_bounds(now)
     if not x then return end
     local n=X.osd_event
-    if mode=='music' and X.music_geometry then
-        X.osd_image_bounds={x-1,y-1,x+w+1,y+h+1,icons=#X.icons}
-    end
     local opacity=clamp(tonumber(prefs.osd_opacity) or 90,30,100)
     local surface=mix(C.deep,C.chrome,.18)
     X.notice_outline(x,y,w,h)

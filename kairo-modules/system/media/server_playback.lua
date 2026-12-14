@@ -183,7 +183,7 @@ local function scan_dav(source,current)
 end
 
 -- A complete sync owns only its own additions. Manual links survive a missing item.
-function X.media_server_library_add(source,items,sync)
+function X.media_server_library_add(source,items,sync,progress)
     if not source then return false end
     local library=X.library
     local current=library.server_media
@@ -234,6 +234,14 @@ function X.media_server_library_add(source,items,sync)
             return false
         end
         X.refresh_server_catalog()
+    end
+    -- Keep intermediate commits quiet and defer the full tag scan until
+    -- the listing finishes, so new folders don't restart metadata work.
+    if progress then
+        progress.added=progress.added+count
+        progress.updated=progress.updated+updated
+        if not progress.finished then return true end
+        count,updated=progress.added,progress.updated
     end
     if source.type=='webdav' then scan_dav(source,current) end
     if sync then
