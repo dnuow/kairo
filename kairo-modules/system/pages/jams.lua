@@ -35,15 +35,7 @@ local function copy_invite(value)
         if ok then toast(tr('招待リンクをコピーしました','Invite copied'))
         else X.text_input(tr('招待をコピー','Copy invite'),value,function() end) end
     end
-    local ok,result=pcall(mp.set_property_native,'clipboard/text',value)
-    if ok and result then done(true)
-    elseif package.config:sub(1,1)=='\\' then
-        X.ps('Set-Clipboard -Value '..X.psquote(value),done)
-    else
-        mp.command_native_async({name='subprocess',args={'sh','-c',
-            'if command -v wl-copy >/dev/null 2>&1; then printf "%s" "$1" | wl-copy; elif command -v xclip >/dev/null 2>&1; then printf "%s" "$1" | xclip -selection clipboard; else exit 1; fi','_',value},
-            playback_only=false},function(ok2,res) done(ok2 and res and res.status==0) end)
-    end
+    X.clipboard_write(value,done)
 end
 
 X.copy_share_invite=copy_invite

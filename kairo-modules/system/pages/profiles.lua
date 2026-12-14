@@ -30,7 +30,8 @@ end
 
 local groups={'General','Anime'}
 local function current()
-    return X.profile_groups[X.profile_tab or 1]
+    if not X.profile_groups[X.profile_tab] then X.profile_tab=1 end
+    return X.profile_groups[X.profile_tab]
 end
 local function select_group(index)
     X.profile_tab=index
@@ -50,7 +51,7 @@ end
 function X.profile_move(dir)
     if X.profile_tab_focus then
         if dir=='down' then X.profile_tab_focus=false
-        elseif dir=='left' or dir=='right' then select_group((X.profile_tab-1+(dir=='left' and -1 or 1))%#groups+1) end
+        elseif dir=='left' or dir=='right' then select_group(((X.profile_tab or 1)-1+(dir=='left' and -1 or 1))%#groups+1) end
     elseif sel<=2 and dir=='up' then X.profile_tab_focus=true
     else
         local n=#current()

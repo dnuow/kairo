@@ -1,14 +1,13 @@
 {
   "build_dependencies": {
     "altgraph": "0.17.5",
-    "packaging": "26.2",
+    "packaging": "26.4",
     "pefile": "2024.8.26",
     "pyinstaller": "6.22.3",
-    "pyinstaller-hooks-contrib": "2026.8",
+    "pyinstaller-hooks-contrib": "2026.11",
     "pywin32-ctypes": "0.2.3",
-    "setuptools": "57.4.0"
+    "setuptools": "84.2.1"
   },
-  "builder": "local",
   "files": {
     "jams-licenses/SOURCE.txt": {
       "bytes": 70,
@@ -26,9 +25,9 @@
       "sha256": "b801c8d677ef9701149e05cf98f28b82a56832dd67c94d96d36d25d063b1b353"
     },
     "kairo-jams-peer.exe": {
-      "bytes": 10366994,
+      "bytes": 12461678,
       "mode": "0777",
-      "sha256": "d9bce7266dec4b27f517b780117f7b0df621a2bd0018eafd8cc3ac0fe24ec40a"
+      "sha256": "bf61f599daeee956427bf0d3743f8852510cfd0516bfcd186e7fa08a235abfc0"
     }
   },
   "libc": [
@@ -36,23 +35,25 @@
     ""
   ],
   "platform": "windows-x86_64",
-  "python": "3.10.0",
+  "python": "3.12.10",
   "source_files": {
     ".github/workflows/build-jams-peer.yml": "f0f58c19b3132fc8fa070deeb12437766f06be263f5102b9f29d84808fae1dbe",
     "tools/build_jams_peer.py": "f5468ff65ce270d1e6e3ad3b603012d4d44d0623f6ac8c1fb126f17a6ce78806",
     "tools/jams-worker/relay.mjs": "ee80831fa74aa73fa089ab7888a0186e878df61a105e7d53086505ec9838e339",
-    "tools/kairo_jam_relay.py": "21d3ecf132e3854cd9f215c09bd795ff494405241d8fc5df14a21a869c298108",
+    "tools/kairo_jam_relay.py": "c0a0952f82723035df58637aab2bc695744e9f920bb6c76715ea9e66e38ce212",
     "tools/kairo_jams_peer.py": "b92cfcf255b6c312fdf3cc55dcd6bd82f304645ad078d133e9711410db050c63",
     "tools/kairo_media_proxy.py": "789cab9f712a56af5b61886d9b8e8d348dff6da4ed51c8ba2f66f0fb95679379",
     "tools/kairo_media_servers.py": "86dcf682801be7c80bf287b2370f3a358eb26585cf7b7cc84698509cc01f1a7e",
     "tools/kairo_transfers.py": "c2c74479adfcc509c50ef7443560aaffd796691dab6b6505a8687ff1c61d79f0"
   },
   "source_repository": "dnuow/kairo",
-  "source_revision": "2d1c175110d0f932599cd3fc6ee456a181cdcd9c",
-  "source_tree": "07634bbee11c8ca30096f0749db581ae9bfb12ce",
+  "source_revision": "8118e266fee7e56bf692ac1b9bedd5bae1a4f0a4",
+  "source_tree": "b55b1bae92efc4f0f6a3fcab2e465183e809007d",
   "transport": {
     "archive": "dumbpipe-v0.40.3-windows-x86_64.zip",
     "sha256": "9dfb34cd7f5a453e6e13c33b03965de47eaaf31329347010dea8b14db0b02627",
     "version": "v0.40.3"
-  }
+  },
+  "workflow_attempt": "1",
+  "workflow_run": "49195240277"
 }

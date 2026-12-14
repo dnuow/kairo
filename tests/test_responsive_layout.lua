@@ -108,3 +108,11 @@ for i=1,10 do
     X.wheel(1)
     assert(adjusted==i)
 end
+
+local boxes={}
+X.layout.split(boxes,0,0,30,20,5,40,0,60)
+assert(boxes[1].w==8 and boxes[2].w==0 and boxes[3].x+boxes[3].w==30)
+X.layout.split(boxes,0,0,4,20,8,10,0,10)
+assert(boxes[3].x==4 and boxes[3].w==0)
+X.layout.split(boxes,0,0,80,20,4,20,30)
+assert(boxes[1].w==20 and boxes[2].w==30)

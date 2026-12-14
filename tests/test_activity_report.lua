@@ -11,6 +11,7 @@ local env=setmetatable({X=X,mode='activity-log',stored={},allowed={},KAIRO_VERSI
 local menu_size=env.X.menu_size
 assert(loadfile('kairo-modules/system/render/layout.lua','t',env))()
 env.X.menu_size=menu_size
+assert(loadfile('kairo-modules/system/pages/settings.lua','t',env))()
 assert(loadfile('kairo-modules/system/pages/lists.lua','t',env))()
 X.activity_log('Media Sharing','KS1-secret')
 X.activity_log('Watch Together','https://example.test/private')

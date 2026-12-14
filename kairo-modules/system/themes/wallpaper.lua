@@ -149,12 +149,19 @@ end
 
 -- mp.utils can round modification times to whole seconds. Use Windows'
 -- full write timestamp so even two equally sized images can be distinguished.
+local declared=false
 local function windows_reader()
     local ffi=require 'ffi'
     if ffi.os~='Windows' then return end
-    ffi.cdef[[int __stdcall GetFileAttributesExW(const unsigned short*, int, void*);]]
+    if not declared then
+        ffi.cdef[[
+            int __stdcall GetFileAttributesExW(const unsigned short*, int, void*);
+            int __stdcall MultiByteToWideChar(unsigned int,unsigned long,const char*,int,wchar_t*,int);
+        ]]
+        declared=true
+    end
     local kernel=ffi.load('kernel32')
-    local wide=ffi.new('unsigned short[?]',#file+1)
+    local wide=ffi.new('wchar_t[?]',#file+1)
     if kernel.MultiByteToWideChar(65001,8,file,-1,wide,#file+1)==0 then return end
     local data=ffi.new('unsigned long[9]') -- WIN32_FILE_ATTRIBUTE_DATA
     return function()
@@ -191,6 +198,7 @@ end
 local missing
 local function check()
     if job or X.quitting or prefs.color_theme~='Sync to wallpaper' then return end
+    if timer then timer.timeout=X.tray_hidden and 2 or .25 end
     local key=wallpaper_stamp()
     if not key then
         -- Windows can briefly remove the cache while replacing the image.
@@ -241,7 +249,7 @@ function X.wallpaper_watch(enabled)
             local ok,reader=pcall(windows_reader)
             if ok then native_stamp=reader end
         end
-        timer=mp.add_periodic_timer(native_stamp and .06 or .10,check)
+        timer=mp.add_periodic_timer(.25,check)
         check()
     elseif timer then
         timer:kill();timer=nil;native_stamp=nil

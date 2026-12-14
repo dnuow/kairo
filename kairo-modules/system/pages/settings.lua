@@ -7,6 +7,31 @@ function rowpage(rows)
     offset=clamp(offset,0,math.max(0,#rows-count));X.settings_store()
 end
 
+function X.clipboard_write(value,done)
+    if value=='' then return end
+    done=done or function(ok) if not ok then toast('Clipboard unavailable') end end
+    local ok,result=pcall(mp.set_property_native,'clipboard/text',value)
+    if ok and result then done(true)
+    elseif package.config:sub(1,1)=='\\' then
+        X.ps('Set-Clipboard -Value '..X.psquote(value),done)
+    else
+        mp.command_native_async({name='subprocess',args={'sh','-c',
+            'if command -v wl-copy >/dev/null 2>&1; then printf "%s" "$1" | wl-copy; elif command -v xclip >/dev/null 2>&1; then printf "%s" "$1" | xclip -selection clipboard; else exit 1; fi','_',value},
+            playback_only=false},function(ok2,res) done(ok2 and res and res.status==0) end)
+    end
+end
+function X.clipboard_read(done)
+    local text=gp('clipboard/text',nil)
+    if text~=nil then done(text);return end
+    if package.config:sub(1,1)=='\\' then
+        X.ps('Get-Clipboard -Raw',function(ok,value) done(ok and value or '') end)
+    else
+        mp.command_native_async({name='subprocess',args={'sh','-c','if command -v wl-paste >/dev/null 2>&1; then wl-paste -n; elif command -v xclip >/dev/null 2>&1; then xclip -o -selection clipboard; else exit 1; fi'},playback_only=false,capture_stdout=true},function(ok,res)
+            done(ok and res and res.status==0 and res.stdout or '')
+        end)
+    end
+end
+
 local search_keys={}
 local restore_ime=false
 function X.settings_search_finish()
@@ -140,42 +165,21 @@ function X.settings_search_focus(inline)
     bind('Ctrl+Shift+LEFT','shift-word-left',function() cursor('word-left',true) end)
     bind('Ctrl+Shift+RIGHT','shift-word-right',function() cursor('word-right',true) end)
     bind('Ctrl+a','select-all',function() X.settings_search_anchor=0;X.settings_search_cursor=#(inline and inline.text or X.settings_query or '');dirty=true end)
-    local function clipboard_write(text)
-        if text=='' then return end
-        local ok,result=pcall(mp.set_property_native,'clipboard/text',text)
-        if not ok or result==false or result==nil then
-            if package.config:sub(1,1)=='\\' then
-                X.ps('Set-Clipboard -Value '..X.psquote(text),function(success) if not success then toast('Clipboard unavailable') end end)
-            else
-                mp.command_native_async({name='subprocess',args={'sh','-c','if command -v wl-copy >/dev/null 2>&1; then printf "%s" "$1" | wl-copy; elif command -v xclip >/dev/null 2>&1; then printf "%s" "$1" | xclip -selection clipboard; else exit 1; fi','_',text},playback_only=false},function(ok2,res) if not ok2 or not res or res.status~=0 then toast('Clipboard unavailable') end end)
-            end
-        end
-    end
-    bind('Ctrl+c','copy',function() if not secure then local q,a,b=range();clipboard_write(q:sub(a+1,b)) end end)
+    bind('Ctrl+c','copy',function() if not secure then local q,a,b=range();X.clipboard_write(q:sub(a+1,b)) end end)
     bind('Ctrl+x','cut',function()
         local q,a,b=range()
         if a~=b then
-            if not secure then clipboard_write(q:sub(a+1,b)) end
+            if not secure then X.clipboard_write(q:sub(a+1,b)) end
             replace('')
         end
     end)
     bind('Ctrl+v','paste',function()
-        local text=gp('clipboard/text',nil)
-        if text~=nil then replace(text);return end
         local token=X.settings_search_session;local q,a,b=range()
-        if package.config:sub(1,1)=='\\' then
-            X.ps('Get-Clipboard -Raw',function(ok,value)
-                if ok and X.settings_search_edit and X.settings_search_session==token then
-                    local current,lo,hi=range();if current==q and lo==a and hi==b then replace(value) end
-                end
-            end)
-        else
-            mp.command_native_async({name='subprocess',args={'sh','-c','if command -v wl-paste >/dev/null 2>&1; then wl-paste -n; elif command -v xclip >/dev/null 2>&1; then xclip -o -selection clipboard; else exit 1; fi'},playback_only=false,capture_stdout=true},function(ok,res)
-                if ok and res and res.status==0 and X.settings_search_edit and X.settings_search_session==token then
-                    local current,lo,hi=range();if current==q and lo==a and hi==b then replace(res.stdout or '') end
-                end
-            end)
-        end
+        X.clipboard_read(function(text)
+            if not text or text=='' or not X.settings_search_edit or X.settings_search_session~=token then return end
+            local current,lo,hi=range()
+            if current==q and lo==a and hi==b then replace(text) end
+        end)
     end)
     for _,k in ipairs({'LEFT','RIGHT','HOME','END'}) do
         local d=k:lower();bind(k,k,function() cursor(d,false) end);bind('Shift+'..k,'shift-'..k,function() cursor(d,true) end)

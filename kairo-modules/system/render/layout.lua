@@ -69,15 +69,21 @@ end
 -- Pure Lua. Fixed tracks use logical units. A zero track fills the remainder.
 function L.split(dst,x,y,w,h,gap,...)
     local count=select('#',...)
-    local free,flex=w-gap*(count-1),0
+    if count==0 then return end
+    w=math.max(0,w)
+    if count>1 then gap=math.min(gap,w/(count-1)) end
+    local available=math.max(0,w-gap*(count-1))
+    local free,flex=available,0
     for i=1,count do
         local n=select(i,...)
         if n==0 then flex=flex+1 else free=free-n end
     end
-    assert(free>=0 and flex>0)
+    -- Compress fixed columns proportionally when even the gaps barely fit.
+    local scale=free<0 and available/(available-free) or 1
+    free=math.max(0,free)
     for i=1,count do
         local n=select(i,...)
-        if n==0 then n=free/flex end
+        if n==0 then n=free/flex else n=n*scale end
         local box=dst[i] or {}
         box.x,box.y,box.w,box.h=x,y,n,h
         dst[i]=box

@@ -156,7 +156,7 @@ class WorkerMedia(unittest.TestCase):
     def test_upload_races_timeouts_and_protected_segment_budgets(self):
         try:
             result = subprocess.run(
-                [NODE, "--input-type=module"], input=SCENARIO, cwd=ROOT,
+                [NODE, "--input-type=module", "--eval", SCENARIO], cwd=ROOT,
                 text=True, capture_output=True, timeout=20,
             )
         except subprocess.TimeoutExpired as error:

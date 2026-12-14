@@ -78,21 +78,19 @@ local function online_deck_submit(append)
     local raw=(X.inline_setting and X.inline_setting.row==online_url_row and X.inline_setting.text) or X.online_deck_text or ''
     local u=tostring(raw):match('^%s*(.-)%s*$')
     if u=='' then
-        if X.clipboard_read then
-            X.clipboard_read(function(clip)
-                local cu=tostring(clip or ''):match('^%s*(.-)%s*$')
-                if cu:match('^https?://') then
-                    X.online_deck_text=cu
-                    local ok=X.online_load(cu,append)
-                    if ok then X.online_deck_text='';if not append then close_ui() end end
-                else
-                    X.online_deck_focus()
-                    toast(X.language_text('URL を入力してください','Paste or type a URL first'))
-                end
-            end)
-        else
-            X.online_deck_focus()
-        end
+        local field,previous=X.inline_setting,X.online_deck_text
+        X.clipboard_read(function(clip)
+            if mode~='online-media' or X.inline_setting~=field or X.online_deck_text~=previous then return end
+            local url=tostring(clip or ''):match('^%s*(.-)%s*$')
+            if not url:match('^https?://%S+$') then
+                if not field then X.online_deck_focus() end
+                toast(X.language_text('URL を入力してください','Paste or type a URL first'))
+                return
+            end
+            X.settings_search_finish()
+            X.online_deck_text=url
+            online_deck_submit(append)
+        end)
         return
     end
     X.settings_search_finish()

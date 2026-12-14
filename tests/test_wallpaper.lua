@@ -20,7 +20,7 @@ function save_prefs() return true end
 utils={join_path=function(_,v) return v end,file_info=function() return file end}
 mp={set_property=function() return true end,
     add_periodic_timer=function(interval,fn)
-        assert(interval<=.10)
+        assert(interval==.25)
         timer={check=fn,kill=function(self) self.dead=true end}
         return timer
     end,
