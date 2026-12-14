@@ -327,7 +327,9 @@ try {
     try {
         $runtimeFile=Join-Path ([IO.Path]::GetDirectoryName($manifest)) 'kairo-runtime.json'
         $runtime=Get-Content -LiteralPath $runtimeFile -Raw -Encoding UTF8 | ConvertFrom-Json
-        if($runtime.ffmpeg){
+        if($runtime.variant -eq 'portable'){
+            $ffmpeg=Join-Path (Split-Path (Split-Path $runtimeFile)) 'ffmpeg.exe'
+        }elseif($runtime.ffmpeg){
             if(Test-Path -LiteralPath $runtime.ffmpeg -PathType Leaf){$ffmpeg=[string]$runtime.ffmpeg}
             $candidate=Join-Path ([IO.Path]::GetDirectoryName([string]$runtime.ffmpeg)) 'ffprobe.exe'
             if(Test-Path -LiteralPath $candidate -PathType Leaf){$probe=$candidate}

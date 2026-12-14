@@ -17,7 +17,13 @@ function read(p)
     local raw=contents(p)
     local value=valid(raw)
     if generation[p]==nil and not p:find('%.sending%-') then generation[p]=raw;verified[p]=value~=nil end
-    return value or valid(contents(p..'.bak')) or {}
+    value=value or valid(contents(p..'.bak')) or {}
+    -- Resolve bundled tools from the current profile even after a drive change.
+    if value.variant=='portable' and p:match('[/\\]kairo%-runtime%.json$') then
+        local root=p:match('^(.*[/\\])portable_config[/\\]kairo%-runtime%.json$')
+        if root then value.mpv=root..'mpv.exe';value.ffmpeg=root..'ffmpeg.exe' end
+    end
+    return value
 end
 
 local is_win=package.config:sub(1,1)=='\\'

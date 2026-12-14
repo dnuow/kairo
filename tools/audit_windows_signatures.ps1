@@ -11,7 +11,7 @@ $files = foreach ($name in 'kairo-jams-peer.exe','kairo-tray.exe','kairo-sound.e
     Join-Path $Assets $name
 }
 if ($Packages) {
-    foreach ($name in 'KAIRO-Setup.exe','KAIRO-Setup-Lite.exe','KAIRO-Setup-UI-Only.exe') {
+    foreach ($name in 'KAIRO-Setup.exe','KAIRO-Setup-UI-Only.exe') {
         $files += Join-Path $Packages $name
     }
 }

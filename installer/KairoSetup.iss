@@ -8,11 +8,7 @@
 #ifndef Variant
   #define Variant "full"
 #endif
-#if Variant == "lite"
-  #define OutName "KAIRO-Setup-Lite"
-  #define PathDesc "Add mpv to your User PATH"
-  #define UpdateDesc "Setup will update KAIRO, mpv, and studio fonts in place while preserving your library, history, favorites, bookmarks, and preferences."
-#elif Variant == "ui"
+#if Variant == "ui"
   #define OutName "KAIRO-Setup-UI-Only"
   #define PathDesc ""
   #define UpdateDesc "Setup will update KAIRO UI, shaders, icons, and studio fonts in place while preserving your library, history, favorites, bookmarks, and preferences."
@@ -24,7 +20,7 @@
 
 #if Variant != "ui"
   #if !FileExists(StageDir + "\bin\vulkan-1.dll")
-    #error Run tools/stage_windows_vulkan.py for this stage before building Full or Lite
+    #error Run tools/stage_windows_vulkan.py for this stage before building Full
   #endif
   #if !FileExists(StageDir + "\bin\VulkanRT-License.txt")
     #error The Vulkan loader redistribution license must accompany vulkan-1.dll
@@ -38,7 +34,13 @@
 AppId={{8A048F03-1EB1-404F-82F2-DBD9A94A4395}
 AppName=KAIRO Media Player
 AppVersion={#KairoVersion}
-AppVerName=KAIRO Media Player {#KairoVersion}
+#if Variant == "ui"
+DisableDirPage=yes
+AppVerName=KAIRO UI Only {#KairoVersion}
+#else
+AppVerName=KAIRO Full {#KairoVersion}
+#endif
+DisableWelcomePage=no
 AppPublisher=KAIRO
 VersionInfoVersion={#KairoVersion}.0
 VersionInfoDescription=KAIRO Media Player Setup and Updater
@@ -72,9 +74,9 @@ Name: "addpath"; Description: "{#PathDesc}"
 #endif
 Name: "installfonts"; Description: "Install KAIRO fonts for other Windows applications"
 Name: "keepconf"; Description: "Keep existing mpv.conf and input.conf (recommended when updating)"
-#if Variant != "ui"
 Name: "desktopicon"; Description: "Create a Desktop shortcut"
 Name: "startmenuicon"; Description: "Create a Start Menu shortcut"
+#if Variant != "ui"
 Name: "defaultvideo"; Description: "Open Windows Default Apps after install to set KAIRO as default video/music player"; Flags: unchecked
 #endif
 
@@ -131,7 +133,13 @@ Source: "{#StageDir}\config\fonts\IBMPlexSans-TextItalic.ttf"; DestDir: "{userfo
 Source: "{#StageDir}\config\fonts\IBMPlexSans-Thin.ttf"; DestDir: "{userfonts}"; FontInstall: "IBM Plex Sans Thin"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
 Source: "{#StageDir}\config\fonts\IBMPlexSans-ThinItalic.ttf"; DestDir: "{userfonts}"; FontInstall: "IBM Plex Sans Thin Italic"; Flags: onlyifdoesntexist uninsneveruninstall; Tasks: installfonts
 
-#if Variant != "ui"
+#if Variant == "ui"
+[Icons]
+Name: "{userprograms}\KAIRO Media Player"; Filename: "{code:PlayerPath}"; Parameters: "--config-dir=""{userappdata}\mpv"""; WorkingDir: "{code:PlayerFolder}"; IconFilename: "{userappdata}\mpv\kairo.ico"; Tasks: startmenuicon; Check: HasPlayer
+Name: "{userdesktop}\KAIRO Media Player"; Filename: "{code:PlayerPath}"; Parameters: "--config-dir=""{userappdata}\mpv"""; WorkingDir: "{code:PlayerFolder}"; IconFilename: "{userappdata}\mpv\kairo.ico"; Tasks: desktopicon; Check: HasPlayer
+[Run]
+Filename: "{code:PlayerPath}"; Parameters: "--config-dir=""{userappdata}\mpv"""; WorkingDir: "{code:PlayerFolder}"; Description: "Launch KAIRO with the selected mpv"; Flags: nowait postinstall skipifsilent; Check: HasPlayer
+#else
 [Icons]
 Name: "{userprograms}\KAIRO Media Player"; Filename: "{app}\bin\mpv.exe"; WorkingDir: "{app}\bin"; IconFilename: "{userappdata}\mpv\kairo.ico"; Tasks: startmenuicon
 Name: "{userdesktop}\KAIRO Media Player"; Filename: "{app}\bin\mpv.exe"; WorkingDir: "{app}\bin"; IconFilename: "{userappdata}\mpv\kairo.ico"; Tasks: desktopicon
@@ -298,6 +306,64 @@ Filename: "{app}\bin\mpv.exe"; WorkingDir: "{app}\bin"; Description: "Launch KAI
 Type: files; Name: "{userstartup}\KAIRO - Tray.lnk"
 
 [Code]
+#if Variant == "ui"
+var
+  ToolsPage: TInputFileWizardPage;
+
+function FindTool(Name: String): String;
+var
+  Previous: String;
+begin
+  Previous := GetPreviousData(Name, '');
+  if FileExists(Previous) then
+    Result := Previous
+  else
+    Result := FileSearch(Name, ExpandConstant('{localappdata}\Programs\KAIRO\bin;{programfiles64}\mpv;{localappdata}\Programs\mpv;{userappdata}\mpv;') + GetEnv('PATH'));
+end;
+
+function PlayerPath(Param: String): String;
+begin
+  Result := Trim(ToolsPage.Values[0]);
+end;
+
+function PlayerFolder(Param: String): String;
+begin
+  Result := ExtractFileDir(PlayerPath(''));
+end;
+
+function HasPlayer(): Boolean;
+begin
+  Result := FileExists(PlayerPath(''));
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  I: Integer;
+  FileName, Expected: String;
+begin
+  Result := True;
+  if CurPageID <> ToolsPage.ID then Exit;
+  for I := 0 to 1 do
+  begin
+    FileName := Trim(ToolsPage.Values[I]);
+    if I = 0 then Expected := 'mpv.exe' else Expected := 'ffmpeg.exe';
+    if (FileName = '') and ((I = 1) or WizardSilent()) then Continue;
+    if (not FileExists(FileName)) or (CompareText(ExtractFileName(FileName), Expected) <> 0) then
+    begin
+      SuppressibleMsgBox('Choose an existing ' + Expected + ' file.', mbError, MB_OK, IDOK);
+      Result := False;
+      Exit;
+    end;
+    ToolsPage.Values[I] := FileName;
+  end;
+end;
+
+procedure RegisterPreviousData(PreviousDataKey: Integer);
+begin
+  SetPreviousData(PreviousDataKey, 'mpv.exe', PlayerPath(''));
+  SetPreviousData(PreviousDataKey, 'ffmpeg.exe', ToolsPage.Values[1]);
+end;
+#endif
 function IsExistingInstall(): Boolean;
 var
   MpvDir: String;
@@ -308,11 +374,24 @@ end;
 
 procedure InitializeWizard();
 begin
+#if Variant == "ui"
+  WizardForm.WelcomeLabel1.Caption := 'KAIRO UI Only';
+  WizardForm.WelcomeLabel2.Caption := 'Use your own mpv installation. Setup adds the KAIRO interface, fonts and shaders to your Windows mpv profile.' + #13#10 + #13#10 +
+    'Choose Full if you need mpv and the online tools. For a self-contained folder, download Portable.';
+  ToolsPage := CreateInputFilePage(wpWelcome, 'Connect your player', 'Choose the programs KAIRO should use.',
+    'KAIRO shortcuts use %APPDATA%\mpv even when your player has a portable profile. FFmpeg enables timeline previews and clip recording. For web videos, install yt-dlp and Deno separately.');
+  ToolsPage.Add('Existing mpv.exe', 'mpv.exe|mpv.exe', '.exe');
+  ToolsPage.Add('FFmpeg (optional)', 'ffmpeg.exe|ffmpeg.exe', '.exe');
+  ToolsPage.Values[0] := ExpandConstant('{param:MPV|' + FindTool('mpv.exe') + '}');
+  ToolsPage.Values[1] := ExpandConstant('{param:FFMPEG|' + FindTool('ffmpeg.exe') + '}');
+  if HasPlayer() and (ToolsPage.Values[1]='') and FileExists(PlayerFolder('')+'\ffmpeg.exe') then
+    ToolsPage.Values[1] := PlayerFolder('')+'\ffmpeg.exe';
+#else
+  WizardForm.WelcomeLabel1.Caption := 'KAIRO Full';
+  WizardForm.WelcomeLabel2.Caption := 'Install the player, fonts and shaders together with FFmpeg for previews and recording, plus yt-dlp and Deno for online media.';
+#endif
   if IsExistingInstall() then
-  begin
-    WizardForm.WelcomeLabel1.Caption := 'Update KAIRO Media Player';
-    WizardForm.WelcomeLabel2.Caption := 'An existing KAIRO installation was detected.' + #13#10 + #13#10 + '{#UpdateDesc}';
-  end;
+    WizardForm.WelcomeLabel2.Caption := WizardForm.WelcomeLabel2.Caption + #13#10 + #13#10 + '{#UpdateDesc}';
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
@@ -442,19 +521,15 @@ begin
   begin
     RuntimePath := ExpandConstant('{userappdata}\mpv\kairo-runtime.json');
 #if Variant == "ui"
-    Json := '{"version":"{#KairoVersion}","variant":"ui"}';
-    SaveStringToFile(RuntimePath, Json, False);
-#elif Variant == "lite"
-    MpvExe := ExpandConstant('{app}\bin\mpv.exe');
-    Json := '{"version":"{#KairoVersion}","variant":"lite","mpv":"' + EscapeJsonPath(MpvExe) + '"}';
-    SaveStringToFile(RuntimePath, Json, False);
-    if WizardIsTaskSelected('addpath') then
-      UpdateUserPath(True);
+    Json := '{"version":"{#KairoVersion}","variant":"ui"';
+    if HasPlayer() then Json := Json + ',"mpv":"' + EscapeJsonPath(PlayerPath('')) + '"';
+    if FileExists(ToolsPage.Values[1]) then Json := Json + ',"ffmpeg":"' + EscapeJsonPath(ToolsPage.Values[1]) + '"';
+    SaveStringToFile(RuntimePath, UTF8Encode(Json + '}'), False);
 #else
     MpvExe := ExpandConstant('{app}\bin\mpv.exe');
     FfmpegExe := ExpandConstant('{app}\bin\ffmpeg.exe');
     Json := '{"version":"{#KairoVersion}","variant":"full","mpv":"' + EscapeJsonPath(MpvExe) + '","ffmpeg":"' + EscapeJsonPath(FfmpegExe) + '"}';
-    SaveStringToFile(RuntimePath, Json, False);
+    SaveStringToFile(RuntimePath, UTF8Encode(Json), False);
     if WizardIsTaskSelected('addpath') then
       UpdateUserPath(True);
 #endif

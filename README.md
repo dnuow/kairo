@@ -46,17 +46,17 @@ Start with a package from [Releases](https://github.com/dnuow/kairo/releases). T
 
 ### Windows
 
-For a first install, choose **KAIRO-Setup.exe**. If you already have mpv or prefer to manage FFmpeg and yt-dlp yourself, the smaller packages let you keep those tools. The installer runs under your Windows account without administrator rights.
+**Full** is the easiest way to get started. Choose **Portable** for a self-contained folder or **UI Only** to use an existing player. All three include the same interface, shaders, icons and fonts.
 
-| Package | Included |
+| Windows download | What you get |
 | :--- | :--- |
-| [`KAIRO-Setup.exe`](https://github.com/dnuow/kairo/releases/latest/download/KAIRO-Setup.exe) | KAIRO, mpv, FFmpeg, yt-dlp, Deno, shaders, icon banks, and fonts |
-| [`KAIRO-Setup-Lite.exe`](https://github.com/dnuow/kairo/releases/latest/download/KAIRO-Setup-Lite.exe) | KAIRO, mpv, shaders, icon banks, and fonts |
-| [`KAIRO-Setup-UI-Only.exe`](https://github.com/dnuow/kairo/releases/latest/download/KAIRO-Setup-UI-Only.exe) | KAIRO, shaders, icon banks, and fonts for an existing mpv installation that reads `%APPDATA%\mpv`. You won’t be asked to locate `mpv.exe`. |
+| [Full installer](https://github.com/dnuow/kairo/releases/latest/download/KAIRO-Setup.exe) | Installs KAIRO for your Windows account with mpv, FFmpeg, yt-dlp and Deno. You can add shortcuts and register the player in Default Apps. |
+| [Portable ZIP](https://github.com/dnuow/kairo/releases/latest/download/KAIRO-Portable.zip) | The same player and tools in a movable folder. Extract the whole ZIP to a writable location and open **mpv.exe**. |
+| [UI Only installer](https://github.com/dnuow/kairo/releases/latest/download/KAIRO-Setup-UI-Only.exe) | Select your own **mpv.exe** and optionally **ffmpeg.exe**. Setup checks common locations and PATH. Use Browse for a custom location. For online video sites, supply yt-dlp and Deno separately. |
 
-All three packages include M PLUS 1p, Zen Kaku Gothic New, D-DIN and IBM Plex Sans.
+**Portable** keeps its library, history, settings and cache under `portable_config`. Move that folder together with the executables. Use **Settings → System → Sync from GitHub** for app updates. To refresh bundled tools, close the player and replace the files beside `portable_config`. Keep your existing profile. Paths to media outside the folder still need to exist on the new computer.
 
-Existing `mpv.conf` and `input.conf` files are preserved by default. Keep the configuration-preservation option selected when updating. The installer can register KAIRO with Windows and open Default Apps so you can choose your file associations.
+**Full and UI Only** use `%APPDATA%\mpv`. Keep the configuration-preservation option selected to retain existing `mpv.conf` and `input.conf` files. UI Only shortcuts explicitly select this profile, even when the chosen mpv has a separate portable profile. If you already have Lite, you can keep using Sync for app updates. To add the bundled tools to that installation, run Full.
 
 ### Linux
 
@@ -213,7 +213,7 @@ Try **Video profiles → Original** to see how the clip plays without extra proc
 
 Choose **Settings → Playback → Preview generation**. **Adaptive** starts preparing frames in the background, even on a camera card. If playback struggles, it keeps the frames you already have and resumes from the next missing one when playback settles. Choose **Background** to keep scanning through slowdowns or **On-demand** to read only the spots you hover over.
 
-The preview interval sets the spacing between frames. Hover over the timeline to see a preview. If the background pass has not reached that point yet, KAIRO seeks directly to it. Supported seekable web videos generate previews only when you hover. Authenticated server previews reuse the current playback proxy. Protected web previews use a temporary session with scoped headers and cookies, which ends when the preview or media closes. Temporary frames are removed when playback ends. Full includes FFmpeg. For Lite and UI Only, configure FFmpeg in the runtime file or add it to PATH.
+The preview interval sets the spacing between frames. Hover over the timeline to see a preview. If the background pass has not reached that point yet, KAIRO seeks directly to it. Supported seekable web videos generate previews only when you hover. Authenticated server previews reuse the current playback proxy. Protected web previews use a temporary session with scoped headers and cookies, which ends when the preview or media closes. Temporary frames are removed when playback ends. Full and Portable include FFmpeg. With UI Only, select FFmpeg in Setup or add it to PATH.
 
 ### Web audio and video
 

@@ -39,8 +39,6 @@ jobs:
         include:
           - variant: full
             asset: KAIRO-Setup.exe
-          - variant: lite
-            asset: KAIRO-Setup-Lite.exe
           - variant: ui
             asset: KAIRO-Setup-UI-Only.exe
     steps:
@@ -128,10 +126,13 @@ jobs:
           if (-not (Test-Path -LiteralPath (Join-Path $output $env:PACKAGE))) { throw 'Expected installer was not built' }
           python -c "from pathlib import Path; from tools.build_jams_peer import sign_windows; import sys; sign_windows(Path(sys.argv[1]))" (Join-Path $output $env:PACKAGE)
           if ($LASTEXITCODE) { throw 'Windows signing or verification failed' }
+      - name: Pack Windows Portable from the Full runtime
+        if: matrix.variant == 'full'
+        run: python tools/stage_release.py portable "${{ runner.temp }}/installer-stage" "${{ runner.temp }}/packages/KAIRO-Portable.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: release-windows-${{ matrix.variant }}
-          path: ${{ runner.temp }}/packages/${{ matrix.asset }}
+          path: ${{ runner.temp }}/packages/KAIRO-*
           if-no-files-found: error
           compression-level: 0
           retention-days: 7

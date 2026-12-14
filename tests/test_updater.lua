@@ -127,7 +127,12 @@ for _,case in ipairs({
     check(f.env.X.updater.is_patch==true,'Prefer compatible UI patch')
 end
 
-for _,variant in ipairs({'lite','ui'}) do
+do
+    local f=fixture(true,'portable')
+    f.release({asset('KAIRO-Portable.zip'),asset('KAIRO-Setup.exe'),asset('KAIRO-Patch.tar.gz')})
+    check(f.env.X.updater.is_patch and not f.env.X.updater.installer,'Portable uses only the app patch')
+end
+for _,variant in ipairs({'lite','ui','portable'}) do
     local f=fixture(true,variant);f.release({asset('KAIRO-Setup.exe')})
     check(f.env.X.updater.asset_url==nil,'Do not replace '..variant..' with full installer')
     f.env.X.update_install()

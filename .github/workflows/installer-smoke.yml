@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        installer: [KAIRO-Setup.exe, KAIRO-Setup-Lite.exe, KAIRO-Setup-UI-Only.exe]
+        installer: [KAIRO-Setup.exe, KAIRO-Portable.zip, KAIRO-Setup-UI-Only.exe]
     steps:
       - name: Preserve repository line endings on the disposable runner
         run: git config --global core.autocrlf false
@@ -73,6 +73,16 @@ jobs:
           $exe = Join-Path $temp $env:PACKAGE
           $expected = Get-Content $sums | Where-Object { ($_ -split '\s+',2)[1] -ceq $env:PACKAGE }
           if (-not $expected -or (Get-FileHash $exe).Hash -ne ($expected -split '\s+',2)[0]) { throw 'Installer mismatch' }
+          if ($env:PACKAGE -eq 'KAIRO-Portable.zip') {
+            Expand-Archive -LiteralPath $exe -DestinationPath $temp
+            $dir = Join-Path $temp 'KAIRO-Portable'
+            $log = Join-Path $temp 'portable.log'
+            Set-Content "$dir/portable_config/scripts/exit-test.lua" "mp.add_timeout(2,function() mp.commandv('quit') end)" -Encoding ascii
+            $probe = Start-Process "$dir/mpv.exe" -ArgumentList "--log-file=`"$log`" --vo=null --ao=null --force-window=no --idle=yes" -PassThru
+            if (!$probe.WaitForExit(15000)) { throw "Portable launch timed out" }
+            if ($probe.ExitCode -or !(Select-String -LiteralPath $log -SimpleMatch 'portable_config/scripts/kairo.lua')) { throw 'Portable profile failed to load' }
+            return
+          }
           $installArgs = '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES /TASKS="keepconf"'
           $result = Start-Process $exe -ArgumentList $installArgs -Wait -PassThru
           if ($result.ExitCode) { throw "Fresh setup failed ($($result.ExitCode))" }

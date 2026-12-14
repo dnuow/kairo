@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import json
+import zipfile
 import hashlib
 import os
 from pathlib import Path, PurePosixPath
@@ -30,7 +32,6 @@ PREVIOUS_URL = f"https://github.com/dnuow/kairo/releases/download/{PREVIOUS_TAG}
 BANKS = ("r5.9-navigation", "r6.2.3-universal-metal", "r5.8.6-resize")
 WINDOWS_ASSETS = {
     "full": "KAIRO-Setup.exe",
-    "lite": "KAIRO-Setup-Lite.exe",
     "ui": "KAIRO-Setup-UI-Only.exe",
 }
 
@@ -231,11 +232,38 @@ def stage_linux(args: argparse.Namespace) -> None:
     print(f"Staged Linux {version}: reviewed application and public resources only")
 
 
+def pack_portable(stage: Path, output: Path) -> None:
+    """Use only a clean Full staging tree, never an installed profile."""
+    version = (stage / "VERSION").read_text(encoding="ascii").strip()
+    config = stage / "config"
+    for name in ("mpv.exe", "vulkan-1.dll", "ffmpeg.exe", "yt-dlp.exe", "deno.exe"):
+        if not (stage / "bin" / name).is_file():
+            raise ValueError(f"Missing portable dependency {name}")
+    for name in ("mpv.conf", "input.conf", "scripts/kairo.lua", BUILD_INFO):
+        if not (config / name).is_file():
+            raise ValueError(f"Missing portable file {name}")
+    if any(config.glob("*.json")) or (config / "kairo-cache").exists():
+        raise ValueError("Expected a clean staging profile")
+    root = "KAIRO-Portable/"
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED, compresslevel=5) as archive:
+        for source, prefix in ((stage / "bin", ""), (config, "portable_config/")):
+            for file in sorted(source.rglob("*")):
+                if file.is_file():
+                    archive.write(file, root + prefix + file.relative_to(source).as_posix())
+        archive.writestr(root + "portable_config/kairo-runtime.json",
+                         json.dumps({"version": version, "variant": "portable"}))
+        archive.writestr(root + "START HERE.txt",
+                         "Extract the entire folder to a writable location and open mpv.exe.\r\n"
+                         "Move the whole folder together. Your library, history, preferences and cache live in portable_config.\r\n"
+                         "Use Settings > System > Sync from GitHub for app updates.\r\n"
+                         "To update bundled tools, close KAIRO and replace the files beside portable_config. Keep your profile.\r\n")
+
+
 def release_assets(version: str) -> list[str]:
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise ValueError("Invalid release version")
     return sorted([f"KAIRO-{version}-GitHub-Update.zip", "KAIRO-Patch.tar.gz", "KAIRO-Linux.tar.gz",
-                   *WINDOWS_ASSETS.values()])
+                   "KAIRO-Portable.zip", *WINDOWS_ASSETS.values()])
 
 
 def main() -> None:
@@ -255,8 +283,13 @@ def main() -> None:
     linux.add_argument("--output", type=Path, required=True)
     manifest = commands.add_parser("manifest")
     manifest.add_argument("directory", type=Path)
+    portable = commands.add_parser("portable")
+    portable.add_argument("stage", type=Path)
+    portable.add_argument("output", type=Path)
     args = parser.parse_args()
-    if args.command == "download":
+    if args.command == "portable":
+        pack_portable(args.stage, args.output)
+    elif args.command == "download":
         obtain_previous(args.asset, args.output)
     elif args.command == "windows":
         stage_windows(args)

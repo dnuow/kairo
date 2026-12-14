@@ -127,6 +127,7 @@ local function desired_asset()
     if not is_win then return 'KAIRO-Linux.tar.gz','linux' end
     local rt=read(path('~~/kairo-runtime.json'))
     local v=type(rt)=='table' and type(rt.variant)=='string' and rt.variant:lower() or 'full'
+    if v=='portable' then return nil,'portable' end
     if v=='lite' then return 'KAIRO-Setup-Lite.exe','lite' end
     if v=='ui' then return 'KAIRO-Setup-UI-Only.exe','ui' end
     return 'KAIRO-Setup.exe','full'
