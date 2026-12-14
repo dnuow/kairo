@@ -1,6 +1,8 @@
 -- Loaded only when Portuguese setting details or the guide are opened.
 -- Keys are source text, independent of menu/shortcut order.
 return {
+    ["Choose when scrollbars appear in lists and menus."]="Escolha quando mostrar as barras de rolagem nas listas e nos menus.",
+    ["Auto-hide shows a slim handle while scrolling or pointing at the edge. Hidden keeps wheel and keyboard navigation available."]="A barra aparece ao rolar ou apontar para a borda. Com as barras ocultas, você ainda pode usar a roda do mouse e o teclado.",
     ["Hide finished items on the main menu. View history still shows them."]="Oculta os itens concluídos no menu principal. Eles continuam no histórico.",
     ["Uses Completed at (%) in Library settings. Playing an item again brings it back to Recent Media."]="Usa o percentual de conclusão da Biblioteca. Reproduza o item novamente para que ele volte aos recentes.",
     ["Choose when KAIRO generates timeline previews."]="Escolha quando gerar prévias na linha do tempo.",

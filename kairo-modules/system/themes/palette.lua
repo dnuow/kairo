@@ -27,8 +27,9 @@ function X.apply_theme_background()
     end
 end
 function X.palette_apply()
-    local name=prefs.color_theme;local colors=X.palette_colors(name)
+    local name=prefs.color_theme
     if X.wallpaper_watch then X.wallpaper_watch(name=='Sync to wallpaper') end
+    local colors=X.palette_colors(name)
     if name~='Sync to wallpaper' and not prefs.palette_presets[name] and not X.builtin_palettes[name] and name~='Custom' then colors=X.color_defaults end
     for k,v in pairs(colors) do C[k]=v end
     color_cache={};X.clear_surface_cache();dirty=true

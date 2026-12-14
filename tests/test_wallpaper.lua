@@ -8,7 +8,12 @@ prefs={color_theme='Obsidian',palette_presets={},_builtin_palettes={Obsidian={bg
 theme_names={key,'Obsidian'}
 C={bg='000000',jade='000000',panel='000000',pearl='000000'}
 function rgb(v) return v end
-function read() return {} end
+local cache,writes=nil,0
+function read(p) return p=='~~/kairo-wallpaper.json' and cache or {} end
+function write(p,data)
+    assert(p=='~~/kairo-wallpaper.json')
+    cache=data;writes=writes+1
+end
 function path(v) return v end
 function toast() warnings=warnings+1 end
 function save_prefs() return true end
@@ -83,3 +88,24 @@ file=nil;prefs.color_theme=key;X.palette_apply()
 assert(warnings==0)
 timer.check();assert(C.bg==second and warnings==1)
 print('Wallpaper colors, neutral contrast, refresh, snapshot and cancellation passed')
+local function restart()
+    X.wallpaper_watch(false)
+    X.wallpaper_colors=nil
+    dofile(root..'wallpaper.lua')
+    X.palette_apply()
+end
+file={size=500,mtime=2}
+restart()
+assert(C.bg==second and reads==4 and writes==2,'Warm launch skips decoding')
+file.mtime=4
+restart()
+assert(C.bg==second and reads==5,'Keep the old palette until the new one is ready')
+pending(true,{status=0,stdout=pixels(20,100,230)})
+assert(C.bg==initial and writes==3)
+file.mtime=5
+restart()
+pending(false,{status=1})
+assert(C.bg==initial and writes==3,'Failed refresh preserves the last good palette')
+cache.colors.bg='oops'
+restart()
+assert(C.bg=='121212' and reads==7,'Reject malformed palettes and resample')

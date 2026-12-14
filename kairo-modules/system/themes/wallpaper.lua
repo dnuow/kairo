@@ -169,6 +169,25 @@ local function wallpaper_stamp()
     if info and info.size and info.size>0 then return tostring(info.mtime)..':'..info.size end
 end
 
+-- Keep the last good palette available for the very first frame. The native
+-- stamp contains binary FILETIME and size fields, so store it as hex in JSON.
+local cache_path
+local function restore()
+    cache_path=path('~~/kairo-wallpaper.json')
+    local cache=read(cache_path)
+    local colors=cache.colors
+    if cache.version~=1 or type(colors)~='table' then return end
+    for name in ('black bg deep panel line chrome edge mute jade lcd pearl ink amber'):gmatch('%S+') do
+        local value=colors[name]
+        if type(value)~='string' or not value:match('^%x%x%x%x%x%x$') then return end
+    end
+    X.wallpaper_colors=colors
+    if type(cache.stamp)=='string' and #cache.stamp<=128 and #cache.stamp%2==0
+        and cache.stamp:match('^%x+$') then
+        stamp=cache.stamp:gsub('%x%x',function(pair) return string.char(tonumber(pair,16)) end)
+    end
+end
+
 local missing
 local function check()
     if job or X.quitting or prefs.color_theme~='Sync to wallpaper' then return end
@@ -200,6 +219,8 @@ local function check()
             return unavailable()
         end
         stamp=key;warned=nil;failed=nil
+        local hex=key:gsub('.',function(c) return string.format('%02x',c:byte()) end)
+        write(cache_path,{version=1,stamp=hex,colors=colors})
         local old=X.wallpaper_colors
         if old then
             local changed=false
@@ -215,6 +236,7 @@ end
 function X.wallpaper_watch(enabled)
     if enabled then
         if timer then return end
+        if not cache_path then restore() end
         if package.config:sub(1,1)=='\\' and mp.register_event then
             local ok,reader=pcall(windows_reader)
             if ok then native_stamp=reader end

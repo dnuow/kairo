@@ -61,6 +61,7 @@ tick=function()
         elseif prefs.auto_hide=='yes' and now-last_input>=clamp(tonumber(prefs.hide) or 2500,1000,10000)/1000 then set_mode('clean') end
     end
     if X.osd_event and now>=X.osd_event.expires then X.osd_event=nil;dirty=true end
+    if X.scrollbar_deadline and now>=X.scrollbar_deadline then X.scrollbar_deadline=nil;dirty=true end
     if notice and now>=notice_until then notice=nil;dirty=true end
     if X.timeline_frame then X.timeline_frame(now,sw) end
     local opening_active=now-opened<(X.motion_ms())/1000

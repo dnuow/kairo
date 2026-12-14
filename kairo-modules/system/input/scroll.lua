@@ -22,16 +22,40 @@ function X.scroll_selection(total,count,step)
     if sel>offset+count then offset=math.ceil((sel-count)/step)*step end
     offset=clamp(offset,0,math.max(0,math.ceil((total-count)/step)*step))
 end
+local positions={}
+function X.scrollbar_thumb(id,x,y,h,top,thumb,position,idle_width)
+    local hot=hover_id==id or X.scroll_drag and X.scroll_drag.id==id
+    local now=X.frame_time or mp.get_time()
+    local state=positions[id]
+    if not state or state.page~=mode then
+        state={page=mode,until_time=0}
+        positions[id]=state
+    elseif state.position~=position or state.hot and not hot then
+        state.until_time=now+.85
+    end
+    state.position=position
+    state.hot=hot
+    local visible=hot or prefs.scrollbars=='Always' or now<state.until_time
+    if visible and not hot and prefs.scrollbars~='Always' then
+        X.scrollbar_deadline=math.min(X.scrollbar_deadline or state.until_time,state.until_time)
+    end
+    local a=tween('thumb-'..id,visible and 1 or 0,5)
+    if a<.01 then return end
+    local width=hot and 5 or math.min(3,idle_width or 3)
+    local left=x+math.floor((5-width)/2)
+    local alpha=string.format('%02X',math.floor(255-a*(hot and 255 or 204)+.5))
+    local color=hot and C.lcd or C.jade
+    if hot then rect(x+2,y,1,h,C.line) end
+    rect(left,top+1,width,thumb-2,color,alpha)
+    rect(left+1,top,width-2,1,color,alpha)
+    rect(left+1,top+thumb-1,width-2,1,color,alpha)
+end
 function X.scrollbar(id,x,y,h,total,count,position,setter,idle_width)
-    if total<=count then return end
+    if total<=count or prefs.scrollbars=='Hidden' then return end
     local thumb=math.max(22,h*count/total)
     local range=total-count
     local top=y+(h-thumb)*clamp(position/range,0,1)
-    local hot=hover_id==id or X.scroll_drag and X.scroll_drag.id==id
-    local width=not hot and idle_width or 5
-    local left=x+5-width
-    rect(left,y,width,h,C.deep)
-    rect(left,top,width,thumb,hot and C.lcd or C.chrome)
+    X.scrollbar_thumb(id,x,y,h,top,thumb,position,idle_width)
     X.scrollbars[id]={id=id,y=y+shift,h=h,thumb=thumb,total=total,count=count,position=position,setter=setter}
     local hit_left=math.max(0,x-5)
     hit(id,hit_left,y,math.min(W,x+10)-hit_left,h,function(_,py)

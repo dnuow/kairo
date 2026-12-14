@@ -421,7 +421,7 @@ function X.draw_choice_dropdown(fx,fy,fw,fh)
     rect(px-3,py-2,pw+6,ph+5,C.black,'64')
     rect(px-1,py-1,pw+2,ph+2,C.jade)
     rect(px,py,pw,ph,C.deep)
-    local needs_scroll=#items>vis
+    local needs_scroll=#items>vis and prefs.scrollbars~='Hidden'
     local iw=needs_scroll and (pw-14) or (pw-4)
     local dd_hits={}
     for j=1,vis do
@@ -449,8 +449,7 @@ function X.draw_choice_dropdown(fx,fy,fw,fh)
         local range=math.max(1,#items-vis)
         local thumb_h=math.max(18,math.floor(track_h*vis/#items))
         local thumb_y=track_y+math.floor((track_h-thumb_h)*clamp(d.offset/range,0,1))
-        rect(track_x,track_y,5,track_h,C.line)
-        rect(track_x,thumb_y,5,thumb_h,(hover_id=='scroll-dropdown' or X.scroll_drag and X.scroll_drag.id=='scroll-dropdown') and C.lcd or C.jade)
+        X.scrollbar_thumb('scroll-dropdown',track_x,track_y,track_h,thumb_y,thumb_h,d.offset)
         local setter=function(v) d.offset=clamp(v,0,#items-vis);dirty=true end
         X.scrollbars['scroll-dropdown']={id='scroll-dropdown',y=track_y+shift,h=track_h,thumb=thumb_h,total=#items,count=vis,position=d.offset,setter=setter}
         dd_hits[#dd_hits+1]={id='scroll-dropdown',x=track_x-4,y=track_y+shift,w=14,h=track_h,fn=function(_,my)
@@ -461,6 +460,12 @@ function X.draw_choice_dropdown(fx,fy,fw,fh)
     dd_hits[#dd_hits+1]={id='dd-backdrop',x=0,y=0,w=W,h=H,fn=function() X.dropdown=nil;dirty=true end}
     for i=#dd_hits,1,-1 do table.insert(hits,1,dd_hits[i]) end
 end
+local function settings_hover(x,y,w,h,a)
+    if a<=.01 then return end
+    rect(x,y,w,h,C.jade,string.format('%02X',math.floor(255-46*a+.5)))
+    rect(x,y,2,h,C.jade,string.format('%02X',math.floor(255*(1-a)+.5)))
+end
+
 draw_settings=function()
     local w,h=X.menu_size(912,488,850); local x,y=frame(w,h,'設定','SETTINGS')
     local cw=X.portrait_layout and math.min(148,math.floor(w*.26)) or 184; local ry=y+86; local count=X.settings_capacity();local rh=(h-150)/count
@@ -480,7 +485,7 @@ draw_settings=function()
             rect(x+12,by,4,rh-3,C.lcd)
             if input_mode=='keyboard' and settings_focus=='categories' and not filtering then X.focus_ring(x+12,by,cw,rh-3) end
         elseif a>.01 then
-            X.hover_coat(x+12,by,cw,rh-3,C.chrome,C.panel,a*.65,C.jade)
+            settings_hover(x+12,by,cw,rh-3,a)
         end
         rect(x+16,by+rh-3,cw-8,1,C.line)
         pair(x+22,by+(prefs.density=='Compact' and 3 or 7),c.j,c.e,prefs.density=='Compact' and 13 or 14,C.pearl,mix(C.mute,C.pearl,.35),7,{x+18,by,x+12+cw,by+rh-3})
@@ -516,9 +521,9 @@ draw_settings=function()
         local cy=stacked and by+sh-pad-3-ch/2 or by+(sh-pad)/2
         local info_x,info_y=stacked and rx+rw-17 or cx-19,stacked and by+16 or cy
         local label_right=info_x-17
-        if a>.01 then X.hover_coat(rx,by,rw,sh-pad,C.chrome,mix(C.panel,C.deep,.4),a*.52,C.jade) end
+        settings_hover(rx,by,rw,sh-pad,a)
         rect(rx+4,by+sh-pad,rw-8,1,C.line)
-        if focus then X.focus_ring(rx,by,rw,sh-pad) elseif hot then rect(rx,by,2,sh-pad,C.jade) end
+        if focus then X.focus_ring(rx,by,rw,sh-pad) end
         local retained=false
         if X.menu_cell and prefs.menu_gpu=='yes' and not X.dropdown and not filtering and not X.inline_setting then
             local primary,secondary,f,g=names(r.j,r.e)
