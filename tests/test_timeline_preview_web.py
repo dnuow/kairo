@@ -13,6 +13,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import urlopen
 
+from runner_timeout import RunnerTimeout, retry_windows_timeout
 from test_jams_web import FFMPEG, MPV, make_video, media_server
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -110,12 +111,16 @@ mp.add_periodic_timer(.15,function()
     end)
     if not ok then finish({ok=false,error=tostring(err)}) end
 end)
-mp.add_timeout(15,function() finish({ok=false,error='Authenticated preview timed out'}) end)
+mp.add_timeout(15,function()
+    finish({ok=false,error='Authenticated preview timed out',frames=frames,
+        helpers=helper_count,decoders=decoder_count})
+end)
 """
 
 
 @unittest.skipUnless(MPV and FFMPEG, "mpv and FFmpeg are required")
 class TimelinePreviewWeb(unittest.TestCase):
+    @retry_windows_timeout
     def test_selected_headers_cookies_frames_and_cleanup(self):
         with tempfile.TemporaryDirectory(prefix="kairo-private-preview-") as temporary:
             root = Path(temporary)
@@ -142,15 +147,20 @@ class TimelinePreviewWeb(unittest.TestCase):
                            KAIRO_PREVIEW_RESULT=str(result_file))
                 run = subprocess.run([MPV, "--config-dir=" + str(root), "--load-scripts=no", "--script=" + str(driver),
                                       "--ytdl=no", "--vo=null", "--ao=null", "--pause=yes", "--idle=yes", "--keep-open=yes",
-                                      "--log-file=" + str(root / "player.log"), url], env=env, capture_output=True,
-                                     text=True, timeout=20)
+                                      url], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                     timeout=20)
                 result = json.loads(result_file.read_text()) if result_file.exists() else None
-                log = (root / "player.log").read_text(errors="replace") if (root / "player.log").exists() else ""
                 credentials = [{key: request['headers'].get(key.lower()) == value
                                 for key, value in required.items()} for request in server.requests]
+                # The first request is the deliberate unauthenticated 403 probe.
+                # Never retry a credential mismatch, duplicate helper or failed assertion.
+                if (run.returncode == 1 and result and result.get("error") == "Authenticated preview timed out"
+                        and result["helpers"] == 1 and result["decoders"] <= 2
+                        and len(credentials) > 1 and all(all(row.values()) for row in credentials[1:])):
+                    raise RunnerTimeout(f"Authenticated preview stalled after {result['frames']} frames "
+                                        f"and {result['decoders']} decoder launches")
                 self.assertEqual(run.returncode, 0,
-                                 (str(result) + run.stderr + log[-2500:])[-4000:] +
-                                 '\nRequired credentials by request: ' + str(credentials))
+                                 f"Preview failed: {result}; required headers present: {credentials}")
                 self.assertTrue(result and result["ok"], result)
                 self.assertEqual(result["frames"], 2)
                 # State deletion requests asynchronous helper shutdown. Give

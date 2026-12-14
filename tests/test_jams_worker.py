@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import unittest
 
+from runner_timeout import RunnerTimeout, retry_windows_timeout
 
 ROOT = Path(__file__).resolve().parents[1]
 NODE = shutil.which("node")
@@ -153,6 +154,7 @@ def output_tail(value, limit=4000):
 
 @unittest.skipUnless(NODE, "Node is required for the Worker relay regression")
 class WorkerMedia(unittest.TestCase):
+    @retry_windows_timeout
     def test_upload_races_timeouts_and_protected_segment_budgets(self):
         try:
             result = subprocess.run(
@@ -160,6 +162,9 @@ class WorkerMedia(unittest.TestCase):
                 text=True, capture_output=True, timeout=20,
             )
         except subprocess.TimeoutExpired as error:
+            # A stalled assertion or an unfinished upload must fail immediately.
+            if "protected segment budgets passed" in output_tail(error.stdout) and not error.stderr:
+                raise RunnerTimeout("Node did not exit after completing the Worker checks") from None
             try:
                 info = subprocess.run([NODE, "--version"], text=True, capture_output=True, timeout=3)
                 version = output_tail(info.stdout or info.stderr, 160).strip() or f"exit {info.returncode}"

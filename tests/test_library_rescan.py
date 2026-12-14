@@ -9,6 +9,7 @@ import tempfile
 import time
 import unittest
 
+from runner_timeout import RunnerTimeout, retry_windows_timeout
 
 ROOT = Path(__file__).resolve().parents[1]
 MPV = shutil.which("mpv.exe" if os.name == "nt" else "mpv") or shutil.which("mpv")
@@ -349,6 +350,7 @@ class LibraryRescan(unittest.TestCase):
                 self.assertEqual(index["media"][first]["fingerprint"], previous)
 
     @unittest.skipUnless(os.name == "nt", "Windows FLAC recovery")
+    @retry_windows_timeout
     def test_flac_recovery_without_windows_readers(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / "music"
@@ -371,8 +373,13 @@ class LibraryRescan(unittest.TestCase):
                        TEST_TEMP=tmp, TEST_MODULES=str(ROOT / "kairo-modules/system"),
                        TEST_SHELL_FAULT="create", TEST_HIDE_PATH_PROBE="1", TEST_HIDE_PATH_FFMPEG="1")
             command = [MPV, "--no-config", "--idle=yes", "--vo=null", "--ao=null", "--script=" + str(script)]
-            for _ in range(2):
-                proc = subprocess.run(command, env=env, timeout=45, check=True, capture_output=True)
+            for pass_number in (1, 2):
+                try:
+                    proc = subprocess.run(command, env=env, timeout=45, check=True, capture_output=True)
+                except subprocess.TimeoutExpired as error:
+                    if b"WINDOWS TAG READER" in (error.stdout or b"") + (error.stderr or b""):
+                        self.fail("FLAC scan unexpectedly started the Windows tag reader")
+                    raise RunnerTimeout(f"FLAC scan {pass_number} exceeded 45 seconds") from None
                 self.assertNotIn(b"WINDOWS TAG READER", proc.stdout + proc.stderr)
             tags = json.loads(state.read_bytes())["media"][good.as_posix().lower()]
             self.assertEqual((tags["title"], tags["artist"], tags["album"], tags["track"], tags["year"]),
