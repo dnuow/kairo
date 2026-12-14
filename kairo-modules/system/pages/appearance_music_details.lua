@@ -21,7 +21,7 @@ function X.draw_theme_preview(x,y,w,h)
         txt(x+w/2,py(210),X.language_text('時間表示なし','Timer hidden'),12*f,C.mute,5,EN)
     end
     X.palette_swatches(x+12,py(251),18*f)
-    txt(x+12,py(278),prefs.color_theme,12*f,C.jade,7,EN,{x+10,py(276),x+w-10,py(298)})
+    txt(x+12,py(278),prefs.color_theme=='Sync to wallpaper' and X.ui_text(prefs.color_theme) or prefs.color_theme,12*f,C.jade,7,EN,{x+10,py(276),x+w-10,py(298)})
     txt(x+12,py(298),prefs.icon_style,10*f,C.mute,7,EN,{x+10,py(292),x+w-10,y+h-4})
 end
 function X.music_details_rows()

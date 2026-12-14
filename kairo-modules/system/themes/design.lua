@@ -25,6 +25,7 @@ function X.swatch(x,y,w,h,c,raw)
     rect(x,y,w,h,C.mute);rect(x+1,y+1,w-2,h-2,raw and "!"..c or c)
 end
 function X.palette_swatches(x,y,size,theme)
+    if theme=='Sync to wallpaper' and not X.wallpaper_colors then return end
     if theme=='Random' and prefs.color_theme~='Random' then return end
     if not theme then for i,c in ipairs({C.bg,C.panel,C.jade,C.pearl}) do X.swatch(x+(i-1)*(size+2),y,size,size,c) end;return end
     local colors=X.palette_colors(theme)

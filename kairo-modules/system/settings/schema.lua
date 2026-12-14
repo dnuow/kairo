@@ -14,7 +14,7 @@ local function randomize_theme()
         remaining={}
         theme_list=list
         for _,name in ipairs(theme_names) do
-            if name~='Random' and name~=prefs.color_theme and (name~='Custom' or prefs.custom_palette or prefs.palette_presets[name]) then
+            if name~='Random' and name~='Sync to wallpaper' and name~=prefs.color_theme and (name~='Custom' or prefs.custom_palette or prefs.palette_presets[name]) then
                 remaining[#remaining+1]=name
             end
         end
@@ -395,7 +395,7 @@ function X.setting_value_label(r,v)
     if r.k=='hwdec' then return X.hwdec_label(v) end
     if type(v)=='number' then return string.format('%.2f',v):gsub('0+$',''):gsub('%.$','') end
     local lbl=value_labels[v] or tostring(v)
-    if r.font or r.k=='color_theme' then return lbl end
+    if r.font or r.k=='color_theme' and lbl~='Sync to wallpaper' then return lbl end
     return X.ui_text(lbl)
 end
 function displayval(r) return X.setting_value_label(r,getval(r)) end

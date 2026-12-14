@@ -5,6 +5,7 @@ local function valid(v) return type(v)=='string' and v:match('^%x%x%x%x%x%x$') e
 function X.palette_colors(name,original)
     local colors={};local override=not original and prefs.palette_presets[name]
     local legacy=not original and name=='Custom' and prefs.custom_palette or nil
+    if name=='Sync to wallpaper' then override=X.wallpaper_colors or X.builtin_palettes.Obsidian end
     local builtin=X.builtin_palettes[name]
     local old=prefs.color_theme
     for k,v in pairs(X.color_defaults) do
@@ -27,7 +28,8 @@ function X.apply_theme_background()
 end
 function X.palette_apply()
     local name=prefs.color_theme;local colors=X.palette_colors(name)
-    if not prefs.palette_presets[name] and not X.builtin_palettes[name] and name~='Custom' then colors=X.color_defaults end
+    if X.wallpaper_watch then X.wallpaper_watch(name=='Sync to wallpaper') end
+    if name~='Sync to wallpaper' and not prefs.palette_presets[name] and not X.builtin_palettes[name] and name~='Custom' then colors=X.color_defaults end
     for k,v in pairs(colors) do C[k]=v end
     color_cache={};X.clear_surface_cache();dirty=true
     X.apply_theme_background()
@@ -109,9 +111,12 @@ function X.palette_manage_rows()
             elseif not err then toast('Invalid or duplicate palette name') end
         end)
     end}}
-    if prefs.color_theme=='Random' then rows[1].palette='Random' end
+    if prefs.color_theme=='Random' or prefs.color_theme=='Sync to wallpaper' then rows[1].palette=prefs.color_theme end
     for _,name in ipairs(theme_names) do local n=name
-        if n=='Random' then rows[#rows+1]={title=n,sub='Generate a new palette',palette=prefs.color_theme=='Random' and n or nil,fn=X.roll_palette}
+        if n=='Sync to wallpaper' then
+            rows[#rows+1]={title=X.ui_text(n),sub=X.ui_text('Follow desktop colors'),palette=X.wallpaper_colors and n or nil,
+                fn=function() X.setting_apply(X.setting_specs.color_theme,n) end}
+        elseif n=='Random' then rows[#rows+1]={title=n,sub='Generate a new palette',palette=prefs.color_theme=='Random' and n or nil,fn=X.roll_palette}
         else rows[#rows+1]={title=n,sub=n==prefs.color_theme and 'Active palette' or 'Edit colors / Apply',palette=n,fn=function() X.palette_target=n;set_mode('palette') end} end end
     return rows
 end

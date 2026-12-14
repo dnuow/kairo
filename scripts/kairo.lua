@@ -169,6 +169,7 @@ local modules = {
     'media/artwork',
     'settings/features',
     'media/processing',
+    'themes/wallpaper',
     'themes/palette',
     'themes/palette_editor',
     'system/dialogs',

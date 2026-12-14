@@ -1,0 +1,69 @@
+local key='Sync to wallpaper'
+local root='kairo-modules/system/themes/'
+local file={size=400,mtime=1}
+local timer,pending,reads,aborts,warnings=nil,nil,0,0,0
+X={clear_surface_cache=function() end,ui_text=function(v) return v end}
+prefs={color_theme='Obsidian',palette_presets={},_builtin_palettes={Obsidian={bg='121212'}},
+    _builtin_theme_names={[key]=true,Obsidian=true}}
+theme_names={key,'Obsidian'}
+C={bg='000000',jade='000000',panel='000000',pearl='000000'}
+function rgb(v) return v end
+function read() return {} end
+function path(v) return v end
+function toast() warnings=warnings+1 end
+function save_prefs() return true end
+utils={join_path=function(_,v) return v end,file_info=function() return file end}
+mp={set_property=function() return true end,
+    add_periodic_timer=function(_,fn)
+        timer={check=fn,kill=function(self) self.dead=true end}
+        return timer
+    end,
+    command_native_async=function(spec,fn)
+        reads=reads+1;pending=fn
+        assert(spec.playback_only==false and spec.capture_size<=8192)
+        return reads
+    end,
+    abort_async_command=function() aborts=aborts+1 end}
+dofile(root..'wallpaper.lua')
+dofile(root..'palette.lua')
+assert(not timer and reads==0)
+local function pixels(r,g,b) return string.char(r,g,b):rep(576) end
+local gray=X.wallpaper_palette(pixels(32,32,32))
+assert(gray.jade~=X.wallpaper_palette(pixels(245,245,245)).jade)
+assert(not X.wallpaper_palette('bad'))
+local function luminance(hex)
+    local function channel(i)
+        local v=tonumber(hex:sub(i,i+1),16)/255
+        return v<=.04045 and v/12.92 or ((v+.055)/1.055)^2.4
+    end
+    return .2126*channel(1)+.7152*channel(3)+.0722*channel(5)
+end
+for _,rgb in ipairs({{0,0,0},{255,255,255},{255,0,0},{0,255,0},{0,0,255},
+    {255,255,0},{0,255,255},{255,0,255},{112,108,104},{10,20,36}}) do
+    local p=X.wallpaper_palette(pixels(rgb[1],rgb[2],rgb[3]))
+    for _,pair in ipairs({{'jade','panel'},{'pearl','chrome'},{'mute','panel'},{'lcd','ink'}}) do
+        assert((luminance(p[pair[1]])+.05)/(luminance(p[pair[2]])+.05)>4.5)
+    end
+end
+local mixed=X.wallpaper_palette(string.char(0,0,255):rep(400)..string.char(255,0,0):rep(176))
+assert(mixed.bg:sub(5)>mixed.bg:sub(1,2) and mixed.jade:sub(1,2)>mixed.jade:sub(5))
+prefs.color_theme=key;X.palette_apply()
+assert(reads==1 and C.bg=='121212')
+timer.check();assert(reads==1)
+pending(true,{status=0,stdout=pixels(20,100,230)})
+local initial=C.bg
+timer.check();assert(reads==1 and initial~='121212')
+file.mtime=2;timer.check()
+assert(reads==2)
+pending(true,{status=0,stdout=pixels(255,10,20)})
+assert(C.bg~=initial)
+local second=C.bg
+file.mtime=3;timer.check()
+local late=pending
+assert(X.palette_create('Frozen') and prefs.palette_presets.Frozen.bg==second)
+assert(timer.dead and aborts==1)
+late(true,{status=0,stdout=pixels(70,210,50)})
+assert(C.bg==second and prefs.color_theme=='Frozen')
+file=nil;prefs.color_theme=key;X.palette_apply()
+timer.check();assert(C.bg==second and warnings==1)
+print('Wallpaper colors, neutral contrast, refresh, snapshot and cancellation passed')
