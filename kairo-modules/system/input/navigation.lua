@@ -125,7 +125,7 @@ set_mode=function(m,restoring,forward)
     if m=='settings' and not X.settings_tab_initialized then
         X.settings_tab_initialized=true
         for i,c in ipairs(cats) do
-            if c.e==prefs.last_settings_tab then category=i;X.category_offset=math.max(0,i-X.settings_capacity());break end
+            if c.e==prefs.last_settings_tab then category=i;X.category_offset=math.max(0,i-X.settings_capacity(true));break end
         end
     end
     if m=='settings' and cats[category].e=='Typography' then X.scan_fonts(false) end
@@ -311,7 +311,7 @@ function move(dir)
         elseif dir=='right' and sel%2==1 then sel=sel+1
         elseif dir=='up' and sel>2 then sel=sel-2
         elseif dir=='down' and sel<=2 then sel=sel+2 end
-    elseif (mode=='favorites' or mode=='media-server-browser') and X.list_geometry and X.list_geometry.mode==mode and X.list_geometry.columns then
+    elseif (mode=='favorites' or mode=='media-server-browser' or mode=='palette-presets') and X.list_geometry and X.list_geometry.mode==mode and X.list_geometry.columns then
         local total=X.list_length()
         local cols=X.list_geometry.columns
         local delta=({left=-1,right=1,up=-cols,down=cols})[dir]

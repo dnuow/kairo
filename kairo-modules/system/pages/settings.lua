@@ -414,9 +414,7 @@ function X.draw_choice_dropdown(fx,fy,fw,fh)
         d.width_sig=width_sig
         d.cached_pw=pw
     end
-    local px=clamp(d.x,fx+8,fx+fw-pw-8)
-    local below_y=d.y+d.h+2
-    local py=(below_y+ph<=fy+fh-48) and below_y or math.max(fy+48,d.y-ph-2)
+    local px,py=X.layout.anchor(d.x,d.y+d.h+2,pw,ph,d.y-2,fx+8,fy+48,fx+fw-8,fy+fh-48)
     X.popup_image_bounds={px-3,py-2+shift,px+pw+3,py+ph+3+shift}
     rect(px-3,py-2,pw+6,ph+5,C.black,'64')
     rect(px-1,py-1,pw+2,ph+2,C.jade)
@@ -460,6 +458,56 @@ function X.draw_choice_dropdown(fx,fy,fw,fh)
     dd_hits[#dd_hits+1]={id='dd-backdrop',x=0,y=0,w=W,h=H,fn=function() X.dropdown=nil;dirty=true end}
     for i=#dd_hits,1,-1 do table.insert(hits,1,dd_hits[i]) end
 end
+local function text_span(item,size)
+    local a,b,f,g=names(item.j,item.e)
+    return math.max(X.text_width(X.ui_text(a),size,f),b and X.text_width(X.ui_text(b),10,g) or 0)
+end
+local metrics={}
+local function measure(cat,scale)
+    if metrics.cat~=cat or metrics.lang~=prefs.language or metrics.scale~=scale or
+       metrics.font~=prefs.font_ui or metrics.weight~=prefs.font_weight or metrics.density~=prefs.density then
+        local side,longest=0,0
+        local size=prefs.density=='Compact' and 13 or 14
+        for _,r in ipairs(cats) do side=math.max(side,text_span(r,size)) end
+        if cat then for _,r in ipairs(cat.rows) do longest=math.max(longest,text_span(r,size)) end end
+        metrics={cat=cat,lang=prefs.language,scale=scale,font=prefs.font_ui,weight=prefs.font_weight,
+            density=prefs.density,side=math.ceil(side+32),label=math.ceil(longest+56)}
+    end
+    return metrics
+end
+local g={panes={},search={}}
+function X.settings_layout(w,h,cat,capacity)
+    local narrow=X.portrait_layout or w<850
+    local scale=clamp(tonumber(prefs.text_scale) or 100,80,120)/100
+    local m=narrow and measure(cat,scale) or false
+    if g.w==w and g.h==h and g.cat==cat and g.metrics==m and g.capacity==capacity
+        and g.portrait==X.portrait_layout and g.live==prefs.appearance_preview and g.scale==scale then return g end
+    g.w,g.h,g.cat,g.metrics,g.capacity,g.portrait,g.live,g.scale=w,h,cat,m,capacity,X.portrait_layout,prefs.appearance_preview,scale
+    local side=narrow and clamp(m.side,math.min(134,math.floor(w*.21)),math.min(168,math.floor(w*.26))) or 184
+    local preview=0
+    if not narrow and cat then
+        if cat.e=='Typography' and scale<=1.05 then preview=196
+        elseif cat.e=='Appearance' and g.live=='yes' then preview=166 end
+    end
+    g.search.x,g.search.y,g.search.w,g.search.h=12,52,w-24,26
+    if preview>0 then X.layout.split(g.panes,12,86,w-32,h-150,14,side,0,preview)
+    else X.layout.split(g.panes,12,86,w-32,h-150,14,side,0) end
+    g.sidebar,g.rows,g.preview=g.panes[1],g.panes[2],preview>0 and g.panes[3] or nil
+    local room=g.rows.w
+    g.stacked=narrow and (not cat or room<m.label+140) and X.portrait_layout
+    g.control=g.stacked and math.min(250,room*.72) or math.min(192,math.max(112,room*.43))
+    if narrow and not g.stacked then g.control=clamp(room-m.label,128,math.min(224,room*.46)) end
+    g.count,g.nav=capacity,capacity
+    if X.portrait_layout then
+        local dual=prefs.language=='JP / EN' or prefs.language=='EN / JP'
+        local pitch=math.max(dual and 46 or 0,prefs.density=='Compact' and 35 or 46)*math.max(1,scale)
+        if not g.stacked then g.count=math.max(3,math.floor(g.rows.h/pitch)) end
+        g.nav=math.min(#cats,math.max(3,math.floor(g.sidebar.h/pitch)))
+    end
+    g.pitch,g.nav_pitch=g.rows.h/g.count,g.sidebar.h/g.nav
+    return g
+end
+
 local function settings_hover(x,y,w,h,a)
     if a<=.01 then return end
     rect(x,y,w,h,C.jade,string.format('%02X',math.floor(255-46*a+.5)))
@@ -468,14 +516,15 @@ end
 
 draw_settings=function()
     local w,h=X.menu_size(912,488,850); local x,y=frame(w,h,'設定','SETTINGS')
-    local cw=X.portrait_layout and math.min(148,math.floor(w*.26)) or 184; local ry=y+86; local count=X.settings_capacity();local rh=(h-150)/count
     local filtering=mode=='setting-search'
-    X.settings_search_field(x+12,y+52,w-24,26,filtering)
+    local g=X.settings_layout(w,h,not filtering and cats[category],X.base_settings_capacity())
+    local cw,ry,count,rh,nav=g.sidebar.w,y+g.sidebar.y,g.count,g.nav_pitch,g.nav
+    X.settings_search_field(x+g.search.x,y+g.search.y,g.search.w,g.search.h,filtering)
     rect(x+10,ry-2,cw+4,h-150,C.deep);rect(x+10,ry-2,cw+4,1,C.edge)
-    X.category_offset=clamp(X.category_offset,0,math.max(0,#cats-count))
-    if input_mode=='keyboard' then if category<X.category_offset+1 then X.category_offset=category-1 elseif category>X.category_offset+count then X.category_offset=category-count end end
+    X.category_offset=clamp(X.category_offset,0,math.max(0,#cats-nav))
+    if input_mode=='keyboard' then if category<X.category_offset+1 then X.category_offset=category-1 elseif category>X.category_offset+nav then X.category_offset=category-nav end end
     local first=X.category_offset+1
-    for i=first,math.min(#cats,first+count-1) do
+    for i=first,math.min(#cats,first+nav-1) do
         local c=cats[i];local by=ry+(i-first)*rh
         local active_cat=category==i
         local hot=hover_id=='cat'..i
@@ -494,12 +543,13 @@ draw_settings=function()
     local results=filtering and X.setting_search_rows() or nil
     local rows=filtering and {} or cats[category].rows
     if filtering then for i,result in ipairs(results) do rows[i]=result.spec end end
-    local rx=x+cw+26; local rw=w-cw-46; local sh=(h-150)/count
+    local rx,rw,sh=x+g.rows.x,g.rows.w,g.pitch
     offset=clamp(offset,0,math.max(0,#rows-count))
     if filtering and input_mode=='keyboard' then X.scroll_selection(#rows,count) elseif not filtering and input_mode=='keyboard' then rowpage(rows) end
-    local font_preview=not filtering and cats[category].e=='Typography' and w>=850 and (tonumber(prefs.text_scale) or 100)<=105
-    if font_preview then rw=rw-210;X.font_preview(rx+rw+14,ry,196,h-154) end
-    local preview=not filtering and cats[category].e=='Appearance' and prefs.appearance_preview=='yes' and w>=850;if preview then rw=rw-180;X.draw_theme_preview(rx+rw+14,ry,166,h-154) end
+    if g.preview then
+        local paint=cats[category].e=='Typography' and X.font_preview or X.draw_theme_preview
+        paint(x+g.preview.x,y+g.preview.y,g.preview.w,g.preview.h-4)
+    end
     X.settings_geometry={catx=x+12,catw=cw,y=ry,rowx=rx,roww=rw+8,h=h-150}
     if filtering and #rows==0 then
         X.empty_pane(rx,ry,rw,h-154,'search',X.language_text('一致する設定がありません','No matching settings'))
@@ -513,8 +563,7 @@ draw_settings=function()
         local hot=hover_id=='setting'..i or hover_id=='value'..i or hover_id=='off'..i or hover_id=='on'..i or hover_id=='minus'..i or hover_id=='plus'..i or hover_id=='action'..i or hover_id=='info'..i
         if hot and input_mode=='mouse' then hovered_setting=i end
         local a=tween('setting'..i,(focus or hot) and 1 or 0)
-        local stacked=X.portrait_layout
-        local control=stacked and math.min(250,rw*.72) or math.min(192,math.max(112,rw*.43))
+        local stacked,control=g.stacked,g.control
         local pad=prefs.density=='Compact' and 2 or 4
         local ch=math.min(28,sh-pad-6)
         local cx=stacked and rx+10 or rx+rw-control
@@ -524,11 +573,15 @@ draw_settings=function()
         settings_hover(rx,by,rw,sh-pad,a)
         rect(rx+4,by+sh-pad,rw-8,1,C.line)
         if focus then X.focus_ring(rx,by,rw,sh-pad) end
+        local top=prefs.density=='Compact' and 3 or 7
+        if X.portrait_layout and not stacked and not filtering and prefs.language~='EN / JP' and prefs.language~='JP / EN' then
+            top=math.max(1,(sh-pad-13*g.scale)/2)
+        end
         local retained=false
         if X.menu_cell and prefs.menu_gpu=='yes' and not X.dropdown and not filtering and not X.inline_setting then
             local primary,secondary,f,g=names(r.j,r.e)
             local size=prefs.density=='Compact' and 13 or 14
-            local y1=(prefs.density=='Compact' and 3 or 7)+size*.5
+            local y1=top+size*.5
             local y2=y1+math.floor(size*clamp(tonumber(prefs.text_scale) or 100,80,120)/100+.5)
             if not secondary or y2+6<sh-pad then
                 retained=X.menu_cell(i%48,0,rx+10,by,label_right-rx-10,sh-pad,X.ui_text(primary),size,
@@ -536,7 +589,7 @@ draw_settings=function()
             end
         end
         if not retained then
-            pair(rx+10,by+(prefs.density=='Compact' and 3 or 7),r.j,r.e,prefs.density=='Compact' and 13 or 14,C.pearl,mix(C.mute,C.pearl,.35),7,{rx+7,by,label_right,by+sh-3})
+            pair(rx+10,by+top,r.j,r.e,prefs.density=='Compact' and 13 or 14,C.pearl,mix(C.mute,C.pearl,.35),7,{rx+7,by,label_right,by+sh-3})
         end
         if filtering and (prefs.language=='English only' or prefs.language=='Japanese only' or prefs.language=='Português') then txt(rx+10,by+(prefs.density=='Compact' and 19 or 24),X.ui_text(results[i].sub),9,C.mute,7,EN,{rx+7,by+17,label_right,by+sh-3}) end
         local function select() if X.inline_setting and X.inline_setting.row~=r then X.settings_search_finish() end;if filtering then if not X.inline_setting then X.settings_search_finish() end;sel=i else settings_focus='rows';settings_row=i;X.settings_store() end end
@@ -595,7 +648,7 @@ draw_settings=function()
         if X.blend_targets then hits[#hits].paint_w=rw;hits[#hits].paint_h=sh-pad end
     end end
     X.scrollbar('scroll-settings',rx,rx+rw+4,ry,h-154,#rows,count,offset,function(value) offset=value;if filtering then sel=clamp(sel,offset+1,math.max(offset+1,math.min(#rows,offset+count))) else settings_row=clamp(settings_row,offset+1,math.min(#rows,offset+count));X.settings_store() end end)
-    X.scrollbar('scroll-categories',x,x+cw+15,ry,h-154,#cats,count,X.category_offset,function(value) X.category_offset=value end)
+    X.scrollbar('scroll-categories',x,x+cw+15,ry,h-154,#cats,nav,X.category_offset,function(value) X.category_offset=value end)
     local active_idx=#rows==0 and 0 or (hovered_setting or (filtering and sel or settings_row))
     local vis_str=#rows>count and string.format('  ·  %d–%d',offset+1,math.min(#rows,offset+count)) or ''
     local active_row=rows[active_idx]

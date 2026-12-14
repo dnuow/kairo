@@ -13,7 +13,7 @@ function X.draw_equalizer()
     txt(x+w-20,y+58,X.ui_text(prefs.eq_preset or 'Custom')..'  /  '..X.language_text('ヘッドルーム','Headroom')..' '..X.ui_text(prefs.eq_headroom=='yes' and 'Auto' or 'Manual'),12,C.mute,9,EN)
     local top,bottom=y+110,y+h-138
     local mid=(top+bottom)/2
-    local width=(w-50)/10
+    local width=X.layout.span(w-50,10,0)
     X.eq_geometry={x=x+25,y=top-28,w=w-50,h=bottom-top+62,top=top,bottom=bottom}
     for i,f in ipairs(X.eq_freqs) do
         local cx=x+25+(i-.5)*width

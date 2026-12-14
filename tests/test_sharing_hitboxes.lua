@@ -7,6 +7,9 @@ local env=setmetatable({
         hits[#hits+1]={id=id,x=x,y=y,w=w,h=h,fn=fn,index=index}
     end,
 },{__index=_G})
+local menu_size=env.X.menu_size
+assert(loadfile('kairo-modules/system/render/layout.lua','t',env))()
+env.X.menu_size=menu_size
 assert(loadfile('kairo-modules/system/pages/sharing.lua','t',env))()
 local function choose() end
 local function open() end

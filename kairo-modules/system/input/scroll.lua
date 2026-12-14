@@ -1,13 +1,22 @@
 X.settings_positions={}
 X.category_offset=0
 X.scrollbars={}
-function X.settings_capacity()
+function X.base_settings_capacity()
     local height=(X.full_app_presentation() and H or X.adaptive_height(478,850))-148
     local scale=clamp(tonumber(prefs.text_scale) or 100,80,120)/100
     local pitch=(prefs.density=='Compact' and 35 or 46)*math.max(1,scale)
     if prefs.language=='JP / EN' or prefs.language=='EN / JP' then pitch=math.max(pitch,46*scale) end
     if X.portrait_layout then pitch=math.max(pitch,66*scale) end
     return math.max(3,math.floor(height/pitch))
+end
+function X.settings_capacity(sidebar)
+    local count=X.base_settings_capacity()
+    if X.portrait_layout then
+        local w,h=X.menu_size(912,488,850)
+        local g=X.settings_layout(w,h,mode~='setting-search' and cats[category],count)
+        return sidebar and g.nav or g.count
+    end
+    return count
 end
 function X.scroll_selection(total,count,step)
     -- A pinned toolbar participates in keyboard navigation but never scrolls with the files.
@@ -114,7 +123,7 @@ function X.settings_category(i,focus)
     settings_focus=focus or 'rows'
     if cats[category].e=='Typography' then X.scan_fonts(false) end
     if category<=X.category_offset then X.category_offset=category-1 end
-    if category>X.category_offset+X.settings_capacity() then X.category_offset=category-X.settings_capacity() end
+    if category>X.category_offset+X.settings_capacity(true) then X.category_offset=category-X.settings_capacity(true) end
     dirty=true
 end
 function X.wheel(direction)
@@ -141,7 +150,7 @@ function X.wheel(direction)
         if py<g.y or py>=g.y+g.h then return end
         if px<g.catx-10 or px>g.rowx+g.roww+12 then return end
         if px>=g.catx-4 and px<g.rowx-8 then
-            X.category_offset=clamp(X.category_offset+direction,0,math.max(0,#cats-X.settings_capacity()))
+            X.category_offset=clamp(X.category_offset+direction,0,math.max(0,#cats-X.settings_capacity(true)))
         elseif px>=g.rowx-8 then
             local total=mode=='setting-search' and #X.setting_search_rows() or #cats[category].rows
             offset=clamp(offset+direction,0,math.max(0,total-X.settings_capacity()))
@@ -201,8 +210,7 @@ function X.wheel(direction)
         dirty=true
     elseif mode=='equalizer' then
         local g=X.eq_geometry;if not g or px<g.x or px>g.x+g.w or py<g.y or py>g.y+g.h then return end
-        local w=math.min(900,W-24);local x=(W-w)/2
-        local index=clamp(math.floor((px-x-25)/((w-50)/10))+1,1,10)
+        local index=clamp(math.floor((px-g.x)*10/g.w)+1,1,10)
         X.eq_band=index;X.eq_adjust(index,-direction)
     elseif mode=='music' and X.music_queue_geometry and px>=X.music_queue_geometry.x and px<=X.music_queue_geometry.x+X.music_queue_geometry.w and py>=X.music_queue_geometry.y and py<=X.music_queue_geometry.h+X.music_queue_geometry.y then X.music_queue_scroll(direction)
     elseif mode=='music' and X.music_lyric_geometry and px>=X.music_lyric_geometry.x and px<=X.music_lyric_geometry.x+X.music_lyric_geometry.w and py>=X.music_lyric_geometry.y and py<=X.music_lyric_geometry.y+X.music_lyric_geometry.h then X.music_lyric_scroll(direction)

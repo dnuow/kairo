@@ -82,7 +82,7 @@ function X.draw_global_search()
     local available=h-131
     bevel(left,top,width,available,mix(C.panel,C.deep,.32),C.deep,1)
     local scale=clamp(tonumber(prefs.text_scale) or 100,80,120)/100
-    local count=math.max(1,math.floor((available-8)/(45*scale)))
+    local count=X.layout.capacity(available-8,45*scale)
     local pitch=(available-8)/count
     if not pending then
         sel=clamp(sel,1,math.max(1,#rows))
@@ -844,7 +844,7 @@ local function draw_subtitle_tools()
     txt(bx+bw/2,by+16,X.language_text('字幕の遅延','Subtitle delay'),11,C.mute,5,EN)
     txt(bx+bw/2,by+41,string.format('%+.2f s',gn(key,0)),22,C.pearl,5,NUM)
     local gap=5
-    local kw=(bw-2*gap)/3
+    local kw=X.layout.span(bw,3,gap)
     for i=1,3 do
         local v=data[i]
         local kx,ky=bx+(i-1)*(kw+gap),by+66
@@ -873,12 +873,12 @@ end
 local function draw_playlist_options()
     local data=get_list()
     local title,total=X.playlist_heading()
-    local w,h=math.min(470,W-24),math.min(222,H-24)
+    local w,h=X.layout.dialog(470,222)
     local x,y=frame(w,h,'プレイリスト設定','PLAYLIST OPTIONS')
     local bx,bw=x+12,w-24
     X.deck_heading(bx,y+52,bw,title,title,tostring(total)..' '..X.language_text('曲',total==1 and 'track' or 'tracks'))
     local gap=6
-    local kw=(bw-gap)/2
+    local kw=X.layout.span(bw,2,gap)
     local pitch=math.min(45,(h-123)/2)
     local kh=pitch-gap
     sel=clamp(sel,1,math.max(1,#data))
@@ -896,7 +896,7 @@ local function draw_playlist_options()
 end
 
 local function draw_sync_resume()
-    local w,h=math.min(600,W-24),math.min(157,H-24)
+    local w,h=X.layout.dialog(600,157)
     local x,y=frame(w,h,'キューを復元','RESTORE QUEUE')
     pair(x+16,y+60,'同期前の再生キューを復元できます。','Your queue from before Sync is available.',12,C.pearl,C.mute,7,{x+14,y+53,x+w-14,y+h-53})
     local actions={}
@@ -939,7 +939,7 @@ local function draw_activity()
         top=top+24;height=height-24
     end
     local pitch=height>=190 and 40 or 36
-    local count=math.max(1,math.floor((height-8)/pitch))
+    local count=X.layout.capacity(height-8,pitch)
     local max_offset=math.max(0,#activity-count)
     sel=clamp(sel,1,math.max(1,#activity))
     offset=clamp(offset,0,max_offset)
@@ -988,6 +988,63 @@ local function draw_activity()
     X.role_soft(left,y+h-42,width,buttons,34)
 end
 
+-- Sample palettes as they scroll into view. Theme edits can replace the source
+-- tables, so invalidate the samples whenever KAIRO reapplies a palette.
+local samples,revision={},nil
+local function draw_palette_gallery(data,w,h)
+    if revision~=X.palette_revision then samples,revision={},X.palette_revision end
+    local x,y=frame(w,h,'配色プリセット','COLOR PRESETS')
+    local scale=math.max(1,(tonumber(prefs.text_scale) or 100)/100)
+    local left,top,width,height=x+12,y+53,w-28,h-121
+    local cols=X.layout.columns(width,285*scale,3)
+    local rows=X.layout.capacity(height,62*scale)
+    local count,lines,scroll_to=X.layout.grid(#data,cols,rows)
+    local pitch=height/rows
+    X.list_geometry={mode=mode,count=count,columns=cols,step=cols,x=left,y=top,w=width,h=height,
+        scroll=function(direction) scroll_to(offset/cols+direction) end}
+    for i=offset+1,math.min(#data,offset+count) do
+        local v=data[i]
+        local j=i-offset-1
+        local bx,bw=X.layout.cell(left,width,cols,6,j%cols)
+        local by=top+math.floor(j/cols)*pitch
+        local bh=pitch-6
+        local id='row'..i
+        local a=tween(id,focused(id,sel==i) and 1 or 0)
+        local fg,sub=X.key_face(bx,by,bw,bh,a)
+        local cy=by+bh/2
+        local tx=bx+15
+        if v.palette then
+            local colors=samples[v.palette]
+            if not colors then
+                colors=X.palette_colors(v.palette)
+                samples[v.palette]=colors
+            end
+            local sx,sy=bx+13,math.floor(cy-17)
+            rect(sx-1,sy-1,78,36,C.edge)
+            rect(sx,sy,76,34,'!'..colors.bg)
+            rect(sx+5,sy+5,66,24,'!'..colors.panel)
+            rect(sx+5,sy+5,66,3,'!'..colors.jade)
+            rect(sx+11,sy+14,36,2,'!'..colors.pearl)
+            rect(sx+11,sy+21,22,2,'!'..colors.mute)
+            rect(sx+54,sy+14,11,9,'!'..colors.jade)
+            tx=sx+88
+        end
+        if v.active then rect(bx+1,by+1,3,bh-2,C.jade) end
+        local clip={tx,by,bx+bw-10,by+bh}
+        local hint=v.active and 'Active palette' or v.sub
+        X.label(tx,hint and cy-9 or cy,X.ui_text(v.title),14,fg,4,EN,clip,false,true)
+        if hint then
+            X.label(tx,cy+10,X.ui_text(hint),11,a>.5 and sub or (v.active and C.jade or C.mute),4,EN,clip,false,true)
+        end
+        hit(id,bx,by,bw,bh,function() sel=i;v.fn() end,i)
+    end
+    X.scrollbar('scroll-list',x,x+w-9,top,height-6,lines,rows,offset/cols,scroll_to)
+    txt(x+14,y+h-61,list_position(#data,count),10,C.mute,7,EN)
+    X.label(x+w-20,y+h-26,X.ui_text('Active palette')..'   ·   '..X.ui_text(prefs.color_theme),12,C.jade,6,EN,
+        {x+222,y+h-44,x+w-16,y+h-8},false,true)
+    X.role_soft(x+10,y+h-44,205,{{'戻る','Back',back,false,'nav'}})
+end
+
 function draw_list()
     if mode=='music-visualizer' then X.draw_visualizers();return end
     if mode=='sharing' then X.draw_sharing();return end
@@ -1019,10 +1076,14 @@ function draw_list()
     local data=get_list()
     local saved=mode=='saved-playlists' or mode=='playlist-picker' or mode:match('^saved%-')
     local wide=(saved or mode=='history' or mode=='favorites' or mode=='bookmarks')
-    local w,h=math.min(saved and 900 or (wide and 860 or 780),W-24),X.adaptive_height(wide and 486 or 458,680)
+    local w,h=X.layout.dialog(saved and 900 or (wide and 860 or 780),wide and 486 or 458,680)
+    if mode=='palette-presets' then
+        if X.full_app_presentation() then w,h=W,H end
+        return draw_palette_gallery(data,w,h)
+    end
     local search_view=mode=='setting-search'
     local item_actions=mode=='music-media-options' or mode=='library-actions' or mode=='browser-file-actions' or mode=='favorite-actions'
-    local appearance=mode=='font-presets' or mode=='palette' or mode=='palette-presets'
+    local appearance=mode=='font-presets' or mode=='palette'
     local playlist_actions=mode=='saved-track-actions' or mode=='saved-delete'
     local details=mode=='music-details'
     local tracks=mode=='audio' or mode=='subtitles' or mode=='secondary'
@@ -1046,6 +1107,10 @@ function draw_list()
     if X.full_app_presentation() and not (item_actions or playlist_actions or details or picker
         or mode=='favorite-remove' or mode=='bookmark-delete' or mode=='import-confirm' or mode=='category-reset') then
         w,h=W,H
+    end
+    local nested=appearance or mode=='setting-values'
+    if nested and X.portrait_layout then
+        count=X.layout.capacity(h-121,54*math.max(1,(tonumber(prefs.text_scale) or 100)/100))
     end
     if mode=='shaders' then
         count=clamp(math.floor((h-121)/(44*math.max(1,(tonumber(prefs.text_scale) or 100)/100))),4,14)
@@ -1110,7 +1175,7 @@ function draw_list()
         offset=math.min(offset,math.max(actions,#data-count))
         rh=math.min(58,(h-68-top)/count)
     end
-    X.list_geometry={x=x+10,y=y+top,w=w-20,h=h-68-top,mode=mode,count=mode=='shaders' and count or nil}
+    X.list_geometry={x=x+10,y=y+top,w=w-20,h=h-68-top,mode=mode,count=(mode=='shaders' or nested) and count or nil}
     if toolbar then
         local bx,by,bw=x+12,y+52,w-24
         bevel(bx,by,bw,36,mix(C.panel,C.deep,.25),C.deep,1)
@@ -1223,6 +1288,10 @@ function draw_list()
             local center=by+ch/2
             txt(x+22,center,v.title,12,subfg,4,EN,{x+20,by,split-8,by+ch})
             txt(split,center,v.sub,13,fg,4,'KAIRO_MEDIA',{split,by,x+w-20,by+ch},false,true)
+        elseif mode=='palette' and v.swatch then
+            local side=math.min(28,math.floor(ch-8))
+            X.swatch(x+24,by+math.floor((ch-side)/2),side,side,v.value,true)
+            X.label(x+64,by+ch/2,X.ui_text(v.title),14,fg,4,EN,{x+64,by,x+w-134,by+ch},false,true)
         elseif mode=='font-presets' then
             local ui_f,timer_f=v.sub:match('^UI: (.-)  |  Timer: (.-)  |')
             txt(x+24,by+ch*.34,v.title,14,fg,4,EN,{x+22,by,x+w*.59,by+ch},false,true)
@@ -1234,7 +1303,7 @@ function draw_list()
             X.row_text(tx,by,v,fg,subfg,x+w-162,by+ch,v.raw_title or mode=='history' or mode=='playlist' or mode=='devices')
         end
         if v.palette then X.palette_swatches(x+w-130,by+math.floor((ch-19)/2),19,v.palette) end
-        if v.swatch and type(v.value)=='string' and v.value:match('^%x%x%x%x%x%x$') then X.swatch(x+w-128,by+math.floor((ch-18)/2),18,18,v.value,true) end
+        if mode~='palette' and v.swatch and type(v.value)=='string' and v.value:match('^%x%x%x%x%x%x$') then X.swatch(x+w-128,by+math.floor((ch-18)/2),18,18,v.value,true) end
         local rm_on=(mode=='history' and X.history_remove_mode) or (mode=='playlist' and X.playlist_remove_mode)
         local vx_val=rm_on and (x+w-62) or (x+w-22)
         if appearance then
@@ -1302,6 +1371,8 @@ function draw_list()
         add('字幕を追加','Load external subtitle',function() open_media('sub') end,'primary')
     elseif mode=='palette' then
         add('適用','Apply',X.palette_apply_current,'primary')
+        X.label(x+w-20,y+h-26,X.ui_text(X.palette_target or 'Custom'),12,C.jade,6,EN,
+            {x+432,y+h-44,x+w-16,y+h-8},false,true)
     elseif mode=='series' or mode=='setting-values' then
         add('検索','Search',X.search,'mode')
     end
@@ -1310,7 +1381,7 @@ end
 
 function X.file_browser_capacity()
     local _,h=X.menu_size(1060,500,740)
-    return math.max(5,math.floor((h-162)/29))
+    return X.layout.capacity(h-162,29,5)
 end
 
 function X.file_browser_pinned(dir)
@@ -1340,8 +1411,8 @@ end
 function X.draw_file_browser()
     local data=X.file_browser_rows();local b=X.file_browser
     local w,h=X.menu_size(1060,500,740);local x,y=frame(w,h,'ファイルブラウザー','FILE BROWSER')
-    local side=X.portrait_layout and math.min(156,math.floor(w*.28)) or 192
-    local rx=x+side+20;local rw=w-side-34
+    local side,rw=X.layout.sidebar(w,X.portrait_layout and math.min(156,math.floor(w*.28)) or 192,34)
+    local rx=x+side+20
     local count=X.file_browser_capacity();local top=y+108;local body_h=h-162;local pitch=body_h/count
 
     rect(x+9,y+51,side+2,1,C.black,'58');rect(x+9,y+h-55,side+2,1,C.black,'58');rect(x+9,y+52,1,h-107,C.black,'58');rect(x+10+side,y+52,1,h-107,C.black,'58')
@@ -1440,9 +1511,7 @@ function X.draw_file_browser()
         hit('file-sort-size',rx+rw*.83,y+84,rw*.17,21,function() if b.sort_by=='size' then b.descending=not b.descending else b.sort_by='size';b.descending=true end;b.rows_key=nil;sel=1;offset=0;dirty=true end)
     end
 
-    sel=clamp(sel,1,math.max(1,#data));offset=clamp(offset,0,math.max(0,#data-count))
-    if input_mode=='keyboard' then X.scroll_selection(#data,count) end
-    X.list_geometry={x=rx,y=top,w=rw,h=body_h}
+    X.layout.list(rx,top,rw,body_h,#data,count)
     if #data==0 then
         X.empty_pane(rx,top,rw,body_h,'browser',b.error or X.language_text('メディアが見つかりません','No matching folders or media files'))
     end

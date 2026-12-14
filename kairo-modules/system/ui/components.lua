@@ -177,7 +177,7 @@ function button(id,x,y,w,h,j,e,fn,focus,index,depth,opacity,minimum_highlight,ic
     hit(id,x,y,w,h,fn,index)
 end
 function frame(w,h,j,e,short_title)
-    local x,y=math.floor((W-w)/2+.5),math.floor((H-h)/2+.5)
+    local x,y=X.layout.center(w,h)
     X.frame_bounds={x=x,y=y,w=w,h=h}
     local flush=w==W and h==H
     if not flush then
@@ -216,9 +216,8 @@ function X.role_soft(x,y,w,items,height,opacity,emphasize_primary)
     end
     local gap=6
     for i,v in ipairs(items) do
-        local left=math.floor(x+(i-1)*(w+gap)/#items+.5)
-        local right=math.floor(x+i*(w+gap)/#items+.5)-gap
-        button('soft'..i,left,y,right-left,height or 36,v[1],v[2],v[3],v[4],nil,1,opacity,
+        local left,width=X.layout.cell(x,w,#items,gap,i-1)
+        button('soft'..i,left,y,width,height or 36,v[1],v[2],v[3],v[4],nil,1,opacity,
             emphasize_primary and v[5]=='primary' and .25 or nil,v.icon)
     end
 end

@@ -97,16 +97,14 @@ local function draw_home_matrix()
     local left=portrait and w or math.floor(w*.615)
     local bx0=x+14;local by0=y+56
     local gap=8
-    local tile_w=(left-28-gap*2)/3
-    local tile_h=portrait and math.max(70,math.min(145,(h-344)/3)) or (h-152-gap*2)/3
+    local tile_w=X.layout.span(left-28,3,gap)
+    local tile_h=portrait and math.max(70,math.min(145,(h-344)/3)) or X.layout.span(h-152,3,gap)
     local tile_bottom=math.floor(by0+3*(tile_h+gap)-gap+.5)
     for i,k in ipairs(menu) do
         local column=(i-1)%3
         local row=math.floor((i-1)/3)
-        local bx=math.floor(bx0+column*(tile_w+gap)+.5)
-        local by=math.floor(by0+row*(tile_h+gap)+.5)
-        local bw=math.floor(bx0+(column+1)*(tile_w+gap)-gap+.5)-bx
-        local bh=math.floor(by0+(row+1)*(tile_h+gap)-gap+.5)-by
+        local bx,bw=X.layout.track(bx0,tile_w+gap,gap,column)
+        local by,bh=X.layout.track(by0,tile_h+gap,gap,row)
         local a=tween('tile'..i,focused('tile'..i,sel==i) and 1 or 0)
         local press=X.press_feedback('tile'..i)
         local sink=press>.35 and 1 or 0

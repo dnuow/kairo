@@ -766,7 +766,7 @@ end
 function X.library_area()
     local w,h=X.menu_size(1060,508,770)
     local side=math.min(X.portrait_layout and 148 or 176,math.floor(w*.22))
-    return w,h,side,w-side-32
+    return w,h,X.layout.sidebar(w,side,32)
 end
 function X.library_split_header()
     return X.portrait_layout and X.browser.view~='manage' and X.browser.view~='remove' and X.browser.view~='root'

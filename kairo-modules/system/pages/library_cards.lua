@@ -142,10 +142,8 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
         prefs.color_theme or '',shift or 0,rows>=3 and 1 or 0},':')
     for j=1,cols*rows do local i=offset+j;local v=data[i];if v then
         local column=(j-1)%cols;local row=math.floor((j-1)/cols)
-        local cx=math.floor(rx+column*(rw+gap)/cols+.5)
-        local cw=math.floor(rx+(column+1)*(rw+gap)/cols+.5)-gap-cx
-        local cy=math.floor(cy0+row*rh+.5)
-        local ch=math.floor(cy0+(row+1)*rh+.5)-(tight and 5 or 7)-cy
+        local cx,cw=X.layout.cell(rx,rw,cols,gap,column)
+        local cy,ch=X.layout.track(cy0,rh,tight and 5 or 7,row)
         local id=(options and 'media-row-' or 'libcard')..i
         local action_id=(options and 'media-action-item-' or 'cardact')..i
         local sel_here=input_mode=='keyboard' and (options or X.browser.focus=='content') and sel==i

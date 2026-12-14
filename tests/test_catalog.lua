@@ -19,6 +19,7 @@ local function run(separator)
         browser={view='movies'},query='',ui_text=function(s) return s end,search_text_key=string.lower}
     dofile(root..'library/paths.lua')
     dofile(root..'library/navigation.lua')
+    dofile(root..'render/layout.lua')
     dofile(root..'library/catalog.lua')
     assert(X.library.media[X.key('/Music/OLD.FLAC')].title=='Restored')
     local function projection()

@@ -198,13 +198,13 @@ draw_panel=function()
     -- One compact row: stacked volume/speed sliders, transport, contextual actions.
     local bottom_y=y+math.max(44,math.floor(h*.49));local bh=math.min(32,h-8-(bottom_y-y))
     local btn_w=math.min(34,math.max(22,math.floor((W-580)/12)));local space=4
-    local actions_w=btn_w*8+space*7;local cluster_w=btn_w*5+space*4
+    local actions_w=X.layout.extent(btn_w,8,space);local cluster_w=X.layout.extent(btn_w,5,space)
     local action_x=W-15-actions_w
     local cluster_x=math.floor((W-cluster_w)/2)
     local left_w=math.min(190,math.max(90,cluster_x-tx-16))
     if narrow then
         bottom_y=H-39;bh=31;btn_w=math.min(36,math.max(20,math.floor((W-75)/13)));space=3
-        cluster_w=btn_w*5+space*4;actions_w=btn_w*8+space*7
+        cluster_w=X.layout.extent(btn_w,5,space);actions_w=X.layout.extent(btn_w,8,space)
         cluster_x=9;action_x=W-9-actions_w
         X.panel_controls(tx,y+43,math.min(190,W-tx-20),true)
     else X.panel_controls(tx,bottom_y,left_w,true) end

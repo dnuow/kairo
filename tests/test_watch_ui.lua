@@ -83,6 +83,7 @@ local function fixture(width)
         return {{title='English',raw_title=true,value='SELECTED',fn=function() f.selected=true end}}
     end
     X.return_to_playback_panel=function() f.returned=f.returned+1;return f.return_panel~=false end
+    load_module('kairo-modules/system/render/layout.lua',env)
     load_module('kairo-modules/system/pages/lists.lua',env)
     load_module('kairo-modules/system/pages/jams.lua',env)
     load_module('kairo-modules/system/pages/playback.lua',env)

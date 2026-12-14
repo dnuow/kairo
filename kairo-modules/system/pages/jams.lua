@@ -184,8 +184,8 @@ function X.draw_sharing()
     local foot=y+h-46
     local gap=10
     local cx,cy,cw,ch=centered_bounds(x+12,y+56,width,h-156,800,stacked and 288 or 202)
-    local card_w=stacked and cw or math.floor((cw-gap)/2)
-    local card_h=stacked and math.floor((ch-gap)/2) or ch
+    local card_w=stacked and cw or math.floor(X.layout.span(cw,2,gap))
+    local card_h=stacked and math.floor(X.layout.span(ch,2,gap)) or ch
     sel=clamp(sel,1,#rows)
     for i=1,2 do
         local item=rows[i]
@@ -540,7 +540,7 @@ function X.draw_jams()
     if r and not switching then
         local originals=r.transport and X.share_room
         local gap=8
-        local cell=math.floor((width-2*gap)/3)
+        local cell=math.floor(X.layout.span(width,3,gap))
         if originals then
             button('jam-originals',left,top,cell,30,'共有',watch and 'Playback source' or 'Share originals',
                 function() X.share_room(r) end,false,nil,nil,nil,nil,
@@ -565,8 +565,8 @@ function X.draw_jams()
         local card_limit=stacked and 288 or math.min(224,math.max(166,h*.42))
         local cx,cy,cw,ch=centered_bounds(left,top,width,foot-top-8,800,card_limit)
         local gap=10
-        local card_w=stacked and cw or math.floor((cw-gap*(#rows-1))/#rows)
-        local card_h=stacked and math.floor((ch-gap*(#rows-1))/#rows) or ch
+        local card_w=stacked and cw or math.floor(X.layout.span(cw,#rows,gap))
+        local card_h=stacked and math.floor(X.layout.span(ch,#rows,gap)) or ch
         for i,row in ipairs(rows) do
             lobby_card(row,i,cx+(stacked and 0 or (i-1)*(card_w+gap)),
                 cy+(stacked and (i-1)*(card_h+gap) or 0),card_w,card_h,stacked,watch)

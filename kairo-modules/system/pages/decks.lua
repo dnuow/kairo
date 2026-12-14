@@ -198,10 +198,8 @@ function X.draw_online_deck()
             X.language_text('URL を貼り付けて再生を開始','Paste any stream URL above to start playing'),
             X.language_text('YouTube、SoundCloud、Twitch、Bandcamp、直接配信','YouTube · SoundCloud · Twitch · Bandcamp'))
     else
-        local rh=46;local cap=math.max(1,math.floor((body_h-8)/rh))
-        sel=clamp(sel,1,#items);offset=clamp(offset,0,math.max(0,#items-cap))
-        if input_mode=='keyboard' then X.scroll_selection(#items,cap) end
-        X.list_geometry={x=x+12,y=body_y,w=w-24,h=body_h,mode=mode,count=cap}
+        local rh=46;local cap=X.layout.capacity(body_h-8,rh)
+        X.layout.list(x+12,body_y,w-24,body_h,#items,cap)
         local queue_label=X.language_text('追加','Queue')
         local remove_label=X.language_text('削除','Remove')
         local queue_w=math.max(52,math.ceil(X.text_width(queue_label,10,EN))+28)
@@ -318,11 +316,9 @@ function X.draw_playlist_deck()
     X.deck_heading(x+12,y+heading_y,w-24,'再生順','PLAY ORDER',tostring(#data))
     if show_s and total>0 then X.draw_inline_search_bar('list-search',x+12,y+140,w-24,28,'',X.language_text('絞り込み検索…','Type to filter…'),false) end
     local text_scale=clamp(tonumber(prefs.text_scale) or 100,80,120)/100
-    local count=math.max(1,math.min(7,math.floor((h-66-top)/(46*math.max(1,text_scale)))))
+    local count=X.layout.capacity(h-66-top,46*math.max(1,text_scale),1,7)
     local rh=math.min(72,(h-66-top)/count)
-    sel=clamp(sel,1,math.max(1,#data));offset=clamp(offset,0,math.max(0,#data-count))
-    if input_mode=='keyboard' then X.scroll_selection(#data,count) end
-    X.list_geometry={x=x+12,y=y+top,w=w-24,h=h-66-top,mode=mode,count=count}
+    X.layout.list(x+12,y+top,w-24,h-66-top,#data,count)
     if #data==0 then
         X.empty_pane(x+12,y+top,w-24,body_bottom-top,'playlist',
             total==0 and X.language_text('キューは空です','Queue is empty') or X.language_text('一致する楽曲がありません','No matching tracks'),
@@ -455,7 +451,7 @@ function X.draw_favorites_deck()
     end
     local top=88+(wrapped and bar_h+6 or 0);local avail_h=h-62-top
     local cols=w>=760 and 4 or 3;local rows=2;local cap=cols*rows
-    local gap=8;local cw=(w-24-(cols-1)*gap)/cols;local rh=avail_h/rows
+    local gap=8;local cw=X.layout.span(w-24,cols,gap);local rh=avail_h/rows
     sel=clamp(sel,1,math.max(1,#filtered));offset=clamp(offset,0,math.max(0,#filtered-cap))
     X.list_geometry={x=x+12,y=y+top,w=w-24,h=avail_h,mode=mode,count=cap,columns=cols}
     if #filtered==0 then
@@ -464,7 +460,7 @@ function X.draw_favorites_deck()
             counts.All==0 and X.language_text('再生中に星を選ぶと、ここに保存されます。','Select the star during playback to save media here.') or nil)
     end
     for j=1,cap do local idx=offset+j;local it=filtered[idx];if it then
-        local cx=x+12+((j-1)%cols)*(cw+gap);local cy=y+top+math.floor((j-1)/cols)*rh;local ch=rh-8
+        local cx,cy=X.layout.position(x+12,y+top,j-1,cols,cw+gap,rh);local ch=rh-8
         local hot=hover_id=='favcard'..idx or hover_id=='favact'..idx
         local sel_here=input_mode=='keyboard' and sel==idx
         local a=tween('favcard'..idx,(hot or sel_here) and 1 or 0)
@@ -546,11 +542,9 @@ function X.draw_bookmarks_deck()
     end
     local top=wrapped and 120 or 90
     local available=h-66-top
-    local count=clamp(math.floor(available/52),1,6)
+    local count=X.layout.capacity(available,52,1,6)
     local rh=math.min(72,available/count)
-    sel=clamp(sel,1,math.max(1,#items));offset=clamp(offset,0,math.max(0,#items-count))
-    if input_mode=='keyboard' then X.scroll_selection(#items,count) end
-    X.list_geometry={x=x+12,y=y+top,w=w-24,h=available,mode=mode,count=count}
+    X.layout.list(x+12,y+top,w-24,available,#items,count)
     if #items==0 then
         X.empty_pane(x+12,y+top,w-24,available,'bookmark',
             X.language_text('しおりがありません','No saved bookmarks yet'),
@@ -656,9 +650,7 @@ function X.draw_history_deck()
         X.draw_inline_search_bar('hist-search',rx_r,controls_y,sw,bar_h,'',X.language_text('絞り込み…','Filter…'),false,'filter')
     end
     local top=88+(wrapped and bar_h+6 or 0);local count=6;local rh=(h-64-top)/count
-    sel=clamp(sel,1,math.max(1,#filtered));offset=clamp(offset,0,math.max(0,#filtered-count))
-    if input_mode=='keyboard' then X.scroll_selection(#filtered,count) end
-    X.list_geometry={x=x+12,y=y+top,w=w-24,h=h-64-top}
+    X.layout.list(x+12,y+top,w-24,h-64-top,#filtered,count)
     if #filtered==0 then
         X.empty_pane(x+12,y+top,w-24,h-64-top,'history',
             counts.All==0 and X.language_text('履歴がありません','No recent media yet') or X.language_text('一致する履歴がありません','No recent media matches this filter'))

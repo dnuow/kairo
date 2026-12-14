@@ -14,7 +14,7 @@ function X.text_entry_cancel()
 end
 function X.draw_text_entry()
     local e=X.text_entry;if not e then return end
-    local w,h=math.min(720,W-24),math.min(230,H-24);local x,y=frame(w,h,'入力','TEXT ENTRY')
+    local w,h=X.layout.dialog(720,230);local x,y=frame(w,h,'入力','TEXT ENTRY')
     txt(x+20,y+60,X.ui_text(e.prompt),17,C.pearl,7,EN,{x+18,y+55,x+w-18,y+90})
     local bx,by,bw,bh=x+20,y+91,w-40,45
     if not X.inline_field(e.row,bx,by,bw,bh) then rect(bx,by,bw,bh,C.deep);txt(bx+5,by+bh/2,e.value,X.text_field_size(bh),C.pearl,4,EN,{bx,by,bx+bw,by+bh},false,true) end

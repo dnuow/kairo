@@ -7,7 +7,7 @@ function clear_history()
 end
 function X.draw_online_clear()
     local rows=X.online_clear_rows()
-    local w,h=math.min(510,W-24),172
+    local w,h=X.layout.dialog(510,172)
     local x,y=frame(w,h,'URL 履歴の消去','CLEAR URL HISTORY')
     local clip={x+18,y+51,x+w-18,y+h-48}
     pair(x+20,y+57,'最近のストリームを消去しますか？','Clear recent streams?',16,C.pearl,C.mute,7,clip)
@@ -18,7 +18,7 @@ function X.draw_online_clear()
     },32)
 end
 function draw_confirm()
-    local w,h=math.min(540,W-24),210;local x,y=frame(w,h,'履歴消去','CLEAR HISTORY')
+    local w,h=X.layout.dialog(540,210);local x,y=frame(w,h,'履歴消去','CLEAR HISTORY')
     local clip={x+20,y+52,x+w-20,y+h-56}
     pair(x+20,y+66,'再生履歴を消去しますか？','Clear all '..tostring(#history)..' playback history entries?',16,C.pearl,C.mute,7,clip)
     txt(x+20,y+118,X.language_text('動画や音楽ファイル自体は削除されません。','Your media files will not be deleted.'),12,C.mute,7,EN,clip)

@@ -51,7 +51,7 @@ function X.draw_media_info()
     local x,y=frame(w,h,'メディア情報','MEDIA INFORMATION')
     local top=76
     local visible=math.max(1,math.min(count,#data))
-    local rh=(h-top-50)/visible
+    local rh=X.layout.span(h-top-50,visible,0)
     local capacity=count
     local first={}
     local buttons={{'戻る','Back',back,false,'nav'}}

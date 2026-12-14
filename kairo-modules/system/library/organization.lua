@@ -281,9 +281,8 @@ function X.draw_library_popup()
     local header_h=30
     local h=header_h+grid_rows*pitch+6
     local min_x=(X.library_geometry and X.library_geometry.x) or 14
-    local x=clamp(popup.x-16,min_x,math.max(min_x,W-w-14))
     local py=popup.y-shift
-    local y=(py+6+h<=H-14) and (py+6) or clamp(py-h-6,14,math.max(14,H-h-14))
+    local x,y=X.layout.anchor(popup.x-16,py+6,w,h,py-6,math.min(min_x,W-w-14),14,W-14,H-14)
     X.popup_image_bounds={x-1,y-1+shift,x+w+3,y+h+4+shift}
     rect(x+3,y+4,w,h,C.black,'38')
     rect(x-1,y-1,w+2,h+2,C.black,'24')
@@ -295,7 +294,7 @@ function X.draw_library_popup()
     rect(x+1,y+header_h-1,w-2,1,C.line)
     X.label(x+12,y+7,X.context and X.context.title or X.ui_text('Media actions'),11,C.pearl,7,'KAIRO_MEDIA_EN',{x+8,y+2,x+w-10,y+header_h-2},true,true)
     hits={}
-    local col_w=math.floor((w-8-(cols-1)*4)/cols)
+    local col_w=math.floor(X.layout.span(w-8,cols,4))
     for i,r in ipairs(rows) do
         local col=(i-1)%cols
         local row_i=math.floor((i-1)/cols)

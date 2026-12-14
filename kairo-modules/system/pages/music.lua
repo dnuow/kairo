@@ -287,8 +287,8 @@ function X.music_queue_clear_rows()
 end
 function X.draw_music_queue_clear()
     local rows=X.music_queue_clear_rows()
-    local w=math.min(560,W-24)
-    local x,y=frame(w,186,'再生一覧を消去','Clear queue?')
+    local w,h=X.layout.dialog(560,186)
+    local x,y=frame(w,h,'再生一覧を消去','Clear queue?')
     local j,e='再生中の曲以外をすべて削除します。','Remove all tracks except the one playing.'
     if idle() then j,e='再生一覧の曲をすべて削除します。','Remove all queued tracks.' end
     pair(x+18,y+68,j,e,16,C.pearl,C.mute,7,{x+18,y+64,x+w-18,y+123})
@@ -421,7 +421,7 @@ local function draw_lyrics(lx,ly,lw,lh,file,pos,force_header,track,duration,seek
     if header>0 then heading(lx,ly,lw,'歌詞','LYRICS') end
     local body_y,body_h=ly+header,lh-header
     pane_body(lx,body_y,lw,body_h)
-    local pitch=math.max(23,math.floor(27*clamp(tonumber(prefs.text_scale) or 100,80,120)/100));local n=math.max(0,math.floor((body_h-5)/pitch));local active=0
+    local pitch=math.max(23,math.floor(27*clamp(tonumber(prefs.text_scale) or 100,80,120)/100));local n=X.layout.capacity(body_h-5,pitch,0);local active=0
     if timed then local lo,hi=1,#lines;while lo<=hi do local mid=math.floor((lo+hi)/2);if lines[mid].time<=pos then active=mid;lo=mid+1 else hi=mid-1 end end end
     X.next_lyric_time=timed and lines[active+1] and lines[active+1].time or nil
     local first=timed and not X.lyric_manual and clamp(active-math.floor(n/2),1,math.max(1,#lines-n+1)) or clamp(1+(X.lyric_scroll or 0),1,math.max(1,#lines-n+1))
@@ -668,7 +668,7 @@ function X.draw_music()
             q_top=sy0+sh0+5
         end
         local q_body_h=math.max(1,g.qe-q_top-3)
-        local rowh=math.max(24,math.floor(28*clamp(tonumber(prefs.text_scale) or 100,80,120)/100));local cap=math.max(0,math.floor(q_body_h/rowh));local actual=index+1
+        local rowh=math.max(24,math.floor(28*clamp(tonumber(prefs.text_scale) or 100,80,120)/100));local cap=X.layout.capacity(q_body_h,rowh,0);local actual=index+1
         if X.music_queue_last~=index then
             -- Retain context on both sides of the song, including a single-row pane.
             X.music_queue_offset=q_active and 0 or math.max(0,actual-1-math.floor(math.max(0,cap-1)/3))
@@ -846,7 +846,7 @@ function X.draw_music()
     end
     local footer_w=guest and math.min(W-2*p,138*#footer+4*(#footer-1)) or W-2*p
     local footer_x=guest and W-p-footer_w or p
-    local bw2=(footer_w-4*(#footer-1))/#footer
+    local bw2=X.layout.span(footer_w,#footer,4)
     local hint
     if hover_id=='music-jam-soulseek' then
         hint=X.language_text('共有ファイルと検索','Shared originals and Soulseek')
@@ -986,8 +986,7 @@ function X.draw_visualizers()
     local cw=(w-20)/cols-8
     local ch=(h-112)/(6/cols)-8
     for i,name in ipairs(X.visualizer_names) do
-        local cx=x+14+((i-1)%cols)*(cw+8)
-        local cy=y+56+math.floor((i-1)/cols)*(ch+8)
+        local cx,cy=X.layout.position(x+14,y+56,i-1,cols,cw+8,ch+8)
         local active=prefs.visualizer==name
         local id='visualizer-'..i
         local fg,sub,sink=X.button_face(id,cx,cy,cw,ch,sel==i,nil,active and .35 or 0)

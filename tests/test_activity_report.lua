@@ -8,6 +8,9 @@ local env=setmetatable({X=X,mode='activity-log',stored={},allowed={},KAIRO_VERSI
     frame=function() return 0,0 end,sel=1,offset=0,bevel=noop,txt=noop,rect=noop,toast=noop,
     clamp=function(n,a,b) return math.min(math.max(a,n),b) end,
     mp={set_property_native=function(_,t) captured=t;return true end},C={}}, {__index=_G})
+local menu_size=env.X.menu_size
+assert(loadfile('kairo-modules/system/render/layout.lua','t',env))()
+env.X.menu_size=menu_size
 assert(loadfile('kairo-modules/system/pages/lists.lua','t',env))()
 X.activity_log('Media Sharing','KS1-secret')
 X.activity_log('Watch Together','https://example.test/private')

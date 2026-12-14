@@ -731,7 +731,7 @@ function X.url_cancel()
 end
 function X.draw_url_entry()
     local e=X.url_entry;if not e then return end
-    local w,h=math.min(780,W-24),math.min(252,H-24);local x,y=frame(w,h,e.append and 'URL を再生一覧に追加' or 'URL を開く',e.append and 'QUEUE URL' or 'OPEN URL')
+    local w,h=X.layout.dialog(780,252);local x,y=frame(w,h,e.append and 'URL を再生一覧に追加' or 'URL を開く',e.append and 'QUEUE URL' or 'OPEN URL')
     local bx,by,bw,bh=x+20,y+83,w-40,36
     txt(bx,y+58,label('動画サイトまたはメディアの URL','Video site or direct media URL'),14,C.mute,7,EN)
     if not X.inline_field(e.row,bx,by,bw,bh) then rect(bx,by,bw,bh,C.deep);txt(bx+6,by+bh/2,e.text~='' and e.text or label('URL を貼り付け','Paste a URL'),X.text_field_size(bh),C.pearl,4,EN,{bx+4,by,bx+bw-4,by+bh},false,true) end
@@ -952,7 +952,7 @@ function X.guide_pages()
     local heading=guide_wrap(r.title,content_w-32,ts,true)
     local lines=guide_wrap(r.sub,content_w-32,bs,false)
     local top=66+#heading*tp+16
-    local capacity=math.max(1,math.floor((h-68-top)/bp))
+    local capacity=X.layout.capacity(h-68-top,bp)
     local pages={}
     for i=1,math.max(1,#lines),capacity do
         local page={heading=heading,lines={},top=top,title_pitch=tp,body_pitch=bp}

@@ -72,8 +72,8 @@ local function field(x,y,w,h,hue)
 end
 function X.draw_palette_color()
     local e=X.palette_edit;if not e then return end
-    local w,h=math.min(680,W-24),math.min(400,H-24);local x,y=frame(w,h,'色の編集','EDIT COLOR')
-    txt(x+20,y+53,e.label,17,C.pearl,7,EN)
+    local w,h=X.layout.dialog(680,400);local x,y=frame(w,h,'色の編集','EDIT COLOR')
+    txt(x+20,y+53,X.ui_text(e.label),17,C.pearl,7,EN)
     local fx,fy=x+20,y+86;local fw=math.floor((w-60)*.66);local fh=h-203
     local hx,hy,hw,hh=fx,fy+fh+13,fw,17
     rect(fx-1,fy-1,fw+2,fh+2,C.mute);field(fx,fy,fw,fh,e.h)
@@ -88,7 +88,7 @@ function X.draw_palette_color()
     hit('palette-sv',fx,fy,fw,fh,function(mx,my) X.palette_pointer('palette-sv',mx,my) end)
     hit('palette-hue',hx,hy,hw,hh,function(mx,my) X.palette_pointer('palette-hue',mx,my) end)
     local sx=fx+fw+20;local sw=x+w-20-sx
-    local sh=math.max(24,math.min(52,fh*.26));local half=(sw-6)/2
+    local sh=math.max(24,math.min(52,fh*.26));local half=X.layout.span(sw,2,6)
     X.swatch(sx,fy,half,sh,e.original,true);X.swatch(sx+half+6,fy,half,sh,e.value,true)
     txt(sx+half/2,fy+sh+5,X.language_text('変更前','Before'),10,C.mute,8,EN)
     txt(sx+half+6+half/2,fy+sh+5,X.language_text('変更後','Draft'),10,C.mute,8,EN)
@@ -96,7 +96,7 @@ function X.draw_palette_color()
     txt(sx,yy,'#'..e.value,18,C.pearl,7,NUM,nil,false,true)
     txt(sx,yy+25,string.format('RGB  %d / %d / %d',tonumber(e.value:sub(1,2),16),tonumber(e.value:sub(3,4),16),tonumber(e.value:sub(5,6),16)),10,C.mute,7,NUM)
     txt(sx,yy+43,string.format('H %03d°   S %d%%   V %d%%',math.floor(e.h+.5)%360,math.floor(e.s*100+.5),math.floor(e.v*100+.5)),10,C.mute,7,NUM)
-    local by=hy-2;local bw=(sw-6)/2
+    local by=hy-2;local bw=half
     button('palette-hue-minus',sx,by,bw,22,'色相 −','Hue −',function() X.palette_hue_step(-5) end)
     button('palette-hue-plus',sx+bw+6,by,bw,22,'色相 +','Hue +',function() X.palette_hue_step(5) end)
     txt(x+20,y+h-72,X.language_text('ドラッグ：色選択　矢印：微調整','Drag to select color  /  Arrow keys: fine adjustment'),10,C.mute,7,EN,{x+18,y+h-75,x+w-18,y+h-52})

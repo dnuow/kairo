@@ -27,6 +27,7 @@ function X.apply_theme_background()
     end
 end
 function X.palette_apply()
+    X.palette_revision=(X.palette_revision or 0)+1
     local name=prefs.color_theme
     if X.wallpaper_watch then X.wallpaper_watch(name=='Sync to wallpaper') end
     local colors=X.palette_colors(name)
@@ -112,13 +113,16 @@ function X.palette_manage_rows()
             elseif not err then toast('Invalid or duplicate palette name') end
         end)
     end}}
-    if prefs.color_theme=='Random' or prefs.color_theme=='Sync to wallpaper' then rows[1].palette=prefs.color_theme end
-    for _,name in ipairs(theme_names) do local n=name
+    for _,n in ipairs(theme_names) do
         if n=='Sync to wallpaper' then
             rows[#rows+1]={title=X.ui_text(n),sub=X.ui_text('Follow desktop colors'),palette=X.wallpaper_colors and n or nil,
                 fn=function() X.setting_apply(X.setting_specs.color_theme,n) end}
         elseif n=='Random' then rows[#rows+1]={title=n,sub='Generate a new palette',palette=prefs.color_theme=='Random' and n or nil,fn=X.roll_palette}
-        else rows[#rows+1]={title=n,sub=n==prefs.color_theme and 'Active palette' or 'Edit colors / Apply',palette=n,fn=function() X.palette_target=n;set_mode('palette') end} end end
+        else
+            rows[#rows+1]={title=n,palette=n,fn=function() X.palette_target=n;set_mode('palette') end}
+        end
+        rows[#rows].active=n==prefs.color_theme
+    end
     return rows
 end
 function X.palette_apply_current()

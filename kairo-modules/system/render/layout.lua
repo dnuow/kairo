@@ -48,10 +48,100 @@ function X.full_app_presentation()
     return prefs.matrix_presentation=='Full window' and mode~='clean' and mode~='panel' and mode~='music'
 end
 
+local L={}
+X.layout=L
+
+-- Dialogs stay inset in full-window mode. Pages may fill the window.
+function L.dialog(width,height,portrait,margin)
+    return math.min(width,W-24),math.min(X.portrait_layout and portrait or height,H-(margin or 24))
+end
+function L.center(width,height)
+    return math.floor((W-width)/2+.5),math.floor((H-height)/2+.5)
+end
 function X.menu_size(max_width,normal,portrait)
     if X.full_app_presentation() then return W,H end
-    return math.min(max_width,W-24),X.adaptive_height(normal,portrait or normal)
+    return L.dialog(max_width,normal,portrait)
 end
 function X.adaptive_height(normal,portrait)
     return math.min(X.portrait_layout and portrait or normal,H-24)
+end
+
+-- Pure Lua. Fixed tracks use logical units. A zero track fills the remainder.
+function L.split(dst,x,y,w,h,gap,...)
+    local count=select('#',...)
+    local free,flex=w-gap*(count-1),0
+    for i=1,count do
+        local n=select(i,...)
+        if n==0 then flex=flex+1 else free=free-n end
+    end
+    assert(free>=0 and flex>0)
+    for i=1,count do
+        local n=select(i,...)
+        if n==0 then n=free/flex end
+        local box=dst[i] or {}
+        box.x,box.y,box.w,box.h=x,y,n,h
+        dst[i]=box
+        x=x+n+gap
+    end
+end
+
+-- The host supplies logical units after DPI conversion. Insets are optional.
+function L.viewport(w,h,insets,touch)
+    local left,top,right,bottom=0,0,0,0
+    if insets then
+        left,top=insets.left or 0,insets.top or 0
+        right,bottom=insets.right or 0,insets.bottom or 0
+    end
+    return left,top,math.max(0,w-left-right),math.max(0,h-top-bottom),touch and 44 or 0
+end
+function L.columns(width,minimum,limit)
+    return math.max(1,math.min(limit,math.floor(width/minimum)))
+end
+function L.track(origin,pitch,gap,index)
+    local start=math.floor(origin+index*pitch+.5)
+    return start,math.floor(origin+(index+1)*pitch+.5)-gap-start
+end
+function L.span(length,count,gap)
+    return (length-gap*(count-1))/count
+end
+function L.extent(size,count,gap)
+    return size*count+gap*(count-1)
+end
+function L.position(x,y,index,cols,dx,dy)
+    return x+index%cols*dx,y+math.floor(index/cols)*dy
+end
+function L.sidebar(width,side,gutter)
+    return side,width-side-gutter
+end
+-- Round shared edges only at paint time to avoid accumulated pixel drift.
+function L.cell(origin,length,count,gap,index)
+    local left=math.floor(origin+index*(length+gap)/count+.5)
+    return left,math.floor(origin+(index+1)*(length+gap)/count+.5)-gap-left
+end
+function L.anchor(x,y,w,h,above,left,top,right,bottom)
+    local px=clamp(x,left,math.max(left,right-w))
+    return px,clamp(y+h<=bottom and y or above-h,top,math.max(top,bottom-h))
+end
+-- Fixed-pitch grids share the same row offsets for drawing, pointer and keyboard.
+function L.grid(total,cols,rows)
+    local count=cols*rows
+    local lines=math.ceil(total/cols)
+    local function scroll_to(line)
+        offset=clamp(line,0,math.max(0,lines-rows))*cols
+        sel=clamp(sel,offset+1,math.max(offset+1,math.min(total,offset+count)))
+    end
+    if input_mode=='keyboard' then X.scroll_selection(total,count,cols) end
+    scroll_to(math.floor(offset/cols))
+    return count,lines,scroll_to
+end
+-- Set the visible range before requesting any lazy rows.
+function L.list(x,y,w,h,total,count,align)
+    sel=clamp(sel,1,math.max(1,total))
+    offset=clamp(offset,0,math.max(0,total-count))
+    if align or input_mode=='keyboard' then X.scroll_selection(total,count) end
+    X.list_geometry={mode=mode,x=x,y=y,w=w,h=h,count=count}
+end
+function L.capacity(height,pitch,minimum,maximum)
+    local count=math.max(minimum or 1,math.floor(height/pitch))
+    return maximum and math.min(count,maximum) or count
 end

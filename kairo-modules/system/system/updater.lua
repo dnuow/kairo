@@ -524,7 +524,7 @@ end
 
 function X.draw_update_confirm()
     local u=X.updater
-    local w,h=math.min(700,W-24),math.min(410,H-24)
+    local w,h=X.layout.dialog(700,410)
     local x,y=frame(w,h,'ソフトウェア更新','UPDATE AVAILABLE')
     local clip={x+20,y+52,x+w-20,y+h-60}
     txt(x+20,y+60,u.title or ('KAIRO '..(u.latest or '')),16,C.pearl,7,EN,clip,true)
@@ -651,7 +651,7 @@ function X.github_sync_rows()
 end
 
 function X.draw_sync_confirm()
-    local w,h=math.min(600,W-24),math.min(pending_room and 226 or 192,H-24)
+    local w,h=X.layout.dialog(600,pending_room and 226 or 192)
     local updating=pending_room and pending_room.action=='update'
     local x,y=frame(w,h,updating and '更新' or 'GitHub 同期',updating and 'UPDATE' or 'GITHUB SYNC')
     local main,sub,face,sub_face=names(restart_warning_j,restart_warning_e)

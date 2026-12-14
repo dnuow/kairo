@@ -22,7 +22,7 @@ local function key(rows,i,x,y,w,h,primary)
 end
 
 local function viewport(x,y,w,h,total,pitch,base,passive)
-    local cap=math.max(1,math.floor(h/pitch))
+    local cap=X.layout.capacity(h,pitch)
     if input_mode=='keyboard' and not passive then
         if sel>base and sel<=base+offset then offset=sel-base-1 end
         if sel>base+offset+cap then offset=sel-base-cap end
@@ -222,7 +222,7 @@ end
 
 local function preferences_grid(rows,x,y,w,foot)
     local gap=12
-    local col=(w-gap)/2
+    local col=X.layout.span(w,2,gap)
     local pitch=(foot-y-61)/3
     offset=0
     local enabled=0

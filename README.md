@@ -89,6 +89,9 @@ If an old client gets stuck applying a patch, quit KAIRO completely, including t
 | Matrix launcher | `Home` opens Matrix. `F2` toggles Matrix during playback and opens item actions in Library. |
 | Media library | `Ctrl+L` opens the Library for indexed browsing, albums and tracks, favorites, folders, previews, and search |
 | Global search | `Ctrl+K` opens search across media, bookmarks, favorites, history, the queue, and settings |
+| Color presets | Open **Settings → Appearance → Color presets** to compare miniature previews. Pick a palette to edit its colors, or choose **New color preset** to start with a copy of your current one. |
+| Recent Media | Want a shorter list on the home screen? Turn on **Settings → History → Remove finished items from Recent Media**. Completed items stay in History. |
+| Scrollbars | In **Settings → Appearance**, choose **Auto-hide**, **Always** or **Hidden**. Auto-hide reveals the scrollbar for the pane you’re using. |
 | Wallpaper colors on Windows | Choose **Settings → Appearance → Color theme → Sync to wallpaper** to follow your desktop colors. If you like a combination, save it under **Color presets → New color preset**. This option uses FFmpeg, which comes with Full. |
 | Music player | `Ctrl+M` opens the Music player with album art, lyrics, queue controls, and audio visualizers |
 | Jams | Share music using a short invite. Temporary track copies help guests play through connection hiccups. The host can give guests playback and queue controls. |

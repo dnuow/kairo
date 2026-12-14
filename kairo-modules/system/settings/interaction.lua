@@ -19,7 +19,7 @@ function X.setting_search_rows()
             local values={}
             for _,value in ipairs(r.values or {}) do values[#values+1]=X.ui_text(value) end
             local hay=X.search_text_key(table.concat({cat.j,cat.e,r.j,r.e,translated_name,translated_category,description,guidance,X.ui_text(description),X.ui_text(guidance),table.concat(values,' '),r.values and table.concat(r.values,' ') or '',r.default_key or ''},' '))
-            search_index[#search_index+1]={hay=hay,name=X.search_text_key(r.j..' '..r.e..' '..translated_name),cat=X.search_text_key(cat.j..' '..cat.e..' '..translated_category),search_title=X.search_text_key(translated_name),title=r.e,sub=cat.e,spec=r,category=ci,row=ri,fn=function()
+            search_index[#search_index+1]={hay=hay,name=X.search_text_key(r.j..' '..r.e..' '..translated_name),cat=X.search_text_key(cat.j..' '..cat.e..' '..translated_category),search_title=X.search_text_key(translated_name),title=r.e,sub=prefs.language=='Japanese only' and cat.j or cat.e,spec=r,category=ci,row=ri,fn=function()
                 X.settings_search_finish();if not X.ui_back() then set_mode('settings') end;X.settings_category(c,'rows');settings_row=n;rowpage(cats[c].rows);input_mode='keyboard';dirty=true
             end}
             end
@@ -135,7 +135,7 @@ function X.draw_setting_info()
     pair(x+22,y+70,r.j,r.e,18,C.pearl,C.mute,7,{x+18,y+66,x+w-18,y+109})
     local top=109
     bevel(x+12,y+top,w-24,h-top-51,mix(C.panel,C.deep,.28),C.deep,1)
-    local capacity=math.max(1,math.floor((h-top-60)/pitch))
+    local capacity=X.layout.capacity(h-top-60,pitch)
     X.info_page_count=math.max(1,math.ceil(#lines/capacity))
     X.info_page=clamp(X.info_page or 1,1,X.info_page_count)
     local from=(X.info_page-1)*capacity+1
@@ -225,7 +225,7 @@ function X.font_preset_rows()
     return rows
 end
 function X.draw_font_preview()
-    local w,h=math.min(660,W-24),math.min(440,H-24);local x,y=frame(w,h,'書体見本','TYPE SPECIMEN')
+    local w,h=X.layout.dialog(660,440);local x,y=frame(w,h,'書体見本','TYPE SPECIMEN')
     X.font_preview(x+12,y+52,w-24,h-103)
     soft(x+8,y+h-43,w-16,{{'戻る','Back',back}})
 end
@@ -282,7 +282,7 @@ function X.language_priority_submit(v)
 end
 function X.draw_language_priority_input()
     local e=X.language_priority_entry;if not e then return end
-    local w,h=math.min(780,W-24),math.min(252,H-24);local x,y=frame(w,h,'言語コードを編集','EDIT LANGUAGE CODES')
+    local w,h=X.layout.dialog(780,252);local x,y=frame(w,h,'言語コードを編集','EDIT LANGUAGE CODES')
     local bx,by,bw,bh=x+20,y+83,w-40,36
     txt(bx,y+58,lp_label('優先順にカンマ区切りで入力','Enter codes in priority order, separated by commas'),14,C.mute,7,EN)
     if not X.inline_field(e.row,bx,by,bw,bh) then rect(bx,by,bw,bh,C.deep);txt(bx+6,by+bh/2,e.text,X.text_field_size(bh),C.pearl,4,EN,{bx+4,by,bx+bw-4,by+bh},false,true) end

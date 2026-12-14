@@ -97,16 +97,13 @@ function X.draw_profiles()
     ry=ry+40
     local grid_h=h-162
     local gap=4
-    local cw=(left_w-gap)/cols
-    local ch=(grid_h-(vis_rows-1)*gap)/vis_rows
+    local cw=X.layout.span(left_w,cols,gap)
+    local ch=X.layout.span(grid_h,vis_rows,gap)
 
     local hovered_idx=nil
     for i,def in ipairs(defs) do
-        local col=(i-1)%cols
-        local row_i=math.floor((i-1)/cols)
-        local cx=lx+col*(cw+gap)
+        local cx,cy=X.layout.position(lx,ry,i-1,cols,cw+gap,ch+gap)
         local cw=i==n and n%2==1 and left_w or cw
-        local cy=ry+row_i*(ch+gap)
         local id='prof'..X.profile_tab..'-'..i
         local active=(prefs.av_profile or 'Original')==def.name
         local is_hot=hover_id==id

@@ -425,10 +425,8 @@ end
 local function draw_rows(rows,left,top,width,height,empty)
     bevel(left,top,width,height,mix(C.panel,C.deep,.26),C.deep,1)
     local pitch=49
-    local count=math.max(1,math.floor((height-8)/pitch))
-    sel=clamp(sel,1,math.max(1,#rows));offset=clamp(offset,0,math.max(0,#rows-count))
-    if input_mode=='keyboard' then X.scroll_selection(#rows,count) end
-    X.list_geometry={x=left,y=top,w=width,h=height,mode=mode,count=count}
+    local count=X.layout.capacity(height-8,pitch)
+    X.layout.list(left,top,width,height,#rows,count)
     if #rows==0 then
         local title=mode=='media-server-browser' and X.language_text('サーバーのライブラリ','Server library')
             or mode=='media-server-discover' and 'UPnP / DLNA' or X.language_text('サーバーを追加','Add server')
@@ -503,20 +501,13 @@ local function draw_server_grid(rows,left,top,width,height,empty)
     if #rows==0 then draw_rows(rows,left,top,width,height,empty);return end
     local grid_width=width-14
     local cols,grid_rows=server_grid(nil,grid_width,height)
-    local count=cols*grid_rows
     sel=clamp(sel,1,#rows)
-    local function set_offset(value)
-        offset=clamp(value,0,math.max(0,(math.ceil(#rows/cols)-grid_rows)*cols))
-        sel=clamp(sel,offset+1,math.min(#rows,offset+count))
-    end
-    if input_mode=='keyboard' then X.scroll_selection(#rows,count,cols) end
-    set_offset(math.floor(offset/cols)*cols)
+    local count,lines,scroll_to=X.layout.grid(#rows,cols,grid_rows)
     X.list_geometry={mode=mode,x=left,y=top,w=width,h=height,columns=cols,step=cols,count=count,
-        scroll=function(direction) set_offset(offset+direction*cols) end}
+        scroll=function(direction) scroll_to(offset/cols+direction) end}
     local visible=X.media_server_rows(offset+1,offset+count)
     X.draw_cards(visible,left,top,grid_width,height,top,{columns=cols,rows=grid_rows,height=height})
-    X.scrollbar('media-scroll',left,left+width-6,top+3,height-6,math.ceil(#rows/cols),grid_rows,offset/cols,
-        function(value) set_offset(value*cols) end)
+    X.scrollbar('media-scroll',left,left+width-6,top+3,height-6,lines,grid_rows,offset/cols,scroll_to)
 end
 
 local function server_view_controls(left,top,width,height,showing,detail)
@@ -560,7 +551,7 @@ end
 
 local function footer(x,y,width,actions)
     local gap=6
-    local action_w=math.floor((width-gap*(#actions-1))/#actions)
+    local action_w=math.floor(X.layout.span(width,#actions,gap))
     for i,action in ipairs(actions) do
         local left=x+(i-1)*(action_w+gap)
         button('soft'..i,left,y,action_w,35,action[1],action[2],action[3],false,nil,1,nil,action[4] and .28 or nil)

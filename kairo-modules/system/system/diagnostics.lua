@@ -131,7 +131,7 @@ function draw_perf_report()
     local r=perf_report
     if not r then return end
     hits={};X.icons={};X.thumbs={}
-    local w,h=math.min(W-24,834),math.min(H-24,#r.data>14 and 487 or 380)
+    local w,h=X.layout.dialog(834,#r.data>14 and 487 or 380)
     local x,y=(W-w)/2,(H-h)/2
     rect(0,0,W,H,C.black,'50',true)
     rect(x-1,y-1,w+2,h+2,C.edge)

@@ -407,8 +407,8 @@ local function density(body)
     local key=mode==folder_page and 'soulseek_folder_rows' or 'soulseek_result_rows'
     local view=view_mode()
     local available=math.max(1,body-8)
-    local maximum=math.max(1,math.floor(available/24))
-    local automatic=math.max(1,math.floor(available/(view=='Compact' and 25 or view=='Details' and 41 or 34)))
+    local maximum=X.layout.capacity(available,24)
+    local automatic=X.layout.capacity(available,view=='Compact' and 25 or view=='Details' and 41 or 34)
     local wanted=tonumber(prefs[key])
     local count=clamp(math.floor(wanted or automatic),math.min(3,maximum),maximum)
     return key,count,maximum,math.min(view=='Details' and 54 or 46,available/count),not wanted
@@ -441,10 +441,8 @@ end
 local function draw_rows(rows,left,top,width,body,count,pitch)
     bevel(left,top,width,body,mix(C.panel,C.deep,.28),C.deep,1)
     local view=(mode==search_page or mode==folder_page) and view_mode() or 'List'
-    sel=clamp(sel,1,math.max(1,#rows))
-    offset=clamp(offset,0,math.max(0,#rows-count))
-    if input_mode=='keyboard' or S.align_selection then X.scroll_selection(#rows,count);S.align_selection=nil end
-    X.list_geometry={x=left,y=top,w=width,h=body,mode=mode,count=count}
+    X.layout.list(left,top,width,body,#rows,count,S.align_selection)
+    S.align_selection=nil
     if #rows==0 then
         local msg
         if mode==downloads_page then msg='Downloads started in KAIRO will appear here.'
@@ -666,7 +664,7 @@ local function draw_cancel_confirmation()
 end
 
 local function draw_sign_out_confirmation()
-    local w,h=math.min(625,W-24),X.adaptive_height(192,210)
+    local w,h=X.layout.dialog(625,192,210)
     local x,y=frame(w,h,'サインアウト','Sign out')
     local left,right=x+18,x+w-18
     local line_y=y+60
@@ -687,7 +685,7 @@ end
 local function draw_sign_in()
     local login=S.sign_in
     if not login then return end
-    local w,h=math.min(585,W-24),math.min(241,H-14)
+    local w,h=X.layout.dialog(585,241,nil,14)
     local x,y=frame(w,h,'サインイン','Sign in')
     local left,right=x+16,x+w-16
     local note=login.error or 'Use your Soulseek login, or choose a username and password if you are new.'
@@ -855,7 +853,7 @@ function X.draw_soulseek()
         local controls=(mode==folder_page or mode==search_page) and math.min(233,math.floor(width*.48)) or 0
         local key,count,maximum,pitch,auto
         if controls>0 then key,count,maximum,pitch,auto=density(body)
-        else pitch=46;count=math.max(1,math.floor((body-8)/pitch)) end
+        else pitch=46;count=X.layout.capacity(body-8,pitch) end
         draw_rows(rows,left,top,width,body,count,pitch)
         local range=#rows
         if controls>0 then
@@ -874,7 +872,7 @@ function X.draw_soulseek()
         else X.deck_heading(left,heading_y,width,heading or '',heading or '',range) end
     end
     local gap=6
-    local action_w=math.min(188,math.floor((w-20-gap*(#actions-1))/#actions))
+    local action_w=math.min(188,math.floor(X.layout.span(w-20,#actions,gap)))
     for i,action in ipairs(actions) do
         local ax=i==1 and x+10 or x+w-10-action_w-(#actions-i)*(action_w+gap)
         local id=action[6] or ('soft'..i)

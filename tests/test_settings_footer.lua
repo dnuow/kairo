@@ -20,7 +20,7 @@ C={mute='888888',deep='000000',edge='333333',chrome='999999',panel='222222',jade
 frame=function() return 0,0 end
 rect,grad,pair,hit=noop,noop,noop,noop
 X.adaptive_height=function() return 488 end
-X.settings_capacity=function() return 9 end
+X.base_settings_capacity=function() return 9 end;X.settings_capacity=X.base_settings_capacity
 X.settings_search_field=noop
 X.settings_store=noop
 X.hover_coat=noop
