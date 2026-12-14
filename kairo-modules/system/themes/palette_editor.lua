@@ -57,7 +57,7 @@ function X.palette_hex_input()
     local e=X.palette_edit;if not e then return end
     X.text_input('Hexadecimal color',e.value,function(value)
         if X.palette_edit==e and not X.palette_set_hex(value) then toast('Use six hexadecimal digits') end
-    end)
+    end,false)
 end
 local function field(x,y,w,h,hue)
     local key=table.concat({'palette-sv',x,y,w,h,shift,string.format('%.2f',hue)},':')

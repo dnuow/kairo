@@ -27,3 +27,28 @@ X.position_ime(755,60,30,120);assert(calls[7][5]==118)
 X.position_ime(755,60,30,0);assert(calls[8][5]==1)
 env.C.deep='111122';X.position_ime(755,60,30,0);assert(calls[9][6]==0x111122)
 X.reset_ime_position()
+
+-- Check both original mpv IME states when switching between unrelated fields.
+local enabled
+env.mode='settings'
+X.wake=function() end
+env.mp.add_forced_key_binding=function() end
+env.mp.remove_key_binding=function() end
+env.mp.get_property_native=function(k) if k=='input-ime' then return enabled end return field end
+env.mp.set_property_native=function(k,v) assert(k=='input-ime');enabled=v;return true end
+assert(loadfile('kairo-modules/system/pages/settings.lua','t',env))()
+for _,initial in ipairs({false,true}) do
+    enabled=initial
+    local function check(entry,expected)
+        X.settings_search_focus(entry)
+        assert(enabled==expected and X.text_ime_active==expected)
+        X.settings_search_finish()
+        assert(enabled==initial and not X.text_ime_active)
+    end
+    check(nil,true)
+    check({row={},secure=true},false)
+    check({row={step=1}},false)
+    check({row={keybind='play'}},false)
+    check({row={ime=false}},false)
+    check({row={}},true)
+end

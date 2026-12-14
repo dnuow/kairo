@@ -134,7 +134,7 @@ function X.open_keybind(id,default,row)
         local ok,err,kind=X.keybind_edit(id,default,key,false)
         if kind=='conflict' then X.keybind_pending={id=id,default=default,key=key,description=err};set_mode('keybind-conflict') else report(ok,err) end
     end
-    if row then local value=X.keybind_value(id,default);if value=='—' or value:find(' / ',1,true) then value='' end;X.inline_begin(row,value,submit) else X.text_input('Shortcut (empty = unbind)','',submit) end
+    if row then local value=X.keybind_value(id,default);if value=='—' or value:find(' / ',1,true) then value='' end;X.inline_begin(row,value,submit) else X.text_input('Shortcut (empty = unbind)','',submit,false) end
 end
 function X.keybind_conflict_rows()
     local p=X.keybind_pending;if not p then return {} end

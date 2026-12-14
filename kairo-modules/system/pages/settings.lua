@@ -33,16 +33,17 @@ function X.clipboard_read(done)
 end
 
 local search_keys={}
-local restore_ime=false
+local restore_ime
 function X.settings_search_finish()
     if not X.settings_search_edit then return end
     if mode=='online-input' and X.url_entry and X.inline_setting then X.url_entry.text=X.inline_setting.text end
     X.settings_search_edit=false;X.inline_setting=nil;X.settings_clear_text=nil;X.search_geometry=nil
     for _,id in ipairs(search_keys) do mp.remove_key_binding(id) end
     if X.reset_ime_position then X.reset_ime_position() end
-    if restore_ime then
-        mp.set_property_native('input-ime',false)
-        restore_ime=false
+    X.text_ime_active=nil
+    if restore_ime~=nil then
+        mp.set_property_native('input-ime',restore_ime)
+        restore_ime=nil
     end
     search_keys={};dirty=true
 end
@@ -58,9 +59,13 @@ end
 function X.settings_search_focus(inline)
     if X.settings_search_edit or X.editing or X.dialog then return end
     X.settings_search_session=(X.settings_search_session or 0)+1;X.settings_search_edit=true;X.settings_search_cursor=#(X.settings_query or "");X.settings_search_anchor=nil;X.inline_setting=inline;dirty=true;X.wake()
-    -- mpv disconnects the Windows IME by default. Restore the user's setting on blur.
-    if mp.get_property_native and mp.set_property_native and mp.get_property_native('input-ime')==false then
-        restore_ime=mp.set_property_native('input-ime',true)
+    -- Keep credentials and structured controls out of the composition window.
+    local row=inline and inline.row
+    X.text_ime_active=not (inline and inline.secure or row and (row.step or row.keybind or row.ime==false))
+    if mp.get_property_native and mp.set_property_native then
+        local previous=mp.get_property_native('input-ime')
+        if type(previous)=='boolean' and previous~=X.text_ime_active
+            and mp.set_property_native('input-ime',X.text_ime_active) then restore_ime=previous end
     end
     local function bind(key,id,fn,flags)
         id='settings-search-'..id;search_keys[#search_keys+1]=id

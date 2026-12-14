@@ -33,7 +33,7 @@ end
 local function copy_invite(value)
     local function done(ok)
         if ok then toast(tr('招待リンクをコピーしました','Invite copied'))
-        else X.text_input(tr('招待をコピー','Copy invite'),value,function() end) end
+        else X.text_input(tr('招待をコピー','Copy invite'),value,function() end,false) end
     end
     X.clipboard_write(value,done)
 end
@@ -96,7 +96,7 @@ function X.jam_rows()
         local function join()
             lobby_action(function()
                 X.text_input(watch and tr('ルームの招待を貼り付け','Paste room invite') or tr('ジャムの招待を貼り付け','Paste Jam invite'),'',
-                    function(invite) X.jam_join(invite,watch) end)
+                    function(invite) X.jam_join(invite,watch) end,false)
             end)
         end
         if watch then return {

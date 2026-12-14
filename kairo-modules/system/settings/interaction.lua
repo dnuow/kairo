@@ -266,7 +266,7 @@ function X.language_priority_item_rows()
     return rows
 end
 function X.language_priority_begin()
-    X.language_priority_entry={row={},text=table.concat(lp_codes(),', ')};set_mode('language-priority-input');X.language_priority_focus()
+    X.language_priority_entry={row={ime=false},text=table.concat(lp_codes(),', ')};set_mode('language-priority-input');X.language_priority_focus()
 end
 function X.language_priority_focus()
     local e=X.language_priority_entry;if not e then return end

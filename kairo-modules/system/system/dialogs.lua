@@ -4,9 +4,9 @@ local function focus_text_entry(e)
             function(v) e.value=v end)
     end
 end
-function X.text_input(prompt,value,callback)
+function X.text_input(prompt,value,callback,ime)
     if X.editing or X.dialog or X.settings_search_edit then return end
-    local e={row={},prompt=prompt,value=tostring(value or ''),callback=callback};X.text_entry=e
+    local e={row={ime=ime},prompt=prompt,value=tostring(value or ''),callback=callback};X.text_entry=e
     set_mode('text-entry');focus_text_entry(e)
 end
 function X.text_entry_cancel()

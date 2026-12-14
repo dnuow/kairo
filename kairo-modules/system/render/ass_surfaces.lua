@@ -380,7 +380,9 @@ function X.text_field_size(h) return clamp(math.floor(h*.48+.5),13,18) end
 function X.text_field_layout(q,cursor,anchor,x,y,w,h,face)
     local size=X.text_field_size(h)
     local points=X.text_boundaries(q);local function width(s) return X.text_width(s,size,face,false) end
-    local total=math.max(8,w-7);local left=0
+    -- Leave room to compose at the end of a horizontally scrolled field.
+    local reserve=X.text_ime_active and X.position_ime and math.min(w*.35,size*4) or 7
+    local total=math.max(8,w-reserve);local left=0
     if width(q:sub(1,cursor))>total then
         local lo,hi=1,#points
         while lo<hi do local mid=math.floor((lo+hi)/2);local at=points[mid]
@@ -392,7 +394,7 @@ function X.text_field_layout(q,cursor,anchor,x,y,w,h,face)
     local from,to=width(q:sub(left+1,a)),math.min(total,width(q:sub(left+1,b)))
     if to>from then rect(x+from,y+3,to-from,h-6,C.chrome) end
     local caret=x+math.min(total,width(q:sub(left+1,cursor)))
-    if X.settings_search_edit and X.position_ime then X.position_ime(caret,y,h,x+w-caret) end
+    if X.text_ime_active and X.position_ime then X.position_ime(caret,y,h,x+w-caret) end
     return {q=q,left=left,x=x,y=y,w=w,h=h,face=face,size=size,caret=caret,value=q:sub(left+1)}
 end
 function X.text_field_click(g,x)

@@ -723,7 +723,7 @@ local function preferences(rows)
             if write(settings_path,options)==false then options.limit=old;toast('Could not update sharing controls');return end
             refresh()
             for _,s in pairs(sessions) do send(s) end
-        end)
+        end,false)
     end,(options.limit or 0)>0 and size(options.limit*1024)..'/s' or 'Unlimited')
 end
 local function host_rows(rows,s)
@@ -1011,7 +1011,7 @@ function X.sharing_rows()
                 code=tostring(code or ''):match('^%s*(.-)%s*$')
                 if not code:match('^KS1%-[%w_%-]+$') or #code<70 or #code>100 then toast('Check the sharing invite');return end
                 standalone(nil,nil,code)
-            end)
+            end,false)
         end)
         if reconnect and not incoming then
             row(rows,'Reconnect','Retry the last unavailable sender in this session',function()
