@@ -52,9 +52,23 @@ class WatchRecovery(unittest.TestCase):
                     position = watch_source_position(state, first)
                     loads = len(list(guest.glob("video-info-1-*")))
                     time.sleep(4)
-                    after = read_json(guest / "subtitle-state-1") or {}
-                    state = after.get("watch-observation", {}).get("state", {})
-                    self.assertGreater(watch_source_position(state, after), position + 2.5,
+                    # The probe rewrites its JSON while playback advances.
+                    # Retry only a missing clock, never a valid but stalled one.
+                    after = {}
+                    def sample():
+                        nonlocal after
+                        after = read_json(guest / "subtitle-state-1") or {}
+                        state = after.get("watch-observation", {}).get("state", {})
+                        return watch_source_position(state, after)
+
+                    observed = sample()
+                    if observed is None:
+                        deadline = time.monotonic() + .5
+                        while observed is None and time.monotonic() < deadline:
+                            time.sleep(.025)
+                            observed = sample()
+                    self.assertIsNotNone(observed, "No decoder clock after room rejoin")
+                    self.assertGreater(observed, position + 2.5,
                                        "Rejoining must keep advancing beyond the short repeated section")
                     self.assertEqual(len(list(guest.glob("video-info-1-*"))), loads,
                                      "A stable rejoined stream must not flash through repeated file loads")

@@ -62,17 +62,25 @@ class WatchControls(unittest.TestCase):
                                 and decoded.get("path", "").endswith("/audio/" + room["epoch"] + "/live.m3u8")
                                 and decoded.get("time-pos", 0) > 1)
 
+                    # The host rate is authoritative. The native decoder can
+                    # apply exactly one of the two bounded sync corrections.
+                    def follows_rate(rate):
+                        actual = child().get("speed")
+                        return isinstance(actual, (float, int)) and any(
+                            abs(actual - rate * factor) < 1e-5 for factor in (1, .975, 1.025)
+                        )
+
                     # Native property changes may come from the video window's OSC.
                     (guest / "child-command").write_text(json.dumps(["set", "speed", "1.5"]))
                     wait_until(lambda: not (guest / "child-command").exists(), "host-only guest command consumed")
-                    wait_until(lambda: child().get("speed") == 1, "host-only guest speed restored")
+                    wait_until(lambda: follows_rate(1), "host-only guest speed restored")
                     self.assertEqual(snapshot()["watch"]["speed"], 1000)
 
                     self.assertFalse(snapshot()["interactive"])
                     (host / "select-tracks").write_text(json.dumps({"speed": 1.5, "aid": 2}))
                     wait_until(lambda: snapshot()["watch"]["speed"] == 1500 and snapshot()["watch"]["aid"] == 2,
                                "host selected room speed and audio")
-                    wait_until(lambda: child().get("speed") == 1.5, "guest decoder follows host speed")
+                    wait_until(lambda: follows_rate(1.5), "guest decoder follows host speed")
                     wait_until(playing_current, "guest decoded host-selected audio in its original window", 25)
                     verify_audio_tone(self, url, snapshot(), selected=880, unselected=440)
 

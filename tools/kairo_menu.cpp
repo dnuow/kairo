@@ -418,3 +418,4 @@ API int km_prepare(unsigned key,const wchar_t* path) {
 #include "kairo_canvas.h"
 #include "kairo_motion.h"
 #include "kairo_cells.h"
+#include "kairo_ime.h"

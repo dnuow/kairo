@@ -53,6 +53,20 @@ pcall(function()
     local suggestions=wide('GoogleJapaneseInputCandidateWindow')
     local origin,box,list=ffi.new('KairoPoint'),ffi.new('KairoRect'),ffi.new('KairoRect')
     local host,timer,popup,previous_x,previous_y
+    local bridge
+    local function native_position(hwnd,x,y,height)
+        if bridge==nil then
+            local ok,lib=pcall(function()
+                local file=path('~~/kairo-modules/system/assets/kairo-menu.dll')
+                if not file or not file:match('^%a:[/\\]') then return false end
+                ffi.cdef[[int km_ime(HWND,int,int,int);]]
+                local dll=ffi.load(file)
+                return dll.km_ime and dll
+            end)
+            bridge=ok and lib or false
+        end
+        if bridge then bridge.km_ime(hwnd,x,y,height) end
+    end
     local function visible(class,own)
         local win=nil
         repeat
@@ -74,7 +88,7 @@ pcall(function()
             return math.abs(px-ax)<=16 and math.abs(py-ay)<=16
         end
         local stuck=near(box.left,box.top,origin.x,origin.y)
-        if not stuck and (popup~=win or not near(box.left,box.top,previous_x,previous_y)) then return end
+        if not stuck and not near(box.left,box.top,x,y) and (popup~=win or not near(box.left,box.top,previous_x,previous_y)) then return end
         local height=box.bottom-box.top
         local options=visible(suggestions,false)
         if options and user.GetWindowRect(options,list)~=0 then
@@ -120,6 +134,7 @@ pcall(function()
         cand.area.left,cand.area.right=x,x+1
         cand.area.top,cand.area.bottom=top,bottom
         host=hwnd
+        native_position(hwnd,x,comp.pos.y,bottom-top)
         if not timer then timer=mp.add_periodic_timer(.04,follow) end
         local win=imm.ImmGetDefaultIMEWnd(hwnd)
         if win==nil or ffi.C.GetWindowThreadProcessId(win,owner)==0 or owner[0]~=pid then return end
@@ -130,9 +145,11 @@ pcall(function()
         last=(a==0 and b==0) and hwnd or nil
     end
     function X.reset_ime_position()
+        if bridge then bridge.km_ime(nil,0,0,0) end
         if timer then timer:kill();timer=nil end
         last,session,host,popup=nil,nil,nil,nil
     end
+    if mp.register_event then mp.register_event('shutdown',X.reset_ime_position) end
 end)
 local function to_wide(s)
     local n=ffi.C.MultiByteToWideChar(65001,0,s,-1,nil,0)
