@@ -479,6 +479,13 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.wfile.write(data)
 
+    def handle(self):
+        try:
+            super().handle()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # A reused client can disappear while waiting for the next request.
+            self.close_connection = True
+
     def finish(self):
         try:
             super().finish()
