@@ -595,7 +595,8 @@ class MediaServerPlayback(unittest.TestCase):
         shutil.copytree(ROOT / "kairo-modules", config / "kairo-modules")
         (config / "kairo-runtime.json").write_text(json.dumps({"media_helper": self.helper(), "mpv": MPV, "ffmpeg": FFMPEG}), encoding="utf-8")
         (config / "kairo-preferences.json").write_text(json.dumps({"ui": {
-            "language": "English only", "history": "yes", "auto_update_check": "no", "sounds": "no",
+            # Short playback probes need an immediate entry to check the saved URI for credentials.
+            "language": "English only", "history": "yes", "history_delay": 0, "auto_update_check": "no", "sounds": "no",
             "thumbnails": "no", "timeline_preview": "no", "lrclib_enabled": "no",
             "discord_enabled": "no", "lastfm_enabled": "no", "pause_video_in_menus": "no",
             "music_mode": "no", "restore_playback": "no"
