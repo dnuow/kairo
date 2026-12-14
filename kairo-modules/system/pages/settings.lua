@@ -449,9 +449,9 @@ function X.draw_choice_dropdown(fx,fy,fw,fh)
         local range=math.max(1,#items-vis)
         local thumb_h=math.max(18,math.floor(track_h*vis/#items))
         local thumb_y=track_y+math.floor((track_h-thumb_h)*clamp(d.offset/range,0,1))
-        X.scrollbar_thumb('scroll-dropdown',track_x,track_y,track_h,thumb_y,thumb_h,d.offset)
+        local pane=X.scrollbar_thumb('scroll-dropdown',px,track_x,track_y,track_h,thumb_y,thumb_h,d.offset)
         local setter=function(v) d.offset=clamp(v,0,#items-vis);dirty=true end
-        X.scrollbars['scroll-dropdown']={id='scroll-dropdown',y=track_y+shift,h=track_h,thumb=thumb_h,total=#items,count=vis,position=d.offset,setter=setter}
+        X.scrollbars['scroll-dropdown']={pane=pane,id='scroll-dropdown',y=track_y+shift,h=track_h,thumb=thumb_h,total=#items,count=vis,position=d.offset,setter=setter}
         dd_hits[#dd_hits+1]={id='scroll-dropdown',x=track_x-4,y=track_y+shift,w=14,h=track_h,fn=function(_,my)
             local g=X.scrollbars['scroll-dropdown']
             setter(math.floor(clamp((my-g.y-g.thumb/2)/math.max(1,g.h-g.thumb),0,1)*(g.total-g.count)+.5))
@@ -594,8 +594,8 @@ draw_settings=function()
         hit('setting'..i,rx,by,label_w,sh-4,function() select();if r.read_only then return end;if r.step or r.keybind or X.inline_setting and X.inline_setting.row==r then return end;if filtering and r.action then results[i].fn() end;X.setting_select(r) end,i)
         if X.blend_targets then hits[#hits].paint_w=rw;hits[#hits].paint_h=sh-pad end
     end end
-    X.scrollbar('scroll-settings',rx+rw+4,ry,h-154,#rows,count,offset,function(value) offset=value;if filtering then sel=clamp(sel,offset+1,math.max(offset+1,math.min(#rows,offset+count))) else settings_row=clamp(settings_row,offset+1,math.min(#rows,offset+count));X.settings_store() end end)
-    X.scrollbar('scroll-categories',x+cw+15,ry,h-154,#cats,count,X.category_offset,function(value) X.category_offset=value end)
+    X.scrollbar('scroll-settings',rx,rx+rw+4,ry,h-154,#rows,count,offset,function(value) offset=value;if filtering then sel=clamp(sel,offset+1,math.max(offset+1,math.min(#rows,offset+count))) else settings_row=clamp(settings_row,offset+1,math.min(#rows,offset+count));X.settings_store() end end)
+    X.scrollbar('scroll-categories',x,x+cw+15,ry,h-154,#cats,count,X.category_offset,function(value) X.category_offset=value end)
     local active_idx=#rows==0 and 0 or (hovered_setting or (filtering and sel or settings_row))
     local vis_str=#rows>count and string.format('  ·  %d–%d',offset+1,math.min(#rows,offset+count)) or ''
     local active_row=rows[active_idx]

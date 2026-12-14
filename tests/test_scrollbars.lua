@@ -22,13 +22,25 @@ anim={}
 local position=0
 local function draw()
     shapes,hits,X.scrollbars={},{},{}
-    X.scrollbar('list',100,0,200,100,20,position,function(v) position=v end)
+    X.scrollbar('list',10,100,0,200,100,20,position,function(v) position=v end)
     return #shapes
 end
-assert(draw()==0 and X.pointer_target(102,50).id=='list')
+assert(draw()==0)
+input_mode='mouse'
+mx,my=35,60
+assert(X.scrollbar_pointer_changed())
+assert(draw()==1 and X.pointer_target(102,50).id=='list')
+-- Older Windows renderers inspect the suffix after the drawing scale.
+assert(shapes[1]:match('\\p7[^}]+}'))
+X.frame_time=3
+assert(draw()==1 and not X.scrollbar_pointer_changed())
+mx=5
+assert(X.scrollbar_pointer_changed())
+X.frame_time=5
+assert(draw()==0)
 position=20
 assert(draw()==1 and width()==3 and X.scrollbar_deadline>1)
-X.frame_time=2
+X.frame_time=6
 assert(draw()==0)
 hover_id='list'
 assert(draw()==1 and width()==5)

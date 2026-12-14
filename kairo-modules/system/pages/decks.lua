@@ -247,7 +247,7 @@ function X.draw_online_deck()
             action('online-item-q-'..idx,queue_x,queue_w,queue_label,'queue',function() X.online_load(it.url,true) end)
             action('online-item-remove-'..idx,remove_x,remove_w,remove_label,'trash',function() X.online_remove(it.url) end)
         end end
-        X.scrollbar('scroll-online',x+w-10,body_y+4,body_h-8,#items,cap,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.min(#items,offset+cap)) end)
+        X.scrollbar('scroll-online',x,x+w-10,body_y+4,body_h-8,#items,cap,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.min(#items,offset+cap)) end)
     end
     X.role_soft(x+10,y+h-44,w-20,{
         {'戻る','Back',back,false,'nav'},
@@ -357,7 +357,7 @@ function X.draw_playlist_deck()
         end
         if not removing then hit('row'..i,x+12,by,w-24,ch,function() sel=i;v.fn() end,i) end
     end end
-    X.scrollbar('scroll-list',x+w-9,y+top,h-66-top,#data,count,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.max(offset+1,math.min(#data,offset+count))) end)
+    X.scrollbar('scroll-list',x,x+w-9,y+top,h-66-top,#data,count,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.max(offset+1,math.min(#data,offset+count))) end)
     if total==0 then
         local actions={{'戻る','Back',back,false,'nav'},{'プレイリスト','Playlists',function() set_mode('saved-playlists') end,false,'nav'},{'ファイル追加','Add files',function() open_media('queue') end,false,'primary'},{'URL 追加','Add URL',function() X.online_prompt(true) end,false,'primary',icon='link'}}
         if X.can_restore_sync_queue() then
@@ -505,7 +505,7 @@ function X.draw_favorites_deck()
         end
         hit('favcard'..idx,cx,cy,cw,ch,function() sel=idx;it.fn() end,idx)
     end end
-    X.scrollbar('scroll-fav',x+w-9,y+top,avail_h,#filtered,cap,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.min(#filtered,offset+cap)) end)
+    X.scrollbar('scroll-fav',x,x+w-9,y+top,avail_h,#filtered,cap,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.min(#filtered,offset+cap)) end)
     local cur_p=not idle() and gp('path','') or ''
     local soft_items={{'戻る','Back',back,false,'nav'}}
     if cur_p~='' then
@@ -607,7 +607,7 @@ function X.draw_bookmarks_deck()
             sel=idx;it.fn()
         end,idx)
     end end
-    X.scrollbar('scroll-bm',x+w-9,y+top,available,#items,count,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.min(#items,offset+count)) end)
+    X.scrollbar('scroll-bm',x,x+w-9,y+top,available,#items,count,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.min(#items,offset+count)) end)
     local action=cur_p~='' and {'クイック追加','Quick bookmark',X.bookmark_quick,false,'primary',icon='bookmark-add'}
         or {'ファイル','Open media',function() open_media() end,false,'primary'}
     X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',back,false,'nav'},action})
@@ -706,7 +706,7 @@ function X.draw_history_deck()
             hit('hrow'..idx,x+12,by,w-24,ch,function() sel=idx;recent(it) end,idx)
         end
     end end
-    X.scrollbar('scroll-hist',x+w-9,y+top,h-64-top,#filtered,count,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.min(#filtered,offset+count)) end)
+    X.scrollbar('scroll-hist',x,x+w-9,y+top,h-64-top,#filtered,count,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.min(#filtered,offset+count)) end)
     local soft_items={{'戻る','Back',function() if X.history_remove_mode then X.history_remove_mode=nil;dirty=true else back() end end,false,'nav'}}
     if #filtered>0 then
         soft_items[#soft_items+1]={'最新を再開','Resume latest',function() recent(filtered[1].item) end,false,'primary'}

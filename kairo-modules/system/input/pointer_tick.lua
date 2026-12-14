@@ -45,6 +45,7 @@ tick=function()
         last_input=now;lastmx,lastmy=mx,my
         if input_mode~='mouse' then dirty=true end
         input_mode='mouse';X.collection_focus=nil
+        if prefs.scrollbars=='Auto-hide' and X.scrollbar_pointer_changed() then dirty=true end
         if mode=='clean' and not X.exit_scene and not idle() and prefs.auto_panel=='yes' and not (X.audio_only and (prefs.music_mode=='yes' or X.music_session)) and X.playback_pointer_zone(mx,my) then set_mode('panel') end
     end
     if input_mode=='mouse' then

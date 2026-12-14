@@ -92,7 +92,7 @@ function X.draw_media_info()
             hit('info-row'..i,bx,by,cw,rh,function() sel=i;dirty=true end,i)
         end
     end
-    X.scrollbar('scroll-list',x+w-10,y+top,h-top-50,#data,capacity,offset,function(v)
+    X.scrollbar('scroll-list',x,x+w-10,y+top,h-top-50,#data,capacity,offset,function(v)
         offset=v;sel=clamp(sel,offset+1,math.min(#data,offset+capacity))
     end)
     X.role_soft(x+10,y+h-42,math.min(w-20,#buttons*145),buttons)

@@ -439,7 +439,7 @@ local function draw_lyrics(lx,ly,lw,lh,file,pos,force_header,track,duration,seek
         txt(lx+lw/2,y+pitch/2,v.text,i==active and 16 or 13,fg,5,'KAIRO_MEDIA',{lx+7,y,lx+lw-16,y+pitch},i==active,true)
         if timed and seek then hit('music-lyric'..i,lx+5,y,lw-20,pitch,function() X.music_lyric_follow();seek(v.time) end) end
     end end
-    if body_h>28 then X.scrollbar('scroll-music-lyrics',lx+lw-6,body_y+3,body_h-6,#lines,n,first-1,X.music_lyric_set) end
+    if body_h>28 then X.scrollbar('scroll-music-lyrics',lx,lx+lw-6,body_y+3,body_h-6,#lines,n,first-1,X.music_lyric_set) end
 end
 
 local function guest_search(track)
@@ -755,7 +755,7 @@ function X.draw_music()
             end
         end
         draw_queue_insertion(X.music_queue_geometry)
-        if cap>0 then X.scrollbar('scroll-music-queue',g.qx+g.qw-6,q_top,q_body_h,#rows,cap,off,function(v) X.music_queue_offset=v end) end
+        if cap>0 then X.scrollbar('scroll-music-queue',g.qx,g.qx+g.qw-6,q_top,q_body_h,#rows,cap,off,function(v) X.music_queue_offset=v end) end
         if #rows==0 then
             local message=q_active and X.language_text('一致する楽曲がありません','No matching tracks')
                 or X.language_text('再生一覧は空です','Queue is empty')

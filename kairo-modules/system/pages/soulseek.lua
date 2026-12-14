@@ -559,7 +559,7 @@ local function draw_rows(rows,left,top,width,body,count,pitch)
         end,i)
     end
     if body>28 then
-        X.scrollbar('scroll-soulseek',left+width-8,top+4,body-8,#rows,count,offset,function(pos)
+        X.scrollbar('scroll-soulseek',left,left+width-8,top+4,body-8,#rows,count,offset,function(pos)
             offset=pos;sel=clamp(sel,pos+1,math.min(#rows,pos+count))
         end)
     end

@@ -116,7 +116,7 @@ struct Canvas {
         return S_OK;
     }
     HRESULT drawPath(View h,View path,float x,float y){
-        float k=tag(h,"\\p7").empty()?1.f:1.f/64;
+        float k=h.find("\\p7")==View::npos?1.f:1.f/64;
         brush->SetColor(ink(h,"\\1c&H","\\1a&H"));
         // Most events are rectangular bands. Keep them off the geometry heap.
         if(path.substr(0,2)=="m "){

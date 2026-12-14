@@ -119,7 +119,7 @@ function X.draw_global_search()
         txt(rx+rw-8,ry+rh/2,badge,10,muted,6,EN,{right+4,ry,rx+rw-5,ry+rh},false,true,nil,true)
         hit(id,rx,ry,rw,rh,function() X.settings_search_finish();sel=idx;entry.fn() end,idx)
     end
-    X.scrollbar('global-results-scroll',left+width-8,top+4,available-8,#rows,count,offset,function(v)
+    X.scrollbar('global-results-scroll',left,left+width-8,top+4,available-8,#rows,count,offset,function(v)
         offset=v;sel=clamp(sel,v+1,math.min(#rows,v+count))
     end)
 end
@@ -503,7 +503,7 @@ function X.draw_browser()
         pair(x+24,by+4,X.translations[v[1]] or v[1],v[1],12,C.pearl,C.mute,7,{x+21,by,x+side+4,by+nav_row_h-2})
         hit('nav'..i,x+14,by,side-10,nav_row_h,function() X.nav_to(index) end)
     end
-    X.scrollbar('scroll-library-nav',x+side+4,nav_top,nav_height,#X.nav,7,X.nav_offset,function(value) X.nav_offset=value end,3)
+    X.scrollbar('scroll-library-nav',x,x+side+4,nav_top,nav_height,#X.nav,7,X.nav_offset,function(value) X.nav_offset=value end,3)
     rect(x+16,status_y,side-12,1,C.line)
     local status_str=X.scan_busy and (X.scan_stage=='tags' and X.scan_tag_total and ('TAGS '..tostring(X.scan_tag_done or 0)..' / '..tostring(X.scan_tag_total)) or X.scan_discovered and ('INDEXING '..tostring(X.scan_discovered)..'...') or 'INDEXING...') or (tostring(#X.catalog_files())..' '..X.language_text('件のメディア','media'))
     txt(x+20,y+h-66,status_str,11,C.jade,7,NUM)
@@ -736,9 +736,9 @@ function X.draw_browser()
         end end
     end
     if X.coverflow_view() then
-        X.scrollbar('scroll-library',rx+rw+4,content_top,content_h-4,#data,1,sel-1,function(value) sel=value+1 end)
+        X.scrollbar('scroll-library',rx,rx+rw+4,content_top,content_h-4,#data,1,sel-1,function(value) sel=value+1 end)
     else
-        X.scrollbar('scroll-library',rx+rw+4,content_top,content_h-4,math.ceil(#data/step),count/step,offset/step,function(value)
+        X.scrollbar('scroll-library',rx,rx+rw+4,content_top,content_h-4,math.ceil(#data/step),count/step,offset/step,function(value)
             offset=value*step;sel=clamp(sel,offset+1,math.max(offset+1,math.min(#data,offset+count)))
         end)
     end
@@ -973,7 +973,7 @@ local function draw_activity()
     X.list_geometry={mode=mode,count=count,x=left,y=top,w=width,h=height,scroll=function(direction)
         offset=clamp(offset+direction,0,max_offset);dirty=true
     end}
-    X.scrollbar('activity-scroll',left+width-10,top+4,height-8,#activity,count,offset,function(value)
+    X.scrollbar('activity-scroll',left,left+width-10,top+4,height-8,#activity,count,offset,function(value)
         offset=value;dirty=true
     end,6)
     local buttons={{'戻る','Back',back},{'検索','Search',search_activity},{'ログをコピー','Copy log',copy_activity}}
@@ -1264,7 +1264,7 @@ function draw_list()
     X.list_geometry.scroll=function(direction)
         scroll_to(clamp(offset-actions+direction,0,math.max(0,#data-actions-count)))
     end
-    X.scrollbar('scroll-list',x+w-9,y+top,h-72-top,#data-actions,count,offset-actions,scroll_to)
+    X.scrollbar('scroll-list',x,x+w-9,y+top,h-72-top,#data-actions,count,offset-actions,scroll_to)
     local searchable=mode=='favorites' or mode=='series' or mode=='history' or mode=='playlist' or mode=='setting-values'
     if not toolbar or #data>actions then txt(x+14,y+h-61,list_position(#data,count)..(mode=='series' and ('   ·   '..tostring(X.group or '')) or '')..(searchable and ('   ·   '..(X.query~='' and (X.language_text('絞り込み','Filter')..': '..X.query) or ('Ctrl+K: '..X.ui_text('Search')))) or ''),10,C.mute,7,NUM,{x+12,y+h-64,x+w-12,y+h-46}) end
     local buttons={{'戻る','Back',back,false,'nav'}}
@@ -1382,7 +1382,7 @@ function X.draw_file_browser()
         txt(x+39,yy+12,v.label,12,ink,4,'KAIRO_MEDIA_EN',{x+38,yy,x+side-2,yy+24},selected,true)
         hit('fileloc'..i,x+14,yy,side-10,24,function() X.file_browser_scan(v.path) end)
     end
-    X.scrollbar('scroll-file-locations',x+side+4,y+82,h-146,#locations,nav_count,b.nav_offset,function(v) b.nav_offset=v end)
+    X.scrollbar('scroll-file-locations',x,x+side+4,y+82,h-146,#locations,nav_count,b.nav_offset,function(v) b.nav_offset=v end)
 
     rect(rx,y+52,rw,28,C.deep);rect(rx,y+52,rw,1,C.line);rect(rx,y+79,rw,1,C.line)
     local crumbs={{name=X.language_text('ドライブ','Drives'),path=false}}
@@ -1501,7 +1501,7 @@ function X.draw_file_browser()
         end
         hit('row'..i,rx,yy,rw,ch,function() sel=i;v.fn() end,i)
     end end
-    X.scrollbar('scroll-list',rx+rw+4,top,body_h,#data,count,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.max(offset+1,math.min(#data,offset+count))) end)
+    X.scrollbar('scroll-list',rx,rx+rw+4,top,body_h,#data,count,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.max(offset+1,math.min(#data,offset+count))) end)
     local pinned=X.file_browser_pinned(b.dir)
     txt(x+14,y+h-51,list_position(#data,count)..(X.query~='' and ('   ·   '..X.ui_text('Filter')..': '..X.query) or '')..(b.dir and ('   ·   '..b.dir) or ''),10,C.mute,7,'KAIRO_MEDIA_EN',{x+12,y+h-54,x+w-12,y+h-38},false,true)
     X.role_soft(x+10,y+h-38,w-20,{

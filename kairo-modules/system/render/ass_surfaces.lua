@@ -143,7 +143,7 @@ local function grad_translucent_abs(px,py,iw,ih,a,b,steps,qop)
     local function band(r1,r2,color)
         if r2<=r1 then return end
         local y1,y2=math.floor(r1*64/sy+.5),math.floor(r2*64/sy+.5)
-        add(string.format('{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\1a&H%s&\\p7}m %d %d l %d %d %d %d %d %d{\\p0}',color,alpha,x1,y1,x2,y1,x2,y2,x1,y2))
+        add(string.format('{\\an7\\pos(0,0)\\bord0\\shad0\\p7\\1c&H%s&\\1a&H%s&}m %d %d l %d %d %d %d %d %d{\\p0}',color,alpha,x1,y1,x2,y1,x2,y2,x1,y2))
     end
     for i=0,n-1 do
         local edge=top+math.floor(height*i/n+.5)

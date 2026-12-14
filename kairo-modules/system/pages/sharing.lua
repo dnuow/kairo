@@ -36,7 +36,7 @@ local function viewport(x,y,w,h,total,pitch,base,passive)
     X.list_geometry={mode=mode,x=x,y=y,w=w,h=h,count=cap,fixed=base,scroll=function(d) scroll(offset+d) end}
     rect(x,y,w,h,C.deep)
     if total>cap then
-        X.scrollbar('share-scroll',x+w-6,y+1,h-2,total,cap,offset,scroll,4)
+        X.scrollbar('share-scroll',x,x+w-6,y+1,h-2,total,cap,offset,scroll,4)
         w=w-10
     end
     return math.min(cap,total-offset),w,math.min(pitch+3,math.floor(h/cap))

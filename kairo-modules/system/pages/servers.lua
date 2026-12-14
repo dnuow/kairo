@@ -486,7 +486,7 @@ local function draw_rows(rows,left,top,width,height,empty)
             entry.fn()
         end,index)
     end
-    if height>28 then X.scrollbar('media-scroll',left+width-8,top+4,height-8,#rows,count,offset,function(value)
+    if height>28 then X.scrollbar('media-scroll',left,left+width-8,top+4,height-8,#rows,count,offset,function(value)
         offset=value;sel=clamp(sel,value+1,math.max(1,math.min(#rows,value+count)))
     end) end
 end
@@ -515,7 +515,7 @@ local function draw_server_grid(rows,left,top,width,height,empty)
         scroll=function(direction) set_offset(offset+direction*cols) end}
     local visible=X.media_server_rows(offset+1,offset+count)
     X.draw_cards(visible,left,top,grid_width,height,top,{columns=cols,rows=grid_rows,height=height})
-    X.scrollbar('media-scroll',left+width-6,top+3,height-6,math.ceil(#rows/cols),grid_rows,offset/cols,
+    X.scrollbar('media-scroll',left,left+width-6,top+3,height-6,math.ceil(#rows/cols),grid_rows,offset/cols,
         function(value) set_offset(value*cols) end)
 end
 

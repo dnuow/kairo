@@ -23,24 +23,34 @@ function X.scroll_selection(total,count,step)
     offset=clamp(offset,0,math.max(0,math.ceil((total-count)/step)*step))
 end
 local positions={}
-function X.scrollbar_thumb(id,x,y,h,top,thumb,position,idle_width)
+local function over_pane(p)
+    return input_mode=='mouse' and mx and my and (not X.dropdown or p.dropdown)
+        and mx>=p.left and mx<p.right and my>=p.top and my<p.bottom or false
+end
+function X.scrollbar_pointer_changed()
+    for _,bar in pairs(X.scrollbars) do
+        if bar.pane and over_pane(bar.pane)~=bar.pane.over then return true end
+    end
+end
+function X.scrollbar_thumb(id,left,x,y,h,top,thumb,position,idle_width)
+    local pane={left=left,right=x+10,top=y+shift,bottom=y+shift+h,dropdown=id=='scroll-dropdown'}
+    pane.over=over_pane(pane)
     local hot=hover_id==id or X.scroll_drag and X.scroll_drag.id==id
     local now=X.frame_time or mp.get_time()
     local state=positions[id]
-    if not state or state.page~=mode then
-        state={page=mode,until_time=0}
+    if not state or state.page~=mode or state.opened~=opened or state.height~=h then
+        state={page=mode,opened=opened,height=h,until_time=0}
         positions[id]=state
-    elseif state.position~=position or state.hot and not hot then
+    elseif state.position~=position then
         state.until_time=now+.85
     end
     state.position=position
-    state.hot=hot
-    local visible=hot or prefs.scrollbars=='Always' or now<state.until_time
-    if visible and not hot and prefs.scrollbars~='Always' then
+    local visible=hot or pane.over or prefs.scrollbars=='Always' or now<state.until_time
+    if visible and not hot and not pane.over and prefs.scrollbars~='Always' then
         X.scrollbar_deadline=math.min(X.scrollbar_deadline or state.until_time,state.until_time)
     end
     local a=tween('thumb-'..id,visible and 1 or 0,5)
-    if a<.01 then return end
+    if a<.01 then return pane end
     local expand=tween('grip-'..id,hot and 1 or 0,5)
     local thin=math.min(3,idle_width or 3)
     local color=mix(C.jade,C.lcd,expand)
@@ -63,19 +73,20 @@ function X.scrollbar_thumb(id,x,y,h,top,thumb,position,idle_width)
     local ry=math.min(unit(radius*sx/sy),math.floor((b-t)/2))
     local dx,dy=unit(radius*.55228475),math.floor(ry*.55228475+.5)
     local u,v=t+ry,b-ry
-    add(string.format('{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\1a&H%s&\\p7}'..
+    add(string.format('{\\an7\\pos(0,0)\\bord0\\shad0\\p7\\1c&H%s&\\1a&H%s&}'..
         'm %d %d b %d %d %d %d %d %d b %d %d %d %d %d %d l %d %d '..
         'b %d %d %d %d %d %d b %d %d %d %d %d %d l %d %d{\\p0}',
         rgb(color),alpha,l,u, l,u-dy,c-dx,t,c,t, c+dx,t,r,u-dy,r,u, r,v,
         r,v+dy,c+dx,b,c,b, c-dx,b,l,v+dy,l,v, l,u))
+    return pane
 end
-function X.scrollbar(id,x,y,h,total,count,position,setter,idle_width)
+function X.scrollbar(id,left,x,y,h,total,count,position,setter,idle_width)
     if total<=count or prefs.scrollbars=='Hidden' then return end
     local thumb=math.max(22,h*count/total)
     local range=total-count
     local top=y+(h-thumb)*clamp(position/range,0,1)
-    X.scrollbar_thumb(id,x,y,h,top,thumb,position,idle_width)
-    X.scrollbars[id]={id=id,y=y+shift,h=h,thumb=thumb,total=total,count=count,position=position,setter=setter}
+    local pane=X.scrollbar_thumb(id,left,x,y,h,top,thumb,position,idle_width)
+    X.scrollbars[id]={pane=pane,id=id,y=y+shift,h=h,thumb=thumb,total=total,count=count,position=position,setter=setter}
     local hit_left=math.max(0,x-5)
     hit(id,hit_left,y,math.min(W,x+10)-hit_left,h,function(_,py)
         local g=X.scrollbars[id]
