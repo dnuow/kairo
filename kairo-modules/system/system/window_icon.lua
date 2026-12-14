@@ -35,9 +35,22 @@ pcall(function()
     local pid=ffi.C.GetCurrentProcessId()
     local owner=ffi.new('DWORD[1]')
     local comp,cand=ffi.new('KairoComposition'),ffi.new('KairoCandidate')
-    local last
+    local last,session
     function X.position_ime(caret,y,h)
         if not X.osd_w or not X.osd_h then return end
+        -- input-ime attaches asynchronously. The first paint can precede
+        -- attachment, and an empty field may receive no further repaints.
+        if session~=X.settings_search_session then
+            session=X.settings_search_session
+            local token=session
+            local function reanchor()
+                if not X.settings_search_edit or session~=token then return end
+                local g=X.inline_setting and X.inline_setting.geometry or X.search_geometry
+                if g then last=nil;X.position_ime(g.caret,g.y,g.h) end
+            end
+            mp.add_timeout(.04,reanchor)
+            mp.add_timeout(.18,reanchor)
+        end
         local id=tonumber(mp.get_property_native('window-id'))
         if not id or id<=0 then return end
         local hwnd=ffi.cast('HWND',id)
@@ -60,7 +73,7 @@ pcall(function()
         local b=ffi.C.SendMessageW(win,0x283,8,ffi.cast('intptr_t',ffi.cast('void*',cand)))
         last=(a==0 and b==0) and hwnd or nil
     end
-    function X.reset_ime_position() last=nil end
+    function X.reset_ime_position() last=nil;session=nil end
 end)
 local function to_wide(s)
     local n=ffi.C.MultiByteToWideChar(65001,0,s,-1,nil,0)
