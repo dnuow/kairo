@@ -97,7 +97,7 @@ end
 
 function X.choice_arrow(cx,cy,ink,open)
     local d=open and -1 or 1
-    polygon(cx,cy,{-4,-2*d,-2,-2*d,0,0,2,-2*d,4,-2*d,0,2*d},ink)
+    polygon(cx,cy,{-4,-d,-3,-d,0,2*d,3,-d,4,-d,0,3*d},ink)
 end
 
 function X.button_face(id,x,y,w,h,focus,opacity,minimum_highlight)

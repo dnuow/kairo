@@ -616,9 +616,9 @@ draw_settings=function()
             local function step_button(id,left,delta)
                 local ink,_,sink=X.button_face(id,left,yy,bw,ch,false,nil,.12)
                 local center=left+math.floor(bw/2)
-                local arm=math.min(5,math.floor(bw/4),math.floor(ch/4))
-                rect(center-arm,mid+sink-1,arm*2,2,ink)
-                if delta>0 then rect(center-1,mid+sink-arm,2,arm*2,ink) end
+                local arm=math.min(4,math.floor(bw/4),math.floor(ch/4))
+                rect(center-arm,mid+sink,arm*2+1,1,ink)
+                if delta>0 then rect(center,mid+sink-arm,1,arm*2+1,ink) end
                 hit(id,left,yy,bw,ch,function() adjust(delta) end)
             end
             rect(cx,yy,width,ch,C.black)
