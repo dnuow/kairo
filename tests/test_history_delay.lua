@@ -55,3 +55,10 @@ assert(#X.home_history()==4 and X.home_history()[1].path=='four.flac')
 env.prefs.hide_completed_recent='no'
 assert(#X.home_history()==6)
 print('Recent Media completion threshold, replay and full history passed')
+
+now=100;env.prefs.history_delay=nil
+props.path='default.flac';props.speed=1;env.remember()
+advance(0,0);advance(29,29)
+assert(not env.current and X.history_candidate)
+advance(1,30)
+assert(env.current.path=='default.flac' and not X.history_candidate)

@@ -37,7 +37,7 @@ local function sample_history(pos)
         item.played=item.base+math.min(now-item.start,(pos-item.origin)/speed)
     end
     item.at,item.pos=now,pos
-    if item.played<clamp(tonumber(prefs.history_delay) or 0,0,300) then return end
+    if item.played<clamp(tonumber(prefs.history_delay) or 30,0,300) then return end
     X.history_candidate=nil
     if absolute(gp('path','')):gsub('^ytdl://','')~=item.path then return end
     record_recent(item.path,item.web,item.server)
@@ -52,7 +52,7 @@ function remember()
     local web=server or p:match('^https?://[^%s]+$')~=nil
     if p:match('^%a[%w+.-]*://') and not web then current=nil; return end
     if web and p:match('^https?://[^/]*@') then current=nil;return end
-    local delay=clamp(tonumber(prefs.history_delay) or 0,0,300)
+    local delay=clamp(tonumber(prefs.history_delay) or 30,0,300)
     if delay>0 then
         X.history_candidate={path=p,played=0,sample=sample_history,web=web,server=server}
         return

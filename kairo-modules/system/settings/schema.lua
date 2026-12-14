@@ -156,7 +156,7 @@ cats={
     act('録画フォルダを開く','Open recordings folder',function() X.open_recordings_folder() end)}},
  {j='履歴',e='History',rows={
     ui('履歴を記録','Record local history','history',yn,'yes'),
-    uin('履歴に追加するまでの再生秒数','Add to Recent Media after (s)','history_delay',0,300,1,0),
+    uin('履歴に追加するまでの再生秒数','Add to Recent Media after (s)','history_delay',0,300,1,30),
     ui('再生済みの項目を最近の再生から除く','Remove finished items from Recent Media','hide_completed_recent',yn,'no'),
     uin('保存件数','History limit','history_limit',10,100,10,40),
     ui('サムネイル','Thumbnails','thumbnails',yn,'yes'),
