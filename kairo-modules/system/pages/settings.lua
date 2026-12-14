@@ -608,29 +608,13 @@ draw_settings=function()
         if kind=='boolean' then
             X.setting_switch(i,cx,cy,control-12,ch,X.setting_value(r)=='yes',choose)
         elseif kind=='number' then
-            local width=control-12
-            local bw=math.min(25,ch,math.floor(width*.22))
+            local b=math.min(26,math.floor(control*.22));local vw=control-2*b-12
             local yy=math.floor(cy-ch/2+.5)
-            local mid=yy+math.floor(ch/2)
-            local vx,vw=cx+bw+1,width-2*bw-2
-            local function step_button(id,left,delta)
-                local center=left+math.floor(bw/2)
-                local half=math.min(9,math.floor((bw-4)/2))
-                local ink,_,sink=X.button_face(id,center-half,mid-half,half*2+1,half*2+1,false,nil,.12)
-                local arm=math.min(3,math.floor(half/2))
-                rect(center-arm,mid+sink,arm*2+1,1,ink)
-                if delta>0 then rect(center,mid+sink-arm,1,arm*2+1,ink) end
-                hit(id,left,yy,bw,ch,function() adjust(delta) end)
-            end
-            rect(cx,yy,width,ch,C.black)
-            grad(cx+1,yy+1,width-2,ch-2,mix(C.deep,C.black,.25),mix(C.chrome,C.panel,.62),8)
-            rect(cx,yy+ch-1,width,1,hover_id=='value'..i and C.jade or C.line)
-            if not X.inline_field(r,vx,yy,vw,ch) then
-                X.label(vx+vw/2,mid,displayval(r),14,C.lcd,5,NUM,{vx+2,yy,vx+vw-2,yy+ch})
-            end
-            hit('value'..i,vx,yy,vw,ch,function(px) select();X.setting_value_click(r,px) end)
-            step_button('minus'..i,cx,-1)
-            step_button('plus'..i,cx+width-bw,1)
+            control_face(cy,ch,nil,'minus'..i,cx,b,false,'−',function() adjust(-1) end)
+            rect(cx+b+3,yy,vw-6,ch,C.deep);rect(cx+b+3,yy,vw-6,1,C.black,'60');rect(cx+b+3,yy+ch-1,vw-6,1,C.line)
+            if not X.inline_field(r,cx+b+3,yy,vw-6,ch) then txt(cx+b+vw/2,cy,displayval(r),12,C.lcd,5,NUM) end
+            hit('value'..i,cx+b+3,yy,vw-6,ch,function(px) select();X.setting_value_click(r,px) end)
+            control_face(cy,ch,nil,'plus'..i,cx+b+vw,b,false,'+',function() adjust(1) end)
         elseif kind=='choice' then
             local bw=control-12;local chot=hover_id=='value'..i;local yy=math.floor(cy-ch/2+.5)
             local is_open=X.dropdown and X.dropdown.row==r
