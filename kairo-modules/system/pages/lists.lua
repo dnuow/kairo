@@ -1277,7 +1277,13 @@ function draw_list()
             local xx=bx+8+(i-1)*(button_w+6)
             local hot=focused('saved-action'..i,input_mode=='keyboard' and sel==i)
             local fg=X.key_face(xx,by+5,button_w,26,tween('saved-action'..i,hot and .85 or (i==1 and .22 or 0)))
-            X.label(xx+button_w/2,by+18,X.ui_text(v.title),11,fg,5,EN,{xx+3,by,xx+button_w-3,by+36},false,true)
+            local caption=X.ui_text(v.title)
+            local dual=prefs.language=='EN / JP' or prefs.language=='JP / EN'
+            if dual and X.text_width(caption,11,EN)>button_w-8 and X.translations[v.title] then
+                pair(xx+button_w/2,by+5,X.translations[v.title],v.title,11,fg,fg,8,{xx+3,by+4,xx+button_w-3,by+32})
+            else
+                X.label(xx+button_w/2,by+18,caption,11,fg,5,EN,{xx+3,by,xx+button_w-3,by+36},false,true)
+            end
             hit('saved-action'..i,xx,by+5,button_w,26,function() sel=i;v.fn() end,i)
         end
         if #data==actions then

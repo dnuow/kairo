@@ -83,9 +83,12 @@ function X.draw_album_tracks(data,x,y,w,h,count,actions)
         X.mark_badge(row,x+52,cy-9)
         local title_x=x+(X.mark_count>0 and 76 or 56)
         local title=X.library_offline(row) and X.ui_text('Offline')..'  ·  '..row.title or row.title
-        X.label(title_x,cy,title,14,C.pearl,4,'KAIRO_MEDIA_EN',{title_x,by,x+w-112,by+row_h},false,true)
         local duration=row.thumb and tonumber(row.thumb.duration)
-        txt(x+w-73,cy,duration and duration>0 and clock(duration) or '–',11,C.mute,6,NUM)
+        local stamp=duration and duration>0 and clock(duration) or '–'
+        local stamp_x=x+w-73
+        local title_end=stamp_x-X.text_width(stamp,11,NUM)-9
+        X.label(title_x,cy,title,14,C.pearl,4,'KAIRO_MEDIA_EN',{title_x,by,title_end,by+row_h},false,true)
+        txt(stamp_x,cy,stamp,11,C.mute,6,NUM)
         if focus or hot then
             local function small(id,right,fn,queue)
                 local bw,bh=24,math.min(24,row_h-3)

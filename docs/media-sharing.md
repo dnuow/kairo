@@ -10,7 +10,7 @@ Both peers check the filename and container header. The receiver checks the firs
 
 ## Interrupted transfers
 
-KAIRO reconnects automatically during a short interruption. After 25 seconds without contact the receiver closes the standalone session. The sender can also end access immediately. Completed files stay in the selected folder.
+KAIRO reconnects automatically during a short interruption. Without contact, the receiver closes a standalone session after 90 seconds during an active save or 25 seconds otherwise. The sender can also end access immediately. Completed files stay in the selected folder.
 
 With updated standalone peers, closing KAIRO or disconnecting keeps whole blocks in a temporary `.kairo-*.part` file. To continue, rejoin the sender, choose the same download folder, then select **Resume** or accept the selection again. A new invite works too. KAIRO keeps a local index of temporary file identities and does not save an invite for automatic reconnection. A matching name and size only suggest a candidate. The receiver verifies the header and compares each saved block against fresh SHA-256 hashes from the sender, restarting at the first mismatch. **Cancel transfer** discards an active partial. Temporary Watch Together streams and room-only downloads are session scoped.
 

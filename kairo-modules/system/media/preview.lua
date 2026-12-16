@@ -674,6 +674,17 @@ function X.thumb(item,x,y,w,h,shape)
     local p=X.thumb_path(item)
     local ready=X.thumb_cached(p,nw,nh)
     X.thumbs[#X.thumbs+1]={item=item,path=p,x=x,y=y+shift,w=w,h=h,nw=nw,nh=nh,ready=ready}
-    if not item.silent_preview and not ready then txt(x+w/2,y+h/2,X.failed[p] and 'NO PREVIEW' or 'PREVIEW',8,C.mute,5,EN) end
+    if not item.silent_preview and not ready then
+        if w<100 and h>=18 then
+            local size=math.min(26,math.floor(math.min(w,h)*.54))
+            if X.failed[p] then
+                icon(x+w/2,y+h/2,item.preview_shape=='music-cover' and 'music' or 'chapter',C.mute,C.deep,size)
+            else
+                txt(x+w/2,y+h/2,'…',14,C.mute,5,EN,{x,y,x+w,y+h},false,true)
+            end
+        else
+            X.label(x+w/2,y+h/2,X.failed[p] and 'NO PREVIEW' or 'PREVIEW',10,C.mute,5,EN,{x+2,y,x+w-2,y+h})
+        end
+    end
     return ready
 end

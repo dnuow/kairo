@@ -62,8 +62,8 @@ function X.scrollbar_thumb(id,left,x,y,h,top,thumb,position,idle_width)
     if a<.01 then return pane end
     local expand=tween('grip-'..id,hot and 1 or 0,5)
     local thin=math.min(5,idle_width or 5)
-    local color=mix(C.jade,C.lcd,expand)
-    local alpha=string.format('%02X',math.floor(255-a*(204+51*expand)+.5))
+    local color=mix(mix(C.chrome or C.line,C.jade,.35),mix(C.jade,C.pearl or C.lcd,.28),expand)
+    local alpha=string.format('%02X',math.floor(255-a*(176+79*expand)+.5))
     -- Snap the resting edges to device pixels, interpolating between aligned widths.
     local sx,sy=(X.osd_w or W)/W,(X.osd_h or H)/H
     local function snap(v,s) return math.floor(v*s+.5)/s end
@@ -82,8 +82,8 @@ function X.scrollbar_thumb(id,left,x,y,h,top,thumb,position,idle_width)
     local dx,dy=unit(1/sx),unit(1/sy)
     box(l,t,r,b,mix(C.black,C.line,.35))
     if b-t>4*dy then
-        local light=mix(color,'FFFFFF',.48)
-        local shade=mix(color,C.deep,.46)
+        local light=mix(color,'FFFFFF',.42)
+        local shade=mix(color,C.deep or C.black,.52)
         box(l+dx,t+dy,r-dx,b-dy,color)
         box(l+dx,t+dy,r-dx,t+2*dy,light)
         box(l+dx,t+2*dy,l+2*dx,b-2*dy,light)

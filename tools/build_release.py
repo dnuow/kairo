@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the KAIRO Sync patch and GitHub source archive.
+"""Build the KAIRO Sync patch.
 
 Fonts, icon banks, media, preferences, and helper runtimes are deliberately not
 read from an installed profile. Full installers require a separately staged,
@@ -9,7 +9,6 @@ licensed asset and runtime bundle.
 from __future__ import annotations
 
 import argparse
-import datetime as dt
 import gzip
 import hashlib
 import io
@@ -19,13 +18,11 @@ from pathlib import Path
 import re
 import subprocess
 import tarfile
-import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE_ROOT = "kairo-modules/system"
 LEGACY_ROOT = "kairo-modules/r6.5-system"
-BASE = "8ba7489aa105671770790cb1093a8103cc1579da"
 BUILD_INFO = f"{MODULE_ROOT}/build-info.json"
 
 
@@ -133,20 +130,6 @@ def validate() -> tuple[str, dict[str, bytes]]:
     return version, app
 
 
-def make_zip(entries: dict[str, bytes], epoch: int) -> bytes:
-    out = io.BytesIO()
-    stamp = dt.datetime.fromtimestamp(max(epoch, 315532800), dt.timezone.utc)
-    date = (stamp.year, stamp.month, stamp.day, stamp.hour, stamp.minute, stamp.second)
-    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for name, data in sorted(entries.items()):
-            info = zipfile.ZipInfo(name, date)
-            info.create_system = 3
-            info.external_attr = (0o100000 | mode_for(name)) << 16
-            info.compress_type = zipfile.ZIP_DEFLATED
-            z.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
-    return out.getvalue()
-
-
 def make_patch(app: dict[str, bytes], version: str, epoch: int) -> bytes:
     entries = {}
     for name, data in app.items():
@@ -171,37 +154,9 @@ def manifest(entries: dict[str, bytes]) -> bytes:
     return ("".join(f"{sha256(data)}  {name}\n" for name, data in sorted(entries.items()))).encode("utf-8")
 
 
-def github_instructions(version: str, base: str, head: str) -> bytes:
-    return f"""# KAIRO {version} source and updates
-
-The source snapshot in `source/` is commit `{head}`. The Git patch applies to
-commit `{base}`.
-
-```sh
-git apply --check KAIRO-{version}-changes.patch
-git apply --index KAIRO-{version}-changes.patch
-```
-
-## Release assets
-
-`release-assets/KAIRO-Patch.tar.gz` is the application patch expected by the
-in-app updater. Its marked legacy-named container is necessary for clients
-still running 0.6.9; the new loader migrates it to `system`. Do not manually
-rename the paths inside this archive.
-
-The complete source snapshot includes the Windows and Linux installer
-definitions. Full installation packages need their external fonts and sound
-files, plus the Windows runtime binaries and Inno Setup for Windows builds.
-Use the platform installers for a new installation.
-
-`MANIFEST.sha256` covers every other file in this archive.
-""".encode("utf-8")
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=ROOT.parent / "kairo-release-output")
-    parser.add_argument("--base", default=BASE, help="Base commit for the reviewable Git patch")
     parser.add_argument("--allow-dirty", action="store_true", help="For local QA only; stage all new source files first")
     args = parser.parse_args()
     validate_helpers()
@@ -210,29 +165,15 @@ def main() -> None:
     if state and not args.allow_dirty:
         raise SystemExit("Commit the reviewed source first (or use --allow-dirty for QA only).")
     head = git("rev-parse", "HEAD").decode("ascii").strip()
-    base = git("rev-parse", args.base + "^{commit}").decode("ascii").strip()
     epoch = int(os.environ.get("SOURCE_DATE_EPOCH", git("show", "-s", "--format=%ct", "HEAD").decode().strip()))
     tracked = git("ls-files", "-z").decode("utf-8").split("\0")
-    source = {name: read_file(name) for name in tracked if name}
-    if not set(app).issubset(source):
+    if not set(app).issubset(tracked):
         raise ValueError("Application files must be tracked before packaging")
     app[BUILD_INFO] = build_info(version)
-    diff = git("diff", "--binary", "--full-index", "--no-ext-diff", "--find-renames", base, "--", ".")
-    patch = make_patch(app, version, epoch)
-    gh = {"source/" + name: data for name, data in source.items()}
-    gh.update({
-        "START-HERE.md": github_instructions(version, base, head),
-        f"KAIRO-{version}-changes.patch": diff,
-        "release-assets/KAIRO-Patch.tar.gz": patch,
-        "release-assets/build-info.json": app[BUILD_INFO],
-    })
-    gh["MANIFEST.sha256"] = manifest(gh)
-    artifacts = {
-        f"KAIRO-{version}-GitHub-Update.zip": make_zip(gh, epoch),
-        "KAIRO-Patch.tar.gz": patch,
-    }
+    artifacts = {"KAIRO-Patch.tar.gz": make_patch(app, version, epoch)}
     args.output.mkdir(parents=True, exist_ok=True)
-    record = {"version": version, "source_revision": head, "base_revision": base,
+    record = {"version": version, "source_revision": head,
+              "payload": {name: sha256(data) for name, data in app.items()},
               "dirty_qa_build": bool(state), "source_date_epoch": epoch,
               "application_files": len(app), "application_bytes": sum(map(len, app.values())),
               "artifacts": {}}

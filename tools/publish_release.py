@@ -236,11 +236,9 @@ def stage(args: argparse.Namespace) -> None:
         old = parse_manifest(old_bytes)
         if set(old) != set(required):
             raise RuntimeError("Existing draft has an unexpected manifest")
-        # Inno Setup embeds build timestamps. Reuse an already staged set of
-        # installers if its reproducible source and application patch agree.
-        for name in (f"KAIRO-{version}-GitHub-Update.zip", "KAIRO-Patch.tar.gz"):
-            if old[name] != local[name]:
-                raise RuntimeError("Existing draft was built from different source; no files were replaced")
+        # Inno embeds timestamps. The reproducible patch includes the source tree ID.
+        if old["KAIRO-Patch.tar.gz"] != local["KAIRO-Patch.tar.gz"]:
+            raise RuntimeError("Existing draft was built from different source; no files were replaced")
         local_manifest.write_bytes(old_bytes)
     else:
         # Resume only byte-identical partial uploads. A differing partial draft

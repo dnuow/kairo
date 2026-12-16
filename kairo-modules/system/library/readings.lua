@@ -111,3 +111,7 @@ function X.reading_matches(text,q,record)
     end
     return true
 end
+function X.unload_readings()
+    dict=nil;cache={};count=0
+    last_query,last_reading,term_query,terms=nil,nil,nil,nil
+end

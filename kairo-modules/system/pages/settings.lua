@@ -635,13 +635,14 @@ draw_settings=function()
         local hot=hover_id=='cat'..i
         if active_cat then
             X.row_surface(x+12,by,cw,rh-3,mix(C.chrome,C.jade,.24),mix(C.panel,C.jade,.16))
+            if X.selection_mark then X.selection_mark(x+12,by,rh-3) end
             if input_mode=='keyboard' and settings_focus=='categories' and not filtering then X.focus_ring(x+12,by,cw,rh-3) end
         elseif hot and not X.dropdown then
             X.row_surface(x+12,by,cw,rh-3,mix(C.panel,C.chrome,.55),mix(C.deep,C.panel,.50),8)
         end
         local size=prefs.density=='Compact' and 13 or 14
-        local block=size+(dual and 11 or 0)
-        pair(x+22,by+math.max(0,math.floor((rh-3-block*g.scale)/2)),c.j,c.e,size,C.pearl,mix(C.mute,C.pearl,.35),7,{x+18,by,x+12+cw,by+rh-3})
+        local block=X.pair_height(size,dual)
+        pair(x+22,by+math.max(0,math.floor((rh-3-block)/2)),c.j,c.e,size,C.pearl,mix(C.mute,C.pearl,.35),7,{x+18,by,x+12+cw,by+rh-3})
         hit('cat'..i,x+12,by,cw,rh-3,function() if filtering then X.settings_search_finish();back() end;select_cat(i) end)
     end
     local results=filtering and X.setting_search_rows() or nil
@@ -687,12 +688,19 @@ draw_settings=function()
         if focus and not r.keybind then X.focus_ring(rx,by,rw,sh-pad) end
         local top=prefs.density=='Compact' and 3 or 7
         if not stacked and not filtering then
-            local block=(prefs.density=='Compact' and 13 or 14)+(dual and 11 or 0)
-            top=math.max(1,math.floor((sh-pad-block*g.scale)/2))
+            local block=X.pair_height(prefs.density=='Compact' and 13 or 14,dual)
+            top=math.max(1,math.floor((sh-pad-block)/2))
         end
         -- Use the same fit, baseline and weight before and after opening a dropdown.
-        pair(rx+10,by+top,r.j,r.e,prefs.density=='Compact' and 13 or 14,C.pearl,mix(C.mute,C.pearl,.35),7,{rx+7,by,label_right,by+sh-3})
-        if filtering and (prefs.language=='English only' or prefs.language=='Japanese only' or prefs.language=='Português') then txt(rx+10,by+(prefs.density=='Compact' and 19 or 24),X.ui_text(results[i].sub),9,C.mute,7,EN,{rx+7,by+17,label_right,by+sh-3}) end
+        local label_bottom=stacked and cy-ch/2-1 or by+sh-3
+        local detail=filtering and not dual and results[i].sub
+        if detail then
+            local split=by+math.floor((label_bottom-by)*.55)
+            X.label(rx+10,(split+label_bottom)/2,detail,10,C.mute,4,EN,{rx+7,split,label_right,label_bottom})
+            label_bottom=split
+            top=1
+        end
+        pair(rx+10,by+top,r.j,r.e,prefs.density=='Compact' and 13 or 14,C.pearl,mix(C.mute,C.pearl,.35),7,{rx+7,by,label_right,label_bottom})
         local function select() if X.inline_setting and X.inline_setting.row~=r then X.settings_search_finish() end;if filtering then if not X.inline_setting then X.settings_search_finish() end;sel=i else settings_focus='rows';settings_row=i;X.settings_store() end end
         if not r.system_only then X.setting_help('info'..i,info_x,info_y,highlighted,function() select();X.setting_info(r) end) end
         local kind=X.setting_kind(r)

@@ -215,6 +215,7 @@ end)
 mp.add_periodic_timer(30,function() X.cache_prune();collectgarbage('step',160) end)
 
 local trim_done=false
+local idle_ws_done=false
 local clean_since=nil
 local soft_trim_at=0
 function X.trim_memory(deep)
@@ -223,6 +224,7 @@ function X.trim_memory(deep)
     local in_guide=mode=='guide' or mode=='guide-detail'
     if not in_lib then
         if X.release_cover_grid then X.release_cover_grid() end
+        if X.unload_readings then X.unload_readings() end
         X.cache=nil
         if deep or #X.library.files>20000 or mp.get_time()-(X.library_viewed_at or 0)>60 then
             if X.release_search_projection then X.release_search_projection() end
@@ -239,6 +241,7 @@ function X.trim_memory(deep)
     if deep then
         X.thumb_paths={};X.thumb_path_count=0
         X.info_cache={};X.info_keys={};X.info_next=1;X.thumb_state={};X.failed={}
+        X.music_tag_cache=nil
         X.clear_surface_cache();X.clear_measure_cache()
         if X.reset_osd_overlay and mode=='clean' then X.reset_osd_overlay() end
         if X.clear_color_cache then X.clear_color_cache() end
@@ -251,7 +254,7 @@ end
 local function trim_tick()
     local now=mp.get_time()
     if X.quitting or X.exit_scene or X.resize_until or active_animation or X.thumb_job or X.scan_busy or perf then
-        clean_since=nil;trim_done=false;return
+        clean_since=nil;trim_done=false;idle_ws_done=false;return
     end
     if mode=='clean' or X.tray_hidden then
         if not clean_since then clean_since=now;return end
@@ -260,10 +263,16 @@ local function trim_tick()
         trim_done=true
     else
         clean_since=nil;trim_done=false
+        if now-last_input<6 then idle_ws_done=false;return end
         local period=mode=='music' and not idle() and 30 or 6
-        if now-last_input>=6 and now-soft_trim_at>=period then
+        if now-soft_trim_at>=period then
             soft_trim_at=now
             X.trim_memory(false)
+        end
+        if not idle_ws_done and now-last_input>=15 then
+            idle_ws_done=true
+            collectgarbage('collect')
+            X.release_working_set()
         end
     end
 end

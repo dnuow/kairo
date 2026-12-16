@@ -5,27 +5,60 @@ function names(j,e)
     if prefs.language=='EN / JP' then return '\1'..e,'\1'..j,EN,JP end
     return '\1'..j,'\1'..e,JP,EN
 end
+-- Split a bounded area by rendered line heights, including text scale.
+local function line_heights(size,face,small,other,room)
+    local first,second=X.text_height(size,face),X.text_height(small,other)
+    local gap=math.min(2,math.max(0,room-16))
+    if first+second+gap>room then
+        local budget=math.max(14,room-gap)
+        local part=clamp(math.floor(budget*first/(first+second)+.5),7,budget-7)
+        size=X.fit_height(size,face,part)
+        first=X.text_height(size,face)
+        small=X.fit_height(small,other,budget-first)
+        second=X.text_height(small,other)
+    end
+    return size,small,first,second,gap
+end
 function pair(x,y,j,e,size,c,sub,align,clip)
     local a,b,f,g=names(j,e)
-    size=X.label(x,y,a,size,c,align,f,clip)
+    local small,first,second,gap
     if b then
-        X.label(x,y+math.floor(size*clamp(tonumber(prefs.text_scale) or 100,80,120)/100+.5)+2,b,math.max(9,math.floor(size*.66)),sub or c,align,g,clip)
+        local room=clip and clip[4]-y or math.huge
+        size,small,first,second,gap=line_heights(size,f,math.max(9,math.floor(size*.66)),g,room)
     end
+    X.label(x,y,a,size,c,align,f,clip)
+    if b then X.label(x,y+first+gap,b,small,sub or c,align,g,clip) end
 end
 function X.row_text(x,y,v,fg,muted,right,bottom,plain)
     local j=not plain and (v.j or X.translations[v.title])
-    if j and (prefs.language=='EN / JP' or prefs.language=='JP / EN') then
-        local scale=clamp(tonumber(prefs.text_scale) or 100,80,120)/100
-        local title_size=bottom-y<45 and scale>1 and 12 or 13
-        local subtitle_y=math.min(bottom-math.ceil(10*scale),y+math.floor(title_size*scale+.5)+math.floor(9*scale+.5)+5)
-        pair(x,y+1,j,v.title,title_size,fg,muted,7,{x,y,right,math.min(bottom,subtitle_y)})
-        X.label(x,subtitle_y,v.sub,9,muted,7,EN,{x,subtitle_y,right,bottom},false,false)
-    else
-        local title=j and prefs.language=='Japanese only' and j or v.title
-        X.label(x,y+5,title,14,fg,7,plain and 'KAIRO_MEDIA_EN' or EN,{x,y,right,y+26},false,plain)
-        local detail_size=bottom-y>=42 and 11 or 9
-        X.label(x,y+26,v.sub,detail_size,muted,7,EN,{x,y+25,right,bottom},false,plain)
+    local dual=j and (prefs.language=='EN / JP' or prefs.language=='JP / EN')
+    local title=j and prefs.language=='Japanese only' and j or v.title
+    local face=plain and 'KAIRO_MEDIA_EN' or EN
+    local detail=v.sub and v.sub~=''
+    local h=bottom-y
+    if not detail then
+        if dual then
+            local start=y+math.max(0,math.floor((h-X.pair_height(13,true))/2))
+            pair(x,start,j,v.title,13,fg,muted,7,{x,y,right,bottom})
+        else
+            X.label(x,y+h/2,title,14,fg,4,face,{x,y,right,bottom},false,plain)
+        end
+        return
     end
+    local sub_size=dual and 9 or 11
+    local main_h=dual and X.pair_height(13,true) or X.text_height(14,face)
+    local sub_h=X.text_height(sub_size,EN)
+    local gap=dual and 2 or 3
+    local block=math.min(h-4,main_h+gap+sub_h)
+    local top_y=y+math.max(2,math.floor((h-block)/2))
+    local split=math.min(bottom-sub_h-2,top_y+main_h+math.floor(gap/2))
+    if dual then
+        pair(x,top_y,j,v.title,13,fg,muted,7,{x,y,right,split})
+    else
+        X.label(x,(top_y+split)/2,title,14,fg,4,face,{x,y,right,split},false,plain)
+    end
+    local sub_bot=math.min(bottom-2,split+sub_h+gap)
+    X.label(x,(split+sub_bot)/2,v.sub,sub_size,muted,4,EN,{x,split,right,bottom-2},false,plain)
 end
 function X.legible(background)
     local color=rgb(background)
@@ -43,9 +76,22 @@ local function button_labels(x,y,w,h,j,e,fg,subfg,press_sink,opacity,icon_name)
     local dark_etch=(not opacity or opacity>=75) and fg~='000000' and C.black or nil
     local outline=opacity and opacity<60 and fg~='000000' and C.black or nil
     local psize=q and math.min(13,math.max(10,math.floor(h*.35))) or math.min(14,math.max(11,math.floor(h*.39)))
-    local py=y+press_sink+(q and math.floor(h*.34+.5) or math.floor(h*.50+.5))
     local text_x=x+w/2
-    local qsize=math.min(10,math.max(8,math.floor(h*.25)))
+    local qsize=math.min(11,math.max(9,math.floor(h*.27)))
+    local py=y+press_sink+h/2
+    local qy
+    clip[2],clip[4]=y+press_sink+1,y+press_sink+h-1
+    if q and h<30 then
+        -- A single bilingual line leaves more space for each script on short keys.
+        local both=p..'  '..q:sub(2)
+        if X.text_width(both,psize,f)<=w-2*pad_x then p,q=both,nil end
+    end
+    if q then
+        local first,second,gap
+        psize,qsize,first,second,gap=line_heights(psize,f,qsize,g,h-2)
+        qy=py+(first+gap)/2
+        py=py-(second+gap)/2
+    end
     if icon_name then
         local width=math.max(X.text_width(p,psize,f),q and X.text_width(q,qsize,g) or 0)
         local size=math.min(17,h-8)
@@ -55,7 +101,6 @@ local function button_labels(x,y,w,h,j,e,fg,subfg,press_sink,opacity,icon_name)
     end
     X.label(text_x,py,p,psize,fg,5,f,clip,false,false,outline,true,nil,dark_etch)
     if q then
-        local qy=y+press_sink+math.floor(h*.71+.5)
         local sub_outline=opacity and opacity<60 and subfg~='000000' and C.black or nil
         X.label(text_x,qy,q,qsize,subfg,5,g,clip,false,false,sub_outline,true,nil,subfg~='000000' and dark_etch or nil)
     end
@@ -93,10 +138,15 @@ function X.tab_face(id,x,y,w,h,active,hot)
     return fg,sink
 end
 
+function X.selection_mark(x,y,h)
+    local inset=math.max(3,math.floor(h*.18))
+    rect(x+2,y+inset,3,h-2*inset,C.jade)
+end
 function X.nav_face(x,y,w,h,active,amount)
     if active or amount>.01 then
         local light=math.max(active and .22 or 0,amount*.32)
         bevel(x,y,w,h,mix(C.chrome,C.jade,light),mix(C.panel,C.jade,light*.68),1)
+        if active then X.selection_mark(x,y,h) end
     else
         X.row_surface(x,y,w,h,mix(C.panel,C.chrome,.05),mix(C.panel,C.deep,.68),6)
         rect(x,y,w,1,mix(C.chrome,C.panel,.78))
@@ -131,9 +181,9 @@ function X.icon_button_label(icon_name,x,y,w,h,label,fg,compact,skip_bitmap)
             return
         end
     end
-    if compact and icon_name=='trash' then
+    if compact and (icon_name=='trash' or icon_name=='search') then
         -- A long queue can exhaust mpv's bitmap overlay slots.
-        X.vector_glyph('trash',cx,y+h/2,size,fg)
+        X.vector_glyph(icon_name,cx,y+h/2,size,fg)
         return
     end
     X.label(cx,y+h/2,label,10,fg,5,EN,clip,false,true)
@@ -152,8 +202,9 @@ function X.empty_pane(x,y,w,h,glyph,title,detail)
     if detail and detail~='' and h>=64 then
         lines=X.wrap_readable(detail,w-28,12,EN,false)
     end
-    local count=math.min(3,#lines)
-    local text_h=24+(count>0 and 5+count*18 or 0)
+    local pitch=math.max(18,X.text_height(12,EN)+2)
+    local count=math.min(3,#lines,math.max(0,math.floor((h-29)/pitch)))
+    local text_h=24+(count>0 and 5+count*pitch or 0)
     local size=math.min(50,math.floor((h-text_h-20)*.55))
     local with_icon=glyph and size>=24 and w>=112
     local top=y+math.floor((h-text_h-(with_icon and size+15 or 0))/2)
@@ -174,7 +225,7 @@ function X.empty_pane(x,y,w,h,glyph,title,detail)
     local clip={x+8,y,x+w-8,y+h}
     X.label(cx,top+12,title,h<76 and 13 or 17,C.pearl,5,EN,clip,false,true)
     for i=1,count do
-        X.label(cx,top+20+18*i,lines[i],12,C.mute,5,EN,clip,false,true)
+        X.label(cx,top+29+pitch*(i-.5),lines[i],12,mix(C.mute,C.pearl,.3),5,EN,clip,false,true)
     end
 end
 

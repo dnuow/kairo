@@ -60,17 +60,36 @@ function X.panel_controls(x,y,available,compact)
     X.control_geometry={}
     local maximum=gn('volume-max',100)
     local guest=X.watch_media and X.watch_media()
+    -- Fit the localized prefix separately so the numeric value remains visible.
+    local label_w=79
+    if compact then
+        local desired=math.max(X.text_width(X.ui_text('VOL 100'),10,NUM),X.text_width(X.ui_text('SPEED 1.00x'),10,NUM))
+        label_w=clamp(math.ceil(desired)+10,math.min(64,available*.55),available*.55)
+    end
     local function slider(id,sx,sy,width,label,property,min,max)
         local value=property=='speed' and guest and guest.state.watch and guest.state.watch.speed/1000 or gn(property,min)
-        txt(sx,sy,label..(property=='speed' and string.format(' %.2fx',value) or string.format(' %d',math.floor(value+.5))),10,C.pearl,7,NUM,nil,false,false,tonumber(prefs.panel_opacity)<60 and C.black or nil)
-        local bx=sx+(compact and 71 or 79)
+        local number=property=='speed' and string.format('%.2fx',value) or string.format('%d',math.floor(value+.5))
+        local text=label..' '..number
+        local outline=tonumber(prefs.panel_opacity)<60 and C.black or nil
+        local bx=sx+label_w
+        if compact then
+            local caption=X.ui_text(text)
+            if X.text_width(caption,10,NUM)>label_w-7 then
+                local first=names(property=='speed' and '速度' or '音量',label)
+                caption=first:sub(2)..' '..number
+                if X.text_width(caption,10,NUM)>label_w-7 then
+                    caption=number..(property=='volume' and '%' or '')
+                end
+            end
+            X.label(sx,sy+7,caption,10,C.pearl,4,NUM,{sx,sy-1,bx-5,sy+15},false,true,outline)
+        else txt(sx,sy,text,10,C.pearl,7,NUM,nil,false,false,outline) end
         X.closed_track(bx,sy+2,width,9,clamp((value-min)/(max-min),0,1),true)
         if property=='speed' and guest and not X.jam_can_control(guest) then return end
         X.control_geometry[id]={x=bx,w=width,min=min,max=max,property=property,y=sy-3,h=compact and 15 or 20}
         hit(id,bx-4,sy-(compact and 2 or 5),width+8,compact and 15 or 23,function(px) X.control_set(id,px) end)
     end
     if compact then
-        local w=math.min(110,math.max(12,available-80))
+        local w=math.min(110,math.max(12,available-label_w-4))
         slider('volume-control',x,y,w,'VOL','volume',0,maximum)
         slider('speed-control',x,y+17,w,'SPEED','speed',.25,guest and 4 or 3)
     else

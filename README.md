@@ -151,7 +151,7 @@ To send a friend a few tracks, open **Media Sharing → Send media**. For an alb
 
 Choose **Receive media**, paste the invite and check **Save to** before downloading. Save individual files or accept the whole selection. In **Settings**, you can change the folder, limit bandwidth and add completed downloads to the Library automatically.
 
-**Transfers** lets you pause and resume while connected. Keep both players open until the transfer finishes. Active standalone downloads retry for up to 90 seconds after losing contact. After a longer interruption, rejoin and choose **Resume** in the same folder. KAIRO checks saved blocks against the sender before continuing. Room transfers and temporary playback remain session-only. Accept files from people you trust.
+See [Media Sharing](docs/media-sharing.md) for interruption recovery, block verification and download settings. Accept files only from people you trust.
 
 ### Jams and Watch Together
 

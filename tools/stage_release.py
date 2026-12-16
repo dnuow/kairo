@@ -27,7 +27,7 @@ from build_release import BUILD_INFO, build_info, validate, validate_helpers
 
 ROOT = Path(__file__).resolve().parents[1]
 PREVIOUS_TAG = "v0.7.0"
-PREVIOUS_SUMS = "a9f00987853f4cd8be16beb2ab54c7fe44c873e29296fd783c7ef1ad05e6121b"
+PREVIOUS_SUMS = "7e1655ca8266546c5c72d85bf1bf94e76a2350090264f68b8b58aed028b8d089"
 PREVIOUS_URL = f"https://github.com/dnuow/kairo/releases/download/{PREVIOUS_TAG}/"
 BANKS = ("r5.8.6-resize",)
 WINDOWS_ASSETS = {

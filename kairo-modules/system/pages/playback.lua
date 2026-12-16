@@ -120,7 +120,7 @@ draw_panel=function()
     local header_h=X.playback_header_height()
     X.playback_surface(0,0,W,header_h,C.panel,C.deep,opacity)
     rect(0,header_h-1,W,1,C.edge,X.alpha(opacity))
-    local bw=math.min(78,math.max(52,math.floor((W-110)/4)));local bx=W-8-4*bw-18
+    local bw=math.min(108,math.max(52,math.floor((W-196)/4)));local bx=W-8-4*bw-18
     local title_right=bx-8
     if watching or X.jam_video_available() then
         local j,e=watching and 'ルーム' or '一緒に観る',watching and 'Room' or 'Watch Together'
@@ -128,6 +128,7 @@ draw_panel=function()
         local label_width=math.max(X.text_width(first,11,face),second and X.text_width(second,9,other) or 0)
         local ww=math.max(bw,math.ceil(label_width)+18)
         if bx-ww>=90 then ww=math.max(ww,math.ceil(label_width)+34) end
+        ww=math.min(ww,bx-78)
         local wx=bx-6-ww
         header_button('panel-watch-together',wx,4,ww,header_h-8,j,e,function() X.jam_open(true) end,'watch-together',label_width)
         title_right=wx-8
@@ -147,7 +148,8 @@ draw_panel=function()
         X.playback_surface(9,y+8,lw,lh,a,b,ta);rect(9,y+8,lw,1,C.pearl,X.alpha(ta))
         if ta<65 then fg=C.pearl end
         local outline=ta<65 and C.black or nil
-        txt(17,y+12,paused and 'PAUSE' or 'PLAY',10,fg,7,EN,nil,false,false,outline)
+        local status=names(paused and '一時停止' or '再生',paused and 'PAUSE' or 'PLAY')
+        X.label(17,y+12,status,10,fg,7,EN,{15,y+10,9+lw-6,y+8+lh*.35},false,false,outline)
         X.timer_text(9+lw/2,y+8+lh*.49,clock(X.drag and X.seek_preview or pos),25,fg,5,{9,y+8,9+lw,y+8+lh},outline,lw-12)
         X.timer_text(9+lw-7,y+8+lh-5,'/ '..clock(duration),10,fg,3,nil,outline)
     else panel_part(0,y,W,h) end
@@ -195,7 +197,7 @@ draw_panel=function()
         if not guest then for _,c in ipairs(mp.get_property_native('chapter-list') or {}) do if (c.time or 0)<=time then chapter=c.title or '' end end end
         X.playback_surface(px-3,y-44,150,40,C.chrome,C.deep,math.max(70,opacity))
         X.timer_text(px+72,y-31,string.format('%s.%03d',clock(time),math.floor((time%1)*1000)),11,C.pearl,5)
-        if chapter~='' then txt(px+72,y-15,chapter,10,C.mute,5,EN,{px,y-24,px+144,y-4}) end
+        if chapter~='' then X.label(px+72,y-15,chapter,10,C.mute,5,EN,{px,y-24,px+144,y-4},false,true) end
     else X.timeline_hover_leave() end
 
     -- One compact row: stacked volume/speed sliders, transport, contextual actions.
@@ -209,7 +211,7 @@ draw_panel=function()
         bottom_y=H-39;bh=31;btn_w=math.min(36,math.max(20,math.floor((W-75)/13)));space=3
         cluster_w=X.layout.extent(btn_w,5,space);actions_w=X.layout.extent(btn_w,8,space)
         cluster_x=9;action_x=W-9-actions_w
-        X.panel_controls(tx,y+43,math.min(190,W-tx-20),true)
+        X.panel_controls(tx,y+43,math.min(300,W-tx-20),true)
     else X.panel_controls(tx,bottom_y,left_w,true) end
     local step=tonumber(prefs.seek) or 5
     local controllable=not guest

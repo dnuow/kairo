@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       replace_source:
-        description: Published v0.6.18 source revision to archive before publishing the refresh
+        description: Published v0.7.0 source revision to archive before publishing the refresh
         required: false
         type: string
 
@@ -15,7 +15,7 @@ permissions:
 # Do not interrupt a draft upload. Each publication step also checks that this
 # commit is still the release branch head before changing a tag or release.
 concurrency:
-  group: kairo-release-0.6.18
+  group: kairo-release-0.7.0
   cancel-in-progress: false
 
 env:
@@ -178,9 +178,9 @@ jobs:
           for test in tests/test_*.lua; do
             lua "$test" 2>&1 | tee -a "$RUNNER_TEMP/evidence/lua-linux.log"
           done
-      - name: Build and verify source and Sync delivery archives
+      - name: Build and verify Sync patch
         run: |
-          python tools/build_release.py --base 8ba7489aa105671770790cb1093a8103cc1579da --output "$RUNNER_TEMP/packages"
+          python tools/build_release.py --output "$RUNNER_TEMP/packages"
           python tools/verify_release.py "$RUNNER_TEMP/packages" --output "$RUNNER_TEMP/evidence/archive-verification.json"
           cp "$RUNNER_TEMP/packages/build-record.json" "$RUNNER_TEMP/evidence/build-record.json"
       - name: Build Linux delivery from the pinned public resources
@@ -188,11 +188,10 @@ jobs:
           python tools/stage_release.py linux --downloads "$RUNNER_TEMP/previous-release" --work "$RUNNER_TEMP/linux-stage" --output "$RUNNER_TEMP/packages"
       - uses: actions/upload-artifact@v4
         with:
-          name: release-linux-and-source
+          name: release-linux-and-sync
           path: |
             ${{ runner.temp }}/packages/KAIRO-Linux.tar.gz
             ${{ runner.temp }}/packages/KAIRO-Patch.tar.gz
-            ${{ runner.temp }}/packages/KAIRO-0.6.18-GitHub-Update.zip
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -205,7 +204,7 @@ jobs:
           retention-days: 14
 
   release:
-    if: github.ref == 'refs/heads/release/0.6.18'
+    if: github.ref == 'refs/heads/release/0.7.0'
     needs: [windows, linux, network]
     runs-on: ubuntu-latest
     timeout-minutes: 50
@@ -233,7 +232,7 @@ jobs:
           path: ${{ runner.temp }}/release-assets
       - uses: actions/download-artifact@v4
         with:
-          name: release-linux-and-source
+          name: release-linux-and-sync
           path: ${{ runner.temp }}/release-assets
       - name: Wait for verified source promotion to main
         run: python tools/publish_release.py wait-main --state "$RUNNER_TEMP/release-state.json"
@@ -255,7 +254,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes mpv ffmpeg curl
-          python tools/stage_release.py download KAIRO-Patch.tar.gz --output "$RUNNER_TEMP/previous-release"
+          python tools/previous_release.py "$RUNNER_TEMP/previous-release"
           export KAIRO_PREVIOUS_PATCH="$RUNNER_TEMP/previous-release/KAIRO-Patch.tar.gz"
           export KAIRO_CANDIDATE_PATCH="$RUNNER_TEMP/public-release/KAIRO-Patch.tar.gz"
           export KAIRO_SYNC_PUBLIC=1

@@ -250,10 +250,35 @@ function X.hover_coat(x,y,w,h,hi_top,hi_bot,a,accent,background,flush_right)
         end
     else X.row_edges(x,y,w,h,q/100) end
 end
+-- Text is drawn in canvas units. Fade out the small-window adjustment
+-- as the output already magnifies the canvas. Keep measurement identical.
+function X.readability()
+    if not X.osd_w or not W or W<=0 then return 0 end
+    return clamp(2-X.osd_w/W,0,1)
+end
+local function font_size(size,scale,face)
+    -- Keep fixed-cell clocks independent of proportional text fitting.
+    if face~='KAIRO_TIMER' then
+        local gain=math.max(0,math.min(4,(21-size)*.44,(size-7)*2.5))
+        size=size+gain*X.readability()
+    end
+    return math.max(7,math.floor(size*scale/100+.5))
+end
+function X.text_height(size,face)
+    if face==THIN then return size end
+    return font_size(size,clamp(tonumber(prefs.text_scale) or 100,80,120),face)
+end
+function X.pair_height(size,dual)
+    return X.text_height(size,EN)+(dual and X.text_height(math.max(9,math.floor(size*.66)),JP)+2 or 0)
+end
+function X.fit_height(size,face,available)
+    while size>7 and X.text_height(size,face)>available do size=size-1 end
+    return size
+end
 function txt(x,y,s,size,c,align,face,clip,bold,plain,outline,no_wrap,outline_width,etch)
     if s==nil or s=='' then return end
     if not plain then s=X.ui_text(s) end
-    if face~=THIN then size=math.max(7,math.floor(size*clamp(tonumber(prefs.text_scale) or 100,80,120)/100+.5)) end
+    size=X.text_height(size,face)
     face,bold=X.font_face(face,bold)
     local cl=no_wrap and '\\q2' or ''; if clip then cl=cl..string.format('\\clip(%d,%d,%d,%d)',math.floor(clip[1]),math.floor(clip[2]+shift),math.floor(clip[3]),math.floor(clip[4]+shift)) end
     if outline then cl=cl..'\\bord'..tostring(outline_width or .45)..'\\3c&H'..rgb(outline)..'&' end
@@ -346,13 +371,14 @@ function X.clear_measure_cache(keep_renderer)
     measure_cache={};measure_keys={};measure_next=1;measure_marker={}
     fit_cache={};fit_keys={};fit_next=1
 end
-local function measure(value,size,family,weight,scale)
+local function measure(value,size,family,weight,scale,face)
     if value=='' then return 0 end
-    if scale then size=math.max(7,math.floor(size*scale/100+.5)) end
+    if scale then size=font_size(size,scale,face) end
     local signature=family..'\0'..size..(weight and 'b' or 'r')
     local key=signature..'\0'..value
     local cached=measure_cache[key];if cached then return cached end
     local function bounds(text)
+        if not mp or not mp.create_osd_overlay then return nil end
         if not measure_overlay then measure_overlay=mp.create_osd_overlay('ass-events');measure_overlay.hidden=true;measure_overlay.compute_bounds=true end
         measure_overlay.res_x=W;measure_overlay.res_y=H
         measure_overlay.data=string.format('{\\an7\\pos(16,16)\\q2\\fn%s\\fs%d\\b%d\\bord0\\shad0}%s',family,size,weight and 1 or 0,escape(text))
@@ -381,8 +407,10 @@ local function measure(value,size,family,weight,scale)
 end
 function X.text_width(value,size,face,bold)
     update_viewport()
+    -- names() marks already-localized labels. The marker is never painted.
+    if type(value)=='string' and value:byte(1)==1 then value=value:sub(2) end
     local family,weight=X.font_face(face,bold)
-    return measure(value,size,family,weight,face~=THIN and clamp(tonumber(prefs.text_scale) or 100,80,120))
+    return measure(value,size,family,weight,face~=THIN and clamp(tonumber(prefs.text_scale) or 100,80,120),face)
 end
 function X.text_boundaries(q)
     local points={0};for i=1,#q do local b=q:byte(i+1);if not b or b<128 or b>=192 then points[#points+1]=i end end;return points
@@ -391,28 +419,28 @@ function X.fit_text(value,width,size,face,bold,plain,min_size)
     local text=tostring(value or '')
     if not plain then text=X.ui_text(text) end
     width=math.max(0,width or 0)
-    local minimum=math.min(size,min_size or math.max(7,math.floor(size*.78)))
+    local minimum=math.min(size,min_size or math.max(9+math.floor(2*X.readability()+.5),math.floor(size*.83)))
     local family,weight=X.font_face(face,bold)
     local scale=face~=THIN and clamp(tonumber(prefs.text_scale) or 100,80,120) or 100
     update_viewport()
-    local fkey=table.concat({text,math.floor(width*10+.5),size,minimum,family,weight and 1 or 0,scale},'\0')
+    local fkey=table.concat({text,math.floor(width*10+.5),size,minimum,family,weight and 1 or 0,scale,X.readability(),face==THIN and 1 or face=='KAIRO_TIMER' and 2 or 0},'\0')
     local fcached=fit_cache[fkey]
     if fcached then return fcached[1],fcached[2] end
     local out_text,out_size=text,size
-    local cur_w=measure(text,out_size,family,weight,face~=THIN and scale)
+    local cur_w=measure(text,out_size,family,weight,face~=THIN and scale,face)
     while out_size>minimum and cur_w>width do
         out_size=out_size-1
-        cur_w=measure(text,out_size,family,weight,face~=THIN and scale)
+        cur_w=measure(text,out_size,family,weight,face~=THIN and scale,face)
     end
     if cur_w>width then
         local ellipsis='…'
-        if measure(ellipsis,out_size,family,weight,face~=THIN and scale)>width then
+        if measure(ellipsis,out_size,family,weight,face~=THIN and scale,face)>width then
             out_text=''
         else
             local points=X.text_boundaries(text);local lo,hi,best=1,#points,1
             while lo<=hi do
                 local mid=math.floor((lo+hi)/2)
-                if measure(text:sub(1,points[mid])..ellipsis,out_size,family,weight,face~=THIN and scale)<=width then best=mid;lo=mid+1 else hi=mid-1 end
+                if measure(text:sub(1,points[mid])..ellipsis,out_size,family,weight,face~=THIN and scale,face)<=width then best=mid;lo=mid+1 else hi=mid-1 end
             end
             out_text=text:sub(1,points[best]):gsub('%s+$','')..ellipsis
         end
@@ -426,6 +454,9 @@ function X.fit_text(value,width,size,face,bold,plain,min_size)
 end
 function X.label(x,y,value,size,color,align,face,clip,bold,plain,outline,no_wrap,outline_width,etch)
     if clip then
+        local row=math.floor(((align or 7)-1)/3)
+        local height=row==2 and clip[4]-y or row==0 and y-clip[2] or 2*math.min(y-clip[2],clip[4]-y)
+        size=X.fit_height(size,face,height)
         local column=((align or 7)-1)%3
         local width=column==0 and clip[3]-x or column==2 and x-clip[1] or 2*math.min(x-clip[1],clip[3]-x)
         value,size=X.fit_text(value,math.max(0,width-2),size,face,bold,plain)

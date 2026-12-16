@@ -126,25 +126,9 @@ Watch Together uses the main player controls and its selected streaming quality.
 
 ## Resource use and connection storage
 
-Connections are opened on demand. There is no new resident service, automatic
-whole-library synchronization, or background server scan. Catalog requests are
-paged where the server supports paging. WebDAV reads one folder at a time.
-WebDAV search filters the current folder; UPnP search filters the current page.
-Playlist and UPnP results have bounded response sizes. The player retains at most
-256 recent media labels in memory. Catalog helpers exit after each request.
+Connecting alone does not start a whole-library scan. Scheduled folder sync runs while KAIRO is open. WebDAV search filters the current folder and UPnP search filters the current page.
 
-Authenticated playback uses a small, temporary loopback streaming helper for the
-active item. It streams bounded chunks, supports range requests and HLS, and exits
-when playback is replaced, canceled, or closed. Authentication is attached only to
-the saved source's exact origin; redirects and HLS resources on another origin do
-not receive the saved credentials. The player and Watch Together encoder receive
-opaque local playback URLs. There is no idle proxy service or disk media cache.
-
-The existing packaged helper includes the protocol clients, so installed builds
-do not require an additional Python installation. Windows protects saved
-connection data with the current user's account. Linux saves it atomically in an
-owner-only file. Library files, settings, and existing server data remain on their
-respective machines; connecting does not import or copy the whole collection.
+Authenticated playback uses a temporary local helper. Closing or replacing the stream ends its session. Installed builds include the helper and require no separate Python installation. Windows protects saved connections with your user account. Linux stores them in an owner-only file.
 
 ## Protocol references
 

@@ -16,7 +16,7 @@ local function filter_tab_layout(tabs,counts,width,reserve)
     local entries,total={},0
     for _,tab in ipairs(tabs) do
         local text=X.language_text(tab[2],tab[3])..'  '..tostring(counts[tab[1]])
-        local tw=math.max(66,math.ceil(X.text_width(text,9,EN,false))+20)
+        local tw=math.max(72,math.ceil(X.text_width(text,12,EN,false))+22)
         entries[#entries+1]={key=tab[1],label=text,width=tw};total=total+tw
     end
     local gaps=math.max(0,#entries-1)*6
@@ -409,7 +409,7 @@ function X.draw_favorites_deck()
         local key,lbl,tw=tab.key,tab.label,tab.width
         local act=X.fav_filter==key;local hot=hover_id=='fav-tab-'..key
         local fg=X.tab_face('fav-tab-'..key,tx,bar_y,tw,bar_h,act,hot)
-        X.label(tx+tw/2,bar_y+bar_h/2,lbl,9,fg,5,EN,{tx+4,bar_y,tx+tw-4,bar_y+bar_h},false,true)
+        X.label(tx+tw/2,bar_y+bar_h/2,lbl,12,fg,5,EN,{tx+4,bar_y,tx+tw-4,bar_y+bar_h},false,true)
         hit('fav-tab-'..key,tx,bar_y,tw,bar_h,function() X.fav_filter=key;sel=1;offset=0;dirty=true end)
         tx=tx+tw+6
     end
@@ -612,15 +612,15 @@ function X.draw_history_deck()
     local clear_label=X.language_text('消去','Clear')
     local rm_on=X.history_remove_mode==true
     local remove_label=rm_on and X.language_text('完了','Done') or X.language_text('削除','Remove')
-    local clw=math.max(54,math.ceil(X.text_width(clear_label,9,EN,false))+18)
-    local rmw=math.max(64,math.ceil(X.text_width(remove_label,9,EN,false))+18)
+    local clw=math.max(58,math.ceil(X.text_width(clear_label,11,EN,false))+20)
+    local rmw=math.max(68,math.ceil(X.text_width(remove_label,11,EN,false))+20)
     local tab_items,wrapped=filter_tab_layout(tabs,counts,w-24,clw+rmw+134)
     local tx=x+12
     for _,tab in ipairs(tab_items) do
         local key,lbl,tw=tab.key,tab.label,tab.width
         local act=X.recent_filter==key;local hot=hover_id=='hist-tab-'..key
         local fg=X.tab_face('hist-tab-'..key,tx,bar_y,tw,bar_h,act,hot)
-        X.label(tx+tw/2,bar_y+bar_h/2,lbl,9,fg,5,EN,{tx+4,bar_y,tx+tw-4,bar_y+bar_h},false,true)
+        X.label(tx+tw/2,bar_y+bar_h/2,lbl,12,fg,5,EN,{tx+4,bar_y,tx+tw-4,bar_y+bar_h},false,true)
         hit('hist-tab-'..key,tx,bar_y,tw,bar_h,function() X.recent_filter=key;sel=1;offset=0;dirty=true end)
         tx=tx+tw+6
     end
@@ -630,11 +630,11 @@ function X.draw_history_deck()
     if counts.All>0 then
         rx_r=rx_r-clw
         local chot=hover_id=='hist-clear';local cfg=X.key_face(rx_r,controls_y,clw,bar_h,tween('hist-clear',chot and .88 or .14))
-        X.label(rx_r+clw/2,controls_y+bar_h/2,clear_label,9,cfg,5,EN,{rx_r+4,controls_y,rx_r+clw-4,controls_y+bar_h},false,true)
+        X.label(rx_r+clw/2,controls_y+bar_h/2,clear_label,11,cfg,5,EN,{rx_r+4,controls_y,rx_r+clw-4,controls_y+bar_h},false,true)
         hit('hist-clear',rx_r,controls_y,clw,bar_h,function() X.history_remove_mode=nil;X.history_clear_origin='history';set_mode('confirm') end)
         rx_r=rx_r-6-rmw
         local rhot=hover_id=='hist-rm';local rfg=X.key_face(rx_r,controls_y,rmw,bar_h,tween('hist-rm',rhot and .88 or (rm_on and .45 or .14)))
-        X.label(rx_r+rmw/2,controls_y+bar_h/2,remove_label,9,rfg,5,EN,{rx_r+4,controls_y,rx_r+rmw-4,controls_y+bar_h},false,true)
+        X.label(rx_r+rmw/2,controls_y+bar_h/2,remove_label,11,rfg,5,EN,{rx_r+4,controls_y,rx_r+rmw-4,controls_y+bar_h},false,true)
         hit('hist-rm',rx_r,controls_y,rmw,bar_h,function() X.history_remove_mode=not X.history_remove_mode;dirty=true end)
         rx_r=rx_r-8
     end
@@ -668,23 +668,25 @@ function X.draw_history_deck()
             local th=math.min(44,ch-8);local tw=math.floor(th*(is_sq and 1 or 16/9))
             local ty=by+math.floor((ch-th)/2)
             local titem=art or (is_sq and {path=it.path,duration=it.duration,preview_shape='music-cover'} or it)
+            local start=ix
+            ix=start+math.floor((78-tw)/2)
             rect(ix-1,ty-1,tw+2,th+2,C.line)
             rect(ix,ty,tw,th,C.black)
             X.thumb(titem,ix,ty,tw,th,is_sq and 'music-cover' or nil)
-            ix=ix+tw+12
+            ix=start+90
         elseif entry.is_web and not entry.is_server then
             local bw_tag=56;local ty=by+math.floor((ch-22)/2)
             rect(ix,ty,bw_tag,22,C.deep);rect(ix,ty,bw_tag,1,C.line)
             txt(ix+bw_tag/2,ty+11,online_source_tag(it.path),8,C.jade,5,NUM,nil,true,true)
-            ix=ix+bw_tag+12
+            ix=ix+(prefs.thumbnails=='yes' and 90 or bw_tag+12)
         end
         local right_pad=rm_on and 210 or 168
-        txt(ix,by+7,title,13,fg,7,'KAIRO_MEDIA_EN',{ix,by+2,x+w-right_pad,by+26},sel_here and not rm_on,true)
+        X.label(ix,by+5,title,15,fg,7,'KAIRO_MEDIA_EN',{ix,by+2,x+w-right_pad,by+26},sel_here and not rm_on,true)
         local kind_lbl=not entry.kind and X.language_text('ウェブ','WEB') or (entry.kind=='Music' and X.language_text('音楽','AUDIO') or X.language_text('動画','VIDEO'))
         local sub_txt=kind_lbl..'   ·   '..(entry.is_server and (it.artist or it.album or X.ui_text('Media servers')) or entry.is_web and online_host(it.path) or X.basename(X.dirname(it.path)))
-        txt(ix,by+27,sub_txt,9,subfg,7,EN,{ix,by+24,x+w-right_pad,by+ch-4},false,true)
+        X.label(ix,by+27,sub_txt,11,subfg,7,EN,{ix,by+24,x+w-right_pad,by+ch-4},false,true)
         local right_x=rm_on and (x+w-62) or (x+w-22)
-        txt(right_x,by+11,clock(it.pos)..' / '..clock(it.duration),10,fg,9,NUM,{right_x-138,by+4,right_x+4,by+28})
+        X.label(right_x,by+9,clock(it.pos)..' / '..clock(it.duration),10,fg,9,NUM,{right_x-138,by+4,right_x+4,by+28})
         X.recent_progress(right_x-126,by+ch-13,126,entry.progress)
         if rm_on then
             local rx_del=x+w-52;local ry_del=by+math.floor((ch-20)/2);local bw_del=34
