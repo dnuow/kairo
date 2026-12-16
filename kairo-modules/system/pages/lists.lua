@@ -1162,8 +1162,13 @@ function draw_list()
     local wide=(saved or mode=='history' or mode=='favorites' or mode=='bookmarks')
     local w,h=X.layout.dialog(saved and 900 or (wide and 860 or 780),wide and 486 or 458,680)
     if mode=='palette-presets' then
-        if X.full_app_presentation() then w,h=W,H end
+        w,h=X.menu_size(780,458,680)
         return draw_palette_gallery(data,w,h)
+    end
+    if mode=='saved-playlists' or mode=='saved-tracks' or mode=='playlist-picker' then
+        w,h=X.menu_size(900,486,680)
+    elseif mode=='series' or mode=='folders' or mode=='online-subs' or mode=='palette' or mode=='setting-values' or mode=='shaders' then
+        w,h=X.menu_size(780,458,680)
     end
     local search_view=mode=='setting-search'
     local item_actions=mode=='music-media-options' or mode=='library-actions' or mode=='browser-file-actions' or mode=='favorite-actions'
@@ -1193,7 +1198,8 @@ function draw_list()
         w,h=W,H
     end
     local nested=appearance or mode=='setting-values'
-    if nested and X.portrait_layout then
+    local dynamic_list=nested or mode=='series' or mode=='folders' or mode=='online-subs'
+    if dynamic_list then
         count=X.layout.capacity(h-121,54*math.max(1,(tonumber(prefs.text_scale) or 100)/100))
     end
     if mode=='shaders' then
@@ -1253,13 +1259,15 @@ function draw_list()
     sel=clamp(sel,1,math.max(1,#data));offset=clamp(offset,0,math.max(0,#data-count))
     if input_mode=='keyboard' then X.scroll_selection(#data,count) end
     if toolbar then
-        if input_mode=='keyboard' and sel>offset+count-actions then offset=sel-count+actions end
-        offset=math.max(actions,offset)
-        count=count-actions
-        offset=math.min(offset,math.max(actions,#data-count))
+        count=X.layout.capacity(h-68-top,58,1)
+        offset=clamp(offset,actions,math.max(actions,#data-count))
+        if input_mode=='keyboard' and sel>actions then
+            if sel<offset+1 then offset=sel-1 elseif sel>offset+count then offset=sel-count end
+        end
+        offset=clamp(offset,actions,math.max(actions,#data-count))
         rh=math.min(58,(h-68-top)/count)
     end
-    X.list_geometry={x=x+10,y=y+top,w=w-20,h=h-68-top,mode=mode,count=(mode=='shaders' or nested) and count or nil}
+    X.list_geometry={x=x+10,y=y+top,w=w-20,h=h-68-top,mode=mode,count=(mode=='shaders' or dynamic_list or toolbar) and count or nil}
     if toolbar then
         local bx,by,bw=x+12,y+52,w-24
         bevel(bx,by,bw,36,mix(C.panel,C.deep,.25),C.deep,1)

@@ -15,7 +15,7 @@ local function tr(j,e) return X.language_text(j,e) end
 local function ext(name) return name:lower():match('%.(%w+)$') end
 local function encode(s) return (s:gsub('[^%w%.%-%_~]',function(c) return string.format('%%%02X',c:byte()) end)) end
 local function decode(s) return (s:gsub('%%(%x%x)',function(v) return string.char(tonumber(v,16)) end)) end
-local function clean(s) return (s:gsub('&amp;','&'):gsub('&#039;',"'"):gsub('&quot;','"'):gsub('[%c]',' ')) end
+local function clean(s) return (s:gsub('&quot;','"'):gsub('&#0?39;',"'"):gsub('&apos;',"'"):gsub('&lt;','<'):gsub('&gt;','>'):gsub('&amp;','&'):gsub('[%c]',' ')) end
 local function fold(s) return (s:lower():gsub('[%p%s]','')) end
 local function tmp(suffix)
     serial=serial+1

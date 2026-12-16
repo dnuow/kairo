@@ -138,3 +138,26 @@ assert(fw==W and fh==H)
 prefs.matrix_presentation='Hanging panel'
 layout(720,1280)
 assert(select(2,X.menu_size(896,478,850))==math.min(850,H-24))
+
+-- Stacked portrait menu caps tile height so extra height grows Recent Media.
+for _,case in ipairs({{885,1017,90,2},{720,1280,90,4}}) do
+    assert(layout(case[1],case[2]))
+    assert(X.portrait_layout and H>=574)
+    local _,h=X.menu_size(896,478,850)
+    local tile_h=math.max(70,math.min(90,(h-344)/3))
+    assert(tile_h==case[3],tile_h)
+    local tile_bottom=math.floor(56+3*(tile_h+8)-8+.5)
+    local rh=(h-82)-(tile_bottom+12)
+    local avail=rh-44-70
+    local cards=math.floor((avail+6)/66)
+    assert(cards>=case[4],cards)
+end
+
+-- Palette gallery and saved playlists expand on taller landscape windows,
+-- and list capacities scale with height instead of staying artificially capped.
+assert(layout(1024,775))
+assert(select(2,X.menu_size(780,458,680))>458)
+assert(select(2,X.menu_size(900,486,680))>486)
+assert(X.layout.capacity(680-68-119,58,1)==8)
+assert(X.layout.capacity(680-64-88,58,1)==9)
+assert(X.layout.capacity(680-66-90,52,1)==10)

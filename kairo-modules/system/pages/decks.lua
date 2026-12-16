@@ -316,7 +316,7 @@ function X.draw_playlist_deck()
     X.deck_heading(x+12,y+heading_y,w-24,'再生順','PLAY ORDER',tostring(#data))
     if show_s and total>0 then X.draw_inline_search_bar('list-search',x+12,y+140,w-24,28,'',X.language_text('絞り込み検索…','Type to filter…'),false) end
     local text_scale=clamp(tonumber(prefs.text_scale) or 100,80,120)/100
-    local count=X.layout.capacity(h-66-top,46*math.max(1,text_scale),1,7)
+    local count=X.layout.capacity(h-66-top,46*math.max(1,text_scale),1)
     local rh=math.min(72,(h-66-top)/count)
     X.layout.list(x+12,y+top,w-24,h-66-top,#data,count)
     if #data==0 then
@@ -537,7 +537,7 @@ function X.draw_bookmarks_deck()
     end
     local top=wrapped and 120 or 90
     local available=h-66-top
-    local count=X.layout.capacity(available,52,1,6)
+    local count=X.layout.capacity(available,52,1)
     local rh=math.min(72,available/count)
     X.layout.list(x+12,y+top,w-24,available,#items,count)
     if #items==0 then
@@ -643,7 +643,10 @@ function X.draw_history_deck()
         rx_r=rx_r-sw
         X.draw_inline_search_bar('hist-search',rx_r,controls_y,sw,bar_h,'',X.language_text('絞り込み…','Filter…'),false,'filter')
     end
-    local top=88+(wrapped and bar_h+6 or 0);local count=6;local rh=(h-64-top)/count
+    local top=88+(wrapped and bar_h+6 or 0)
+    local available=h-64-top
+    local count=X.layout.capacity(available,58,1)
+    local rh=math.min(72,available/count)
     X.layout.list(x+12,y+top,w-24,h-64-top,#filtered,count)
     if #filtered==0 then
         X.empty_pane(x+12,y+top,w-24,h-64-top,'history',

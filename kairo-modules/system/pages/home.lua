@@ -99,7 +99,7 @@ local function draw_home_matrix()
     local bx0=x+14;local by0=y+56
     local gap=8
     local tile_w=X.layout.span(left-28,3,gap)
-    local tile_h=portrait and math.max(70,math.min(145,(h-344)/3)) or X.layout.span(h-152,3,gap)
+    local tile_h=portrait and math.max(70,math.min(90,(h-344)/3)) or X.layout.span(h-152,3,gap)
     local tile_bottom=math.floor(by0+3*(tile_h+gap)-gap+.5)
     for i,k in ipairs(menu) do
         local column=(i-1)%3
@@ -200,6 +200,11 @@ local function draw_home_matrix()
         txt(tx,by+27,tag..'  ·  '..clock(item.pos)..' / '..clock(item.duration),9,subfg,7,NUM,{tx,by+24,rx+rw-14,by+42},false,true)
         X.recent_progress(tx,by+46,rx+rw-18-tx,entry.progress)
         hit('recent'..i,rx+8,by,rw-16,ch,function() recent(item) end)
+    end
+    if max_cards>0 then
+        X.scrollbar('scroll-recent',rx,rx+rw-5,body_top,avail,total,max_cards,X.recent_offset,function(v)
+            X.recent_offset=clamp(v,0,math.max(0,total-max_cards))
+        end,4)
     end
     button('library',rx+8,ry+rh-38,rw-16,31,'履歴一覧','View history',function() set_mode('history') end,false,nil,1)
     local info=sel
