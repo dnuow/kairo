@@ -69,6 +69,12 @@ def safe_metadata(result):
     length = result.get("duration")
     if isinstance(length, (int, float)) and math.isfinite(length) and 0 <= length < 1e18:
         data["duration"] = length
+    cover = result.get("cover")
+    if isinstance(cover, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,16384}", cover):
+        data["cover"] = cover
+    for key in ("track", "disc"):
+        if isinstance(result.get(key), int) and 0 < result[key] <= 9999:
+            data[key] = result[key]
     return data
 
 
@@ -502,6 +508,13 @@ class ProxyHandler(BaseHTTPRequestHandler):
                     transport["If-Range"] = value
             proxy = self.server.proxy
             response, final = proxy.open(identifier, "HEAD" if head else "GET", transport)
+            # A tunnel may briefly lose its upstream before any bytes arrive.
+            # Only replay a safe audio GET, once, before committing headers.
+            if (not head and identifier == "root" and proxy.metadata["kind"] == "audio"
+                    and response.code in {502, 503, 504} and not response.headers.get("Retry-After")):
+                response.close()
+                time.sleep(0.35)
+                response, final = proxy.open(identifier, "GET", transport)
             if head and response.code in {405, 501}:
                 response.close()
                 response, final = proxy.open(identifier, "GET", transport)
@@ -551,12 +564,40 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
                 return
             self.wfile.write(prefix)
-            read = getattr(response, "read1", response.read)
+            # Resume interrupted static transfers only when we can verify the
+            # representation and exact byte offsets before writing more data.
+            length = response.headers.get("Content-Length", "")
+            field = "ETag" if re.fullmatch(r'"[!#-~]{0,1022}"', response.headers.get("ETag", "")) else "Last-Modified"
+            validator = response.headers.get(field, "")
+            span = re.fullmatch(r"bytes ([0-9]{1,20})-([0-9]{1,20})/([0-9]{1,20})", response.headers.get("Content-Range", ""))
+            remaining = int(length) if re.fullmatch(r"[0-9]{1,20}", length) else 0
+            start, end, total = 0, remaining - 1, remaining
+            if response.code == 206 and span:
+                start, end, total = map(int, span.groups())
+            retries = 2 if (re.fullmatch(r"[ -~]{1,1024}", validator) and remaining and end - start + 1 == remaining and end < total
+                            and (response.code == 200 or span) and not response.headers.get("Content-Encoding")) else 0
+            remaining -= len(prefix)
             while True:
-                block = read(CHUNK)
-                if not block:
+                try:
+                    block = response.read1(CHUNK)
+                except (OSError, HTTPException):
+                    block = b""
+                if block:
+                    self.wfile.write(block)
+                    remaining -= len(block)
+                    continue
+                if not retries or remaining <= 0:
                     break
-                self.wfile.write(block)
+                retries -= 1
+                response.close()
+                offset = end + 1 - remaining
+                response, _ = proxy.open(identifier, "GET", {
+                    "Range": f"bytes={offset}-{end}", "If-Range": validator})
+                if (response.code != 206 or response.headers.get("Content-Range") != f"bytes {offset}-{end}/{total}"
+                        or response.headers.get("Content-Length") != str(remaining)
+                        or response.headers.get("Content-Encoding")
+                        or response.headers.get(field) != validator):
+                    break
         except (ProxyError, MediaError, OSError, URLError, ValueError, KeyError, HTTPException) as error:
             try:
                 self.safe_error(error.status if isinstance(error, ProxyError) and error.status in {400, 403, 404, 405, 416, 503} else 502)

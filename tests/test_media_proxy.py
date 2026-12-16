@@ -118,7 +118,7 @@ class Origin:
             return handler.reply("WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nExample\n", content_type="text/vtt")
         if path == "/head-disabled" and handler.command == "HEAD":
             return handler.reply(status=405)
-        if path in {"/binary", "/signed", "/segment", "/head-disabled"}:
+        if path in {"/binary", "/signed", "/segment", "/head-disabled", "/dropped", "/changed"}:
             start, end, status = 0, len(MEDIA) - 1, 200
             byte_range = headers.get("Range")
             if byte_range:
@@ -132,6 +132,19 @@ class Origin:
                     return handler.reply(status=416, headers={"Content-Range": "bytes */%d" % len(MEDIA)})
                 status = 206
             outgoing = {"Accept-Ranges": "bytes", "ETag": '"fixture"'}
+            if path in {"/dropped", "/changed"}:
+                if "If-Range" not in headers:
+                    handler.send_response(status)
+                    handler.send_header("Content-Length", str(end - start + 1))
+                    handler.send_header("ETag", '"fixture"')
+                    if status == 206:
+                        handler.send_header("Content-Range", f"bytes {start}-{end}/{len(MEDIA)}")
+                    handler.end_headers()
+                    handler.wfile.write(MEDIA[start:start + 8192])
+                    handler.close_connection = True
+                    return
+                if path == "/changed":
+                    outgoing["ETag"] = '"replacement"'
             if status == 206:
                 outgoing["Content-Range"] = "bytes %d-%d/%d" % (start, end, len(MEDIA))
             return handler.reply(MEDIA[start:end + 1], status, "video/mp4", outgoing)
@@ -189,6 +202,20 @@ class MediaProxyTests(unittest.TestCase):
         for name in ("Authorization", "Cookie", "X-Private"):
             self.assertNotIn(name, call["headers"])
         self.assertNotEqual(call["headers"].get("User-Agent"), "PrivateClient")
+
+    def test_interrupted_transfer_resumes_at_first_missing_byte(self):
+        with self.session("/dropped") as proxy:
+            self.assertEqual(get(proxy.url)[2], MEDIA)
+            self.assertEqual(get(proxy.url, headers={"Range": "bytes=19-12345"})[2], MEDIA[19:12346])
+            self.assertEqual(self.first.calls[-1]["headers"]["Range"], "bytes=8211-12345")
+            self.assertEqual(self.first.calls[-1]["headers"]["If-Range"], '"fixture"')
+
+    def test_interrupted_transfer_never_splices_replaced_file(self):
+        from http.client import IncompleteRead
+        with self.session("/changed") as proxy:
+            with self.assertRaises(IncompleteRead) as caught:
+                get(proxy.url)
+            self.assertEqual(caught.exception.partial, MEDIA[:8192])
 
     def test_direct_get_head_range_suffix_and_unsatisfied_seek(self):
         with self.session() as proxy:

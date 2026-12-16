@@ -491,8 +491,25 @@ end
 local function stop_active()
     local previous=active
     active=nil
+    if previous and previous.stall_timer then previous.stall_timer:kill() end
     if previous then stop_proxy(previous) end
 end
+
+-- Record stalls while they are happening, even if the user stops the song
+-- before the cache refills. Never include the URL or authentication headers.
+mp.observe_property('paused-for-cache','bool',function(_,waiting)
+    local record=active
+    if not record or record.source.kind~='audio' then return end
+    if record.stall_timer then record.stall_timer:kill();record.stall_timer=nil end
+    if not waiting or not X.activity_log then return end
+    record.stall_timer=mp.add_timeout(5,function()
+        record.stall_timer=nil
+        if active~=record or not gb('paused-for-cache',false) or gb('pause',false) then return end
+        X.activity_log('Media servers','Waiting for audio',string.format(
+            '%.1f s buffered | receiving %.0f kbps | audio %.0f kbps',
+            gn('demuxer-cache-duration',0),gn('cache-speed',0)*8/1000,gn('audio-bitrate',0)/1000),'warn')
+    end)
+end)
 
 local function finish_load(attempt,result,err)
     if loading~=attempt then return end
@@ -506,6 +523,19 @@ local function finish_load(attempt,result,err)
         mp.set_property_native('file-local-options/http-header-fields',result.header_fields)
         mp.set_property('file-local-options/force-media-title',result.title)
         mp.set_property('file-local-options/tls-verify','yes')
+        -- With inherited aid=no, mpv can play just the embedded cover and
+        -- reach EOF almost immediately. Restore selection for this song only.
+        if result.kind=='audio' and gp('options/aid')=='no' then
+            if mp.set_property('file-local-options/aid','auto') and X.activity_log then
+                X.activity_log('Media servers','Enabled audio for this song','Inherited audio selection was off')
+            end
+        end
+        -- Authenticated audio may cross a slow tunnel behind the loopback URL.
+        if result.kind=='audio' and attempt.proxy_job then
+            mp.set_property('file-local-options/cache','yes')
+            mp.set_property('file-local-options/cache-pause-initial','yes')
+            mp.set_property('file-local-options/cache-pause-wait','4')
+        end
         mp.set_property('stream-open-filename',result.url)
     else
         stop_proxy(attempt)
@@ -604,6 +634,21 @@ mp.add_hook('on_load',5,function(hook)
         if attempt.job then mp.abort_async_command(attempt.job) end
         finish_load(attempt,nil,'The media server did not respond in time.')
     end)
+    -- Jellyfin and Emby always need an authenticated proxy. Let it fetch
+    -- the item and PlaybackInfo once, keeping the token inside the helper.
+    local id=X.media_server_parse(uri)
+    local browser=X.media_servers or {}
+    local source=browser.source
+    if not source or source.id~=id then
+        source=nil
+        for _,candidate in ipairs(browser.sources or {}) do
+            if candidate.id==id then source=candidate;break end
+        end
+    end
+    if source and (source.type=='jellyfin' or source.type=='emby') then
+        start_proxy(attempt)
+        return
+    end
     local completed=false
     local job=X.media_server_resolve(uri,function(result,err)
         completed=true;attempt.job=nil
@@ -616,6 +661,28 @@ end)
 
 mp.observe_property('playback-abort','bool',function(_,aborting)
     if aborting then cancel_load() end
+end)
+
+mp.register_event('file-loaded',function()
+    local record=X.media_server_active()
+    if not record or record.source.kind~='audio' or gp('aid')~='no'
+        or gp('lavfi-complex','')~='' then return end
+    -- A stale numeric choice can also leave only the cover selected.
+    -- Try once at load, never after a deliberate mid-song track change.
+    for _,track in ipairs(mp.get_property_native('track-list') or {}) do
+        if track.type=='audio' and track.id and not track.external then
+            if mp.set_property('file-local-options/aid',tostring(track.id)) and gp('aid')~='no' then
+                if X.activity_log then X.activity_log('Media servers','Selected available audio track',tostring(track.id)) end
+                return
+            end
+            local message=X.language_text('音声出力を確認してください','Could not start audio. Check the audio output device.')
+            if X.activity_log then X.activity_log('Media servers',message,'','error') end
+            toast(message)
+            return
+        end
+    end
+    if X.activity_log then X.activity_log('Media servers','No audio track found in song','','error') end
+    toast(X.language_text('音声トラックがありません','No audio track found in this song'))
 end)
 
 mp.register_event('end-file',function(event)

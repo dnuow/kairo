@@ -229,6 +229,19 @@ local function run()
     local source_id,item_id=X.media_server_parse(uri)
     assert(source_id==fixture.source.id and item_id==fixture.item.id,'Stable media URI did not round trip')
     assert(not uri:find(fixture.base,1,true),'Server address escaped into the portable media ID')
+    if fixture.jelly_audio then
+        X.media_servers.sources={fixture.source}
+        assert(mp.set_property('aid','no'))
+        assert(X.media_server_play(fixture.source,fixture.item,false))
+        expect_loaded(uri,0)
+        assert(mp.get_property_number('aid'),'Server song opened with audio off')
+        until_true(function() return (mp.get_property_number('time-pos') or 0)>2 end,'Song stalled after opening')
+        assert(not mp.get_property_bool('pause'))
+        mp.commandv('stop')
+        until_true(function() return not X.media_server_active() end,'Jellyfin proxy did not close')
+        assert(mp.get_property('options/aid')=='no','Changed audio preference for other files')
+        return
+    end
     if fixture.auto_dj then
         X.media_server_open(fixture.source)
         until_true(function() return not X.media_servers.loading end,'Online catalog did not load')
@@ -258,6 +271,8 @@ local function run()
         c.prefs.music_auto_dj='yes'
         assert(X.media_server_play(fixture.source,first,false))
         expect_loaded(uri,0)
+        assert(mp.get_property_bool('options/cache-pause-initial'))
+        assert(mp.get_property_number('options/cache-pause-wait')==4)
         mp.commandv('seek','22','absolute+exact')
         until_true(function() return mp.get_property_number('playlist-count')==2 end,'Auto DJ did not continue on the server')
         assert(mp.get_property_native('playlist')[2].filename==expected,'Auto DJ queued an unexpected source')
@@ -675,6 +690,48 @@ class MediaServerPlayback(unittest.TestCase):
             except OSError:
                 return True
         wait_until(closed, "the idle playback proxy to stop listening", timeout=1)
+
+    def test_jellyfin_audio_recovers_disabled_track_and_interrupted_stream(self):
+        from test_media_servers import Fixture
+        jelly = Fixture()
+        self.addCleanup(jelly.close)
+        route = jelly.route
+        transfers = []
+        with tempfile.TemporaryDirectory(prefix="kairo-jelly-") as tmp, media_server(self.video) as (_, base):
+            config = Path(tmp)
+            fixture = self.prepare(config, base)
+            song = config / "track.flac"
+            subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i", "anoisesrc=d=8",
+                            "-f", "lavfi", "-i", "color=s=64x64:d=0.04", "-c:v", "png",
+                            "-disposition:v", "attached_pic", "-c:a", "flac", str(song)], check=True, timeout=15)
+            media = song.read_bytes()
+            self.assertGreater(len(media), 131072)
+            def serve(handler, request):
+                if request["path"] != "/jelly/Audio/track0/stream":
+                    return route(handler, request)
+                if jelly.token not in request["headers"].get("Authorization", ""):
+                    return handler.reply({}, 401)
+                transfers.append(request)
+                if len(transfers) == 1:
+                    return handler.reply({}, 503)
+                start = int(request["headers"].get("Range", "bytes=0-")[6:].split("-")[0])
+                handler.send_response(206)
+                handler.send_header("Content-Type", "audio/flac")
+                handler.send_header("Last-Modified", "Sat, 25 Jul 2026 17:07:54 GMT")
+                handler.send_header("Content-Length", str(len(media)-start))
+                handler.send_header("Content-Range", f"bytes {start}-{len(media)-1}/{len(media)}")
+                handler.send_header("Connection", "close")
+                handler.end_headers()
+                handler.wfile.write(media[start:start+131072] if len(transfers)==2 else media[start:])
+            jelly.route = serve
+            source = self.request(config, "save", source={"name": "Music", "type": "jellyfin",
+                "url": jelly.base + "/jelly/", "username": "listener", "password": "secret"})["source"]
+            item = self.request(config, "search", source_id=source["id"], query="Track")["items"][0]
+            fixture.update(source=source, item=item, jelly_audio=True)
+            (config / "media-fixture.json").write_text(json.dumps(fixture), encoding="utf-8")
+            self.run_player(config)
+            self.assertEqual(sum(r["path"].endswith("/PlaybackInfo") for r in jelly.calls), 1)
+            self.assertTrue(any(r["headers"].get("If-Range") for r in transfers))
 
     def test_auto_dj_continues_in_an_authenticated_online_library(self):
         with tempfile.TemporaryDirectory(prefix="kairo-media-dj-") as tmp, media_server(self.video, self.audio) as (server, base):
