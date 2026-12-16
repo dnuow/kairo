@@ -1,0 +1,186 @@
+name: Refresh v0.7.0 packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to refresh
+        required: true
+        default: v0.7.0
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  windows:
+    if: github.repository == 'dnuow/kairo'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Preserve source bytes
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download base public Portable bundle from current release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dl = Join-Path $env:RUNNER_TEMP 'dl'
+          New-Item -ItemType Directory -Force $dl | Out-Null
+          gh release download $env:TAG -R dnuow/kairo -p KAIRO-Portable.zip -D $dl
+          if ($LASTEXITCODE -ne 0) { throw 'Failed downloading KAIRO-Portable.zip' }
+      - name: Stage Windows full and UI-only packages
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $work = Join-Path $env:RUNNER_TEMP 'win-work'
+          New-Item -ItemType Directory -Force "$work\out", "$work\extract" | Out-Null
+          @'
+          import shutil, sys, zipfile
+          from pathlib import Path
+          repo = Path(sys.argv[1])
+          dl = Path(sys.argv[2])
+          work = Path(sys.argv[3])
+          sys.path.insert(0, str(repo / "tools"))
+          import stage_release as sr
+
+          extract = work / "extract"
+          with zipfile.ZipFile(dl / "KAIRO-Portable.zip") as zf:
+              zf.extractall(extract)
+          src = extract / "KAIRO-Portable"
+          src_cfg = src / "portable_config"
+
+          for variant in ("full", "ui"):
+              stage = work / f"stage-{variant}"
+              sr.fresh_directory(stage)
+              cfg = stage / "config"
+              sr.copy_regular_tree(src_cfg / "fonts", cfg / "fonts")
+              for bank in sr.BANKS:
+                  sr.copy_regular_tree(src_cfg / "kairo-modules" / bank, cfg / "kairo-modules" / bank)
+              sr.copy_defaults(cfg, linux=False)
+              version = sr.write_app(cfg)
+              (stage / "VERSION").write_text(version + "\n", encoding="ascii")
+              if variant == "full":
+                  bin_dir = stage / "bin"
+                  bin_dir.mkdir(parents=True, exist_ok=True)
+                  for item in sorted(src.iterdir()):
+                      if item.name in ("portable_config", "START HERE.txt"):
+                          continue
+                      dst = bin_dir / item.name
+                      if item.is_dir():
+                          sr.copy_regular_tree(item, dst)
+                      else:
+                          shutil.copyfile(item, dst)
+                  for req in ("mpv.exe", "vulkan-1.dll", "ffmpeg.exe", "yt-dlp.exe", "deno.exe"):
+                      if not (bin_dir / req).is_file():
+                          raise RuntimeError(f"Missing runtime file: {req}")
+              print(f"Staged Windows {variant} {version}", flush=True)
+          '@ | python - "$env:GITHUB_WORKSPACE" "$(Join-Path $env:RUNNER_TEMP 'dl')" "$work"
+          if ($LASTEXITCODE -ne 0) { throw 'Windows staging failed' }
+      - name: Compile Windows installers and Portable ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          if (-not (Test-Path -LiteralPath $compiler)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE) { throw 'Inno Setup installation failed' }
+          }
+          $work = Join-Path $env:RUNNER_TEMP 'win-work'
+          $out = Join-Path $work 'out'
+          & $compiler "/DStageDir=$work\stage-full" "/DVariant=full" "/O$out" installer/KairoSetup.iss
+          if ($LASTEXITCODE -ne 0) { throw 'ISCC full failed' }
+          & $compiler "/DStageDir=$work\stage-ui" "/DVariant=ui" "/O$out" installer/KairoSetup.iss
+          if ($LASTEXITCODE -ne 0) { throw 'ISCC ui failed' }
+          python tools/stage_release.py portable "$work\stage-full" "$out\KAIRO-Portable.zip"
+          if ($LASTEXITCODE -ne 0) { throw 'Portable pack failed' }
+          Get-ChildItem $out | Select-Object Name, @{n='MB';e={[math]::Round($_.Length/1MB,2)}}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: refresh-windows
+          path: ${{ runner.temp }}/win-work/out/KAIRO-*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  linux:
+    if: github.repository == 'dnuow/kairo'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build Sync patch and Linux tarball
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/out" "$RUNNER_TEMP/dl" "$RUNNER_TEMP/linux-work"
+          python tools/build_release.py --output "$RUNNER_TEMP/patch-out"
+          cp "$RUNNER_TEMP/patch-out/KAIRO-Patch.tar.gz" "$RUNNER_TEMP/out/KAIRO-Patch.tar.gz"
+          python tools/stage_release.py linux --downloads "$RUNNER_TEMP/dl" --work "$RUNNER_TEMP/linux-work" --output "$RUNNER_TEMP/out"
+          ls -lh "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: refresh-linux
+          path: ${{ runner.temp }}/out/KAIRO-*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  publish:
+    if: github.repository == 'dnuow/kairo'
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: refresh-windows
+          path: ${{ runner.temp }}/assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: refresh-linux
+          path: ${{ runner.temp }}/assets
+      - name: Generate SHA256SUMS.txt and upload refreshed assets
+        run: |
+          set -euo pipefail
+          ASSETS="$RUNNER_TEMP/assets"
+          python tools/stage_release.py manifest "$ASSETS"
+          cat "$ASSETS/SHA256SUMS.txt"
+          ls -lh "$ASSETS"
+          gh release upload "$TAG" -R dnuow/kairo --clobber \
+            "$ASSETS/KAIRO-Patch.tar.gz" \
+            "$ASSETS/KAIRO-Linux.tar.gz" \
+            "$ASSETS/KAIRO-Setup-UI-Only.exe" \
+            "$ASSETS/KAIRO-Setup.exe" \
+            "$ASSETS/KAIRO-Portable.zip" \
+            "$ASSETS/SHA256SUMS.txt"
+          VERSION=$(tr -d '\r\n' < VERSION)
+          NOTES="$RUNNER_TEMP/notes.md"
+          cat "docs/releases/${VERSION}.md" > "$NOTES"
+          printf '\n<!-- kairo-release-source:%s -->\n' "$GITHUB_SHA" >> "$NOTES"
+          gh release edit "$TAG" -R dnuow/kairo --notes-file "$NOTES"
