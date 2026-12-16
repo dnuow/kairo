@@ -162,6 +162,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes mpv ffmpeg lua5.4 curl xvfb libgl1-mesa-dri
+          python -m pip install --only-binary=:all: Pillow==11.3.0
           mkdir -p "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/packages"
       - name: Test Python and Lua behavior with the shipped Linux helper
         env:
