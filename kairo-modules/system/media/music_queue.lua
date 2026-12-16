@@ -42,21 +42,21 @@ mp.observe_property('playlist','none',function()
     end
 end)
 
-local dj_track,dj_job
+local dj_track,dj_job,requested
 local function dj_context()
     if prefs.music_auto_dj~='yes' or X.quitting or not X.media_loaded or not X.audio_only
-        or gb('pause',false) or X.jam_guest_media and X.jam_guest_media()
+        or (gb('pause',false) and not requested) or X.jam_guest_media and X.jam_guest_media()
         or gp('loop-file','no')~='no' or gp('loop-playlist','no')~='no' then return end
     local position=gn('playlist-pos',-1)
     if position<0 or position+1~=gn('playlist-count',0) then return end
-    local duration=gn('duration',0)
-    if duration<=0 or duration-gn('time-pos',0)>22 then return end
+    -- Pick as soon as the last song is playing. Live streams have no handoff.
+    if gn('duration',0)<=0 then return end
     local track=mp.get_property_number('playlist/'..position..'/id')
     return track,gp('path')
 end
 
 function X.music_auto_dj_suppress()
-    dj_job=nil
+    dj_job,requested=nil,nil
     dj_track=mp.get_property_number('playlist/'..gn('playlist-pos',-1)..'/id')
 end
 
@@ -196,7 +196,7 @@ end
 
 local function continue_music()
     local track,source=dj_context()
-    if not track and not dj_checked and prefs.music_auto_dj=='yes' and X.media_loaded and X.audio_only
+    if not dj_checked and not dj_job and (not track or track==dj_track) and prefs.music_auto_dj=='yes' and X.media_loaded and X.audio_only
         and not X.quitting and not (X.jam_guest_media and X.jam_guest_media())
         and gn('duration',0)-gn('time-pos',0)>22 then
         upgrade_dj_tags()
@@ -223,7 +223,7 @@ local function continue_music()
         return false
     end
     local function finish()
-        dj_job=nil
+        dj_job,requested=nil,nil
         dj_track=track
     end
     local function append(path,title)
@@ -280,8 +280,17 @@ local function continue_music()
         if uri and append(uri,title) then finish() else from_local() end
     end,rank)
 end
+function X.music_auto_dj_changed()
+    -- Re-enabling explicitly cancels Clear queue's suppression on this song.
+    dj_track,dj_job,requested=nil,nil,nil
+    if prefs.music_auto_dj=='yes' then
+        requested=true
+        mp.add_timeout(0,continue_music)
+    end
+end
 mp.register_event('file-loaded',function()
-    dj_track=nil;dj_job=nil
+    dj_track,dj_job,requested=nil,nil,nil
+    if prefs.music_auto_dj=='yes' then mp.add_timeout(.25,continue_music) end
     -- A gapless handoff can keep the same playlist length and menu.
     X.music_queue_cache=nil;X.music_tag_cache=nil;X.music_queue_last=nil
     if mode=='music' then
