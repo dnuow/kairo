@@ -23,9 +23,9 @@
       "sha256": "b801c8d677ef9701149e05cf98f28b82a56832dd67c94d96d36d25d063b1b353"
     },
     "kairo-jams-peer": {
-      "bytes": 25956120,
+      "bytes": 25956760,
       "mode": "0755",
-      "sha256": "877fb9f1978e6aae0399bfe9b9a468313cd2969b9be06c20ea3d88a6f67a98ee"
+      "sha256": "f421ff0663be1a1723f2adcc1b3a4ef61385f89a1041b7cb52f18eadc0e5222e"
     }
   },
   "libc": [
@@ -40,18 +40,18 @@
     "tools/jams-worker/relay.mjs": "ee80831fa74aa73fa089ab7888a0186e878df61a105e7d53086505ec9838e339",
     "tools/kairo_jam_relay.py": "c0a0952f82723035df58637aab2bc695744e9f920bb6c76715ea9e66e38ce212",
     "tools/kairo_jams_peer.py": "b92cfcf255b6c312fdf3cc55dcd6bd82f304645ad078d133e9711410db050c63",
-    "tools/kairo_media_proxy.py": "789cab9f712a56af5b61886d9b8e8d348dff6da4ed51c8ba2f66f0fb95679379",
+    "tools/kairo_media_proxy.py": "ceefddc13c8148bdda6d5a82d999fbca95169206bf096a371af9ae1d09746dd3",
     "tools/kairo_media_servers.py": "40ccc7f81ac34eeabb9f2e2b11632d62027a169359ec19e38bf5f4f95e704b72",
     "tools/kairo_transfers.py": "c2c74479adfcc509c50ef7443560aaffd796691dab6b6505a8687ff1c61d79f0"
   },
   "source_repository": "dnuow/kairo",
-  "source_revision": "1390e5a70a02eca552d1a28546b8045d8d6d2e73",
-  "source_tree": "8deb0f3bec1b24918ce6f990be5a8e0055df3058",
+  "source_revision": "961d1f6d3a31138e356082b520807b1517ee40aa",
+  "source_tree": "6377bc014c3acb98a02809d3675df4726c6e1e69",
   "transport": {
     "archive": "dumbpipe-v0.40.3-linux-x86_64.tar.gz",
     "sha256": "c6677ab6fc621daa2e6f72a5c35673719455673a06e2c9fe6501c66dfdb5d445",
     "version": "v0.40.3"
   },
   "workflow_attempt": "1",
-  "workflow_run": "49291429954"
+  "workflow_run": "49800719705"
 }
