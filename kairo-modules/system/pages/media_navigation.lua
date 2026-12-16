@@ -824,7 +824,10 @@ local function search_results(q,checkpoint)
     end
     local reading=X.reading_query and X.reading_query(q)
     local function matches(text,record)
-        for _,term in ipairs(terms) do if not text:find(term,1,true) then return reading and X.reading_matches(text,reading,record) end end
+        for _,term in ipairs(terms) do if not text:find(term,1,true) then
+            if record and record.literal_search then return false end
+            return reading and X.reading_matches(text,reading,record)
+        end end
         return true
     end
     local function better(a,b)
@@ -838,7 +841,7 @@ local function search_results(q,checkpoint)
         return results[limit]
     end
     local cutoff
-    local function put(title,sub,fn,kind,key,hay,normalized)
+    local function put(title,sub,fn,kind,key,hay,normalized,file)
         tick()
         if seen[key] or (not normalized and not matches(X.search_text_key(hay or (tostring(title)..' '..tostring(sub))))) then return end
         seen[key]=true
@@ -847,6 +850,7 @@ local function search_results(q,checkpoint)
         if cutoff and (rank>cutoff.search_rank or (rank==cutoff.search_rank and name>=cutoff.search_title)) then return end
         sequence=sequence+1
         local result=row(title,sub,fn,kind,true)
+        result.export_path=file or ((kind=='History' or kind=='Favorite' or kind=='Queue') and sub or nil)
         result.search_title=name;result.search_rank=rank;result.search_sequence=sequence
         results[#results+1]=result
         if #results>=limit*2 then cutoff=trim() end
@@ -857,14 +861,36 @@ local function search_results(q,checkpoint)
         put(X.favorite_display_title(p,meta,stream_titles),p,function() X.favorite_selected=p;set_mode('favorite-actions') end,'Favorite','fav:'..key)
     end
     for _,v in ipairs(history) do local item=v;put(item.title or item.path,item.path,function() recent(item) end,'History','history:'..favorite_key(item.path)) end
-    for i,v in ipairs(mp.get_property_native('playlist') or {}) do local id=v.id;local p=v.filename or '';put(v.title or p,p,function()
-        for n,item in ipairs(mp.get_property_native('playlist') or {}) do
-            if (id and item.id==id) or (not id and item.filename==p) then
-                X.start_selection(mp.set_property_number('playlist-pos',n-1));close_ui();return
-            end
+    -- Cache only while Search is open. The playlist observer also clears
+    -- this on reorders and metadata updates, including same-length edits.
+    local queue=X.search_queue
+    if not queue or #queue~=mp.get_property_number('playlist-count',0) then
+        queue=mp.get_property_native('playlist') or {}
+        if mode=='global-search' then X.search_queue=queue end
+    end
+    for i,v in ipairs(queue) do
+        tick()
+        local p=v.filename or ''
+        local title=v.title or p
+        if not v.search_text then
+            v.search_text=X.search_text_key(title..' '..p)
+            v.literal_search=not v.search_text:find('[\227-\233]')
         end
-        X.global_results=X.global_search_build(X.global_query or '');X.invalidate()
-    end,'Queue','queue:'..i) end
+        if matches(v.search_text,v) then
+            local id=v.id
+            put(title,p,function()
+                if id and mp.get_property_number('playlist/'..(i-1)..'/id')==id then
+                    X.start_selection(mp.commandv('playlist-play-index',tostring(i-1)));close_ui();return
+                end
+                for n,item in ipairs(mp.get_property_native('playlist') or {}) do
+                    if (id and item.id==id) or (not id and item.filename==p) then
+                        X.start_selection(mp.commandv('playlist-play-index',tostring(n-1)));close_ui();return
+                    end
+                end
+                X.global_results=X.global_search_build(X.global_query or '');X.invalidate()
+            end,'Queue','queue:'..i,nil,true)
+        end
+    end
     for file,items in pairs(X.bookmarks or {}) do
         if type(items)=='table' then
             local url=X.online_media_url(file)
@@ -874,7 +900,7 @@ local function search_results(q,checkpoint)
                     local subtitle=title..' · '..clock(item.time)
                     put(item.name,subtitle,function()
                         X.bookmark_selected={path=file,index=idx,item=item};set_mode('bookmark-actions')
-                    end,'Bookmark','mark:'..file..':'..idx,item.name..' '..subtitle..' '..file)
+                    end,'Bookmark','mark:'..file..':'..idx,item.name..' '..subtitle..' '..file,nil,file)
                 end
             end
         end
@@ -882,7 +908,7 @@ local function search_results(q,checkpoint)
     for ci,cat in ipairs(cats) do for ri,s in ipairs(cat.rows) do if not s.system_only then local c,n=ci,ri;put(X.language_text(s.j,s.e),X.language_text(cat.j,cat.e),function() set_mode('settings');X.settings_category(c,'rows');settings_row=n;rowpage(cats[c].rows);dirty=true end,'Setting','setting:'..ci..':'..ri,table.concat({s.e,cat.e,cat.j,s.j,X.ui_text(s.e),X.ui_text(cat.e),X.descriptions[s.e] or '',X.ui_text(X.descriptions[s.e] or '')},' ')) end end end
     X.visit_search_records(function(p,key,title,kind,artist,album,hay,record)
         if matches(hay,record) then
-            put(title,kind=='Music' and (artist..' / '..album) or p,function() X.play(p) end,'Library','file:'..key,nil,true)
+            put(title,kind=='Music' and (artist..' / '..album) or p,function() X.play(p) end,'Library','file:'..key,nil,true,p)
         end
     end,checkpoint)
     trim()
@@ -891,7 +917,9 @@ end
 function X.global_search_build(q)
     X.search_request=nil
     if q:match('^%s*$') then return {} end
-    if #X.catalog_files()<1000 then return search_results(q) end
+    if #X.catalog_files()<1000 and (mode~='global-search' or mp.get_property_number('playlist-count',0)<1000) then
+        return search_results(q)
+    end
     local request={}
     local files,revision=X.library.files,X.index_rev
     local count=#files

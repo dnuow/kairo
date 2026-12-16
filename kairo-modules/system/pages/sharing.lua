@@ -220,6 +220,14 @@ local function action(id,x,y,w,value,active,fn,i)
     hit(id,x,y,w,30,fn,i)
 end
 
+local function download_control(id,right,mid,limit,value,i)
+    local caption=ui(value)
+    local w=math.min(limit,math.max(68,math.ceil(X.text_width(caption,13,EN,false))+18))
+    local x,y=right-w,math.floor(mid-11)
+    local fg,sink=X.micro_key_face(id,x,y,w,23,sel==i)
+    X.label(x+w/2,y+11.5+sink,caption,13,fg,5,EN,{x+4,y,x+w-4,y+23},false,true)
+end
+
 local function preferences_grid(rows,x,y,w,foot)
     local gap=12
     local col=X.layout.span(w,2,gap)
@@ -245,10 +253,10 @@ local function preferences_grid(rows,x,y,w,foot)
             local hot=focused(id,sel==i)
             local toggle=r.value=='ON' or r.value=='OFF'
             local on=r.value=='ON'
-            local bg=mix(C.deep,C.jade,hot and .17 or on and .075 or 0)
+            local bg=mix(C.deep,C.jade,hot and .17 or .075)
             X.row_surface(left,top,col,pitch-5,mix(bg,C.chrome,.24),bg)
-            if hot or on then X.panel_light(left,top,col,9) end
-            local bw=math.min(col*.36,148)
+            X.panel_light(left,top,col,9)
+            local bw=math.min(col*.36,148,toggle and 68 or math.max(68,math.ceil(X.text_width(ui(r.value),13,EN,false))+18))
             local bx=left+col-bw-13
             local mid=top+(pitch-5)/2
             local text=r.title=='Download folder' and rows.folder and r.sub or ui(r.sub)
@@ -260,7 +268,9 @@ local function preferences_grid(rows,x,y,w,foot)
                 label(left+14,title_y+22+(j-1)*15,col-bw-38,lines[j],13,mix(C.mute,C.pearl,.25))
             end
             if toggle then permission(id,bx,mid,bw,on,r.fn,i)
-            else action(id,bx,mid-15,bw,r.value,false,r.fn,i) end
+            else
+                download_control(id,bx+bw,mid,bw,r.value,i)
+            end
             hit(id,left,top,col,pitch-5,r.fn,i)
         end
     end
@@ -334,6 +344,8 @@ local function activity(rows,x,y,w,foot)
         end
         if value=='OFF' or value=='ON' then
             permission(id,px,top+pitch/2,aside,value=='ON',r.fn,i)
+        elseif settings and not read_only then
+            download_control(id,px+aside,top+pitch/2,aside,value,i)
         elseif room and not read_only and not r.progress and r.kind~='upload' then
             action(id,px,top+pitch/2-15,aside,value,value=='Revoke',r.fn,i)
         elseif read_only or r.progress or r.kind=='upload' then
@@ -341,7 +353,7 @@ local function activity(rows,x,y,w,foot)
         else
             button(id,px,top+pitch/2-16,aside,32,jp(value),value,r.fn,sel==i,i,nil,nil,(value=='ON' or value=='Revoke') and .72 or nil)
         end
-        if not read_only and r.title~='Download folder' then hit(id,x,top,width,pitch,r.fn,i) end
+        if not read_only and (settings or r.title~='Download folder') then hit(id,x,top,width,pitch,r.fn,i) end
     end
 end
 

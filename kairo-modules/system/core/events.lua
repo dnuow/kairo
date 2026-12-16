@@ -66,7 +66,18 @@ if mp.enable_messages then
     end)
 end
 
+-- Volume belongs to the player. Keep resume positions, but do not save
+-- per-file levels that could override a quieter session on the next play.
+local previous_volume=gn('volume',nil)
+if mp.commandv then mp.commandv('change-list','watch-later-options','remove','volume') end
+
 mp.register_event('start-file',function()
+    -- mpv applies older watch-later entries before start-file, even when
+    -- volume is no longer saved. Never raise a quieter level on load.
+    local level=gn('volume',nil)
+    if level and previous_volume and level>previous_volume then
+        mp.set_property_number('volume',previous_volume)
+    end
     X.history_candidate=nil
     media_error=nil;buffer_since=nil
     if X.processing_start_file then X.processing_start_file() end
@@ -202,7 +213,7 @@ mp.observe_property('osd-dimensions','native',function()
 end)
 -- Sliders, keyboard shortcuts, wheel and media keys share the same level.
 -- Ignore the initial observation so a fresh launch still honors mpv.conf.
-local previous_volume,volume_timer=gn('volume',nil),nil
+local volume_timer
 mp.observe_property('volume','number',function(_,value)
     if not value or value==previous_volume or X.quitting then return end
     previous_volume=value

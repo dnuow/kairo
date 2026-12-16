@@ -636,6 +636,30 @@ local function external_destination(dir,name)
     end
 end
 
+-- Only display known categories. Raw peer errors can contain paths or credentials.
+local function transfer_reason(file)
+    local exception=type(file.exception)=='table' and file.exception.message or file.exception
+    local parts={}
+    for _,key in ipairs({'state','error','reason','message','failureReason'}) do
+        if type(file[key])=='string' then parts[#parts+1]=file[key] end
+    end
+    if type(exception)=='string' then parts[#parts+1]=exception end
+    local message=table.concat(parts,' '):lower()
+    for _,pair in ipairs({
+        {'timed out','Connection timed out'},{'timeout','Connection timed out'},
+        {'offline','Peer offline'},{'not online','Peer offline'},
+        {'not shared','File no longer shared'},{'file not found','File not found'},
+        {'no space','Disk full'},{'disk full','Disk full'},
+        {'queue full','Peer queue full'},{'queue limit','Peer queue limit reached'},
+        {'refused','Connection refused'},{'disconnect','Connection lost'},
+        {'denied','Access denied'},{'rejected','Request rejected'},
+        {'banned','Blocked by peer'},{'duplicate','Already queued'},
+    }) do
+        if message:find(pair[1],1,true) then return pair[2] end
+    end
+    return 'No specific reason reported'
+end
+
 function X.soulseek_download(view,files,stay)
     local c=S.config
     if not S.configured or S.signing_out or S.queueing or S.changing_folder or S.transfer_busy or #files==0 then return end
@@ -661,12 +685,14 @@ function X.soulseek_download(view,files,stay)
         local failures=type(data)=='table' and type(data.failures)=='table' and #data.failures or 0
         if err or not root or not safe_folder_name(relative) or type(batch)~='table' or not uuid(batch.id) or failures>=#files then
             if X.activity_log then X.activity_log('Soulseek','Queue request failed',#files..' files requested. Check slskd and download folder','error') end
-            notify(err or 'slskd did not queue any files')
+            local failure=failures>0 and data.failures[1]
+            local reason=type(failure)=='table' and transfer_reason(failure)
+            notify(err or (reason and X.ui_text('Could not queue')..'  ·  '..X.ui_text(reason)) or 'slskd did not queue any files')
             return
         end
         if failures>0 then
             for _,failure in ipairs(data.failures) do
-                if type(failure)=='table' and type(failure.filename)=='string' then rejected[failure.filename]=true end
+                if type(failure)=='table' and type(failure.filename)=='string' then rejected[failure.filename]=transfer_reason(failure) end
             end
         end
         if X.activity_log then X.activity_log('Soulseek','Download queued',
@@ -727,7 +753,7 @@ local function transfer_phase(file)
     if has('Succeeded') then return 'complete' end
     if has('Cancelled') or has('Canceled') then return 'cancelled' end
     if file.nextAttemptAt then return 'retry' end
-    if has('Completed') then return 'failed' end
+    if has('Completed') or has('Errored') or has('TimedOut') or has('Rejected') then return 'failed' end
     if has('InProgress') then return 'active' end
     if has('Remotely') then return 'remote' end
     return 'waiting'
@@ -739,6 +765,9 @@ local function transfer_state(job,batches)
     local known=0
     for _ in pairs(expected) do known=known+1 end
     local rejected=type(job.rejected)=='table' and job.rejected or {}
+    local function rejected_reason(remote)
+        return type(rejected[remote])=='string' and rejected[remote] or nil
+    end
     local paused=type(job.paused)=='table' and job.paused or {}
     local attempts=type(job.retry_by_file)=='table' and job.retry_by_file or {}
     local entries={}
@@ -753,6 +782,7 @@ local function transfer_state(job,batches)
         if not attempt and rejected[remote] then phase='rejected' end
         if phase=='cancelled' and paused[remote]==raw.id and uuid(raw.id) then phase='paused' end
         entries[remote]={name=name,remote=remote,size=size,bytes=math.max(0,math.min(size,tonumber(raw.bytesTransferred) or 0)),
+            reason=(phase=='failed' or phase=='retry') and transfer_reason(raw) or (phase=='rejected' and rejected_reason(remote) or nil),
             id=uuid(raw.id) and raw.id or nil,phase=phase,speed=tonumber(raw.averageSpeed),position=tonumber(raw.placeInQueue)}
     end
     local base=batches[job.id]
@@ -763,7 +793,7 @@ local function transfer_state(job,batches)
     for remote in pairs(rejected) do
         if not entries[remote] then
             local _,name=remote_parts(remote)
-            entries[remote]={name=name,remote=remote,size=expected[remote] or 0,bytes=0,phase='rejected'}
+            entries[remote]={name=name,remote=remote,size=expected[remote] or 0,bytes=0,phase='rejected',reason=rejected_reason(remote)}
         end
     end
     -- Later batches only replace the specific tracks requeued by KAIRO.
@@ -785,7 +815,7 @@ local function transfer_state(job,batches)
             local _,name=remote_parts(remote)
             local pending=os.time()-(tonumber(attempt.started) or 0)<90 and not attempt.rejected
             if pending or batches[attempt.id] or not entries[remote] then
-                entries[remote]={name=name,remote=remote,size=attempt.size,bytes=0,phase=pending and 'waiting' or 'rejected'}
+                entries[remote]={name=name,remote=remote,size=attempt.size,bytes=0,phase=pending and 'waiting' or 'rejected',reason=attempt.reason}
             end
         end
     end
@@ -911,7 +941,7 @@ local function refresh_downloads()
         index=index+1
         if job.imported and origin=='soulseek-downloads' then mp.add_timeout(0,step);return end
         fetch_transfer_batches(c,job,function(batches,problem)
-            if c~=S.config then step();return end
+            if c~=S.config or job.removed then step();return end
             local previous=S.download_status[job.id]
             local had_error=previous and previous.error
             local state
@@ -944,6 +974,36 @@ local function refresh_downloads()
         end)
     end
     step()
+end
+
+function X.soulseek_removable(job)
+    if not job or not S.config or not valid_job(job,S.config) or S.transfer_busy or S.queueing then return false end
+    local state=S.download_status[job.id]
+    return job.imported or (state and (state.error=='Transfer history unavailable'
+        or (not state.error and state.finished+state.failed+state.cancelled>=job.requested)))
+end
+
+function X.soulseek_remove_history(job)
+    if not X.soulseek_removable(job) then notify('Download status changed');return end
+    for i,entry in ipairs(jobs) do
+        if entry==job then
+            table.remove(jobs,i)
+            if not write(jobs_file,jobs) then
+                table.insert(jobs,i,job)
+                notify('Could not save the download change')
+                return
+            end
+            job.removed=true
+            S.download_status[job.id]=nil
+            if S.transfer==job then S.transfer=nil end
+            sel=math.max(1,math.min(sel,#X.soulseek_downloads()))
+            offset=math.min(offset,sel-1)
+            notify('Removed from Downloads. Files kept.')
+            refresh_downloads()
+            repaint()
+            return
+        end
+    end
 end
 
 local function stoppable(file)
@@ -1088,7 +1148,7 @@ local function restart_downloads(c,job,files,state)
         local rejected=0
         for _,failure in ipairs(type(reply.failures)=='table' and reply.failures or {}) do
             local attempt=type(failure)=='table' and job.retry_by_file[failure.filename]
-            if attempt and attempt.id==id then attempt.rejected=true;rejected=rejected+1 end
+            if attempt and attempt.id==id then attempt.rejected=true;attempt.reason=transfer_reason(failure);rejected=rejected+1 end
         end
         local changed=rejected>0
         if type(job.paused)=='table' then

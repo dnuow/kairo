@@ -1,6 +1,10 @@
 -- Keep the generation loaded by this player so a stale instance cannot replace
 -- a newer save. false represents a missing primary file.
 local generation,verified={},{}
+-- Keep a compact generation token for large JSON documents on Windows.
+-- The final under-lock comparison still checks the exact bytes read at save.
+local function token(raw) return raw end
+
 local function contents(p)
     local f=io.open(p,'rb')
     if not f then return false end
@@ -16,7 +20,7 @@ end
 function read(p)
     local raw=contents(p)
     local value=valid(raw)
-    if generation[p]==nil and not p:find('%.sending%-') then generation[p]=raw;verified[p]=value~=nil end
+    if generation[p]==nil and not p:find('%.sending%-') then generation[p]=token(raw);verified[p]=value~=nil end
     value=value or valid(contents(p..'.bak')) or {}
     -- Resolve bundled tools from the current profile even after a drive change.
     if value.variant=='portable' and p:match('[/\\]kairo%-runtime%.json$') then
@@ -38,6 +42,28 @@ if has_ffi and is_win then
         int __stdcall ReleaseMutex(void*);
     ]]
     local kernel=ffi.load('kernel32')
+    local ok,hash=pcall(function()
+        ffi.cdef[[int __stdcall CryptHashCertificate2(const unsigned short*,unsigned long,void*,const char*,unsigned long,unsigned char*,unsigned long*);]]
+        local crypto=ffi.load('crypt32')
+        local algorithm=ffi.new('unsigned short[7]',{83,72,65,50,53,54,0}) -- SHA256
+        local function digest(raw)
+            local bytes=ffi.new('unsigned char[32]')
+            local size=ffi.new('unsigned long[1]',32)
+            if crypto.CryptHashCertificate2(algorithm,0,nil,raw,#raw,bytes,size)~=0 and size[0]==32 then
+                return #raw..':'..ffi.string(bytes,32)
+            end
+        end
+        if digest('') then return digest end
+    end)
+    if ok and hash then
+        token=function(raw)
+            if raw and #raw>=262144 then
+                local digest=hash(raw)
+                if digest then return {sha256=digest} end
+            end
+            return raw
+        end
+    end
     ffi.cdef[[int __stdcall CloseHandle(void*);]]
     local function wide(s)
         local count=kernel.MultiByteToWideChar(65001,0,s,-1,nil,0)
@@ -78,24 +104,50 @@ end
 
 local function save_failed(p,reason)
     if X and X.activity_log then
-        local label=p:match('(kairo%-%a[%w%-]*%.json)$') or 'Player data'
+        local label=p==hp and 'History' or 'Player data'
         X.activity_log('Storage','Save failed',label..' | '..reason,'error')
     end
     return false,reason
+end
+-- Separate mpv processes can serialize the same history with different key
+-- order. Only reconcile flat history records, preserving order and all fields.
+local function same_history(before,after)
+    if type(before)~='string' or type(after)~='string' then return false end
+    if not before:match('^%s*%[') or not after:match('^%s*%[') then return false end
+    local a,b=valid(before),valid(after)
+    if not a or not b or #a~=#b then return false end
+    for i,left in ipairs(a) do
+        local right=b[i]
+        if type(left)~='table' or type(right)~='table' or type(left.path)~='string' then return false end
+        for k,v in pairs(left) do if v~=right[k] then return false end end
+        for k in pairs(right) do if left[k]==nil then return false end end
+    end
+    return true
 end
 function write(p,d,encoded)
     local bytes=encoded or utils.format_json(d)
     if not bytes then return save_failed(p,'JSON encoding failed') end
     local raw=contents(p)
-    if raw==bytes and (generation[p]==nil or generation[p]==raw) then
-        generation[p]=bytes;verified[p]=true
+    local previous=generation[p]
+    local matches=previous==nil or previous==raw
+    if type(previous)=='table' then
+        local current=token(raw)
+        matches=type(current)=='table' and current.sha256==previous.sha256
+    end
+    -- Re-read the current generation before accepting a format-only rewrite.
+    -- The mutex/flock path still compares the exact current bytes before commit.
+    if p==hp and not matches and same_history(previous,raw) then
+        previous=token(raw);generation[p]=previous;verified[p]=true;matches=true
+    end
+    if raw==bytes and matches then
+        generation[p]=previous or token(bytes);verified[p]=true
         return true
     end
     local tmp=p..'.tmp.'..utils.getpid()
     if not stage(tmp,bytes) then os.remove(tmp);return save_failed(p,'Could not write temporary file') end
     local ok=false
-    local wait_ms=p:match("kairo%-preferences%.json$") and 40 or 0
-    if generation[p]==nil or generation[p]==raw then
+    local wait_ms=(p:match("kairo%-preferences%.json$") or p:match("kairo%-queue%.json$")) and 40 or 0
+    if matches then
         local backup_current=raw and (verified[p] or valid(raw)~=nil)
         if raw and not backup_current and not valid(contents(p..'.bak')) then
             os.remove(tmp);mp.msg.warn('Cannot recover either stored generation: '..p);return save_failed(p,'Invalid file and backup')
@@ -147,10 +199,10 @@ function write(p,d,encoded)
         end
     end
     os.remove(tmp)
-    if ok then generation[p]=bytes;verified[p]=true
+    if ok then generation[p]=token(bytes);verified[p]=true
     else
         mp.msg.warn('Could not commit state (write failure or concurrent change): '..p)
-        local changed=generation[p]~=nil and generation[p]~=raw or contents(p)~=raw
+        local changed=not matches or contents(p)~=raw
         return save_failed(p,changed and 'File changed in another session' or 'File busy or replacement failed')
     end
     return ok

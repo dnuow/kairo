@@ -34,6 +34,7 @@ mp.observe_property('playlist','none',function()
     -- mpv also emits this when entries move without a change in length.
     X.music_queue_cache=nil
     X.playlist_view=nil
+    X.search_queue=nil
     if shuffled_ids and not shuffle_matches(mp.get_property_native('playlist') or {}) then shuffled_ids=nil end
     if mode=='music' or mode=='playlist' then
         dirty=true
@@ -241,6 +242,65 @@ function X.sync_resume_rows()
         {j='破棄',title='Discard',fn=function() if clear_sync_queue() then back() end end},
     }
 end
+-- A normal launch restores the list without opening any media. Sync has
+-- its own explicit restore/discard prompt and must take precedence.
+local session_path=path('~~/kairo-queue.json')
+local session=read(session_path)
+local had_queue=type(session.files)=='table' and #session.files>0
+local preserve_empty=had_queue
+local function persistent_source(filename)
+    if type(filename)~='string' or filename=='-' or (X.jam_shared_title and X.jam_shared_title(filename)) then return end
+    local source=queue_source(filename)
+    if not source then return end
+    if not source:match('^%a[%w+.-]*://') then return source end
+    if X.media_server_is_uri and X.media_server_is_uri(source) then return source end
+    -- Never persist ephemeral player protocols or embedded login credentials.
+    local url=source:lower():gsub('^ytdl://','')
+    local host=url:match('^https?://([^/?#]+)')
+    if host and not host:find('@',1,true) and not url:match('[?&]api_key=')
+        and not url:match('[?&][%w_%-]*token=') and not url:match('[?&]x%-amz%-signature=') then
+        return source
+    end
+end
+local function restore_session()
+    if X.can_restore_sync_queue() or not empty_player() then preserve_empty=false;return end
+    if type(session.files)~='table' then return end
+    local added,selected=0
+    for i,filename in ipairs(session.files) do
+        local source=persistent_source(filename)
+        if source then
+            if not mp.commandv('loadfile',source,'append') then
+                for j=added-1,0,-1 do mp.commandv('playlist-remove',tostring(j)) end
+                toast(X.language_text('キューを復元できません','Could not restore the queue'))
+                return
+            end
+            if i==session.index then selected=added end
+            added=added+1
+        end
+    end
+    preserve_empty=false
+    if selected then mp.set_property_number('playlist-current-pos',selected) end
+    X.playlist_view=nil
+    dirty=true
+end
+mp.register_event('shutdown',function()
+    local saved=X.watch_saved_session and X.watch_saved_session()
+    local playlist=saved and saved.queue or mp.get_property_native('playlist')
+    if not playlist or (#playlist==0 and (preserve_empty or not had_queue)) then return end
+    local current=(saved and saved.index or gn('playlist-pos',-1))+1
+    local files,index={},0
+    for i,item in ipairs(playlist) do
+        local source=persistent_source(item.filename)
+        if source then
+            files[#files+1]=source
+            if i==current then index=#files end
+        end
+    end
+    local state=#files>0 and {files=files,index=index} or {}
+    if not write(session_path,state) then mp.msg.warn('Could not save the playback queue') end
+end)
 mp.add_timeout(.25,function()
-    if mode=='home' and X.can_restore_sync_queue() then set_mode('sync-resume') end
+    if mode=='home' and X.can_restore_sync_queue() then set_mode('sync-resume')
+    else restore_session() end
+    session=nil
 end)

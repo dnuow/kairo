@@ -133,7 +133,7 @@ render=function(now,sw,sh)
     end
     local opening=pending and not resizing and ms>0 and not X.full_app_presentation()
     local t=opening and 0 or ms<=0 and 1 or clamp((now-opened)/(ms/1000),0,1)
-    local ease=prefs.motion_style=='Classic' and t or t*(1+t*(1-t))
+    local ease=prefs.motion_style=='Classic' and t or 1-(1-t)^2
     local native_entry=mode=='music' and X.music_entering and not X.music_fade_start
         and not resizing and ms>0 and X.music_entry_ready and X.music_entry_ready()
     if native_entry then X.music_entering=false end
@@ -283,7 +283,7 @@ render=function(now,sw,sh)
                 seen[bounds]=true
             end
         end
-        if not X.blend_controls(rects,X.motion_ms()) then
+        if not X.blend_controls(rects,math.max(1,math.floor(X.motion_ms()*.8+.5))) then
             for id,old in pairs(targets) do anim[id]=old end
             X.blend_retry=true;dirty=true;active_animation=true
             X.menu_gpu_abort_frame()

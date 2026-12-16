@@ -4,9 +4,26 @@ function X.music_back()
     home()
 end
 function X.music_geometry()
-    local pad=12;local top=58;local dock=math.floor(math.min(122,math.max(112,H*.18))+.5);local bottom=H-dock-10
-    local vertical=W/H<1.18 or (W<700 and H>=540);local body=math.max(80,bottom-top);local left=vertical and W-2*pad or math.floor((W-3*pad)*.49)
-    local art=math.floor(math.min(vertical and left*.40 or left*.46,body*.52,260));local infoh=math.max(art,vertical and 112 or 126)
+    local pad,top=12,58
+    local vertical=W/H<1.18 or (W<700 and H>=540)
+    local left=vertical and W-2*pad or math.floor((W-3*pad)*.49)
+    local guest=X.jam_music_media()
+    local dock=80+math.floor(12*(X.readability and X.readability() or 0)+.5)
+    local body=math.max(80,H-dock-10-top)
+    -- When stacked, reserve space for the metadata and action row, then
+    -- give the queue the rest. Only grow the cover on very tall windows.
+    local function cover_height(space)
+        local limit=vertical and clamp(space*.29,150,188) or 260
+        return math.floor(math.min(vertical and left*.40 or left*.46,space*.52,limit))
+    end
+    local art=cover_height(body)
+    -- Guests need room actions. Narrow players may need the metadata buttons below.
+    if guest or art<140 or left-art-23<198 then
+        dock=math.floor(clamp(H*.18,112,122)+.5)
+        art=cover_height(math.max(80,H-dock-10-top))
+    end
+    local bottom=H-dock-10
+    local infoh=math.max(art,vertical and 112 or 126)
     local qx=vertical and pad or pad+left+pad;local qy=vertical and top+infoh+12 or top;local qw=vertical and left or W-qx-pad
     local tabs_y=vertical and qy or nil
     if vertical then qy=qy+32 end
@@ -15,7 +32,7 @@ function X.music_geometry()
     local ly=vertical and bottom-lyricH or top+infoh+12
     local visualizer_bottom=bottom
     local vh=math.min(180,math.floor(qw/4),math.floor(available*.38),visualizer_bottom-qy-25-8-64)
-    local vis=(not X.jam_music_media() or X.room_music_guest and X.room_music_guest()) and vh>=32 and prefs.visualizer~='Off' and X.visualizer_owned~=nil and not idle()
+    local vis=(not guest or X.room_music_guest and X.room_music_guest()) and vh>=32 and prefs.visualizer~='Off' and X.visualizer_owned~=nil and not idle()
     local vy=visualizer_bottom-vh
     local qe=vis and vy-25-8 or bottom
     if vertical then ly=qy;lyricH=qe-qy end
@@ -92,6 +109,43 @@ function X.music_lyrics(p,track,duration)
     if text then if X.remote_lyric_text~=text then X.remote_lyric_text=text;X.remote_lyric_lines,X.remote_lyric_timed=X.parse_lrc(text) end;return X.remote_lyric_lines,X.remote_lyric_timed end
     return {},false
 end
+-- Avoid resolving tags for thousands of offscreen rows. Search and the
+-- renderer use the same title, resolved once per playlist snapshot.
+local queue_row={__index=function(row,key)
+    if key=='title' then
+        local title=X.queue_track_title({filename=row.filename,title=row.source_title,id=row.id})
+        row.title=title
+        row.source_title=nil
+        return title
+    end
+end}
+local function prepare_queue_search()
+    -- Use the time between focusing Search and typing to resolve offscreen
+    -- titles. Yield to playback and abandon work if the snapshot changes.
+    local cache=X.music_queue_cache
+    if cache and #cache.all>=1000 and not cache.search and not cache.preparing and not X.jam_music_media() then
+        local job={literal=true}
+        local token={}
+        cache.preparing=token
+        X.schedule_catalog_work(function(checkpoint)
+            for i,row in ipairs(cache.all) do
+                if i%32==0 then checkpoint() end
+                local text=(row.title..' '..(row.filename or '')):lower()
+                job[i]=text
+                if job.literal and text:find('[\227-\233]') then job.literal=false end
+            end
+        end,function()
+            if not X.music_queue_searching or mode~='music' then
+                if cache.preparing==token then cache.preparing=nil end
+                return false
+            end
+            return X.music_queue_cache==cache and cache.preparing==token
+        end,function()
+            cache.search=job;cache.preparing=nil
+            if X.query~='' then dirty=true;X.wake('background') end
+        end,.002)
+    end
+end
 function X.music_queue_data()
     local room=X.jam_music_media()
     local q=X.query or ''
@@ -118,20 +172,54 @@ function X.music_queue_data()
     local index=gn('playlist-pos',-1)
     local count=gn('playlist-count',-1)
     local cache=X.music_queue_cache
-    if not cache or cache.index~=index or cache.count~=count or cache.q~=q or cache.rev~=X.index_rev then
+    -- A query changes the view, not the queue. Playlist events, tag
+    -- revisions and selection changes still invalidate the source rows.
+    if not cache or cache.index~=index or cache.count~=count or cache.rev~=X.index_rev then
         local raw=mp.get_property_native('playlist') or {}
-        local rows={}
+        local all={}
         for i=1,#raw do
             local v=raw[i]
-            local title=X.queue_track_title(v)
             local cd=X.cd_tags and X.cd_tags(v.filename or "")
-            if q=='' or X.match(title..' '..(v.filename or '')) then
-                rows[#rows+1]={title=title,filename=v.filename,duration=cd and cd.len/75 or v.duration,current=v.current,id=v.id,real_index=i-1,display_index=i}
-            end
+            all[i]=setmetatable({source_title=v.title,filename=v.filename,duration=cd and cd.len/75 or v.duration,
+                current=v.current,id=v.id,real_index=i-1,display_index=i},queue_row)
         end
-        X.music_queue_cache={rev=X.index_rev,index=index,count=count,q=q,rows=rows}
+        cache={rev=X.index_rev,index=index,count=count,all=all,rows=all,q=''}
+        X.music_queue_cache=cache
     end
-    return X.music_queue_cache.rows,index
+    if not X.music_queue_searching then
+        cache.search=nil;cache.preparing=nil
+    elseif q~='' and mode=='music' and not cache.search and #cache.all>=1000 then
+        prepare_queue_search()
+        -- Don't expose old matches to keyboard actions during a pending query.
+        if cache.preparing then return {},index,nil,true end
+    end
+    if q~=cache.q then
+        if q=='' then
+            cache.rows=cache.all
+        else
+            local source=cache.all
+            -- Reading aliases can match new terms that did not match a
+            -- shorter query. Only narrow literal-only searches incrementally.
+            if cache.literal and cache.q~='' and q:sub(1,#cache.q)==cache.q then source=cache.rows end
+            local rows={}
+            local prepared=cache.search
+            local literal=true
+            local needle=q:lower()
+            for i=1,#source do
+                local v=source[i]
+                local text=prepared and prepared[v.display_index] or (v.title..' '..(v.filename or '')):lower()
+                if literal and not (prepared and prepared.literal) and text:find('[\227-\233]') then literal=false end
+                if (literal and text:find(needle,1,true)) or (not literal and X.match(text)) then
+                    rows[#rows+1]=v
+                end
+            end
+            cache.preparing=nil
+            cache.literal=literal
+            cache.rows=rows
+        end
+        cache.q=q
+    end
+    return cache.rows,index
 end
 function X.select_music_pane(pane)
     if X.inline_setting then X.settings_search_finish() end
@@ -165,24 +253,40 @@ function X.music_queue_action(id,action,before)
         elseif (action=='up' or action=='down') and X.query=='' then X.jam_queue(action,id) end
         return
     end
-    local playlist=mp.get_property_native('playlist') or {}
-    local index
-    for i,item in ipairs(playlist) do if item.id==id then index=i;break end end
+    -- Validate both IDs against mpv before acting on a possibly stale view.
+    local cache=X.music_queue_cache
+    local playlist
+    local function locate(wanted)
+        if cache and cache.all then
+            for i,item in ipairs(cache.all) do
+                if item.id==wanted then
+                    if gn('playlist/'..(i-1)..'/id',-1)==wanted then return i end
+                    break
+                end
+            end
+        end
+        playlist=playlist or mp.get_property_native('playlist') or {}
+        for i,item in ipairs(playlist) do if item.id==wanted then return i end end
+    end
+    local index=locate(id)
     if not index then return end
     local active=not idle() and gn('playlist-pos',-1)==index-1
     local ok
     if action=='play' then
-        ok=X.start_selection(active or mp.set_property_number('playlist-pos',index-1))
+        ok=X.start_selection(active or mp.commandv('playlist-play-index',tostring(index-1)))
     elseif action=='remove' and not active then
         ok=mp.commandv('playlist-remove',tostring(index-1))
         if ok then toast(X.language_text('再生一覧から削除しました','Removed from queue')) end
     elseif (action=='up' or action=='down' or action=='drag') and (X.query or '')=='' then
         local target
         if action=='drag' then
-            if before==false then target=#playlist
-            else for i,item in ipairs(playlist) do if item.id==before then target=i-1;break end end end
+            if before==false then target=gn('playlist-count',0)
+            else
+                local anchor=locate(before)
+                if anchor then target=anchor-1 end
+            end
         elseif action=='up' and index>1 then target=index-2
-        elseif action=='down' and index<#playlist then target=index+1 end
+        elseif action=='down' and index<gn('playlist-count',0) then target=index+1 end
         if target and target~=index-1 and target~=index then
             ok=mp.commandv('playlist-move',tostring(index-1),tostring(target))
             if ok then X.music_queue_selected=target<index-1 and target+1 or target end
@@ -190,8 +294,8 @@ function X.music_queue_action(id,action,before)
     end
     if ok then
         X.music_queue_cache=nil
-        local rows=X.music_queue_data()
-        X.music_queue_selected=clamp(X.music_queue_selected or 1,1,math.max(1,#rows))
+        -- The next paint clamps again against the filtered count.
+        X.music_queue_selected=clamp(X.music_queue_selected or 1,1,math.max(1,gn('playlist-count',0)))
         dirty=true
     end
 end
@@ -310,14 +414,15 @@ local queue_search_row={}
 function X.music_queue_search_begin()
     if X.editing or X.dialog then return end
     X.music_queue_searching=true
+    prepare_queue_search()
     X.inline_begin(queue_search_row,X.query or '',function(v)
-        X.query=tostring(v or '');X.music_queue_offset=0;X.music_queue_cache=nil
+        X.query=tostring(v or '');X.music_queue_offset=0
         if X.query=='' then X.music_queue_searching=nil end
         dirty=true
     end,120,function(v)
-        X.query=tostring(v or '');X.music_queue_offset=0;X.music_queue_cache=nil;dirty=true
+        X.query=tostring(v or '');X.music_queue_offset=0;dirty=true
     end,X.language_text('再生一覧を検索…','Search queue…'),function()
-        X.query='';X.music_queue_searching=nil;X.music_queue_offset=0;X.music_queue_cache=nil;dirty=true
+        X.query='';X.music_queue_searching=nil;X.music_queue_offset=0;dirty=true
     end)
     if X.inline_setting then X.settings_search_anchor=nil end
 end
@@ -390,8 +495,9 @@ local function pane_body(x,y,w,h,transparent)
     if key then surface_store(key,first) end
 end
 local function music_button(id,x,y,w,h,j,e,fn,selected,icon_name)
-    if id=='music-albums' or id=='music-details' or id=='music-media-options' then
-        local fg,sink=X.action_key_face(id,x,y,w,h,selected,false,'satin')
+    local pane=id=='pane-queue' or id=='pane-lyrics'
+    if pane or id=='music-albums' or id=='music-details' or id=='music-media-options' then
+        local fg,sink=X.action_key_face(id,x,y,w,h,not pane and selected,pane and selected,'satin')
         X.label(x+w/2,y+h/2+sink,X.language_text(j,e),12,fg,5,EN,{x+4,y,x+w-4,y+h})
         hit(id,x,y,w,h,fn)
         return
@@ -399,7 +505,15 @@ local function music_button(id,x,y,w,h,j,e,fn,selected,icon_name)
     button(id,x,y,w,h,j,e,fn,selected,nil,nil,nil,nil,icon_name)
 end
 local function icon_button(id,x,y,w,h,k,j,e,fn,selected)
-    local fg,_,sink=X.button_face(id,x,y,w,h,false,nil,fn and nil or .12)
+    local fg,sink
+    if k=='transport-play' or k=='transport-pause' then
+        fg,sink=X.action_key_face(id,x,y,w,h,false,true,'raised')
+    elseif k:match('^transport%-') then
+        fg,sink=X.micro_key_face(id,x,y,w,h,false,'framed')
+    else
+        local _
+        fg,_,sink=X.button_face(id,x,y,w,h,false,nil,not fn and .12 or nil)
+    end
     if not fn then fg=C.mute end
     local cx,cy=x+w/2,y+h/2+sink
     local unlit=(k=='repeat' or k=='shuffle') and not selected
@@ -410,13 +524,23 @@ local function icon_button(id,x,y,w,h,k,j,e,fn,selected)
 end
 local function music_slider(x,y,w,h,value,thumb,seek)
     if w<12 then return end
-    local knob=math.min(11,math.floor(w*.25))
+    local knob=math.min(13,math.floor(w*.25))
     local at=math.floor((w-knob)*clamp(value,0,1)+.5)
     if seek and X.menu_gpu_seek and X.menu_gpu_seek(x,y,w,h,at,knob,thumb) then X.menu_gpu_used=true;return end
     local center=math.floor(h/2)
     grad(x,y+center-2,w,5,C.deep,C.chrome)
     if at>0 then grad(x,y+center-1,at+knob/2,3,C.lcd,C.jade) end
-    if thumb then grad(x+at,y-1,knob,h+2,mix(C.lcd,C.pearl,.15),mix(C.jade,C.chrome,.62)) end
+    if thumb then
+        -- The face rounds to layout units. Extend its backing by one physical pixel.
+        local dx,dy=W/(X.osd_w or W),H/(X.osd_h or H)
+        local l,t=math.floor(x+at+1.5),math.floor(y+shift-.5)
+        local r,b=l+knob-2,t+h+2
+        local function unit(v) return math.floor(v*64+.5) end
+        l,t,r,b=unit(l-dx),unit(t-dy),unit(r+dx),unit(b+dy)
+        add(string.format('{\\an7\\pos(0,0)\\bord0\\shad0\\p7\\1c&H%s&}m %d %d l %d %d %d %d %d %d{\\p0}',rgb(C.black),l,t,r,t,r,b,l,b))
+        grad(x+at+1,y-1,knob-2,h+2,C.lcd,C.jade)
+        if knob>5 then grad(x+at+2,y,knob-4,h,mix(C.lcd,C.pearl,.48),mix(C.jade,C.chrome,.45)) end
+    end
 end
 function X.music_media_options(p,title,ready)
     if not ready then
@@ -446,7 +570,14 @@ end
 local function music_header(p,guest)
     grad(0,0,W,48,C.chrome,C.deep)
     txt(16,5,'K A I R O',22,C.pearl,7,THIN,nil,false,false,C.pearl,nil,.35);txt(18,30,X.language_text('音楽','MUSIC SYSTEM'),9,C.mute,7,EN,nil,false,false,C.mute,nil,.20)
-    local bw=math.min(100,(W-180)/3)
+    local show_visualizer=not guest or guest.native_music
+    local n=show_visualizer and 4 or 3
+    local available=W>=800 and W/2-54 or W-138
+    local bw=math.min(100,math.floor((available-p-5*(n-1))/n))
+    if show_visualizer then
+        music_button('music-visualizer',W-p-4*bw-15,8,bw,32,'可視化','Visualizer',
+            function() set_mode('music-visualizer') end,prefs.visualizer~='Off')
+    end
     music_button('music-jams',W-p-3*bw-10,8,bw,32,guest and 'ルーム' or 'ジャム',guest and 'Room' or 'Jams',X.jam_open,false,'jams')
     music_button('music-settings',W-p-2*bw-5,8,bw,32,'設定','Settings',function() X.open_settings('Music') end)
     music_button('music-menu',W-p-bw,8,bw,32,'メニュー','Menu',home)
@@ -472,10 +603,20 @@ local function draw_lyrics(lx,ly,lw,lh,file,pos,force_header,track,duration,seek
             or X.language_text('曲を再生すると歌詞が表示されます','Play a track to see its lyrics')
         X.label(lx+lw/2,body_y+body_h/2,message,13,C.mute,5,EN,{lx+10,body_y,lx+lw-10,ly+lh},false,true)
     end
-    for j=1,n do local i=first+j-1;local v=lines[i];if v then local y=body_y+3+(j-1)*pitch;local fg=i==active and C.pearl or mix(C.mute,C.pearl,.45);if i==active then fg=X.key_face(lx+4,y,lw-16,pitch-2,.52) end
-        X.label(lx+lw/2,y+pitch/2,v.text,i==active and music_size(16,20) or music_size(13,17),fg,5,'KAIRO_MEDIA',{lx+7,y,lx+lw-16,y+pitch},i==active,true)
+    local highlight=mix(C.jade,C.pearl,.38)
+    local normal=mix(C.mute,C.pearl,active>0 and .28 or .45)
+    for j=1,n do
+        local i=first+j-1
+        local v=lines[i]
+        if not v then break end
+        local y=body_y+3+(j-1)*pitch
+        local current=i==active
+        local ink=current and highlight or normal
+        if timed and seek and not current and hover_id=='music-lyric'..i then ink=C.pearl end
+        X.label(lx+lw/2,y+pitch/2,v.text,current and music_size(16,20) or music_size(13,17),ink,5,
+            'KAIRO_MEDIA',{lx+7,y,lx+lw-16,y+pitch},current,true)
         if timed and seek then hit('music-lyric'..i,lx+5,y,lw-20,pitch,function() X.music_lyric_follow();seek(v.time) end) end
-    end end
+    end
     if body_h>28 then X.scrollbar('scroll-music-lyrics',lx,lx+lw-6,body_y+3,body_h-6,#lines,n,first-1,X.music_lyric_set) end
 end
 
@@ -497,6 +638,30 @@ local function guest_search(track)
         if r and r.transport and X.share_room then X.share_room(r,find) else find() end
     end
     return {has_album and 'アルバムを入手' or '曲を検索',has_album and 'Get this album' or 'Find track',search,id='music-jam-soulseek'}
+end
+
+function X.draw_music_art(guest,file,x,y,cover_size)
+    local cover,cover_item=false,nil
+    if guest then
+        cover=X.jam_draw_cover(guest,x,y,cover_size)
+    elseif file and prefs.thumbnails=='yes' then
+        local is_web=file:match('^%a[%w+.-]*://') or file:match('^ytdl://')
+        local cd=X.cd_tags and X.cd_tags(file)
+        if cd then
+            cover_item=cd.cover
+        elseif X.media_server_is_uri and X.media_server_is_uri(file) then
+            cover_item=X.media_server_playback_art(file)
+        elseif is_web then
+            local _,art=X.online_display(file:gsub('^ytdl://',''),nil,true)
+            if art then art.preview_shape='music-cover';cover_item=art end
+        else
+            cover_item={path=absolute(file),duration=0,silent_preview=true,preview_shape='music-cover'}
+        end
+        if cover_item then
+            cover=X.thumb(cover_item,x,y,cover_size,cover_size)
+        end
+    end
+    return cover,cover_item
 end
 
 function X.draw_music()
@@ -534,29 +699,11 @@ function X.draw_music()
     bevel(ax+inset-2,ay+inset-2,cover_size+4,cover_size+4,C.deep,C.chrome,1)
     grad(ax+inset,ay+inset,cover_size,cover_size,C.deep,C.panel)
     local file=loaded and not guest and gp('path') or nil
-    local cover,cover_item=false,nil
-    if guest then
-        cover=X.jam_draw_cover(guest,ax+inset,ay+inset,cover_size)
-    elseif file and prefs.thumbnails=='yes' then
-        local is_web=file:match('^%a[%w+.-]*://') or file:match('^ytdl://')
-        local cd=X.cd_tags and X.cd_tags(file)
-        if cd then
-            cover_item=cd.cover
-        elseif X.media_server_is_uri and X.media_server_is_uri(file) then
-            cover_item=X.media_server_playback_art(file)
-        elseif is_web then
-            local _,art=X.online_display(file:gsub('^ytdl://',''),nil,true)
-            if art then art.preview_shape='music-cover';cover_item=art end
-        else
-            cover_item={path=absolute(file),duration=0,silent_preview=true,preview_shape='music-cover'}
-        end
-        if cover_item then
-            cover=X.thumb(cover_item,ax+inset,ay+inset,cover_size,cover_size)
-        end
-    end
+    local cover,cover_item=X.draw_music_art(guest,file,ax+inset,ay+inset,cover_size)
     if cover_item then
         if hover_id=='music-cover' then rect(ax+inset-1,ay+inset-1,cover_size+2,1,C.jade);rect(ax+inset-1,ay+inset+cover_size,cover_size+2,1,C.jade);rect(ax+inset-1,ay+inset-1,1,cover_size+2,C.jade);rect(ax+inset+cover_size,ay+inset-1,1,cover_size+2,C.jade) end
         hit('music-cover',ax+inset,ay+inset,cover_size,cover_size,function() X.music_cover_zoom=not X.music_cover_zoom;dirty=true end)
+        hits[#hits].export_path=file
     end
     if not cover then
         -- Use the bundled navigation atlas even on installs without the old 128px bank.
@@ -567,6 +714,10 @@ function X.draw_music()
     txt(tx,ay+7,guest and X.jam_status_text(guest) or loaded and (paused and X.language_text('一時停止','PAUSED') or X.language_text('再生中','NOW PLAYING')) or X.language_text('音楽','MUSIC'),10,C.jade,7,EN,clip)
     X.label(tx,ay+23,title,music_size(math.min(23,math.max(13,tw/13)),24),C.pearl,7,'KAIRO_MEDIA',clip,false,true)
     X.label(tx,ay+51,artist,music_size(14,18),C.pearl,7,'KAIRO_MEDIA',clip,false,true)
+    if file and X.arm_file_drag then
+        hit('music-title',tx,ay+21,tw,28,function() end)
+        hits[#hits].export_path=file
+    end
     if guest and album~='' then
         X.label(tx,ay+72,album,music_size(12,16),mix(C.mute,C.pearl,.45),7,'KAIRO_MEDIA',clip,false,true)
     elseif album~='' then
@@ -589,6 +740,7 @@ function X.draw_music()
             X.open_library()
             X.nav_to(X.nav_index('albums'))
         end)
+        hits[#hits].export_album=file
     end
     if not loaded and not guest then
         local hint=X.language_text('ファイルを開くかアルバムを選択','Open media or browse Albums')
@@ -634,7 +786,7 @@ function X.draw_music()
         music_button('pane-lyrics',g.qx+width+5,g.tabs_y,width,28,'歌詞','Lyrics',function() X.select_music_pane('lyrics') end,pane=='lyrics')
     end
     if not g.tabs_y or X.music_pane~='lyrics' then
-        local rows,index,movable=X.music_queue_data();local qh=g.qe-g.qy
+        local rows,index,movable,searching=X.music_queue_data();local qh=g.qe-g.qy
         local q_editing=X.inline_setting and X.inline_setting.row==queue_search_row
         local q_active=type(X.query)=='string' and X.query~=''
         local q_open=q_editing or q_active or X.music_queue_searching
@@ -660,7 +812,7 @@ function X.draw_music()
             music_button('jam-music-add',action_x,qby,add_w,20,'楽曲を追加','Add track',X.jam_choose_track)
         end
         if not guest then
-        local fg,sink=X.selector_face('music-auto-dj',dj_x,qby,dj_w,20,dj_on,focused('music-auto-dj',false))
+        local fg,sink=X.selector_face('music-auto-dj',dj_x,qby,dj_w,20,dj_on,focused('music-auto-dj',false),.22)
         X.label(dj_x+dj_w/2,qby+10+sink,dj_text,10,fg,5,EN,{dj_x+3,qby,dj_x+dj_w-3,qby+20})
         hit('music-auto-dj',dj_x,qby,dj_w,20,function()
             X.setting_apply(X.setting_specs.music_auto_dj,dj_on and 'no' or 'yes')
@@ -669,22 +821,22 @@ function X.draw_music()
         if can_clear then
             local bx=g.qx+g.qw-clear_w-6
             local id='music-queue-clear-all'
-            local fg,sink=X.micro_key_face(id,bx,qby,clear_w,20,false,'flush')
+            local fg,sink=X.micro_key_face(id,bx,qby,clear_w,20,false,'framed')
             local caption=names('一覧を消去','Clear queue')
             if compact_header then X.action_glyph('trash',bx+clear_w/2,qby+10+sink,12,fg)
             else X.icon_button_label('trash',bx,qby+sink,clear_w,20,caption,fg,false) end
             hit(id,bx,qby,clear_w,20,X.music_queue_confirm_clear)
         end
         do
-            local qfg,sink=X.micro_key_face('music-queue-search',qbx,qby,qbw,19,q_open,q_open and 'compact_inset' or 'framed')
+            local qfg,sink=X.micro_key_face('music-queue-search',qbx,qby,qbw,20,false,'framed')
             if q_open then
-                X.label(qbx+qbw/2,qby+9+sink,compact_header and '×' or names('消去','Clear'):sub(2),10,qfg,5,EN,{qbx+3,qby,qbx+qbw-3,qby+19},false,true)
+                X.label(qbx+qbw/2,qby+10+sink,compact_header and '×' or names('消去','Clear'):sub(2),10,qfg,5,EN,{qbx+3,qby,qbx+qbw-3,qby+20},false,true)
             else
                 local label=names('検索','Search')
                 if compact_header then X.action_glyph('search',qbx+qbw/2,qby+10+sink,12,qfg)
-                else X.icon_button_label('search',qbx,qby+sink,qbw,19,label,qfg,false) end
+                else X.icon_button_label('search',qbx,qby+sink,qbw,20,label,qfg,false) end
             end
-            hit('music-queue-search',qbx,qby,qbw,19,function() if q_open then X.settings_search_finish();X.query='';X.music_queue_searching=nil;X.music_queue_offset=0;X.music_queue_cache=nil;dirty=true else X.music_queue_search_begin() end end)
+            hit('music-queue-search',qbx,qby,qbw,20,function() if q_open then X.settings_search_finish();X.query='';X.music_queue_searching=nil;X.music_queue_offset=0;dirty=true else X.music_queue_search_begin() end end)
         end
         pane_body(g.qx,g.qy+25,g.qw,qh-25)
         local q_top=g.qy+27
@@ -709,12 +861,21 @@ function X.draw_music()
                 local chot=hover_id=='music-queue-clear'
                 local cfg=X.key_face(bx,by_c,bw,bh,tween('music-queue-clear',chot and .85 or .14))
                 txt(bx+bw/2,by_c+bh/2,'×',11,chot and C.amber or cfg,5,EN,nil,false,true)
-                hit('music-queue-clear',bx,by_c,bw,bh,function() X.settings_search_finish();X.query='';X.music_queue_searching=nil;X.music_queue_offset=0;X.music_queue_cache=nil;dirty=true end)
+                hit('music-queue-clear',bx,by_c,bw,bh,function() X.settings_search_finish();X.query='';X.music_queue_searching=nil;X.music_queue_offset=0;dirty=true end)
             end
             q_top=sy0+sh0+5
         end
         local q_body_h=math.max(1,g.qe-q_top-3)
-        local rowh=X.music_queue_pitch();local cap=X.layout.capacity(q_body_h,rowh,0)
+        local rowh=X.music_queue_pitch()
+        if g.tabs_y then
+            -- Stacked queues spend less height on padding, keeping the same type
+            -- and enough room for the grip and remove targets at each text scale.
+            rowh=math.max(25,math.floor(rowh*.84+.5))
+        end
+        local cap=X.layout.capacity(q_body_h,rowh,0)
+        -- Share the remaining space without stretching short queues into oversized rows.
+        local slots=math.min(cap,math.max(1,#rows))
+        rowh=math.min(rowh*1.2,q_body_h/slots)
         local off=clamp(X.music_queue_window(index,cap,q_active),0,math.max(0,#rows-cap))
         X.music_queue_offset=off
         if X.music_queue_selected then X.music_queue_selected=clamp(X.music_queue_selected,1,math.max(1,#rows)) end
@@ -735,22 +896,14 @@ function X.draw_music()
             local y=q_top+(i-off-1)*rowh
             local active=guest and v.current or local_playing and (v.real_index==index or v.current)
             local id='music-track'..i
-            local hot=input_mode=='mouse' and (hover_id==id or hover_id==id..'-drag')
+            local action_id=id..'-remove'
+            local removable=(guest and editable and v.place~='unavailable') or (not guest and not active)
+            local over_remove=removable and input_mode=='mouse' and hover_id==action_id
+            local hot=over_remove or input_mode=='mouse' and (hover_id==id or hover_id==id..'-drag')
                 or input_mode=='keyboard' and X.music_queue_focus and X.music_queue_selected==i
-            local left,right=g.qx+4,g.qx+g.qw-17
+            local left,edge=g.qx+4,g.qx+g.qw-17
+            local right=edge-(removable and 25 or 0)
             local height=rowh-3
-            if (guest and editable and v.place~='unavailable') or (not guest and not active) then
-                local width=25
-                right=right-width
-                local action_id=id..'-remove'
-                local fg,sink=X.micro_key_face(action_id,right,y,width,height,false,'compact_inset')
-                X.icon_button_label('trash',right,y+sink,width,height,'×',fg,true,not use_bitmaps)
-                hit(action_id,right,y,width,height,function()
-                    X.music_queue_focus=true;X.music_queue_selected=i
-                    X.music_queue_action(v.id,'remove')
-                end)
-                right=right-3
-            end
             local track_x=left+(reorder and 25 or 0)
             local dragging=X.music_queue_drag and X.music_queue_drag.id==v.id
             local intensity=hot and .84 or dragging and .63 or active and .44 or 0
@@ -761,10 +914,17 @@ function X.draw_music()
             local base=active and mix(C.chrome,C.jade,.23) or C.panel
             local face=mix(base,C.chrome,intensity*.63)
             if active or intensity>.01 then
-                X.row_surface(left,y,right-left,height,face,mix(face,C.deep,.23))
-            elseif i>off+1 then X.divider(left+4,y-2,right-left-8) end
+                X.row_surface(left,y,edge-left,height,face,mix(face,C.deep,.23))
+            elseif i>off+1 then X.divider(left+4,y-2,edge-left-8) end
             local ink=X.legible(face)
             local muted=mix(ink,face,.24)
+            if removable then
+                X.row_glyph(action_id,'trash',right+12.5,y+height/2,over_remove and ink or muted,over_remove,not use_bitmaps)
+                hit(action_id,right,y,25,height,function()
+                    X.music_queue_focus=true;X.music_queue_selected=i
+                    X.music_queue_action(v.id,'remove')
+                end)
+            end
             if reorder and (not guest or v.place~='unavailable') then
                 draw_queue_grip(id..'-drag',left,y,height,muted,dragging,function()
                     if guest and guest.editing then return end
@@ -800,12 +960,13 @@ function X.draw_music()
                     X.music_queue_focus=true;X.music_queue_selected=i
                     X.music_queue_action(v.id,'play')
                 end)
+                if not guest then hits[#hits].export_path=v.filename end
             end
         end
         draw_queue_insertion(X.music_queue_geometry)
         if cap>0 then X.scrollbar('scroll-music-queue',g.qx,g.qx+g.qw-6,q_top,q_body_h,#rows,cap,off,function(v) X.music_queue_offset=v end) end
         if #rows==0 then
-            local message=q_active and X.language_text('一致する楽曲がありません','No matching tracks')
+            local message=searching and X.language_text('検索中…','Searching…') or q_active and X.language_text('一致する楽曲がありません','No matching tracks')
                 or X.language_text('再生一覧は空です','Queue is empty')
             X.label(g.qx+g.qw/2,q_top+q_body_h/2,message,13,C.mute,5,EN,{g.qx+6,q_top,g.qx+g.qw-6,g.qe},false,true)
         end
@@ -831,7 +992,7 @@ function X.draw_music()
     music_slider(sx,sy,sw,9,dur>0 and clamp(shown/dur,0,1) or 0,seekable,true)
     X.seek_geometry=seekable and {x=sx,w=sw,y=sy,duration=dur,jam=guest,second=math.floor(shown)} or nil
     if seekable then hit('seek',sx,sy-5,sw,19,function(px) X.seek_at(px,true) end) end
-    local by=bottom+g.dock-27;local cy=bottom+34;local size=math.min(36,by-cy-7,(W-40)/12);local center=W/2;local gap=5
+    local by=bottom+g.dock-27;local cy=bottom+34;local size=math.min(36,(W-40)/12);local center=W/2;local gap=5
     local transport_left=center-2*size-1.5*gap
     local transport_step=size+gap
     if guest then
@@ -876,15 +1037,9 @@ function X.draw_music()
     slider('volume-control',volume_y,muted and X.language_text('消音','Muted') or 'VOL '..math.floor(volume+.5),'volume',volume,0,maximum)
     hit('music-mute',vx,volume_y,labelw,step,function() mp.commandv('cycle','mute') end)
     if not guest then slider('speed-control',cy+1+step,string.format('SPD %.2fx',speed),'speed',speed,.25,3) end
-    local footer={
-        {'開く','Open media',function() open_media() end},
-        {'再生一覧','Queue',function() set_mode('playlist') end},
-        {'可視化','Visualizer',function() set_mode('music-visualizer') end}
-    }
+    local footer={}
     if guest then
-        footer={}
         if track then footer[1]=guest_search(track) end
-        if guest.native_music then footer[#footer+1]={'可視化','Visualizer',function() set_mode('music-visualizer') end} end
         footer[#footer+1]={'ジャムから退出','Leave Jam',X.jam_leave,id='music-jam-leave'}
     end
     if not wide_actions then
@@ -894,7 +1049,7 @@ function X.draw_music()
     end
     local footer_w=guest and math.min(W-2*p,138*#footer+4*(#footer-1)) or W-2*p
     local footer_x=guest and W-p-footer_w or p
-    local bw2=X.layout.span(footer_w,#footer,4)
+    local bw2=#footer>0 and X.layout.span(footer_w,#footer,4) or 0
     local hint
     if hover_id=='music-jam-soulseek' then
         hint=X.language_text('共有ファイルと検索','Shared originals and Soulseek')
@@ -925,7 +1080,8 @@ function X.draw_music()
         if transport_left-start>=76 then
             X.label(start,cy+size/2,hint,11,C.pearl,4,EN,{start,cy,transport_left-4,cy+size},false,true)
         else
-            X.label(W/2,by-7,hint,10,C.pearl,5,EN,{p,cy+size,W-p,by},false,true)
+            local limit=#footer>0 and by or H-2
+            X.label(W/2,(cy+size+limit)/2,hint,10,C.pearl,5,EN,{p,cy+size,W-p,limit},false,true)
         end
     end
     for i,v in ipairs(footer) do music_button(v.id or 'music-action'..i,footer_x+(i-1)*(bw2+4),by,bw2,24,v[1],v[2],v[3]) end

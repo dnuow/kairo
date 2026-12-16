@@ -12,7 +12,7 @@ local function save(change)
     return true
 end
 local function update(name,items)
-    return save(function(lists) lists[selected]={name=name,items=items} end)
+    return save(function(lists) lists[selected]={name=name,items=items,cover=playlists[selected].cover} end)
 end
 local function copy(items)
     local result={}
@@ -94,12 +94,44 @@ local function import_list()
         f:close();create(items,X.title(src))
     end)
 end
+function X.playlist_cover_menu(x,y,size)
+    local list=playlists[selected]
+    if not list then return end
+    local function apply(image)
+        if playlists[selected]~=list then return end
+        if save(function(lists) lists[selected]={name=list.name,items=list.items,cover=image} end) then
+            X.invalidate()
+            toast(image and 'Cover updated' or 'Automatic cover restored')
+        end
+    end
+    local items={{label=X.language_text('画像を選択','Choose cover'),fn=function()
+        X.dropdown=nil;dirty=true
+        X.file_dialog('Open cover','Images|*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.gif',false,function(p)
+            if not p or p=='' then return end
+            local info=utils.file_info(p)
+            if not info or not info.is_file then toast('Cannot read cover');return end
+            apply(p)
+        end)
+    end}}
+    if list.cover then
+        items[2]={label=X.language_text('自動に戻す','Reset cover'),fn=function()
+            X.dropdown=nil;dirty=true;apply(nil)
+        end}
+    end
+    X.dropdown={x=x,y=y,w=size,h=size,items=items,sel=1,offset=0,vis=#items}
+    X.invalidate()
+end
+function X.playlist_selection_label()
+    if not pending or #pending==0 then return '' end
+    if #pending==1 then return pending[1].title end
+    return tostring(#pending)..' '..X.language_text('曲','tracks')
+end
 function X.playlist_heading()
     if mode=='saved-playlists' or mode=='playlist-picker' then
         return X.language_text('保存済みプレイリスト','Saved playlists'),#playlists
     end
     local list=playlists[selected]
-    return list and list.name or '',list and #list.items or 0
+    return list and list.name or '',list and #list.items or 0,list
 end
 local function build_rows()
     local rows={}
@@ -120,7 +152,7 @@ local function build_rows()
                     if update(list.name,items) then back();toast('Added to playlist') end
                 else set_mode('saved-tracks') end
             end,'collection')
-            rows[#rows].cover=list.items[1] and list.items[1].path or nil
+            rows[#rows].playlist=list
         end
     else
         local list=playlists[selected];if not list then return rows end

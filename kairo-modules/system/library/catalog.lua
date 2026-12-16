@@ -208,7 +208,7 @@ end
 
 -- The full catalog and cold Search resolve the same titles and grouping
 -- metadata. Cold Search does not need disc numbers or album member lists.
-local function record_fields(p,key)
+local function record_fields(p,key,previous)
     local saved=(X.library.server_media or {})[p]
     if saved then
         local o=X.library.overrides[key]
@@ -222,14 +222,28 @@ local function record_fields(p,key)
         return title,kind,o and o.series or saved.source_name,artist,album,
             tonumber(o and o.episode),tonumber(o and o.season) or 1,nil,p,saved.source_name,o,saved,group,group..':'..owner:lower()
     end
-    local norm=X.path_slashes(p):gsub('/+$','')
-    local dir=norm:match('^(.*)/[^/]+$') or ''
-    local base=norm:match('([^/]+)$') or norm
-    local stem=base:gsub('%.[^%.]+$','')
-    local folder=dir:match('([^/]+)$') or dir
+    local norm=X.path_slashes(p)
+    if norm:sub(-1)=='/' then norm=norm:gsub('/+$','') end
+    local dir=norm:match('^(.*)/') or ''
     local o,m=X.library.overrides[key],X.library.media[key]
-    local title=(o and o.title and o.title~='' and o.title) or (m and m.title and m.title~='' and m.title) or stem
+    local title=(o and o.title and o.title~='' and o.title) or (m and m.title and m.title~='' and m.title)
     local kind=o and o.kind~='Auto' and o.kind or (audio_extensions[(key:match('%.([^%./]+)$') or ''):lower()] and 'Music' or nil)
+    local stem
+    if not title or kind~='Music' then
+        local base=dir=='' and (norm:match('([^/]+)$') or norm) or norm:sub(#dir+2)
+        stem=base:gsub('%.[^%.]+$','')
+        title=title or stem
+    end
+    -- Consecutive tracks normally share a directory. Keep one entry per
+    -- build so simultaneous search and indexing cannot perturb each other.
+    if previous.dir~=dir then
+        previous.dir=dir
+        previous.folder=dir:match('([^/]+)$') or dir
+        previous.key=key:match('^(.*)/') or ''
+        previous.disc=disc_folder(previous.folder)
+        previous.parent=previous.disc and previous.key:match('^(.*)/[^/]+$')
+    end
+    local folder=previous.folder
     local series,ep,season
     if kind=='Music' then
         series=folder~='' and folder or 'Other'
@@ -244,9 +258,9 @@ local function record_fields(p,key)
     end
     local artist=(o and o.artist and o.artist~='' and o.artist) or (m and m.artist and m.artist~='' and m.artist) or 'Unknown artist'
     local album=(o and o.album and o.album~='' and o.album) or (m and m.album and m.album~='' and m.album) or (folder~='' and folder or 'Unknown album')
-    local folder_disc=kind=='Music' and disc_folder(folder) or nil
-    local dir_key=key:match('^(.*)/[^/]+$') or ''
-    local album_dir=folder_disc and dir_key:match('^(.*)/[^/]+$')
+    local folder_disc=kind=='Music' and previous.disc or nil
+    local dir_key=previous.key
+    local album_dir=folder_disc and previous.parent
     if album_dir and album_dir~=''
         and not ((o and o.album and o.album~='') or (m and m.album and m.album~='')) then
         album=X.basename(X.dirname(dir))
@@ -254,9 +268,17 @@ local function record_fields(p,key)
     return title,kind,series,artist,album,ep,season,folder_disc,norm,dir,o,m,dir_key,album_dir
 end
 
+-- Keep search-only strings out of the browsing index.
+local function search_hay(rec)
+    if not rec.hay then
+        rec.hay=(rec.title..' '..rec.key..' '..rec.series..' '..rec.artist..' '..rec.album):lower()
+    end
+    return rec.hay
+end
 local search_projection
 local function build_records(files,rev,yield_work)
     local records,by_key,albums,videos={},{},{},{}
+    local previous={}
     local added_map=X.library.added
     for i=1,#files do
         if yield_work and i%64==0 then yield_work() end
@@ -264,7 +286,7 @@ local function build_records(files,rev,yield_work)
         if type(p)=='string' then
             local key=X.key(p)
             if not by_key[key] then
-                local raw_title,kind,series,artist,album,ep,season,folder_disc,norm,dir,o,m,dir_key,album_dir=record_fields(p,key)
+                local raw_title,kind,series,artist,album,ep,season,folder_disc,norm,dir,o,m,dir_key,album_dir=record_fields(p,key,previous)
                 local year=(o and o.year) or (m and m.year) or ''
                 local track=X.album_number(o and o.track) or X.album_number(m and m.track) or 0
                 local disc=X.album_number(o and o.disc) or X.album_number(m and m.disc) or folder_disc
@@ -276,13 +298,11 @@ local function build_records(files,rev,yield_work)
                 if m and m.album_id and (X.library.server_media or {})[p] and not (o and o.album) then
                     album_key=dir_key..'\nalbum-id:'..m.album_id
                 end
-                local hay=(raw_title..' '..key..' '..series..' '..artist..' '..album):lower()
                 local rec={
                     path=p,norm=norm,key=key,dir=dir,dir_key=dir_key,server=(X.library.server_media or {})[p]~=nil,
                     kind=kind,title=raw_title,series=series,ep=ep,season=season,
                     artist=artist,album=album,albumartist=m and m.albumartist,album_key=album_key,year=year,track=track,disc=disc,duration=tonumber(m and m.duration),
                     added=tonumber(added_map[key] or (m and m.added)) or 0,
-                    hay=hay,sort_title=X.natural(raw_title)
                 }
                 if kind=='Music' then
                     local members=albums[album_key] or {}
@@ -297,7 +317,7 @@ local function build_records(files,rev,yield_work)
         end
     end
     search_projection=nil
-    X.video_index=videos
+    X.album_index=albums;X.video_index=videos
     X.records=records;X.records_by_key=by_key;X.records_rev=rev;X.records_count=#files;X.records_source=files
     return records
 end
@@ -315,7 +335,7 @@ function X.visit_search_records(visit,checkpoint)
         search_projection=nil
         for i,rec in ipairs(X.records) do
             if checkpoint and i%64==0 then checkpoint() end
-            rec.global_search_hay=rec.global_search_hay or X.search_text_key(rec.hay)
+            rec.global_search_hay=rec.global_search_hay or X.search_text_key(search_hay(rec))
             visit(rec.path,rec.key,rec.title,rec.kind,rec.artist,rec.album,rec.global_search_hay,rec)
         end
         return
@@ -328,6 +348,7 @@ function X.visit_search_records(visit,checkpoint)
         end
         return
     end
+    local previous={}
     local seen,entries={},{}
     for i,p in ipairs(files) do
         if checkpoint and i%64==0 then checkpoint() end
@@ -335,7 +356,7 @@ function X.visit_search_records(visit,checkpoint)
             local key=X.key(p)
             if not seen[key] then
                 seen[key]=true
-                local title,kind,series,artist,album=record_fields(p,key)
+                local title,kind,series,artist,album=record_fields(p,key,previous)
                 local hay=X.search_text_key(title..' '..key..' '..series..' '..artist..' '..album)
                 entries[#entries+1]={p,key,title,kind,artist,album,hay}
                 visit(p,key,title,kind,artist,album,hay,entries[#entries])
@@ -399,16 +420,29 @@ function X.index_records(callback)
     if callback then callback(records) end
     return records
 end
-local function warm_library_records()
-    if X.search_request then mp.add_timeout(.10,warm_library_records);return end
-    local files,rev=X.catalog_files(),X.index_rev or 0
-    if #files>=1000 and not indexed(files,rev) then build_records_in_background(files,rev) end
-end
 function X.library_index_loading()
     return X.row_job~=nil or build~=nil and build.files==X.catalog_files() and build.count==#X.catalog_files() and build.rev==(X.index_rev or 0)
 end
-mp.add_timeout(.25,warm_library_records)
 
+
+-- Most rows in a long list never enter the viewport. Materialize their
+-- local thumbnails and play callbacks only if a consumer actually uses them.
+-- Keep immutable catalog data shared across views, including offscreen rows.
+local catalog_field={path=true,ep=true,season=true,series=true,kind=true,artist=true,
+    album=true,album_key=true,track=true,disc=true,year=true,added=true}
+local row_meta={__index=function(row,key)
+    if catalog_field[key] then return row.record[key] end
+    if key=='thumb' and not row.card_icon then
+        local thumb={path=row.path,duration=row.preview_duration,library_preview=true}
+        row.thumb=thumb
+        return thumb
+    elseif key=='fn' then
+        local p=row.path
+        local play=function() X.play(p) end
+        row.fn=play
+        return play
+    end
+end}
 local function record_to_row(rec,progress,fav,completed_pct,track_label)
     local pos=tonumber(progress and progress.pos) or 0
     local dur=tonumber(progress and progress.duration) or 0
@@ -422,23 +456,19 @@ local function record_to_row(rec,progress,fav,completed_pct,track_label)
     elseif kind=='Music' then value=rec.track>0 and string.format('%s %02d',track_label,rec.track) or 'AUDIO'
     else value=rec.ep and string.format('S%02d E%02d',rec.season,rec.ep) or (rec.duration and rec.duration>0 and clock(rec.duration) or 'VIDEO') end
     local saved=(X.library.server_media or {})[p]
-    local thumbnail
-    if saved then thumbnail=X.media_server_library_thumb(p)
-    else thumbnail={path=p,duration=rec.duration or dur,library_preview=true} end
-    return {
-        path=p,
+    local thumbnail=saved and X.media_server_library_thumb(p) or nil
+    if not rec.sort_title then rec.sort_title=X.natural(rec.title) end
+    return setmetatable({
+        record=rec,
         card_icon=saved and (kind=='Music' and 'music' or 'chapter') or nil,
         card_shape=saved and (kind=='Music' and 'square' or 'frame') or nil,
         title=(fav and '★  ' or '')..rec.title,
         sub=kind=='Music' and (rec.artist..' / '..rec.album) or rec.dir,
-        ep=rec.ep,season=rec.season,series=rec.series,kind=kind,
-        artist=rec.artist,album=rec.album,album_key=rec.album_key,track=rec.track,disc=rec.disc,year=rec.year,
-        progress=ratio,watched=watched,updated=tonumber(progress and progress.updated) or 0,added=rec.added,
-        sort_key=rec.sort_title or X.natural(rec.title),
-        thumb=thumbnail,
-        value=value,
-        fn=function() X.play(p) end
-    }
+        progress=ratio,watched=watched,updated=tonumber(progress and progress.updated) or 0,
+        sort_key=rec.sort_title,
+        preview_duration=rec.duration or dur,thumb=thumbnail,
+        value=value
+    },row_meta)
 end
 
 function X.file_row(p,progress_override,kind_override,key)
@@ -669,7 +699,7 @@ local function make_rows(records,checkpoint)
             elseif folder_key and rec.key~=folder_key and rec.key:sub(1,#folder_prefix)~=folder_prefix then ok=false end
 
             if ok and query~='' then
-                if not rec.hay:find(query,1,true) and not (reading and X.reading_matches(rec.hay,reading,rec)) then ok=false end
+                if not search_hay(rec):find(query,1,true) and not (reading and X.reading_matches(rec.hay,reading,rec)) then ok=false end
             end
 
             if ok then
@@ -796,6 +826,15 @@ function X.library_rows()
     if (b.view=='series' or b.view=='movies') and X.video_index and #X.video_index<1000 then
         records=X.video_index
     end
+    -- Album membership already follows catalog order. Do not schedule a
+    -- full-library scan when the requested subset fits in a single slice.
+    if b.album and X.album_index and (b.view=='music' or b.view=='artists' or b.view=='albums') then
+        local members=X.album_index[b.album]
+        if members and #members<1000 then
+            records={}
+            for i,file in ipairs(members) do records[i]=X.records_by_key[X.key(file)] end
+        end
+    end
     if #records<1000 then X.cache=make_rows(records);return X.cache end
     if not X.row_job then
         local job={}
@@ -831,7 +870,7 @@ end
 
 -- Keep drawing, focus movement and page reload on the same viewport geometry.
 function X.library_area()
-    local w,h=X.menu_size(1060,508,770)
+    local w,h=X.page_size()
     local side=math.min(X.portrait_layout and 148 or 176,math.floor(w*.22))
     return w,h,X.layout.sidebar(w,side,32)
 end

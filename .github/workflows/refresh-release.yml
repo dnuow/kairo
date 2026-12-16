@@ -170,6 +170,12 @@ jobs:
         run: |
           set -euo pipefail
           ASSETS="$RUNNER_TEMP/assets"
+          VERSION=$(tr -d '\r\n' < VERSION)
+          test "$TAG" = "v$VERSION"
+          NOTES="$RUNNER_TEMP/notes.md"
+          PYTHONPATH=tools python -c 'import sys; from publish_release import release_notes; print(release_notes(*sys.argv[1:]), end="")' "$VERSION" "$GITHUB_SHA" > "$NOTES"
+          grep -Fq "kairo-release-epoch:$(git show -s --format=%ct HEAD)" "$NOTES"
+          grep -Fq "kairo-release-source:$GITHUB_SHA" "$NOTES"
           python tools/stage_release.py manifest "$ASSETS"
           cat "$ASSETS/SHA256SUMS.txt"
           ls -lh "$ASSETS"
@@ -180,8 +186,4 @@ jobs:
             "$ASSETS/KAIRO-Setup.exe" \
             "$ASSETS/KAIRO-Portable.zip" \
             "$ASSETS/SHA256SUMS.txt"
-          VERSION=$(tr -d '\r\n' < VERSION)
-          NOTES="$RUNNER_TEMP/notes.md"
-          cat "docs/releases/${VERSION}.md" > "$NOTES"
-          printf '\n<!-- kairo-release-source:%s -->\n' "$GITHUB_SHA" >> "$NOTES"
           gh release edit "$TAG" -R dnuow/kairo --notes-file "$NOTES"

@@ -1,6 +1,6 @@
 function X.cancel_drag()
     X.drag=nil;X.seek_preview=nil;X.scroll_drag=nil;X.control_drag=nil;X.palette_drag=nil;X.eq_drag=nil
-    X.music_queue_drag=nil;X.track_drag=nil;X.track_drop=nil
+    X.export_drag=nil;X.music_queue_drag=nil;X.track_drag=nil;X.track_drop=nil
     dirty=true
 end
 function X.clear_images()
@@ -94,7 +94,7 @@ set_mode=function(m,restoring,forward)
         if mode=='soulseek-sign-in' then X.soulseek.sign_in=nil end
         if mode=='soulseek-connection' and m~='soulseek-sign-in' then X.soulseek.requested_share=nil end
         if mode=='soulseek-share' then X.soulseek.share_selection=nil end
-        if mode=='global-search' then X.search_request=nil end
+        if mode=='global-search' then X.search_request=nil;X.search_queue=nil end
         if mode=='playlist' then X.playlist_view=nil end
         if mode=='music' then X.music_queue_cache=nil;X.music_queue_last=nil end
         if X.release_playlist_rows then X.release_playlist_rows() end

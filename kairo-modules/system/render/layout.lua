@@ -55,8 +55,8 @@ X.layout=L
 -- and restored preferences work without rebuilding the layout.
 local finishes={
     Metallic={key_depth=2,rim=1,edge=1,light=.08,header=.36,glint='DC',sheen=true},
-    Matte={key_depth=1,rim=.42,edge=.38,light=0,header=.10,glint='F2',diffuse=.36},
-    Glass={key_depth=2,rim=1,edge=1,light=.10,header=.36,glint='DC',reflection=true},
+    Matte={key_depth=1,rim=.32,edge=.22,light=0,header=.07,glint='FA',diffuse=.44},
+    Glass={key_depth=2,rim=1.18,edge=1.12,light=.13,header=.46,glint='C8',reflection=true},
 }
 function L.finish()
     return finishes[prefs.material] or finishes.Metallic
@@ -70,7 +70,7 @@ function L.surface(top,bottom)
     if f.reflection then
         -- Preserve the direction of recessed fields.
         local inset=brightness(top)<brightness(bottom)
-        return mix(top,inset and C.jade or C.pearl,inset and .025 or .12),mix(bottom,C.jade,.065)
+        return mix(top,inset and C.jade or C.pearl,inset and .025 or .17),mix(bottom,C.jade,.10)
     end
     return top,bottom
 end
@@ -81,7 +81,7 @@ function L.raised_light(top,strength)
 end
 function L.surface_position(t,h)
     -- Concentrate reflected light at the top and return a little at the foot.
-    if h>=12 and L.finish().reflection then return 1-(1-t)^3-.11*t^6 end
+    if h>=12 and L.finish().reflection then return 1-(1-t)^3-.18*t^6 end
     return t
 end
 
@@ -102,6 +102,13 @@ end
 function X.menu_size(max_width,normal,portrait)
     if X.full_app_presentation() then return W,H end
     return math.min(max_width,W-24),X.adaptive_height(normal,portrait)
+end
+
+-- Main browsing pages share a frame. Keep dialogs content-sized, and
+-- limit the extra width on ultrawide monitors so list rows stay readable.
+function X.page_size()
+    local width=math.max(1060,math.min(1240,math.floor((W or 960)*.88)))
+    return X.menu_size(width,508,1280)
 end
 
 -- Pure Lua. Fixed tracks use logical units. A zero track fills the remainder.

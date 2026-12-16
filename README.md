@@ -199,7 +199,7 @@ Enable **Settings → Integrations → Discord Rich Presence** on Windows to sho
 
 On Windows, **Settings > Integrations** has separate controls for **Upload local music covers**, **Upload local video thumbnails**, and **Discord public artwork** (online image lookups). Both local-upload settings default to **Follow RPC**: they work when Discord RPC and the corresponding music or video activity are enabled. Each has an **Off** choice for keeping text activity without that type of local upload. RPC itself still defaults off.
 
-**Discord fallback uploads to tmpfiles.org** is off by default. If enabled and Litterbox fails, KAIRO can send a resized JPEG to a second public service for up to 24 hours. Existing music and video upload controls still apply.
+**Discord fallback uploads to tmpfiles.org** is on by default. If Litterbox fails, KAIRO can send a resized JPEG to a second public service for up to 24 hours. Existing music and video upload controls still apply.
 
 Music uses the cover KAIRO displays, including media server artwork and shared Jam covers for guests. Music Jams can share a resized server cover. Last.fm can use the server’s artist, title and duration when stream tags are incomplete. Videos use a video thumbnail. These are encoded as small JPEG images and uploaded through the existing Litterbox service with a requested 24-hour lifetime. The media file itself is not uploaded. Identical artwork across tracks reuses its uploaded URL within the current player session, without confusing different covers that share an album name. While a local image is being prepared, KAIRO keeps its neutral icon instead of briefly substituting a different catalog cover.
 

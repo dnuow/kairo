@@ -1,4 +1,11 @@
 function hit(id,x,y,w,h,fn,index) hits[#hits+1]={id=id,x=x,y=y+shift,w=w,h=h,fn=fn,index=index} end
+-- Group only the targets registered while painting this row. Fluid transitions
+-- deduplicate the shared rectangle by identity. Click and press bounds stay local.
+function X.row_focus_bounds(first,x,y,w,h)
+    if not X.blend_targets then return end
+    local bounds={x=x,y=y+shift,w=w,h=h}
+    for i=first,#hits do hits[i].focus_bounds=bounds end
+end
 function contains(b,x,y) return x>=b.x and x<b.x+b.w and y>=b.y and y<b.y+b.h end
 function X.pointer_target(x,y)
     for _,target in ipairs(hits) do if contains(target,x,y) then return target end end
@@ -31,7 +38,8 @@ function tween(id,target,rate)
         local t=clamp((now-state.start)/state.duration,0,1)
         if t>=1 then anim[id]=target;return target end
         -- Respond immediately, then ease into the final shade at zero speed.
-        state.value=state.from+(target-state.from)*t*(1+t*(1-t))
+        local ease=t*(1+t*(1-t))+.35*t*(1-t)^2
+        state.value=state.from+(target-state.from)*ease
         active_animation=true
         return state.value
     end

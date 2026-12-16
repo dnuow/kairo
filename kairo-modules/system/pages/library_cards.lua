@@ -89,22 +89,20 @@ function X.draw_album_tracks(data,x,y,w,h,count,actions)
         local title_end=stamp_x-X.text_width(stamp,11,NUM)-9
         X.label(title_x,cy,title,14,C.pearl,4,'KAIRO_MEDIA_EN',{title_x,by,title_end,by+row_h},false,true)
         txt(stamp_x,cy,stamp,11,C.mute,6,NUM)
+        local first_hit=X.blend_targets and #hits+1
         if focus or hot then
             local function small(id,right,fn,queue)
                 local bw,bh=24,math.min(24,row_h-3)
                 local bx=x+w-right
                 local sy=cy-bh/2
                 local cx=bx+bw/2
-                local ink=C.pearl
-                if hover_id==id then
-                    rect(bx,sy,bw,bh,C.jade)
-                    ink=X.legible(C.jade)
-                end
                 if queue then
-                    for n=0,2 do rect(cx-6,cy-4+3*n,n==2 and 5 or 11,1,ink) end
-                    rect(cx+1,cy+2,5,1,ink);rect(cx+3,cy,1,5,ink)
+                    local ink=hover_id==id and C.pearl or C.mute
+                    local mid=cy+X.press_feedback(id)
+                    for n=0,2 do rect(cx-6,mid-4+3*n,n==2 and 5 or 11,1,ink) end
+                    rect(cx+1,mid+2,5,1,ink);rect(cx+3,mid,1,5,ink)
                 else
-                    for n=-1,1 do rect(cx+5*n-1,cy-1,2,2,ink) end
+                    X.row_glyph(id,'dots',cx,cy,C.pearl,hover_id==id,true)
                 end
                 hit(id,bx,sy,bw,bh,fn)
             end
@@ -113,6 +111,7 @@ function X.draw_album_tracks(data,x,y,w,h,count,actions)
         end
         hit('librow'..i,x,by,w,row_h,function() sel=i;X.browser.focus='content';row.fn() end,i)
         hits[#hits].library_row=row
+        if first_hit then X.row_focus_bounds(first_hit,x,by,w,row_h-1) end
         by=by+row_h
     end
 end
@@ -182,7 +181,7 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
     local normal=X.legible(C.deep)
     local muted=mix(normal,C.deep,.20)
     local panel_key=surface_cache and not X.resize_until and table.concat({'card',layout,C.line,C.panel,C.deep,C.black,C.chrome,C.edge,
-        prefs.color_theme,prefs.gradient_quality,shift or 0},':')
+        prefs.color_theme,prefs.material or 'Metallic',prefs.bevel_strength or 50,prefs.gradient_quality,shift or 0},':')
     -- Keep the original frame, bevels and font metrics at every scroll speed.
     -- Only captions and controls above this plane need to change on a page jump.
     local captions=not options and X.retain_cards and {} or nil
@@ -194,6 +193,7 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
         local cx,cw=X.layout.cell(rx,rw,cols,gap,column)
         local cy,ch=X.layout.track(cy0,rh,tight and 5 or 7,row)
         local id=(options and 'media-row-' or 'libcard')..i
+        local first_hit=X.blend_targets and #hits+1
         local action_id=(options and 'media-action-item-' or 'cardact')..i
         local sel_here=input_mode=='keyboard' and (options or X.browser.focus=='content') and sel==i
         local hot=hover_id==id or hover_id==action_id
@@ -207,7 +207,7 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
                 X.shadow(cx,cy,cw,ch,.65)
                 rect(cx-1,cy-1,cw+2,ch+2,C.black,'54')
                 if options then bevel(cx,cy,cw,ch,mix(C.chrome,C.panel,.30),C.deep,1)
-                else bevel(cx,cy,cw,ch,mix(C.chrome,C.panel,.46),mix(C.deep,C.panel,.35),'satin') end
+                else bevel(cx,cy,cw,ch,mix(C.panel,C.chrome,.29),mix(C.deep,C.panel,.52),'compact') end
             else
                 X.shadow(cx,cy,cw,ch,.38)
                 bevel(cx,cy,cw,ch,mix(C.panel,C.chrome,.38),mix(C.deep,C.panel,.16),'compact')
@@ -233,6 +233,8 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
         end
         local text_x=cx+pad+2
         local image=options or show_card_image(v)
+        local starred=not options and not tiles and v.path and v.title:sub(1,5)=='★  '
+            and X.library.favorites[X.key(v.path)]
         local offline=not options and X.library_offline(v)
         local single=gallery and image and not offline
         if options or (image and not tiles) then
@@ -258,6 +260,8 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
                 rect(cx+2,cy+full_h,cw-4,footer_h-2,base)
             end
             local inset=gallery and 4 or pad
+            -- Keep the badge clear of the separate cover overlay on narrow cards.
+            if starred then inset=math.max(inset,math.min(23,math.floor(cw*.23))) end
             X.card_image(v,cx+inset,content_y,cw-inset*2,th)
         else
             if image then
@@ -278,22 +282,27 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
         local artist=not options and v.kind=='Music' and v.artist and v.artist~='' and v.artist
         local value=offline and X.ui_text('Offline') or album and v.sub or artist or v.value
         local media_text=(album or artist) and not offline
+        local caption=v.title
+        if starred then
+            caption=caption:gsub('^★  ','',1)
+            txt(cx+cw-13,cy+12,'★',15,C.lcd,5,EN,nil,false,true)
+        end
         local slot=style and i%128
         local saved=slot and caption_slots[slot]
         local plain=not not (v.path or v.source)
-        if saved and saved.style==style and saved.title==v.title and saved.value==value
+        if saved and saved.style==style and saved.title==caption and saved.value==value
             and saved.x==text_x and saved.single==single and saved.w==cw and saved.y==title_y and saved.y2==value_y
             and saved.right==title_right and saved.artist==media_text and saved.plain==plain
             and saved.fg==fg and saved.sub==subfg then
             add(saved.payload)
         else
             local start=#layers
-            X.label(text_x,title_y,v.title,dense and 12 or 14,fg,7,'KAIRO_MEDIA_EN',{text_x-2,title_y-3,title_right,title_y+(dense and 16 or 19)},false,plain)
+            X.label(text_x,title_y,caption,dense and 12 or 14,fg,7,'KAIRO_MEDIA_EN',{text_x-2,title_y-3,title_right,title_y+(dense and 16 or 19)},false,plain)
             if not single then X.label(text_x,value_y,value or '',dense and 10 or 11,subfg,7,media_text and 'KAIRO_MEDIA_EN' or NUM,{text_x-2,value_y-2,title_right,value_y+(dense and 13 or 15)},false,media_text) end
             if slot and #layers>start then
                 local payload=table.concat(layers,'\n',start+1)
                 if #payload<=2048 then
-                    caption_slots[slot]={style=style,title=v.title,value=value,x=text_x,single=single,w=cw,y=title_y,
+                    caption_slots[slot]={style=style,title=caption,value=value,x=text_x,single=single,w=cw,y=title_y,
                         y2=value_y,right=title_right,artist=media_text,plain=plain,fg=fg,sub=subfg,payload=payload}
                 end
             end
@@ -310,10 +319,8 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
         if tiles then my_btn=cy+math.floor((ch-20)/2) elseif single then my_btn=cy+ch-25 end
         local act_hot=hover_id==action_id
         if show_action then
-            local dot_color=X.key_face(mx_btn,my_btn,20,20,tween(action_id,act_hot and .85 or .12))
-            -- A server grid can exceed the overlay budget mid-row.
-            if options then X.vector_glyph('dots',mx_btn+10,my_btn+10,12,dot_color)
-            else X.action_glyph('dots',mx_btn+10,my_btn+10,12,dot_color) end
+            -- Dense server grids use the vector fallback throughout.
+            X.row_glyph(action_id,'dots',mx_btn+10,my_btn+10,fg,act_hot,options)
             hit(action_id,mx_btn-2,my_btn-2,24,24,function(px,py)
                 sel=i
                 if options then v.actions(px or mx_btn,py or (my_btn+20))
@@ -326,6 +333,7 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
             v.fn()
         end,i)
         layers=base
+        if first_hit then X.row_focus_bounds(first_hit,cx,cy,cw,ch) end
         if not options then hits[#hits].library_row=v end
     end end
     if captions and #captions>0 then

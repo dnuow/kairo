@@ -337,7 +337,7 @@ function X.search()
         if mode~=origin then return end
         local q=text:match('^%s*(.-)%s*$'):lower()
         local function matches(value) return tostring(value or ''):lower():find(q,1,true)~=nil end
-        if filter then X.query=text;offset=0;sel=1;if origin=='music' then X.music_queue_offset=0;X.music_queue_cache=nil end
+        if filter then X.query=text;offset=0;sel=1;if origin=='music' then X.music_queue_offset=0 end
         elseif q=='' then return
         else
             local rows=mode=='home' and menu or get_list()
@@ -455,7 +455,7 @@ local function control_face(cy,ch,index,id,bx,bw,active,label,fn,fg,row)
     local ink,sink
     if row.text_entry then ink,sink=X.micro_key_face(id,bx,yy,bw,ch,active,'inset')
     elseif row.e=='Sync from GitHub' then ink,sink=X.action_key_face(id,bx,yy,bw,ch,active,true,'satin')
-    else ink,sink=X.micro_key_face(id,bx,yy,bw,ch,active,row.e=='Check for updates' and 'compact_inset' or 'compact') end
+    else ink,sink=X.micro_key_face(id,bx,yy,bw,ch,active,'compact') end
     yy=yy+sink
     ink=fg or ink
     X.label(bx+bw/2,yy+math.floor(ch/2+.5),label,11,ink,5,EN,{bx+4,yy,bx+bw-4,yy+ch},active,false,nil,true,nil,ink~='000000' and C.black or nil)
@@ -463,9 +463,9 @@ local function control_face(cy,ch,index,id,bx,bw,active,label,fn,fg,row)
 end
 
 local switch_boxes={}
-function X.setting_switch(i,cx,cy,width,ch,on,choose,index)
-    local id='switch'..i
-    local hover=tween(id,hover_id==id and 1 or 0)
+function X.setting_switch(i,cx,cy,width,ch,on,choose,index,action_id,hit_width)
+    local id=action_id or 'switch'..i
+    local hover=tween(id,(hover_id==id or action_id and focused(id,false)) and 1 or 0)
     local yy=math.floor(cy-ch/2+.5)
     local label=on and 'On' or 'Off'
     if prefs.language=='Japanese only' then label=on and '有効' or '無効'
@@ -490,7 +490,7 @@ function X.setting_switch(i,cx,cy,width,ch,on,choose,index)
         rect(mid+dx+1,grip_y,1,grip_h,'FFFFFF','AD')
     end
     X.label(text.x+text.w/2,y+h/2,label,12,on and C.pearl or mix(C.mute,C.pearl,.45+hover*.55),5,EN,{text.x,y,text.x+text.w,y+h},false,true)
-    hit(id,cx,yy,width,ch,function() choose(on and 'no' or 'yes') end,index)
+    hit(id,cx,yy,hit_width or width,ch,function() choose(on and 'no' or 'yes') end,index)
 end
 
 function X.draw_choice_dropdown(fx,fy,fw,fh)
@@ -623,7 +623,7 @@ function X.settings_layout(w,h,cat,capacity)
 end
 
 draw_settings=function()
-    local w,h=X.menu_size(912,488,850); local x,y=frame(w,h,'設定','SETTINGS')
+    local w,h=X.page_size(); local x,y=frame(w,h,'設定','SETTINGS')
     local filtering=mode=='setting-search'
     local g=X.settings_layout(w,h,not filtering and cats[category],X.base_settings_capacity())
     local cw,ry,count,rh,nav=g.sidebar.w,y+g.sidebar.y,g.count,g.nav_pitch,g.nav
@@ -665,6 +665,7 @@ draw_settings=function()
 
     X.choice_rects={}
     for j=1,count do local i=offset+j;local r=rows[i];if r then
+        local first_hit=X.blend_targets and #hits+1
         local by=ry+(j-1)*sh
         local focus=not X.dropdown and input_mode=='keyboard' and (filtering and sel==i or not filtering and settings_focus=='rows' and settings_row==i)
         local hot=hover_id=='setting'..i or hover_id=='value'..i or hover_id=='switch'..i or hover_id=='minus'..i or hover_id=='plus'..i or hover_id=='action'..i or hover_id=='info'..i
@@ -818,7 +819,7 @@ draw_settings=function()
         end
         local label_w=stacked and rw or (r.system_only and rw or math.max(1,cx-rx))
         hit('setting'..i,rx,by,label_w,sh-4,function() select();if r.read_only then return end;if r.step or X.inline_setting and X.inline_setting.row==r then return end;if filtering and r.action then results[i].fn() end;X.setting_select(r) end,i)
-        if X.blend_targets then hits[#hits].paint_w=rw;hits[#hits].paint_h=sh-pad end
+        if first_hit then X.row_focus_bounds(first_hit,rx,by,rw,sh-pad) end
     end end
     X.scrollbar('scroll-settings',rx,rx+rw+4,ry,h-154,#rows,count,offset,function(value) offset=value;if filtering then sel=clamp(sel,offset+1,math.max(offset+1,math.min(#rows,offset+count))) else settings_row=clamp(settings_row,offset+1,math.min(#rows,offset+count));X.settings_store() end end)
     X.scrollbar('scroll-categories',x,x+cw+15,ry,h-154,#cats,nav,X.category_offset,function(value) X.category_offset=value end)

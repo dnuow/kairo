@@ -2,11 +2,23 @@ X = nil
 current,pending,notice,notice_until=nil,nil,nil,0
 dirty=true
 function toast(s) notice=s; notice_until=mp.get_time()+2.2;dirty=true;if X and X.wake then X.wake('background') end end
-local last_history_json
+-- An idle second window must not rewrite history just because its Lua
+-- hash order differs. Track the local encoding from startup onward.
+-- Missing history still needs its first successful write.
+local last_history_json=utils and utils.file_info and hp and utils.file_info(hp) and utils.format_json(history)
+local history_error
 function save_history()
-    local encoded=utils.format_json(history);if encoded==last_history_json then return true end
-    if write(hp,history,encoded) then last_history_json=encoded;return true end
-    toast('History could not be saved');return false
+    local encoded=utils.format_json(history)
+    if encoded and encoded==last_history_json then return true end
+    local ok,reason=write(hp,history,encoded)
+    if ok then last_history_json=encoded;history_error=nil;return true end
+    -- Keep retrying autosaves, but notify once per failure until recovery.
+    reason=reason or 'Save failed'
+    if reason~=history_error then
+        history_error=reason
+        toast(reason=='File changed in another session' and 'History changed in another window. Reopen KAIRO to reload it.' or 'History could not be saved')
+    end
+    return false
 end
 function update_current()
     if current then current.pos=gn('time-pos',current.pos or 0); current.duration=gn('duration',current.duration or 0) end

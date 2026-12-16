@@ -438,9 +438,12 @@ local function draw_rows(rows,left,top,width,height,empty)
         local index=offset+j
         local entry=visible[index]
         local rx,ry,rw,rh=left+5,top+4+(j-1)*pitch,width-18,pitch-3
+        local first_hit=X.blend_targets and #hits+1
         local id='media-row-'..index
         local selected=sel==index
-        local fg,muted=X.key_face(rx,ry,rw,rh,tween(id,focused(id,selected) and .72 or selected and .24 or 0))
+        local hot=focused(id,selected) or focused('media-row-edit-'..index,false)
+            or focused('media-row-queue-'..index,false) or focused('media-action-item-'..index,false)
+        local fg,muted=X.key_face(rx,ry,rw,rh,tween(id,hot and .72 or selected and .24 or 0))
         if selected then X.panel_light(rx+1,ry+1,rw-2,9) end
         local action=entry.edit or entry.queue
         local action_width=action and math.min(106,rw*.26) or 0
@@ -474,8 +477,7 @@ local function draw_rows(rows,left,top,width,height,empty)
         if entry.actions then
             local bx=rx+rw-more_width-4
             local more_id='media-action-item-'..index
-            local ink,_,sink=X.button_face(more_id,bx,ry+5,more_width,rh-10,false,nil,.16)
-            X.action_glyph('dots',bx+more_width/2,ry+rh/2+sink,12,ink)
+            X.row_glyph(more_id,'dots',bx+more_width/2,ry+rh/2,fg,focused(more_id,false))
             hit(more_id,bx,ry+5,more_width,rh-10,function(px,py) sel=index;entry.actions(px or bx,py or (ry+rh)) end)
         end
         hit(id,rx,ry,rw-((action or entry.actions) and reserve+8 or 0),rh,function()
@@ -483,6 +485,7 @@ local function draw_rows(rows,left,top,width,height,empty)
             if mode=='library' then X.browser.focus='content' end
             entry.fn()
         end,index)
+        if first_hit then X.row_focus_bounds(first_hit,rx,ry,rw,rh) end
     end
     if height>28 then X.scrollbar('media-scroll',left,left+width-8,top+4,height-8,#rows,count,offset,function(value)
         offset=value;sel=clamp(sel,value+1,math.max(1,math.min(#rows,value+count)))
@@ -568,7 +571,7 @@ function X.draw_media_servers(embedded)
     if embedded then
         left,width,y,footer_y=embedded.left,embedded.width,embedded.top-51,embedded.footer
     else
-        local w,h=X.menu_size(860,475,620)
+        local w,h=X.page_size()
         local title=list_names[mode]
         local x
         x,y=frame(w,h,title[1],title[2])

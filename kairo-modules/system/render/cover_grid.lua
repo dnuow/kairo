@@ -328,9 +328,9 @@ function X.menu_gpu_seek(x,y,w,h,at,knob,thumb)
     if not enabled() or X.music_entering or X.music_cover_zoom or X.popup_image_bounds or X.drag
         or not thumb then return false end
     local sx,sy=X.osd_w/W,X.osd_h/H
-    local l,t=math.floor(x*sx),math.floor((y-1)*sy)
-    local width,height=math.ceil((x+w)*sx)-l,math.ceil((y+h+1)*sy)-t
-    local key=table.concat({'seek',x,y,w,h,at,sx,sy,C.deep,C.chrome,C.lcd,C.jade,C.pearl},':')
+    local l,t=math.floor(x*sx),math.floor((y-2)*sy)
+    local width,height=math.ceil((x+w)*sx)-l,math.ceil((y+h+2)*sy)-t
+    local key=table.concat({'seek',x,y,w,h,at,sx,sy,C.deep,C.chrome,C.lcd,C.jade,C.pearl,C.black},':')
     if key==signature then return true end
     if not begin('seek',l,t,width,height) then return false end
     local function gradient(index,a,b,c,d,top,bottom)
@@ -341,7 +341,10 @@ function X.menu_gpu_seek(x,y,w,h,at,knob,thumb)
     local center=y+math.floor(h/2)
     if not gradient(0,x,center-2,w,5,C.deep,C.chrome) then return false end
     if at>0 and not gradient(1,x,center-1,at+knob/2,3,C.lcd,C.jade) then return false end
-    if not gradient(2,x+at,y-1,knob,h+2,mix(C.lcd,C.pearl,.15),mix(C.jade,C.chrome,.62)) then return false end
+    -- Inset the face by one device pixel inside the solid outline.
+    local dx,dy=1/sx,1/sy
+    if not gradient(2,x+at,y-2,knob,h+4,C.black,C.black) then return false end
+    if knob>2*dx and h+4>2*dy and not gradient(1,x+at+dx,y-2+dy,knob-2*dx,h+4-2*dy,C.lcd,C.jade) then return false end
     return finish(key)
 end
 function X.menu_gpu_meter(x,y,ink)

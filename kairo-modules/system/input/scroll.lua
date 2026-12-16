@@ -2,7 +2,7 @@ X.settings_positions={}
 X.category_offset=0
 X.scrollbars={}
 function X.base_settings_capacity()
-    local height=(X.full_app_presentation() and H or X.adaptive_height(478,850))-148
+    local height=select(2,X.page_size())-150
     local scale=clamp(tonumber(prefs.text_scale) or 100,80,120)/100
     local pitch=(prefs.density=='Compact' and 35 or 46)*math.max(1,scale)
     if prefs.language=='JP / EN' or prefs.language=='EN / JP' then pitch=math.max(pitch,46*scale) end
@@ -12,7 +12,7 @@ end
 function X.settings_capacity(sidebar)
     local count=X.base_settings_capacity()
     if sidebar or X.portrait_layout then
-        local w,h=X.menu_size(912,488,850)
+        local w,h=X.page_size()
         local g=X.settings_layout(w,h,mode~='setting-search' and cats[category],count)
         return sidebar and g.nav or g.count
     end

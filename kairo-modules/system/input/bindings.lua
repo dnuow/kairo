@@ -105,6 +105,19 @@ mp.add_key_binding(nil,'click',function(e)
     X.wake()
     e=e or {event='press'};last_input=mp.get_time()
     local p=mp.get_property_native('mouse-pos');local sw,sh=mp.get_osd_size()
+    if X.export_drag and (e.event=='up' or e.canceled) then
+        local d=X.export_drag;X.export_drag=nil
+        if not e.canceled and d.mode==mode and p and p.hover~=false and p.x and p.y
+            and sw and sw>0 and sh and sh>0 and math.abs(p.x-d.x)<6 and math.abs(p.y-d.y)<6 then
+            local x,y=p.x*W/sw,p.y*H/sh
+            local target=X.pointer_target(x,y)
+            if target and target.id==d.button.id then
+                if not X.settings_search_edit then X.sound() end
+                d.button.fn(x,y)
+            end
+        end
+        dirty=true;return
+    end
     if X.track_drag and (e.event=='up' or e.canceled) then
         local d=X.track_drag
         if not e.canceled and p and p.hover~=false and p.x and p.y and sw and sh and sw>0 and sh>0 then
@@ -142,6 +155,7 @@ mp.add_key_binding(nil,'click',function(e)
     local b=X.pointer_target(x,y)
     if b then
         hover_id=b.id;X.pressed_control={id=b.id,mode=mode,time=mp.get_time()};if b.index and (list_names[mode] or mode=='home') then sel=b.index end
+        if e.event=='down' and X.arm_file_drag and X.arm_file_drag(b,p) then dirty=true;return end
         if mode=='palette-color' and (b.id=='palette-sv' or b.id=='palette-hue') and e.event=='down' then X.palette_drag=b.id;X.palette_pointer(b.id,x,y)
         elseif (b.id=='volume-control' or b.id=='speed-control') and e.event=='down' then X.control_drag=b.id;X.control_set(b.id,x)
         elseif mode=='equalizer' and b.id:match('^eq(%d+)$') and e.event=='down' then

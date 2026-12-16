@@ -21,7 +21,7 @@ local profiles={
     framed={depth=0, rims={{-.24,.10},{.16,-.08}}},
     flush={depth=0, rims={{.06,.06}}, soften=.32},
 }
-local function bevel_render_local(w,h,top,bottom,depth,profile)
+local function bevel_render_local(w,h,top,bottom,depth,profile,corner_shade)
     if w<=2 or h<=2 then lrect(0,0,w,h,top); return end
     local strength=clamp(tonumber(prefs.bevel_strength) or 50,0,100)/50
     if depth and depth>=1 and w>=10 and h>=14 then
@@ -55,7 +55,11 @@ local function bevel_render_local(w,h,top,bottom,depth,profile)
         for i=0,n-1 do
             local y1=math.floor(by+bh*i/n+.5)
             local y2=math.min(by+bh,math.floor(by+bh*(i+1)/n+.5)+(i<n-1 and 1 or 0))
-            local c=mix(hi,lo,i/(n-1))
+            local t=i/(n-1)
+            local c=mix(hi,lo,t)
+            if corner_shade and t>.65 then
+                c=mix(c,C.black,corner_shade*((t-.65)/.35)^2)
+            end
             if y2>y1 then
                 -- The two sides share one shade. One drawing is enough.
                 add(string.format('{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\1a&H00&\\p1}m %d %d l %d %d %d %d %d %d m %d %d l %d %d %d %d %d %d{\\p0}',
@@ -64,7 +68,14 @@ local function bevel_render_local(w,h,top,bottom,depth,profile)
         end
         lrect(bx,by,bw,1,hi)
         if not profile and inset==0 and bh>=18 then lrect(bx+2,by+1,bw-4,1,C.pearl,X.layout.finish().glint) end
-        lrect(bx,by+bh-1,bw,1,lo)
+        -- Fade the side shading into the bottom rim without darkening its center.
+        local fade=corner_shade and math.min(4,math.floor(bw/2)) or 0
+        lrect(bx+fade,by+bh-1,bw-2*fade,1,lo)
+        for i=1,fade-1 do
+            local ink=mix(lo,C.black,corner_shade*(1-i/fade))
+            lrect(bx+i,by+bh-1,1,1,ink)
+            lrect(bx+bw-1-i,by+bh-1,1,1,ink)
+        end
         if not profile and inset==0 and bh>=18 then lrect(bx+2,by+bh-2,bw-4,1,mix(bottom,C.chrome,.28),'BA') end
     end
     if profile then
@@ -73,7 +84,7 @@ local function bevel_render_local(w,h,top,bottom,depth,profile)
     else rim(0,.22,.28,16) end
 end
 
-function bevel(x,y,w,h,top,bottom,depth,opacity)
+function bevel(x,y,w,h,top,bottom,depth,opacity,corner_shade)
     local px,py=math.floor(x+.5),math.floor(y+shift+.5)
     local iw,ih=math.floor(x+w+.5)-px,math.floor(y+shift+h+.5)-py
     if iw<=0 or ih<=0 then return end
@@ -92,9 +103,10 @@ function bevel(x,y,w,h,top,bottom,depth,opacity)
         return
     end
     local key='b5:'..iw..':'..ih..':'..top..':'..bottom..':'..tostring(depth)..':'..tostring(prefs.bevel_strength)..':'..prefs.gradient_quality..':'..prefs.material..':'..prefs.color_theme
+    if corner_shade then key=key..':corners:'..corner_shade end
     local template=surface_cache[key]
     if template~=nil then X.surface_emit(template,px,py);return end
     local first=#layers
-    bevel_render_local(iw,ih,top,bottom,profile and profile.depth or depth,profile)
+    bevel_render_local(iw,ih,top,bottom,profile and profile.depth or depth,profile,corner_shade)
     X.surface_store_template(key,first,px,py)
 end

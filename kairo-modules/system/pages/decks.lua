@@ -144,7 +144,7 @@ local function online_deck_submit(append)
     end
 end
 function X.draw_online_deck()
-    local w,h=X.menu_size(900,504,680)
+    local w,h=X.page_size()
     local x,y=frame(w,h,'オンラインメディア','ONLINE MEDIA')
     local px,py,pw=x+12,y+52,w-24
     local qual_lbl=X.ui_text(X.online_format_label())
@@ -206,11 +206,11 @@ function X.draw_online_deck()
     hit('online-qual-btn',qual_x,by,qual_w,bh,function() X.online_quality_menu(qual_x,by,qual_w,bh) end)
     if wrap then by=by+32 end
     local gx=px+pw-12-guide_w
-    local fg5,guide_sink=X.micro_key_face('online-guide-btn',gx,by,guide_w,bh,false,'satin')
+    local fg5,guide_sink=X.action_key_face('online-guide-btn',gx,by,guide_w,bh,false,false,'raised')
     txt(gx+guide_w/2,by+bh/2+guide_sink,X.language_text('ガイド','Guide'),10,fg5,5,EN,nil,false,true)
     hit('online-guide-btn',gx,by,guide_w,bh,function() X.guide_open('online') end)
     local ux=gx-upd_w-6
-    local fg4,upd_sink=X.micro_key_face('online-upd-btn',ux,by,upd_w,bh,false,'satin')
+    local fg4,upd_sink=X.action_key_face('online-upd-btn',ux,by,upd_w,bh,false,false,'raised')
     txt(ux+upd_w/2,by+bh/2+upd_sink,X.language_text('yt-dlp 更新','Update yt-dlp'),10,fg4,5,EN,nil,false,true)
     hit('online-upd-btn',ux,by,upd_w,bh,function() X.online_update() end)
     local items=X.online_rows()
@@ -316,20 +316,26 @@ end
 
 function X.draw_playlist_deck()
     local data=get_list()
-    local w,h=X.menu_size(900,550,710)
+    local w,h=X.page_size()
+    h=math.max(h,math.min(H-24,550))
     local view=X.playlist_view
     local total=view.count
     if total==0 and not X.full_app_presentation() then h=math.min(h,330) end
     local x,y=frame(w,h,'キュー','QUEUE')
     local cur_pos,cur_title=view.index+1,view.title
+    local playing=not idle()
     if total>0 then
         local hero_x,hero_y,hero_w=x+12,y+52,w-24
         bevel(hero_x,hero_y,hero_w,49,mix(C.panel,C.chrome,.35),C.deep,1)
-        local status=cur_title~='' and X.language_text('再生中','Now playing') or X.language_text('キュー','Queue')
+        local status=playing and cur_title~='' and X.language_text('再生中','Now playing') or X.language_text('キュー','Queue')
         txt(hero_x+14,hero_y+13,status,10,C.mute,4,EN)
         local title=cur_title~='' and cur_title or X.language_text('再生待ち','Ready to play')
         txt(hero_x+14,hero_y+32,title,15,C.pearl,4,'KAIRO_MEDIA_EN',{hero_x+10,hero_y,hero_x+hero_w-(math.min(165,hero_w*.35)+18),hero_y+49},false,true)
         local save_w=math.min(165,hero_w*.35)
+        if playing and X.arm_file_drag then
+            hit('queue-current-title',hero_x,hero_y,hero_w-save_w-10,49,function() end)
+            hits[#hits].export_index=view.index
+        end
         button('pl-save',hero_x+hero_w-save_w-8,hero_y+6,save_w,37,
             'プレイリストに保存','Save as playlist',X.save_queue_as_playlist)
         local bar_y=y+106;local bar_h=30
@@ -363,7 +369,7 @@ function X.draw_playlist_deck()
             if p.id=='pl-rm' or p.id=='pl-loop' then
                 fg=X.selector_face(p.id,px_r,bar_y+4,p.w,bar_h-8,p.active,hot)
             else
-                fg=X.micro_key_face(p.id,px_r,bar_y+4,p.w,bar_h-8,p.active,p.id=='pl-search' and 'framed' or 'compact')
+                fg=X.micro_key_face(p.id,px_r,bar_y+4,p.w,bar_h-8,p.active,'framed')
             end
 
             X.label(px_r+p.w/2,bar_y+bar_h/2,p.label,9,fg,5,EN,{px_r+3,bar_y,px_r+p.w-3,bar_y+bar_h},false,true)
@@ -393,7 +399,7 @@ function X.draw_playlist_deck()
         local sel_here=input_mode=='keyboard' and sel==i
         local removing=X.playlist_remove_mode
         local hot=hover_id=='del'..i
-        local a=tween('row'..i,not removing and (focused('row'..i,sel==i) or sel_here) and 1 or 0)
+        local a=tween('row'..i,(sel_here or hot or (not removing and focused('row'..i,sel==i))) and 1 or 0)
         local fg,subfg=deck_row(x+16,by,w-32,ch,a,is_cur,j==1)
         txt(x+24,by+ch/2,is_cur and '▶' or string.format('%02d',i),10,is_cur and (fg=='000000' and fg or C.jade) or (a>.3 and fg or C.mute),4,NUM)
         local tx=x+48
@@ -408,12 +414,16 @@ function X.draw_playlist_deck()
         X.row_text(tx,by,v,fg,subfg,x+w-(X.playlist_remove_mode and 80 or 110),by+ch,true)
         if X.playlist_remove_mode and v.playlist_index~=nil then
             local rx_del=x+w-54;local ry_del=by+math.floor((ch-20)/2);local bw_del=34
-            X.draw_remove_button(rx_del,ry_del,bw_del,hot or sel_here)
+            X.row_glyph('del'..i,'trash',rx_del+bw_del/2,ry_del+10,fg,hot or sel_here)
             hit('del'..i,rx_del,ry_del,bw_del,20,function() sel=i;X.playlist_remove(v.playlist_index) end,i)
-        elseif is_cur then
+            if X.blend_targets then X.row_focus_bounds(#hits,x+16,by,w-32,ch) end
+        elseif is_cur and playing then
             txt(x+w-22,by+ch/2,X.language_text('再生中','NOW'),9,fg=='000000' and fg or C.jade,6,EN,nil,false,true)
         end
-        if not removing then hit('row'..i,x+12,by,w-24,ch,function() sel=i;v.fn() end,i) end
+        if not removing then
+            hit('row'..i,x+12,by,w-24,ch,function() sel=i;v.fn() end,i)
+            hits[#hits].export_index=v.playlist_index
+        end
     end end
     X.scrollbar('scroll-list',x,x+w-9,y+top,h-66-top,#data,count,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.max(offset+1,math.min(#data,offset+count))) end)
     if total==0 then
@@ -455,7 +465,7 @@ function X.favorites_rows()
 end
 
 function X.draw_favorites_deck()
-    local w,h=X.menu_size(940,516,690)
+    local w,h=X.page_size()
     local x,y=frame(w,h,'お気に入り','FAVORITES')
     local filtered,counts=X.favorites_rows()
     local bar_y=y+52;local bar_h=28
@@ -512,7 +522,7 @@ function X.draw_favorites_deck()
     end
     if #filtered>0 then
         rx_r=rx_r-qw
-        local qfg,sink=X.micro_key_face('fav-queue-all',rx_r,controls_y,qw,bar_h,false,'framed')
+        local qfg,sink=X.action_key_face('fav-queue-all',rx_r,controls_y,qw,bar_h,false,false,'satin')
         X.icon_button_label('queue',rx_r,controls_y+sink,qw,bar_h,queue_label,qfg,false)
         hit('fav-queue-all',rx_r,controls_y,qw,bar_h,function()
             local paths={}
@@ -522,8 +532,8 @@ function X.draw_favorites_deck()
             toast(X.language_text('すべて再生一覧に追加しました','Added favorites to queue'))
         end)
         rx_r=rx_r-6-pw
-        local pfg=X.action_key_face('fav-play-all',rx_r,controls_y,pw,bar_h,false,true)
-        X.icon_button_label('play',rx_r,controls_y,pw,bar_h,play_label,pfg,false)
+        local pfg,press=X.action_key_face('fav-play-all',rx_r,controls_y,pw,bar_h,false,true,'satin')
+        X.icon_button_label('play',rx_r,controls_y+press,pw,bar_h,play_label,pfg,false)
         hit('fav-play-all',rx_r,controls_y,pw,bar_h,function()
             if X.jam_music_media and X.jam_music_media() then
                 local paths={}
@@ -541,9 +551,10 @@ function X.draw_favorites_deck()
     local rows=X.layout.capacity(avail_h,pitch,1)
     local cap=cols*rows
     local gap=8;local cw=X.layout.span(w-24,cols,gap);local rh=avail_h/rows
-    sel=clamp(sel,1,math.max(1,#filtered));offset=clamp(offset,0,math.max(0,#filtered-cap))
-    sel=clamp(sel,offset+1,math.max(offset+1,math.min(#filtered,offset+cap)))
-    X.list_geometry={x=x+12,y=y+top,w=w-24,h=avail_h,mode=mode,count=cap,columns=cols}
+    sel=clamp(sel,1,math.max(1,#filtered))
+    local _,lines,scroll_to=X.layout.grid(#filtered,cols,rows)
+    X.list_geometry={x=x+12,y=y+top,w=w-24,h=avail_h,mode=mode,count=cap,columns=cols,step=cols,
+        scroll=function(dir) scroll_to(math.floor(offset/cols)+dir) end}
     if #filtered==0 then
         X.empty_pane(x+12,y+top,w-24,avail_h,'favorites',
             counts.All==0 and X.language_text('お気に入りがありません','No favorites yet') or X.language_text('一致するお気に入りがありません','No favorites match this filter'),
@@ -579,12 +590,14 @@ function X.draw_favorites_deck()
             X.label(tx,mid+10,it.sub,11,subfg,4,EN,{tx,mid+2,right,cy+ch-2},false,true)
         end
         local mx_b,my_b=cx+cw-32,mid-12
-        local dc=X.micro_key_face('favact'..idx,mx_b,my_b,24,24,false,'flush')
-        X.action_glyph('dots',mx_b+12,my_b+12,12,dc)
+        X.row_glyph('favact'..idx,'dots',mx_b+12,my_b+12,fg,hover_id=='favact'..idx)
+        local first_hit=X.blend_targets and #hits+1
         hit('favact'..idx,mx_b,my_b,24,24,function() sel=idx;X.favorite_selected=it.path;set_mode('favorite-actions') end)
         hit('favcard'..idx,cx,cy,cw-34,ch,function() sel=idx;it.fn() end,idx)
+        hits[#hits].export_path=it.path
+        if first_hit then X.row_focus_bounds(first_hit,cx,cy,cw,ch) end
     end end
-    X.scrollbar('scroll-fav',x,x+w-9,y+top,avail_h,#filtered,cap,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.min(#filtered,offset+cap)) end)
+    X.scrollbar('scroll-fav',x,x+w-9,y+top,avail_h,lines,rows,offset/cols,scroll_to)
     local cur_p=not idle() and gp('path','') or ''
     local soft_items={{'戻る','Back',back,false,'nav'}}
     if cur_p~='' then
@@ -599,7 +612,7 @@ function X.draw_favorites_deck()
 end
 
 function X.draw_bookmarks_deck()
-    local w,h=X.menu_size(900,500,680)
+    local w,h=X.page_size()
     local x,y=frame(w,h,'しおり','BOOKMARKS')
     local items,cur_p,scope=X.bookmark_rows()
     local bar_y=y+52;local bar_h=30
@@ -649,8 +662,13 @@ function X.draw_bookmarks_deck()
         local hot=hover_id=='bmrow'..idx or focused('bmren'..idx,false) or focused('bmdel'..idx,false)
         local sel_here=input_mode=='keyboard' and sel==idx
         local a=tween('bmrow'..idx,(hot or sel_here) and 1 or 0)
-        local fg,subfg=deck_row(x+14,by,w-28,ch,a,false,j==1)
-        local tx=x+22
+        local fg,subfg=playlist_card(x+14,by,w-28,ch,a)
+        local stamp=clock(it.time)
+        local sw=math.min(88,math.max(56,math.ceil(X.text_width(stamp,13,NUM))+14))
+        local mid=by+ch/2
+        bevel(x+22,mid-13,sw,26,C.deep,mix(C.panel,C.deep,.45),'compact_inset')
+        X.label(x+22+sw/2,mid,stamp,13,C.lcd,5,NUM,{x+24,mid-12,x+20+sw,mid+12},false,true)
+        local tx=x+32+sw
         local title,art=it.title,nil
         if it.stream_url then
             title,art=X.online_display(it.stream_url,title,true)
@@ -658,7 +676,7 @@ function X.draw_bookmarks_deck()
             local music=X.media_kind(it.path)=='Music'
             art={path=it.path,preview_time=not music and it.time or nil,preview_shape=music and 'music-cover' or nil}
         end
-        if art then
+        if art and x+w-tx>=340 then
             local is_sq=art.preview_shape=='music-cover'
             local th=math.min(38,ch-8);local tw=math.floor(th*(is_sq and 1 or 16/9))
             rect(tx-1,by+math.floor((ch-th)/2)-1,tw+2,th+2,C.line)
@@ -667,10 +685,11 @@ function X.draw_bookmarks_deck()
             tx=tx+tw+10
         end
         local right_lim=x+w-116
-        txt(tx,by+7,it.name,13,fg,7,'KAIRO_MEDIA_EN',{tx,by+2,right_lim,by+25},sel_here,true)
-        X.label(tx,by+25,title,10,subfg,7,'KAIRO_MEDIA_EN',{tx,by+22,right_lim,by+ch-9},false,true)
+        local cy=mid-(it.is_cur and cur_dur>0 and 3 or 0)
+        X.label(tx,cy-8,it.name,15,fg,4,'KAIRO_MEDIA_EN',{tx,by+1,right_lim,cy+1},sel_here,true)
+        X.label(tx,cy+8,title,12,subfg,4,'KAIRO_MEDIA_EN',{tx,cy+1,right_lim,by+ch-4},false,true)
         if it.is_cur and cur_dur>0 then
-            local bw_p=math.min(220,math.max(60,right_lim-tx-8))
+            local bw_p=math.max(0,right_lim-tx-8)
             local frac=clamp(it.time/cur_dur,0,1)
             rect(tx,by+ch-7,bw_p,2,C.line)
             rect(tx,by+ch-7,bw_p*frac,2,C.jade)
@@ -679,11 +698,11 @@ function X.draw_bookmarks_deck()
         local del_x=x+w-42;local ren_x=del_x-56;local btn_y=by+math.floor((ch-22)/2)
         local rfg,dy=X.micro_key_face('bmren'..idx,ren_x,btn_y,50,22,false,'satin')
         txt(ren_x+25,btn_y+11+dy,X.language_text('名前','Edit'),11,rfg,5,EN,nil,false,true)
+        local first_hit=X.blend_targets and #hits+1
         hit('bmren'..idx,ren_x,btn_y,50,22,function()
             X.text_input('Bookmark name',it.name,function(n) if n~='' and #n<=240 then X.bookmark_modify(it.path,it.index,n:gsub('[\r\n]',' ')) end end)
         end)
-        local dfg,sink=X.micro_key_face('bmdel'..idx,del_x,btn_y,24,22,false,'compact_inset')
-        X.icon_button_label('trash',del_x,btn_y+sink,24,22,'×',dfg,true)
+        X.row_glyph('bmdel'..idx,'trash',del_x+12,btn_y+11,fg,focused('bmdel'..idx,false))
         hit('bmdel'..idx,del_x,btn_y,24,22,function()
             sel=idx
             X.bookmark_selected={path=it.path,index=it.index,item=it}
@@ -692,6 +711,8 @@ function X.draw_bookmarks_deck()
         hit('bmrow'..idx,x+12,by,ren_x-x-16,ch,function()
             sel=idx;it.fn()
         end,idx)
+        hits[#hits].export_path=it.path
+        if first_hit then X.row_focus_bounds(first_hit,x+14,by,w-28,ch) end
     end end
     X.scrollbar('scroll-bm',x,x+w-9,y+top,available,#items,count,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.min(#items,offset+count)) end)
     local action=cur_p~='' and {'クイック追加','Quick bookmark',X.bookmark_quick,false,'primary',icon='bookmark-add'}
@@ -700,7 +721,7 @@ function X.draw_bookmarks_deck()
 end
 
 function X.draw_history_deck()
-    local w,h=X.menu_size(920,508,680)
+    local w,h=X.page_size()
     local x,y=frame(w,h,'再生履歴','RECENT MEDIA')
     X.recent_filter=X.recent_filter or 'All'
     local filtered,counts=X.recent_entries(X.recent_filter,X.query)
@@ -762,7 +783,7 @@ function X.draw_history_deck()
         local ch=rh-6
         local hot=hover_id=='hrow'..idx
         local sel_here=input_mode=='keyboard' and sel==idx
-        local a=tween('hrow'..idx,not rm_on and (hot or sel_here) and 1 or 0)
+        local a=tween('hrow'..idx,(hot or sel_here or (rm_on and hover_id=='del'..idx)) and 1 or 0)
         local fg,subfg=deck_card(cx,by,cw,ch,a)
         local ix=cx+10
         local title,art=entry.title,nil
@@ -807,10 +828,12 @@ function X.draw_history_deck()
         end
         if rm_on then
             local rx_del=cx+cw-40;local ry_del=by+math.floor((ch-20)/2);local bw_del=32
-            X.draw_remove_button(rx_del,ry_del,bw_del,hover_id=='del'..idx or sel_here)
+            X.row_glyph('del'..idx,'trash',rx_del+bw_del/2,ry_del+10,fg,hover_id=='del'..idx or sel_here)
             hit('del'..idx,rx_del,ry_del,bw_del,20,function() sel=idx;X.history_remove(it) end,idx)
+            if X.blend_targets then X.row_focus_bounds(#hits,cx,by,cw,ch) end
         else
             hit('hrow'..idx,cx,by,cw,ch,function() sel=idx;recent(it) end,idx)
+            hits[#hits].export_path=it.path
         end
     end end
     X.scrollbar('scroll-hist',x,x+w-9,y+top,available,lines,rows,offset/cols,scroll_to)
@@ -827,9 +850,21 @@ function X.draw_history_deck()
     X.role_soft(x+10,y+h-44,w-20,soft_items)
 end
 
+function X.draw_playlist_cover(list,x,y,size,editable)
+    local custom=list and list.cover
+    local first=list and list.items[1]
+    local ready=false
+    if prefs.thumbnails=='yes' then
+        local still=type(custom)=='string' and X.cached_info(custom)~=nil
+        local p=still and custom or first and first.path
+        if p then ready=X.thumb({path=p,still_image=still,silent_preview=true},x,y,size,size,'music-cover') end
+    end
+    if not ready then icon(x+size/2,y+size/2,'playlist',C.mute,C.deep,math.min(44,size-10)) end
+    if editable then hit('pl-cover',x,y,size,size,function() X.playlist_cover_menu(x,y,size) end) end
+end
 function X.draw_saved_playlists_deck()
     local data=get_list()
-    local w,h=X.menu_size(920,500,700)
+    local w,h=X.page_size()
     local x,y=frame(w,h,'プレイリスト','SAVED PLAYLISTS')
     local items={}
     for i=4,#data do items[#items+1]=data[i] end
@@ -862,11 +897,7 @@ function X.draw_saved_playlists_deck()
         local ax,ay=cx+10,by+math.floor((ch-art_s)/2)
         rect(ax-1,ay-1,art_s+2,art_s+2,C.line)
         rect(ax,ay,art_s,art_s,C.deep)
-        if v.cover and prefs.thumbnails=='yes' then
-            X.thumb({path=v.cover,preview_shape='music-cover'},ax,ay,art_s,art_s,'music-cover')
-        else
-            icon(ax+art_s/2,ay+art_s/2,'playlist',subfg,C.deep,math.min(28,art_s-10))
-        end
+        X.draw_playlist_cover(v.playlist,ax,ay,art_s)
         local tx=ax+art_s+12
         local right=cx+cw-24
         local n=tonumber(v.sub) or 0
@@ -918,8 +949,8 @@ end
 
 function X.draw_saved_tracks_deck()
     local data=get_list()
-    local title,total=X.playlist_heading()
-    local w,h=X.menu_size(940,510,720)
+    local title,total,playlist=X.playlist_heading()
+    local w,h=X.page_size()
     local x,y=frame(w,h,'プレイリスト','PLAYLIST TRACKS')
     local tracks={}
     for i=4,#data do tracks[#tracks+1]=data[i] end
@@ -932,21 +963,17 @@ function X.draw_saved_tracks_deck()
     rect(sx,sy,side_w,side_h,C.line)
     rect(sx+1,sy+1,side_w-2,side_h-2,mix(C.panel,C.deep,.42))
     grad(sx+1,sy+1,side_w-2,math.min(36,side_h-2),mix(C.chrome,C.panel,.16),mix(C.panel,C.deep,.42))
-    local first_cover=tracks[1] and tracks[1].sub or nil
     local util_actions=X.playlist_deck_actions and X.playlist_deck_actions() or {}
     if two_col then
         local art_s=math.min(156,side_w-36,math.max(82,side_h-210))
         local ax,ay=sx+math.floor((side_w-art_s)/2),sy+14
         rect(ax-1,ay-1,art_s+2,art_s+2,C.line)
         rect(ax,ay,art_s,art_s,C.black)
-        if first_cover and prefs.thumbnails=='yes' then
-            X.thumb({path=first_cover,preview_shape='music-cover'},ax,ay,art_s,art_s,'music-cover')
-        else
-            icon(ax+art_s/2,ay+art_s/2,'playlist',C.mute,C.deep,math.min(44,art_s-16))
-        end
+        X.draw_playlist_cover(playlist,ax,ay,art_s,true)
         local ty=ay+art_s+14
         X.label(sx+side_w/2,ty,title,16,C.pearl,5,'KAIRO_MEDIA_EN',{sx+10,ty-12,sx+side_w-10,ty+12},false,true)
         local cnt_lbl=tostring(total)..' '..X.language_text('曲',total==1 and 'track' or 'tracks')
+        if hover_id=='pl-cover' then cnt_lbl=X.language_text("画像変更","Edit cover") end
         X.label(sx+side_w/2,ty+19,cnt_lbl,11,C.jade,5,NUM,{sx+10,ty+10,sx+side_w-10,ty+30},false,true)
         local btn_h=28;local sm_h=24;local btn_gap=6
         local block_h=2*btn_h+btn_gap+10+2*sm_h+btn_gap
@@ -974,13 +1001,10 @@ function X.draw_saved_tracks_deck()
     else
         local art_s=64;local ax,ay=sx+10,sy+10
         rect(ax-1,ay-1,art_s+2,art_s+2,C.line);rect(ax,ay,art_s,art_s,C.black)
-        if first_cover and prefs.thumbnails=='yes' then
-            X.thumb({path=first_cover,preview_shape='music-cover'},ax,ay,art_s,art_s,'music-cover')
-        else
-            icon(ax+art_s/2,ay+art_s/2,'playlist',C.mute,C.deep,28)
-        end
+        X.draw_playlist_cover(playlist,ax,ay,art_s,true)
         X.label(ax+art_s+12,ay+22,title,16,C.pearl,4,'KAIRO_MEDIA_EN',{ax+art_s+10,ay,sx+side_w-12,ay+36},false,true)
         local cnt_lbl=tostring(total)..' '..X.language_text('曲',total==1 and 'track' or 'tracks')
+        if hover_id=='pl-cover' then cnt_lbl=X.language_text("画像変更","Edit cover") end
         X.label(ax+art_s+12,ay+44,cnt_lbl,11,C.jade,4,NUM,{ax+art_s+10,ay+34,sx+side_w-12,ay+56},false,true)
         local bw=(side_w-20-12)/3
         for bi=1,3 do
@@ -1092,12 +1116,12 @@ function X.draw_saved_tracks_deck()
         X.label(tx,by+ch*.35,v.title,13,fg,4,'KAIRO_MEDIA_EN',{tx,by+2,right,by+ch*.58},sel_here,true)
         X.label(tx,by+ch*.70,X.basename(v.sub or ''),9,subfg,4,'KAIRO_MEDIA_EN',{tx,by+ch*.52,right,by+ch-2},false,true)
         hit('pltr'..idx,rx+30,by,right-rx-26,ch,function() sel=data_idx;v.fn() end,data_idx)
+        hits[#hits].export_path=v.sub
         hits[#hits].focus_bounds=focus
         local function action(kind,left,fn)
             local id='pl-'..kind..idx
             local amt=tween(id,(not drag and hover_id==id) and 1 or 0)
-            X.hover_coat(left+1,cy-13,28,26,C.chrome,C.panel,amt*.55)
-            X.action_glyph(kind,left+15,cy,14,mix(C.mute,C.pearl,amt))
+            X.row_glyph(id,kind,left+15,cy,mix(C.mute,C.pearl,amt),hover_id==id)
             hit(id,left,by,30,ch,fn)
             hits[#hits].focus_bounds=focus
         end
@@ -1119,4 +1143,5 @@ function X.draw_saved_tracks_deck()
     end)
     local soft_items={{'戻る','Back',back,false,'nav'},{'ライブラリ','Library',function() X.open_library() end,false,'nav'},{'キュー','Queue',function() set_mode('playlist') end,false,'mode'}}
     X.role_soft(x+10,y+h-44,w-20,soft_items)
+    X.draw_choice_dropdown(x,y,w,h)
 end

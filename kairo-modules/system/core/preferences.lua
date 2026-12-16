@@ -14,30 +14,30 @@ end
 release_ui_defaults={
     -- Playback and music
     resume='yes', seek=5, volume_step=2, close_return='Context', close_playlist='Keep',
-    playlist_export_paths='Portable', watch_quality='Auto', watch_host_fonts='no', watch_trust_sites='Popular video links', discord_tmpfiles='no', music_mode='yes', music_auto_dj='no', music_library_view='Albums', visualizer='Off',
+    playlist_export_paths='Portable', watch_quality='Auto', watch_host_fonts='no', watch_trust_sites='Popular video links', discord_tmpfiles='yes', music_mode='yes', music_auto_dj='no', music_library_view='Albums', visualizer='Off',
     visualizer_quality='Balanced', normalization='Off', av_profile='Original', shader_protection='yes', eq_enabled='no',
     eq_headroom='yes', eq_preamp=0, eq_preset='Flat',
     -- Library and media history
     library_view='All media', library_sort='Title', library_filter='All', library_layout='Cards',
     library_preview_size='Small', library_recursive='yes', library_limit=50000, library_read_tags='yes',
     library_covers='yes', media_server_layout='Cards', media_server_download_dir='', library_progress='yes', library_resume='yes', library_completed=95,
-    history='yes', history_delay=30, hide_completed_recent='no', history_limit=40, thumbnails='yes', thumbnail_engine='Auto', thumbnail_position=20,
-    cache_limit_mb=500, cache_max_days=90,
+    history='yes', history_delay=30, hide_completed_recent='no', history_limit=60, thumbnails='yes', thumbnail_engine='Auto', thumbnail_position=20,
+    cache_limit_mb=384, cache_max_days=60,
     -- Timeline and capture
-    timeline_preview='yes', preview_mode='Adaptive', timeline_interval=10, timeline_threads=2, timeline_fps=60,
+    timeline_preview='yes', preview_mode='Adaptive', timeline_interval=15, timeline_threads=1, timeline_fps=60,
     timeline_chapters='yes', timeline_bookmarks='yes', seek_live='yes', capture='subtitles',
     record_format='mkv', screenshot_dir='', record_dir='',
     -- Interface and appearance
     language='English only', matrix_presentation='Hanging panel', pause_video_in_menus='no',
-    panel_height=18, panel_mode='Overlay', panel_opacity=80, auto_panel='yes', auto_hide='yes',
-    hide=2500, ui_refresh='Adaptive', menu_gpu='no', idle_saving='yes', ui_clock='yes', clock_seconds='no',
-    clock_24h='yes', timer_visible='yes', timer_style='Classic', material='Metallic', motion=140,
+    panel_height=18, panel_mode='Overlay', panel_opacity=90, auto_panel='yes', auto_hide='yes',
+    hide=2000, ui_refresh='Adaptive', menu_gpu='no', idle_saving='yes', ui_clock='yes', clock_seconds='no',
+    clock_24h='yes', timer_visible='yes', timer_style='Classic', material='Metallic', motion=120,
     motion_style='Fluid', density='Compact', scrollbars='Auto-hide', color_theme='Obsidian', gradient_quality='Smooth',
     bevel_strength=75, icon_style='Universal', icon_size=40, icon_color='Original', icon_opacity=100,
     appearance_preview='yes', font_ui='Zen Kaku Gothic New', font_media='Zen Kaku Gothic New',
     font_timer='D-DIN', font_technical='IBM Plex Sans', font_weight='Original', ui_scale=100,
     text_scale=100, osd_enabled='yes', osd_duration=1500, osd_opacity=90, osd_position='Top center',
-    sounds='no', sound_style='Crystal', sound_volume=100,
+    sounds='no', sound_style='Crystal', sound_volume=35,
     -- Integration and system preferences
     lrclib_enabled='no', lastfm_enabled='no', lastfm_session='', lastfm_user='', discord_enabled='no',
     discord_music='yes', discord_video='yes', discord_artwork='yes',

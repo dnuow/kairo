@@ -164,12 +164,12 @@ function X.button_face(id,x,y,w,h,focus,opacity,minimum_highlight)
     local fg,sub=X.key_face(x,y+sink,w,h,math.max(minimum_highlight or 0,a),opacity)
     return fg,sub,sink
 end
-function X.selector_face(id,x,y,w,h,selected,hot)
+function X.selector_face(id,x,y,w,h,selected,hot,corner_shade)
     local a=tween(id,hot and 1 or 0)
     local sink=X.press_feedback(id)>.35 and 1 or 0
     local top=mix(selected and mix(C.chrome,C.jade,.40) or C.panel,C.lcd,a*.38)
     local bottom=mix(selected and mix(C.panel,C.jade,.32) or C.deep,C.chrome,a*.46)
-    bevel(x,y+sink,w,h-sink,top,bottom,selected and sink==0 and 'satin' or 'inset')
+    bevel(x,y+sink,w,h-sink,top,bottom,selected and sink==0 and 'satin' or 'inset',nil,corner_shade)
     return X.legible(mix(top,bottom,.5)),sink
 end
 function X.micro_key_face(id,x,y,w,h,focus,profile)
@@ -256,12 +256,10 @@ function X.empty_pane(x,y,w,h,glyph,title,detail)
     end
 end
 
-function X.draw_remove_button(x,y,w,hot)
-    local top=mix(C.panel,C.chrome,hot and .64 or .16)
-    local bottom=mix(C.deep,C.chrome,hot and .48 or .16)
-    bevel(x,y,w,20,top,bottom,hot and 'compact' or 'compact_inset')
-    local fg=X.legible(bottom)
-    X.icon_button_label('trash',x,y,w,20,X.language_text('削除','Del'),fg,w<50)
+-- Inline actions share the row surface. Keep their own hit and press feedback.
+function X.row_glyph(id,kind,x,y,ink,hot,vector)
+    local draw=vector and X.vector_glyph or X.action_glyph
+    draw(kind,x,y+X.press_feedback(id),hot and 14 or 12,ink)
 end
 function button(id,x,y,w,h,j,e,fn,focus,index,depth,opacity,minimum_highlight,icon_name,profile)
     -- Retain the original ASS drawing verbatim. Icon registration, presses

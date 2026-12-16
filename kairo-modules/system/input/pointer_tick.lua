@@ -15,7 +15,7 @@ tick=function()
     local sw,sh=X.osd_w,X.osd_h
     local p=X.pointer_sample
     if not active_animation or dirty or not sw or X.resize_until or X.drag or X.control_drag
-        or X.eq_drag or X.palette_drag or X.scroll_drag or X.track_drag or X.music_queue_drag then
+        or X.eq_drag or X.palette_drag or X.scroll_drag or X.track_drag or X.export_drag or X.music_queue_drag then
         sw,sh=mp.get_osd_size()
         p=mp.get_property_native('mouse-pos')
     elseif not p then p=mp.get_property_native('mouse-pos') end
@@ -30,6 +30,7 @@ tick=function()
     if X.resize_until and now>=X.resize_until then dirty=true end
     if p and p.hover~=false and p.x and p.y then mx,my=p.x*W/sw,p.y*H/sh else mx,my=-100,-100 end
     local moved=math.abs(mx-lastmx)>.35 or math.abs(my-lastmy)>.35
+    if X.export_drag then X.update_export_drag(p) end
     local captured=X.palette_drag or X.control_drag or X.eq_drag or X.scroll_drag or X.track_drag or X.music_queue_drag or X.drag
     if captured and p and p.x and p.y then
         local cx,cy=p.x*W/sw,p.y*H/sh

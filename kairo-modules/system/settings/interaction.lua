@@ -121,13 +121,15 @@ function X.draw_setting_info()
     local r=X.setting_detail;if not r then return end
     local w=math.min(790,W-24)
     local scale=clamp(tonumber(prefs.text_scale) or 100,80,120)/100
-    local size=12
-    local pitch=math.ceil(size*scale+4)
-    local label_w=math.min(154,math.floor(w*.30))
+    local size=14
+    local pitch=math.ceil(size*scale+11)
+    local stacked=w<520
+    local label_w=stacked and 0 or math.min(170,math.floor(w*.30))
     local lines={}
     for _,section in ipairs(X.info_sections(r)) do
+        if stacked then lines[#lines+1]={label=section.label} end
         for i,line in ipairs(X.wrap_readable(section.text,w-label_w-53,size,EN,false)) do
-            lines[#lines+1]={label=i==1 and section.label or nil,text=line}
+            lines[#lines+1]={label=not stacked and i==1 and section.label or nil,text=line}
         end
     end
     local h=math.min(H-24,169+#lines*pitch)
@@ -139,10 +141,10 @@ function X.draw_setting_info()
         end
         if cat then break end
     end
-    txt(x+22,y+53,cat and X.language_text(cat.j,cat.e) or '',10,C.jade,7,EN)
+    txt(x+22,y+53,cat and X.language_text(cat.j,cat.e) or '',12,C.jade,7,EN)
     pair(x+22,y+70,r.j,r.e,18,C.pearl,C.mute,7,{x+18,y+66,x+w-18,y+109})
     local top=109
-    bevel(x+12,y+top,w-24,h-top-51,mix(C.panel,C.deep,.28),C.deep,1)
+    rect(x+12,y+top,w-24,h-top-51,mix(C.panel,C.deep,.55))
     local capacity=X.layout.capacity(h-top-60,pitch)
     X.info_page_count=math.max(1,math.ceil(#lines/capacity))
     X.info_page=clamp(X.info_page or 1,1,X.info_page_count)
@@ -152,10 +154,10 @@ function X.draw_setting_info()
     for i=from,math.min(#lines,from+capacity-1) do
         local line=lines[i]
         if line.label then
-            X.divider(x+20,yy,w-40)
-            txt(x+23,yy+pitch/2,line.label,10,C.jade,4,EN,{x+22,yy,split-6,yy+pitch},false,true)
+            if i>from then X.divider(x+20,yy,w-40) end
+            txt(x+23,yy+pitch/2,line.label,12,C.jade,4,EN,{x+22,yy,stacked and x+w-21 or split-6,yy+pitch},false,true)
         end
-        txt(split,yy+pitch/2,line.text,size,C.pearl,4,EN,{split,yy,x+w-21,yy+pitch},false,true,nil,true)
+        if line.text then txt(split,yy+pitch/2,line.text,size,C.pearl,4,EN,{split,yy,x+w-21,yy+pitch},false,true,nil,true) end
         yy=yy+pitch
     end
     local buttons={{'戻る','Back',back,false,'nav'}}

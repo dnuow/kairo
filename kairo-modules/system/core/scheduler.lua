@@ -74,7 +74,7 @@ X.active_until=0
 X.ui_ticks=0
 function X.ui_interval(now)
     if X.tray_hidden then return 1 end
-    local active=X.exit_scene or X.resize_until or prefs.idle_saving=='no' or X.settings_search_edit or X.drag or X.control_drag or X.eq_drag or X.palette_drag or X.scroll_drag or X.music_queue_drag or active_animation or now<X.active_until or mode~='clean' and now-opened<X.motion_ms()/1000
+    local active=X.exit_scene or X.resize_until or prefs.idle_saving=='no' or X.settings_search_edit or X.drag or X.control_drag or X.eq_drag or X.palette_drag or X.scroll_drag or X.music_queue_drag or X.export_drag or active_animation or now<X.active_until or mode~='clean' and now-opened<X.motion_ms()/1000
     if active then return X.refresh_interval() end
     local interval=1
     if (mode=='panel' or mode=='music') and not gb('pause',false) and not idle() then
@@ -105,9 +105,19 @@ end
 function X.wake(kind)
     if X.quitting or X.tray_hidden then return end
     local now=mp.get_time()
-    if kind~='timeline' and kind~='background' then X.active_until=math.max(X.active_until,now+X.motion_ms()/1000+.06) end
+    local input=kind==nil or kind=='pointer'
+    if input then
+        -- A moving pointer keeps the timer awake. Let the compositor finish
+        -- settled transitions without polling for their entire duration.
+        X.active_until=math.max(X.active_until,now+math.max(.035,2*X.refresh_interval()))
+    end
     if not ui_timer then return end
     local interval=kind=='timeline' and X.ui_interval(now) or X.refresh_interval()
+    -- After idle, submit on the next event-loop turn. Repeated input must
+    -- neither postpone this tick nor outrun the chosen refresh cadence.
+    if input and ui_timer.timeout>interval+.001 then
+        interval=math.max(.001,interval-(now-(last_frame or 0)))
+    end
     if ui_timer.timeout>interval+.001 then ui_timer.timeout=interval;ui_timer:kill();ui_timer:resume() end
 end
 function X.timeline_position(now)
@@ -228,7 +238,7 @@ function X.trim_memory(deep)
         X.cache=nil
         if deep or #X.library.files>20000 or mp.get_time()-(X.library_viewed_at or 0)>60 then
             if X.release_search_projection then X.release_search_projection() end
-            X.row_job=nil;X.records=nil;X.records_by_key=nil;X.records_rev=nil;X.records_source=nil;X.video_index=nil
+            X.row_job=nil;X.records=nil;X.records_by_key=nil;X.records_rev=nil;X.records_source=nil;X.video_index=nil;X.album_index=nil
             X.cover_results={};X.cover_cache={}
         end
     end
