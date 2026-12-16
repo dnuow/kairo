@@ -50,7 +50,7 @@ local function stream_cache_key(name)
 end
 function X.cache_measure()
     local files,total={},0
-    for _,name in ipairs(utils.readdir(X.cache_dir,'files') or {}) do if name:match('^thumb%-%x+%.bgra$') or stream_cache_key(name) or name:match('^web%-cover%-%x+%.jpg$') or name:match('^stream%-art%-%x+%.jpg%.%d+%.part$') then
+    for _,name in ipairs(utils.readdir(X.cache_dir,'files') or {}) do if name:match('^thumb%-%x+%.bgra$') or stream_cache_key(name) or name:match('^cd%-cover%-%x+%.jpg$') or name:match('^cd%-cover%-%x+%.jpg%.%d+%.part$') or name:match('^web%-cover%-%x+%.jpg$') or name:match('^stream%-art%-%x+%.jpg%.%d+%.part$') then
         local full=utils.join_path(X.cache_dir,name);local info=utils.file_info(full)
         if info then
             local index=X.cache_index[name] or {}
@@ -81,7 +81,7 @@ function X.cache_prune(force)
     local protected={}
     for _,t in ipairs(X.thumbs) do
         protected[t.path]=true
-        if t.item.stream_art_key then protected[t.item.path]=true end
+        if t.item.stream_art_key or t.item.still_image then protected[t.item.path]=true end
     end
     if X.thumb_job then protected[X.thumb_job.path]=true end
     if size>limit then table.sort(files,function(a,b) return a.access<b.access end) end
@@ -90,7 +90,7 @@ function X.cache_prune(force)
         local key=stream_cache_key(f.name)
         local orphaned=key and online_keys and not online_keys[key]
         local expired=not key and days>0 and os.time()-f.access>days*86400
-        local partial=f.name:match('^stream%-art%-%x+%.jpg%.%d+%.part$')
+        local partial=f.name:match('^stream%-art%-%x+%.jpg%.%d+%.part$') or f.name:match('^cd%-cover%-%x+%.jpg%.%d+%.part$')
         local obsolete=f.name:match('^web%-cover%-%x+%.jpg$') or partial and os.time()-f.access>3600
         if orphaned then
             for id,overlay_key in pairs(X.shown) do
@@ -450,7 +450,7 @@ function X.clear_cache()
     X.cover_batch=nil
     if X.reset_cover_lookup then X.reset_cover_lookup() end
     X.abort_thumbnail()
-    for _,file in ipairs(utils.readdir(X.cache_dir,'files') or {}) do if file:match('^thumb%-%x+%.bgra$') or file:match('^thumb%-%x+%.bgra%.work') or stream_cache_key(file) or file:match('^web%-cover%-%x+%.jpg$') then os.remove(utils.join_path(X.cache_dir,file)) end end
+    for _,file in ipairs(utils.readdir(X.cache_dir,'files') or {}) do if file:match('^thumb%-%x+%.bgra$') or file:match('^thumb%-%x+%.bgra%.work') or stream_cache_key(file) or file:match('^cd%-cover%-%x+%.jpg$') or file:match('^web%-cover%-%x+%.jpg$') then os.remove(utils.join_path(X.cache_dir,file)) end end
     X.cache_index={};X.cache_size=0;X.info_cache={};X.info_keys={};X.info_next=1;X.cover_cache={};X.cover_results={};X.cover_retry={};X.failed={};X.thumb_paths={};X.thumb_state={};X.ffmpeg_missing=false;X.use_bundled_thumbs=false
     write(path('~~/kairo-cache-index.json'),X.cache_index)
     for id in pairs(X.shown) do mp.commandv('overlay-remove',tostring(id));X.shown[id]=nil end

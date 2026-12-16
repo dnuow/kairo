@@ -377,7 +377,7 @@ function get_list(first,last)
         if r and not r.watch then return X.jam_music_source_rows() end
         return X.watch_source_confirm_rows()
     end
-    if mode=='saved-playlists' or mode=='playlist-picker' or mode=='saved-tracks' or mode=='saved-delete' or mode=='saved-options' or mode=='saved-track-actions' then return X.saved_playlist_rows() end
+    if mode=='saved-playlists' or mode=='playlist-picker' or mode=='saved-tracks' or mode=='saved-delete' or mode=='saved-options' then return X.saved_playlist_rows() end
     if mode=='music-queue-clear' then return X.music_queue_clear_rows() end
     local a={}; if mode=='language-priority' then return X.language_priority_rows() elseif mode=='language-priority-input' then return {} elseif mode=='file-browser' then return X.file_browser_rows() elseif mode=='browser-file-actions' then return X.browser_file_actions() elseif mode=='favorites' then return X.favorites_rows() elseif mode=='favorite-actions' then return X.favorite_actions() elseif mode=='favorite-remove' then return X.favorite_remove_rows() elseif mode=='online-media' then return X.online_rows() elseif mode=='online-format' then return X.online_formats() elseif mode=='online-clear' then return X.online_clear_rows() elseif mode=='global-search' then return X.global_search_rows() elseif mode=='guide' then return X.guide_rows() elseif mode=='guide-detail' then return X.guide_detail_rows() elseif mode=='category-reset' then return X.category_reset_rows() elseif mode=='setting-search' then return X.setting_search_rows() elseif mode=='setting-values' then return X.setting_value_rows() elseif mode=='library-actions' then return X.context_rows()
     elseif mode=='metadata-edit' then return X.organization_rows()
@@ -432,7 +432,7 @@ function get_list(first,last)
 end
 allowed['audio-device']=true
 if stored['audio-device'] then setopt('audio-device',stored['audio-device']) end
-list_names={['sync-resume']={'キューを復元','RESTORE QUEUE'},['sync-confirm']={'GitHub 同期','GITHUB SYNC'},['saved-delete']={'削除','DELETE PLAYLIST'},['saved-playlists']={'プレイリスト','PLAYLISTS'},['playlist-picker']={'追加先','ADD TO PLAYLIST'},['saved-tracks']={'曲一覧','PLAYLIST TRACKS'},['saved-options']={'プレイリスト設定','PLAYLIST OPTIONS'},['saved-track-actions']={'楽曲操作','TRACK ACTIONS'},['category-reset']={'カテゴリ初期化','RESET CATEGORY'},['palette-color']={'色の編集','EDIT COLOR'},['setting-search']={'設定検索','SETTINGS SEARCH'},['setting-info']={'設定情報','SETTING INFORMATION'},['setting-values']={'値の選択','SELECT VALUE'},['library-actions']={'操作','MEDIA ACTIONS'},['metadata-edit']={'整理','EDIT ORGANIZATION'},cleanup={'索引整理','CLEAN INDEX'},cache={'キャッシュ','PREVIEW CACHE'},palette={'色の編集','CUSTOM PALETTE'},['import-confirm']={'設定読込','CONFIRM IMPORT'},['music-details']={'楽曲情報','MUSIC DETAILS'},profiles={'映像プロファイル','VIDEO PROFILES'},shaders={'シェーダー','SHADER MANAGER'},library={'ライブラリ','MEDIA LIBRARY'},series={'シリーズ','EPISODES'},folders={'フォルダ','LIBRARY FOLDERS'},history={'最近の再生','RECENT MEDIA'},playlist={'再生一覧','PLAYLIST'},chapters={'チャプター','CHAPTERS'},audio={'音声トラック','AUDIO TRACKS'},subtitles={'字幕トラック','SUBTITLE TRACKS'},secondary={'第二字幕','SECONDARY SUBTITLES'},devices={'出力機器','AUDIO DEVICES'}}
+list_names={['sync-resume']={'キューを復元','RESTORE QUEUE'},['sync-confirm']={'GitHub 同期','GITHUB SYNC'},['saved-delete']={'削除','DELETE PLAYLIST'},['saved-playlists']={'プレイリスト','PLAYLISTS'},['playlist-picker']={'追加先','ADD TO PLAYLIST'},['saved-tracks']={'曲一覧','PLAYLIST TRACKS'},['saved-options']={'プレイリスト設定','PLAYLIST OPTIONS'},['category-reset']={'カテゴリ初期化','RESET CATEGORY'},['palette-color']={'色の編集','EDIT COLOR'},['setting-search']={'設定検索','SETTINGS SEARCH'},['setting-info']={'設定情報','SETTING INFORMATION'},['setting-values']={'値の選択','SELECT VALUE'},['library-actions']={'操作','MEDIA ACTIONS'},['metadata-edit']={'整理','EDIT ORGANIZATION'},cleanup={'索引整理','CLEAN INDEX'},cache={'キャッシュ','PREVIEW CACHE'},palette={'色の編集','CUSTOM PALETTE'},['import-confirm']={'設定読込','CONFIRM IMPORT'},['music-details']={'楽曲情報','MUSIC DETAILS'},profiles={'映像プロファイル','VIDEO PROFILES'},shaders={'シェーダー','SHADER MANAGER'},library={'ライブラリ','MEDIA LIBRARY'},series={'シリーズ','EPISODES'},folders={'フォルダ','LIBRARY FOLDERS'},history={'最近の再生','RECENT MEDIA'},playlist={'再生一覧','PLAYLIST'},chapters={'チャプター','CHAPTERS'},audio={'音声トラック','AUDIO TRACKS'},subtitles={'字幕トラック','SUBTITLE TRACKS'},secondary={'第二字幕','SECONDARY SUBTITLES'},devices={'出力機器','AUDIO DEVICES'}}
 list_names['online-subs']={'字幕を検索','FIND SUBTITLES'}
 list_names['subtitle-tools']={'字幕設定','SUBTITLE TOOLS'}
 list_names['secondary-tools']={'第二字幕設定','SECONDARY SUBTITLE TOOLS'}
@@ -662,7 +662,16 @@ function X.draw_browser()
         local picker=X.dropdown
         local function selector(id,bx,bw,label,row)
             local opened=picker and picker.row==row
-            local ink,_,sink=X.button_face(id,bx,controls,bw,21,false,nil,opened and .34 or 0)
+            -- Both pickers share the same compact metal finish.
+            local a=tween(id,(opened or focused(id,false)) and 1 or 0)
+            local sink=X.press_feedback(id)>.35 and 1 or 0
+            local top=mix(C.panel,C.chrome,.56)
+            local bottom=mix(C.panel,C.chrome,.26)
+            top=mix(top,C.lcd,a*.56)
+            bottom=mix(bottom,mix(C.chrome,C.lcd,.50),a*.56)
+            local profile='compact'
+            bevel(bx,controls+sink,bw,21,top,bottom,(opened or sink>0) and 'compact_inset' or profile)
+            local ink=X.legible(mix(top,bottom,.5))
             local mid=controls+10+sink
             local left=bx+7
             if bw>=74 and X.text_width(label,11,EN)<=bw-40 then
@@ -745,11 +754,16 @@ function X.draw_browser()
             local tx=rx+12
             if prefs.library_layout~='Details' and v.thumb and prefs.thumbnails=='yes' then
                 local is_sq=v.kind=='Music' or (v.art_key and (v.art_key:match('^album:') or v.art_key:match('^artist:'))) or (v.thumb.path and X.media_kind(v.thumb.path)=='Music')
-                local th=math.min(40,ch-(compact_row and 2 or 8));local tw=math.floor(th*(is_sq and 1 or 16/9))
+                local th=math.min(40,ch-(compact_row and 6 or 8))
+                local slot=math.floor(th*(rw>=540 and 1.5 or 1))
+                local tw=is_sq and th or slot
+                if not is_sq then th=math.floor(tw*9/16) end
+                local start=tx
+                tx=start+math.floor((slot-tw)/2)
                 rect(tx-1,by+math.floor((ch-th)/2)-1,tw+2,th+2,C.line)
                 rect(tx,by+math.floor((ch-th)/2),tw,th,C.black)
                 X.thumb(v.thumb,tx,by+math.floor((ch-th)/2),tw,th,is_sq and 'library-square' or nil)
-                tx=tx+tw+10
+                tx=start+slot+10
             end
             if v.path and X.mark_count>0 then
                 X.mark_badge(v,tx,by+ch/2-9);tx=tx+24
@@ -780,8 +794,9 @@ function X.draw_browser()
             end
             local val_right=rx+rw-((v.path or v.members) and 34 or 10)
             local value=X.library_offline(v) and X.ui_text('Offline') or v.value
-            txt(val_right,by+ch/2-(v.progress and v.progress>0 and 2 or 0),value or '',10,fg,6,NUM,{rx+rw-right_pad,by,val_right+2,by+ch})
-            if v.progress and v.progress>0 then
+            local partial=v.progress and v.progress>0 and v.progress<1 and not v.watched
+            txt(val_right,by+ch/2-(partial and 2 or 0),value or '',10,fg,6,NUM,{rx+rw-right_pad,by,val_right+2,by+ch})
+            if partial then
                 local bar_w=math.min(112,val_right-(rx+rw-right_pad))
                 rect(val_right-bar_w,by+ch-4,bar_w,2,C.line)
                 rect(val_right-bar_w,by+ch-4,bar_w*v.progress,2,C.jade)
@@ -853,19 +868,39 @@ function X.draw_browser()
     end
     X.sync_mark_key()
     local back_action={'戻る','Back',home,false,'nav'}
-    local items={
+    local footer_w=X.portrait_layout and w-20 or rw
+    local footer_x=X.portrait_layout and x+10 or rx
+    local items
+    local function choose_layout()
+        local bx,bw=X.layout.cell(footer_x,footer_w,#items,6,3)
+        local row=X.library_layout_setting
+        X.dropdown_open(row,bx,footer_y,bw,36)
+        local picker=X.dropdown
+        if not picker then return end
+        local choices={}
+        for _,item in ipairs(picker.items) do
+            local layout=item.value
+            if layout~='Cover flow' or X.music_layout_available() then
+                choices[#choices+1]=item
+                item.selected=layout==X.library_layout()
+                if item.selected then picker.sel=#choices end
+                item.fn=function()
+                    X.dropdown=nil
+                    if sel<=offset or sel>offset+count then sel=offset+1 end
+                    prefs.library_layout=layout
+                    local stride=X.library_step()
+                    offset=math.floor((sel-1)/stride)*stride
+                    save_prefs();dirty=true;X.wake()
+                end
+            end
+        end
+        picker.items,picker.vis=choices,#choices
+    end
+    items={
         back_action,
         {'検索','Search',X.search,false,'mode',icon='search'},
         {'絞込','Filter',X.filter_cycle,false,'mode',icon='filter'},
-        {'表示',X.library_layout(),function()
-            local all={'Cards','List','Details'}
-            if X.music_layout_available() then all[4]='Cover flow' end
-            local current=X.library_layout()
-            for i,v in ipairs(all) do
-                if v==current then prefs.library_layout=all[i%#all+1];break end
-            end
-            offset=0;sel=1;save_prefs();dirty=true
-        end,false,'mode'},
+        {'表示',X.library_layout(),choose_layout,false,'mode'},
         {'管理','Manage',function() X.nav_to(X.nav_index('manage')) end,false,'utility'},
         {'再読込','Reload page',function() X.reload_page(data,offset+1,count) end,false,'primary',icon='refresh'}
     }
@@ -897,8 +932,6 @@ function X.draw_browser()
         end
         if show_lib_search and not first_visit then items[2]=music else items[#items+1]=music end
     end
-    local footer_w=X.portrait_layout and w-20 or rw
-    local footer_x=X.portrait_layout and x+10 or rx
     -- Footer buttons sit outside the scroll area. Keep them with the
     -- stationary frame instead of rasterizing them on every wheel event.
     local split=X.plane_split
@@ -1153,6 +1186,8 @@ function draw_list()
     if mode=='favorites' and X.draw_favorites_deck then X.draw_favorites_deck();return end
     if mode=='bookmarks' and X.draw_bookmarks_deck then X.draw_bookmarks_deck();return end
     if mode=='history' and X.draw_history_deck then X.draw_history_deck();return end
+    if mode=='saved-playlists' and X.draw_saved_playlists_deck then X.draw_saved_playlists_deck();return end
+    if mode=='saved-tracks' and X.draw_saved_tracks_deck then X.draw_saved_tracks_deck();return end
     if mode=='language-priority' then X.draw_language_priority();return end
     if mode=='language-priority-input' then X.draw_language_priority_input();return end
     if mode=='sync-confirm' then X.draw_sync_confirm();return end
@@ -1173,7 +1208,7 @@ function draw_list()
     local search_view=mode=='setting-search'
     local item_actions=mode=='music-media-options' or mode=='library-actions' or mode=='browser-file-actions' or mode=='favorite-actions'
     local appearance=mode=='palette'
-    local playlist_actions=mode=='saved-track-actions' or mode=='saved-delete'
+    local playlist_actions=mode=='saved-delete'
     local details=mode=='music-details'
     local tracks=mode=='audio' or mode=='subtitles' or mode=='secondary'
     local watch_guest=tracks and X.watch_media and X.watch_media()
@@ -1324,7 +1359,11 @@ function draw_list()
         local hot=hover_id=='row'..i
         local a=tween('row'..i,(focused('row'..i,sel==i) or sel_here) and 1 or 0)
         local fg,subfg
-        if tracks or chapters or search_view or item_actions or playlist_actions then
+        if mode=='shaders' then
+            if j>1 then X.divider(x+20,by-3,w-40) end
+            if a>.01 then X.hover_coat(x+12,by,w-24,ch,C.chrome,C.panel,a*.65) end
+            fg,subfg=C.pearl,C.mute
+        elseif tracks or chapters or search_view or item_actions or playlist_actions then
             local selected=chapters and v.chapter_index==active_chapter or v.value=='SELECTED'
             local base=(search_view or item_actions or playlist_actions or v.raw_title) and C.deep or mix(C.deep,C.chrome,.30)
             local bg=mix(base,C.chrome,a*.5+(selected and .22 or 0))
@@ -1396,7 +1435,15 @@ function draw_list()
         if mode~='palette' and v.swatch and type(v.value)=='string' and v.value:match('^%x%x%x%x%x%x$') then X.swatch(x+w-128,by+math.floor((ch-18)/2),18,18,v.value,true) end
         local rm_on=(mode=='history' and X.history_remove_mode) or (mode=='playlist' and X.playlist_remove_mode)
         local vx_val=rm_on and (x+w-62) or (x+w-22)
-        if appearance then
+        if mode=='shaders' then
+            local enabled=v.value=='ON'
+            local disabled=v.value=='UNAVAILABLE'
+            local width=disabled and 112 or 72
+            local height=math.min(24,ch-2)
+            local bx,cy=x+w-22-width,by+ch/2
+            local ink=X.selector_face('shader-state'..i,bx,cy-height/2,width,height,enabled,hot or sel_here)
+            X.label(bx+width/2,cy,X.ui_text(v.value or ''),11,disabled and C.mute or ink,5,EN,{bx+3,by,bx+width-3,by+ch})
+        elseif appearance then
             txt(vx_val,by+ch/2,v.value or '',11,fg,6,NUM,{vx_val-134,by,vx_val+6,by+ch})
         elseif not picker then
             txt(vx_val,by+10,v.value or '',11,fg,9,NUM,{vx_val-134,by,vx_val+6,by+30})
@@ -1444,6 +1491,7 @@ function draw_list()
             end,'nav')
         end
         add('シェーダー一覧を更新','Refresh shader list',X.refresh_shaders,'mode')
+        buttons[#buttons].profile='framed'
     elseif mode=='folders' then
         add('フォルダ追加','Add folder',X.add_folder,'primary')
     elseif mode=='setting-search' and data[sel] then

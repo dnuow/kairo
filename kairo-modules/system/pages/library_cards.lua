@@ -170,6 +170,10 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
     if options then cols,rows=options.columns,options.rows else cols,rows=X.library_grid() end
     local cy0=top_y or (y+106)
     local avail=options and options.height or (h-75-(cy0-y))
+    local layout=options and 'server' or X.library_layout()
+    local cards=layout=='Cards'
+    local tiles=layout=='Tiles'
+    local gallery=layout=='Gallery'
     local rh=avail/rows
     local tight=prefs.library_preview_size=='Dense' or prefs.library_preview_size=='Extra Dense'
     local gap=tight and 5 or 8
@@ -177,12 +181,12 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
     local shine=mix(C.chrome,C.jade,.18)
     local normal=X.legible(C.deep)
     local muted=mix(normal,C.deep,.20)
-    local panel_key=surface_cache and not X.resize_until and table.concat({'card',C.panel,C.deep,C.black,C.chrome,C.edge,
+    local panel_key=surface_cache and not X.resize_until and table.concat({'card',layout,C.line,C.panel,C.deep,C.black,C.chrome,C.edge,
         prefs.color_theme,prefs.gradient_quality,shift or 0},':')
     -- Keep the original frame, bevels and font metrics at every scroll speed.
     -- Only captions and controls above this plane need to change on a page jump.
     local captions=not options and X.retain_cards and {} or nil
-    local style=captions and table.concat({prefs.language or '',prefs.text_scale or 100,
+    local style=captions and table.concat({layout,prefs.language or '',prefs.text_scale or 100,
         X.font_face('KAIRO_MEDIA_EN',false),X.font_face(NUM,false),prefs.font_weight or '',
         prefs.color_theme or '',shift or 0,rows>=3 and 1 or 0},':')
     for j=1,cols*rows do local i=offset+j;local v=data[i];if v then
@@ -199,16 +203,23 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
         if key and surface_cache[key] then add(surface_cache[key])
         else
             local first=key and #layers
-            X.shadow(cx,cy,cw,ch,.65)
-            rect(cx-1,cy-1,cw+2,ch+2,C.black,'54')
-            bevel(cx,cy,cw,ch,mix(C.chrome,C.panel,.30),C.deep,1)
+            if options or cards or gallery then
+                X.shadow(cx,cy,cw,ch,.65)
+                rect(cx-1,cy-1,cw+2,ch+2,C.black,'54')
+                if options then bevel(cx,cy,cw,ch,mix(C.chrome,C.panel,.30),C.deep,1)
+                else bevel(cx,cy,cw,ch,mix(C.chrome,C.panel,.46),mix(C.deep,C.panel,.35),'satin') end
+            else
+                X.shadow(cx,cy,cw,ch,.38)
+                bevel(cx,cy,cw,ch,mix(C.panel,C.chrome,.38),mix(C.deep,C.panel,.16),'compact')
+            end
             if key then surface_store(key,first) end
         end
         if a>.01 then X.hover_coat(cx,cy,cw,ch,shine,highlight,a*.88,C.jade) end
 
         local dense=rows>=3
+        if tiles then dense=ch<50 end
         local pad=dense and 6 or 8
-        local footer_h=(dense and 32 or 43)+(v.progress and v.progress>0 and 5 or 0)
+        local footer_h=(dense and 32 or 43)+((cards or (v.progress and v.progress>0)) and 5 or 0)
         local full_h=math.max(16,ch-footer_h)
         local th=math.min(math.max(8,full_h-10),math.floor((cw-pad*2)*1.2))
         local content_y=cy+math.floor((full_h-th)/2)
@@ -220,13 +231,43 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
             fg=X.legible(low)
             subfg=mix(fg,low,.20)
         end
-        if options or show_card_image(v) then
+        local text_x=cx+pad+2
+        local image=options or show_card_image(v)
+        local offline=not options and X.library_offline(v)
+        local single=gallery and image and not offline
+        if options or (image and not tiles) then
+            if gallery then
+                footer_h=single and 29 or (dense and 37 or 48)
+                full_h=ch-footer_h
+                th=math.max(8,full_h-8)
+                content_y=cy+4
+                title_y=cy+full_h+(single and 3 or 1)
+                value_y=title_y+(dense and 14 or 18)
+            end
             local base=mix(C.deep,highlight,a*.82)
-            grad(cx+2,cy+full_h,cw-4,footer_h-2,mix(base,C.chrome,.22),base,12)
-            X.card_image(v,cx+pad,content_y,cw-pad*2,th)
+            if options then
+                grad(cx+2,cy+full_h,cw-4,footer_h-2,mix(base,C.chrome,.22),base,12)
+            else
+                -- Ease the metal behind the cover into the caption without a hard shelf.
+                local fade=math.min(24,math.floor(full_h*.38))
+                for n=1,fade do
+                    local t=n/fade
+                    local alpha=math.floor(255*(1-t*t*(3-2*t))+.5)
+                    rect(cx+2,cy+full_h-fade+n-1,cw-4,1,base,string.format('%02X',alpha))
+                end
+                rect(cx+2,cy+full_h,cw-4,footer_h-2,base)
+            end
+            local inset=gallery and 4 or pad
+            X.card_image(v,cx+inset,content_y,cw-inset*2,th)
         else
-            title_y=cy+math.floor((ch-footer_h)/2)+5
-            value_y=title_y+(dense and 17 or 23)
+            if image then
+                local side=math.min(ch-12,math.floor(cw*.34))
+                local width=math.min(math.floor(cw*.34),side*1.25)
+                X.card_image(v,cx+6,cy+6,width,ch-12)
+                text_x=cx+width+14
+            end
+            title_y=cy+math.floor((ch-(dense and 29 or 36))/2)-(tiles and 2 or 0)
+            value_y=title_y+(dense and 15 or 19)
         end
         local base=layers
         if captions then layers=captions end
@@ -234,32 +275,39 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
         local show_action=(options and v.actions) or (not options and (sel_here or hot))
         local title_right=cx+cw-(show_action and (dense and 28 or 34) or pad)
         local album=not options and v.art_key and v.art_key:match('^album:') and v.sub and v.sub~=''
-        local offline=not options and X.library_offline(v)
-        local value=offline and X.ui_text('Offline') or album and v.sub or v.value
+        local artist=not options and v.kind=='Music' and v.artist and v.artist~='' and v.artist
+        local value=offline and X.ui_text('Offline') or album and v.sub or artist or v.value
+        local media_text=(album or artist) and not offline
         local slot=style and i%128
         local saved=slot and caption_slots[slot]
         local plain=not not (v.path or v.source)
         if saved and saved.style==style and saved.title==v.title and saved.value==value
-            and saved.x==cx and saved.w==cw and saved.y==title_y and saved.y2==value_y
-            and saved.right==title_right and saved.artist==(album and not offline) and saved.plain==plain
+            and saved.x==text_x and saved.single==single and saved.w==cw and saved.y==title_y and saved.y2==value_y
+            and saved.right==title_right and saved.artist==media_text and saved.plain==plain
             and saved.fg==fg and saved.sub==subfg then
             add(saved.payload)
         else
             local start=#layers
-            X.label(cx+pad+2,title_y,v.title,dense and 12 or 14,fg,7,'KAIRO_MEDIA_EN',{cx+pad,title_y-3,title_right,title_y+(dense and 16 or 19)},false,plain)
-            X.label(cx+pad+2,value_y,value or '',dense and 10 or 11,subfg,7,album and 'KAIRO_MEDIA_EN' or NUM,{cx+pad,value_y-2,title_right,value_y+(dense and 13 or 15)},false,album and not offline)
+            X.label(text_x,title_y,v.title,dense and 12 or 14,fg,7,'KAIRO_MEDIA_EN',{text_x-2,title_y-3,title_right,title_y+(dense and 16 or 19)},false,plain)
+            if not single then X.label(text_x,value_y,value or '',dense and 10 or 11,subfg,7,media_text and 'KAIRO_MEDIA_EN' or NUM,{text_x-2,value_y-2,title_right,value_y+(dense and 13 or 15)},false,media_text) end
             if slot and #layers>start then
                 local payload=table.concat(layers,'\n',start+1)
                 if #payload<=2048 then
-                    caption_slots[slot]={style=style,title=v.title,value=value,x=cx,w=cw,y=title_y,
-                        y2=value_y,right=title_right,artist=album and not offline,plain=plain,fg=fg,sub=subfg,payload=payload}
+                    caption_slots[slot]={style=style,title=v.title,value=value,x=text_x,single=single,w=cw,y=title_y,
+                        y2=value_y,right=title_right,artist=media_text,plain=plain,fg=fg,sub=subfg,payload=payload}
                 end
             end
         end
-        if v.progress and v.progress>0 then rect(cx+pad+2,cy+ch-(dense and 6 or 8),cw-(pad+2)*2,3,C.line);rect(cx+pad+2,cy+ch-(dense and 6 or 8),(cw-(pad+2)*2)*v.progress,3,C.jade) end
+        if v.progress and v.progress>0 and (options or (not v.watched and v.progress<1)) then
+            local bar_y=cy+ch-(tiles and 6 or single and 6 or dense and 6 or 8)
+            local bar_w=cx+cw-pad-2-text_x
+            rect(text_x,bar_y,bar_w,options and 3 or 2,C.line)
+            rect(text_x,bar_y,bar_w*v.progress,options and 3 or 2,C.jade)
+        end
         X.mark_badge(v,cx+6,cy+5)
         local mx_btn=cx+cw-(dense and 24 or 28)
         local my_btn=math.min(title_y+3,cy+ch-(dense and 28 or 30))
+        if tiles then my_btn=cy+math.floor((ch-20)/2) elseif single then my_btn=cy+ch-25 end
         local act_hot=hover_id==action_id
         if show_action then
             local dot_color=X.key_face(mx_btn,my_btn,20,20,tween(action_id,act_hot and .85 or .12))

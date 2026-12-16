@@ -119,8 +119,100 @@ local function prefiltered_icon(atlas,choice,x,y,size,opacity)
     return true
 end
 local sharing_tiles={transfers=0,link=1,server=2,['send-media']=3,['receive-media']=4,jams=5,['watch-together']=6,drive=7}
+local soulseek_art=prefiltered_atlas('soulseek-v1.bgra',{16,24,36,56},2)
 local sharing_count=8
 local sharing_art=prefiltered_atlas('sharing-icons-v1.bgra',{16,24,36,56},sharing_count*13*2)
+-- Keep artwork planes separate. Once the individual planes fill, composite
+-- the remaining atlas tiles into a reusable BGRA picture for both renderers.
+local batch_path
+local batches={}
+if mp and mp.register_event and utils and utils.getpid then
+    batch_path=path('~~/kairo-icon-plane-'..utils.getpid()..'-')
+    mp.register_event('shutdown',function()
+        for _,batch in pairs(batches) do os.remove(batch.file) end
+    end)
+end
+
+local function tile_rows(p)
+    local t=p.icon
+    local w=t.pixels or 128
+    local h=t.nh or w
+    local stride=t.stride or w*4
+    local f=io.open(t.file,'rb')
+    if not f then return end
+    local size=(h-1)*stride+w*4
+    local data=f:seek('set',t.offset or 0) and f:read(size)
+    f:close()
+    if not data or #data~=size then return end
+    local rows={}
+    -- BGRA is premultiplied. Interpolate all four channels together.
+    for y=0,p.h-1 do
+        local sy=math.max(0,math.min(h-1,(y+.5)*h/p.h-.5))
+        local iy=math.floor(sy)
+        local fy=sy-iy
+        local row={}
+        for x=0,p.w-1 do
+            local sx=math.max(0,math.min(w-1,(x+.5)*w/p.w-.5))
+            local ix=math.floor(sx)
+            local fx=sx-ix
+            local a=iy*stride+ix*4
+            local b=ix+1<w and a+4 or a
+            local dy=iy+1<h and stride or 0
+            for c=1,4 do
+                local top=data:byte(a+c)*(1-fx)+data:byte(b+c)*fx
+                local bot=data:byte(a+dy+c)*(1-fx)+data:byte(b+dy+c)*fx
+                row[#row+1]=string.char(math.floor(top*(1-fy)+bot*fy+.5))
+            end
+        end
+        rows[y+1]=table.concat(row)
+    end
+    return rows
+end
+
+local function pack_icons(list,slot)
+    local keys={}
+    local l,t,r,b=math.huge,math.huge,-math.huge,-math.huge
+    for i,p in ipairs(list) do
+        keys[i]=p.key
+        l=math.min(l,p.x);t=math.min(t,p.y)
+        r=math.max(r,p.x+p.w);b=math.max(b,p.y+p.h)
+    end
+    local key=table.concat(keys,'|')
+    local batch=batches[slot]
+    if not batch then
+        batch={file=batch_path..slot..'.bgra'}
+        batches[slot]=batch
+    end
+    if key==batch.key then return batch.picture end
+    local w,h=r-l,b-t
+    if w>4096 or h>4096 or w*h>4194304 then return end
+    local blank=string.rep('\0',w*4)
+    local rows,tiles={},{}
+    for _,p in ipairs(list) do
+        local v=p.icon
+        local id=table.concat({v.file,v.offset or 0,v.pixels or 128,v.nh or '',v.stride or '',p.w,p.h},':')
+        local tile=tiles[id] or tile_rows(p)
+        if not tile then return end
+        tiles[id]=tile
+        local start=(p.x-l)*4
+        for y,line in ipairs(tile) do
+            local index=p.y-t+y
+            local row=rows[index] or blank
+            rows[index]=row:sub(1,start)..line..row:sub(start+#line+1)
+        end
+    end
+    local f=io.open(batch.file,'wb')
+    if not f then return end
+    batch.key=nil
+    for i=1,h do
+        if not f:write(rows[i] or blank) then f:close();return end
+    end
+    if not f:close() then return end
+    batch.key=key
+    batch.picture={icon={file=batch.file,offset=0,pixels=w,nh=h},key=key,x=l,y=t,w=w,h=h}
+    return batch.picture
+end
+
 local icon_limit=20
 local utility_limit=icon_limit-8
 -- Reserve space before drawing a repeated column, never midway through it.
@@ -146,7 +238,7 @@ local function icon_capacity()
 end
 
 function X.utility_icons_fit(count,reserved)
-    return #X.icons+count<=(reserved and icon_capacity()-reserved or utility_limit)
+    return batch_path~=nil or #X.icons+count<=(reserved and icon_capacity()-reserved or utility_limit)
 end
 -- Shared with the atlas builders. Match the actual painted hues, which
 -- are spaced more closely around warm metal and blue than around green.
@@ -181,14 +273,16 @@ local function metal_icon(name,x,y,size,foreground,unlit,style)
     local stamp=(style=='control' or not nav_tiles[name]) and compact_tiles[outlined and name..'-off' or name]
     local nav=not stamp and nav_tiles[name]
     local sharing=sharing_tiles[name]
-    if not tile and not stamp and not nav and not sharing then return false end
+    if name~='soulseek' and not tile and not stamp and not nav and not sharing then return false end
     -- Leave space for transport icons after repeated utility actions, and keep
     -- artwork slots available whenever thumbnails are present.
     local limit=stamp and utility_only[name] and utility_limit or icon_capacity()
     -- Music checks the entire remove column against its transport budget first.
     if mode=='music' and name=='trash' then limit=icon_limit end
+    -- Saved tracks reserve both columns after drawing the playlist controls.
+    if mode=='saved-tracks' and (name=='queue' or name=='trash') then limit=icon_limit end
     if mode=='file-browser' then limit=icon_capacity() end
-    if #X.icons>=limit then return false end
+    if not batch_path and #X.icons>=limit then return false end
     local color=rgb(C.jade)
     if color~=last_color or prefs.icon_color~=last_mode then
         local red,green,blue=tonumber(color:sub(5,6),16),tonumber(color:sub(3,4),16),tonumber(color:sub(1,2),16)
@@ -199,6 +293,7 @@ local function metal_icon(name,x,y,size,foreground,unlit,style)
     local preferred_opacity=tonumber(prefs.icon_opacity) or 100
     local opacity=clamp(math.floor(preferred_opacity/10+.5)*10,50,100)
     local hue=unlit and 12 or tone
+    if name=='soulseek' then return prefiltered_icon(soulseek_art,dark,x,y,size,opacity) end
     if sharing then
         local choice=(hue*sharing_count+sharing)*2+dark
         if prefiltered_icon(sharing_art,choice,x,y,size,opacity) then return true end
@@ -329,15 +424,21 @@ function X.sync_icons(blocked,sw,sh)
         local sprites=X.menu_gpu_icons and prefs.menu_gpu=='yes' and mode~='library' and mode~='music'
             and mode~='clean' and not X.exit_scene and {}
         for id,key in pairs(X.icon_shown) do previous[key]=id end
-        local function queue(t,x,y,w,h)
-            local key=table.concat({t.file,t.offset or 0,t.pixels or 128,x,y,w,h,sw,sh,t.nh or '',t.stride or ''},':')
-            local id=previous[key]
+        local overflow={}
+        local queued=0
+        local function submit(p)
+            local id=previous[p.key]
             if id then wanted[id]=true end
             if id and not direct and not sprites then return end
-            local p={icon=t,key=key,x=x,y=y,w=w,h=h}
             if direct then direct[#direct+1]=p end
             if sprites then sprites[#sprites+1]=p end
             if not id then pending[#pending+1]=p end
+        end
+        local function queue(t,x,y,w,h)
+            local key=table.concat({t.file,t.offset or 0,t.pixels or 128,x,y,w,h,sw,sh,t.nh or '',t.stride or ''},':')
+            local p={icon=t,key=key,x=x,y=y,w=w,h=h}
+            queued=queued+1
+            if batch_path and queued>icon_limit-3 then overflow[#overflow+1]=p else submit(p) end
         end
         for index,t in ipairs(X.icons) do
             local w=math.max(1,math.floor(t.size*sw/W+.5))
@@ -357,6 +458,29 @@ function X.sync_icons(blocked,sw,sh)
                     queue(v,v.x,v.y,v.w,v.h)
                 end
             else queue(t,x,y,w,h) end
+        end
+        if #overflow<=4 then
+            for _,p in ipairs(overflow) do submit(p) end
+        else
+            -- Keep separated controls in small planes, e.g. artwork on the
+            -- left and playlist actions on the right of a 4K display.
+            local groups={{},{},{},{}}
+            for _,p in ipairs(overflow) do
+                local group=groups[1+(p.x>=sw/2 and 1 or 0)+(p.y>=sh/2 and 2 or 0)]
+                group[#group+1]=p
+            end
+            for slot,group in ipairs(groups) do
+                if #group==1 then submit(group[1])
+                elseif #group>1 then
+                    local plane=pack_icons(group,slot)
+                    if plane then
+                        sprites=nil -- packed pictures can be rectangular
+                        submit(plane)
+                    else
+                        for _,p in ipairs(group) do submit(p) end
+                    end
+                end
+            end
         end
         if sprites and X.menu_gpu_icons(sprites,sw,sh) then
             pending,wanted={},{}

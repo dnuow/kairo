@@ -261,6 +261,7 @@ def build_sharing():
 def main():
     bake(OUTPUT, TILE_SIZES, ICONS, TINTED)
     build_sharing()
+    bake(OUTPUT.with_name("soulseek-v1.bgra"), (16, 24, 36, 56), ("soulseek",), ())
 
 
 if __name__ == "__main__":

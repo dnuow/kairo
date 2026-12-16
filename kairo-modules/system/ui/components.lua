@@ -144,9 +144,8 @@ function X.selection_mark(x,y,h)
 end
 function X.nav_face(x,y,w,h,active,amount)
     if active or amount>.01 then
-        local light=math.max(active and .22 or 0,amount*.32)
+        local light=active and (.36+amount*.08) or amount*.24
         bevel(x,y,w,h,mix(C.chrome,C.jade,light),mix(C.panel,C.jade,light*.68),1)
-        if active then X.selection_mark(x,y,h) end
     else
         X.row_surface(x,y,w,h,mix(C.panel,C.chrome,.05),mix(C.panel,C.deep,.68),6)
         rect(x,y,w,1,mix(C.chrome,C.panel,.78))
@@ -164,6 +163,34 @@ function X.button_face(id,x,y,w,h,focus,opacity,minimum_highlight)
     local sink=press>.35 and 1 or 0
     local fg,sub=X.key_face(x,y+sink,w,h,math.max(minimum_highlight or 0,a),opacity)
     return fg,sub,sink
+end
+function X.selector_face(id,x,y,w,h,selected,hot)
+    local a=tween(id,hot and 1 or 0)
+    local sink=X.press_feedback(id)>.35 and 1 or 0
+    local top=mix(selected and mix(C.chrome,C.jade,.40) or C.panel,C.lcd,a*.38)
+    local bottom=mix(selected and mix(C.panel,C.jade,.32) or C.deep,C.chrome,a*.46)
+    bevel(x,y+sink,w,h-sink,top,bottom,selected and sink==0 and 'satin' or 'inset')
+    return X.legible(mix(top,bottom,.5)),sink
+end
+function X.micro_key_face(id,x,y,w,h,focus,profile)
+    local a=tween(id,focused(id,focus) and 1 or 0)
+    local press=X.settings_search_edit and 0 or X.press_feedback(id)
+    local sink=press>.35 and 1 or 0
+    local top=mix(mix(C.panel,C.chrome,.46),C.lcd,a*.75)
+    local bottom=mix(mix(C.panel,C.chrome,.25),mix(C.chrome,C.lcd,.56),a*.75)
+    bevel(x,y+sink,w,h,top,bottom,sink>0 and 'compact_inset' or profile or 'compact')
+    return X.legible(mix(top,bottom,.5)),sink
+end
+function X.action_key_face(id,x,y,w,h,focus,primary,profile)
+    local a=tween(id,focused(id,focus) and 1 or 0)
+    local press=X.settings_search_edit and 0 or X.press_feedback(id)
+    local sink=press>.35 and 1 or 0
+    local base_top=primary and mix(C.chrome,C.jade,.29) or mix(C.chrome,C.pearl,.08)
+    local base_bot=primary and mix(mix(C.chrome,C.jade,.28),C.panel,.22) or mix(C.panel,C.chrome,.56)
+    local top=mix(base_top,C.lcd,a*.85)
+    local bottom=mix(base_bot,mix(C.chrome,C.lcd,.68),a*.85)
+    bevel(x,y+sink,w,h,top,bottom,sink>0 and 'inset' or profile or (primary and 'raised' or 'satin'))
+    return X.legible(mix(top,bottom,.5)),sink
 end
 function X.icon_button_label(icon_name,x,y,w,h,label,fg,compact,skip_bitmap)
     -- names() marks translated text. Plain labels bypass the usual marker removal.
@@ -230,10 +257,13 @@ function X.empty_pane(x,y,w,h,glyph,title,detail)
 end
 
 function X.draw_remove_button(x,y,w,hot)
-    local fg=X.key_face(x,y,w,20,hot and .8 or .12)
+    local top=mix(C.panel,C.chrome,hot and .64 or .16)
+    local bottom=mix(C.deep,C.chrome,hot and .48 or .16)
+    bevel(x,y,w,20,top,bottom,hot and 'compact' or 'compact_inset')
+    local fg=X.legible(bottom)
     X.icon_button_label('trash',x,y,w,20,X.language_text('削除','Del'),fg,w<50)
 end
-function button(id,x,y,w,h,j,e,fn,focus,index,depth,opacity,minimum_highlight,icon_name)
+function button(id,x,y,w,h,j,e,fn,focus,index,depth,opacity,minimum_highlight,icon_name,profile)
     -- Retain the original ASS drawing verbatim. Icon registration, presses
     -- and focus interpolation must still run on every frame.
     local amount=math.max(minimum_highlight or 0,tween(id,focused(id,focus) and 1 or 0))
@@ -243,7 +273,7 @@ function button(id,x,y,w,h,j,e,fn,focus,index,depth,opacity,minimum_highlight,ic
     if not icon_name and surface_cache and not X.resize_until and shift==0 and type(anim[id])~='table' then
         local f,b=X.font_face(EN,false)
         local g,k=X.font_face(JP,false)
-        key=table.concat({'button',j or '',e or '',x,y,w,h,shift,sink,amount,opacity or 100,
+        key=table.concat({'button',profile or '',j or '',e or '',x,y,w,h,shift,sink,amount,opacity or 100,
             prefs.language,prefs.text_scale,f,g,b and 1 or 0,k and 1 or 0,W,H,X.osd_w or 0,X.osd_h or 0,
             prefs.material,prefs.gradient_quality,prefs.bevel_strength,prefs.color_theme,C.deep,C.chrome,
             C.panel,C.edge,C.pearl,C.black,C.lcd},'\0')
@@ -251,7 +281,11 @@ function button(id,x,y,w,h,j,e,fn,focus,index,depth,opacity,minimum_highlight,ic
     if key and surface_cache[key] then add(surface_cache[key])
     else
         local first=key and #layers
-        local fg,sub=X.key_face(x,y+sink,w,h,amount,opacity)
+        local fg,sub
+        if profile then
+            fg,sink=X.action_key_face(id,x,y,w,h,focus,false,profile)
+            sub=fg
+        else fg,sub=X.key_face(x,y+sink,w,h,amount,opacity) end
         button_labels(x,y,w,h,j,e,fg,sub,sink,opacity,icon_name)
         if key then surface_store(key,first) end
     end
@@ -299,6 +333,6 @@ function X.role_soft(x,y,w,items,height,opacity,emphasize_primary)
     for i,v in ipairs(items) do
         local left,width=X.layout.cell(x,w,#items,gap,i-1)
         button('soft'..i,left,y,width,height or 36,v[1],v[2],v[3],v[4],nil,1,opacity,
-            emphasize_primary and v[5]=='primary' and .25 or nil,v.icon)
+            emphasize_primary and v[5]=='primary' and .25 or nil,v.icon,v.profile)
     end
 end

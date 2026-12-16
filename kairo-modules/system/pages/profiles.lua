@@ -90,45 +90,58 @@ function X.draw_profiles()
         local id='profile-tab'..i
         local tx=lx+(i-1)*tab_w
         local active=X.profile_tab==i
-        local fg=X.button_face(id,tx,ry,tab_w-6,32,X.profile_tab_focus and active,nil,active and .78 or 0)
+        local fg=X.selector_face(id,tx,ry,tab_w-6,32,active,focused(id,X.profile_tab_focus and active))
         X.label(tx+(tab_w-6)/2,ry+16,X.ui_text(name),15,fg,5,EN,{tx+4,ry,tx+tab_w-10,ry+32})
         hit(id,tx,ry,tab_w-6,32,function() X.profile_tab_focus=false;select_group(i) end)
     end
     ry=ry+40
     local grid_h=h-162
-    local gap=4
+    -- Two recessed preset lists. Only the applied preset has a raised face.
+    local gap=8
     local cw=X.layout.span(left_w,cols,gap)
-    local ch=X.layout.span(grid_h,vis_rows,gap)
+    local pitch=(grid_h-6)/vis_rows
+    for col=0,cols-1 do
+        local bx=lx+col*(cw+gap)
+        bevel(bx,ry,cw,grid_h,mix(C.deep,C.panel,.58),C.panel,'inset')
+    end
 
     local hovered_idx=nil
     for i,def in ipairs(defs) do
-        local cx,cy=X.layout.position(lx,ry,i-1,cols,cw+gap,ch+gap)
-        local cw=i==n and n%2==1 and left_w or cw
+        local cx=lx+((i-1)%cols)*(cw+gap)+3
+        local cw=cw-6
+        local cy,ch=X.layout.track(ry+3,pitch,0,math.floor((i-1)/cols))
         local id='prof'..X.profile_tab..'-'..i
         local active=(prefs.av_profile or 'Original')==def.name
         local is_hot=hover_id==id
         if is_hot then hovered_idx=i end
         local focus=focused(id,not X.profile_tab_focus and sel==i)
-        local a=tween(id,focus and 1 or (active and .42 or 0))
-        local press=X.press_feedback(id)
-        local sink=press>.35 and 1 or 0
-        local fg=X.key_face(cx,cy+sink,cw,ch,a)
-        local etch=fg~='000000' and C.black or nil
-        if active then
-            X.panel_light(cx+1,cy+sink+1,cw-2,math.min(14,ch-2))
-        end
-        local tag=profile_tag(def)
-        local tag_col=fg=='000000' and mix(C.ink,'000000',.35) or mix(C.mute,C.pearl,.24)
+        local a=tween(id,focus and 1 or 0)
+        local sink=X.press_feedback(id)>.35 and 1 or 0
         local mid=cy+sink+ch/2
-        local multi=ch>=38
-        local pad=cw>=182 and 34 or 10
-        if pad>10 then
-            txt(cx+11,mid,string.format('%02d',i),11,tag_col,4,NUM)
+        local base=mix(C.panel,C.deep,.22)
+        if active then
+            local top=mix(C.chrome,C.jade,.34+.18*a)
+            base=mix(C.panel,C.jade,.30+.16*a)
+            bevel(cx,cy+sink,cw,ch-sink,top,base,sink>0 and 'inset' or 'satin')
+        else
+            if i>cols then X.divider(cx+8,cy,cw-16) end
+            base=mix(base,C.chrome,.56*a)
+            if a>.01 then X.hover_coat(cx,cy+1,cw,ch-2,C.chrome,C.panel,a*.72) end
         end
+        local fg=X.legible(base)
+        local etch=fg~='000000' and C.black or nil
+        local tag=profile_tag(def)
+        local tag_col=mix(fg,base,.27)
+        local multi=ch>=38
+        local pad=12
+        if active then
+            polygon(cx+cw-16,mid,{-6,0,-4,-2,-1,1,5,-5,7,-3,-1,5},fg)
+        end
+        local right=cx+cw-(active and 28 or 8)
         X.label(cx+pad,mid-(multi and 8 or 0),X.ui_text(def.name),multi and 16 or 14,fg,4,EN,
-            {cx+pad-2,cy,cx+cw-8,cy+ch},false,true,nil,true,nil,etch)
+            {cx+pad-2,cy,right,cy+ch},false,true,nil,true,nil,etch)
         if multi then
-            X.label(cx+pad,mid+10,X.ui_text(tag),12,tag_col,4,EN,{cx+pad-2,mid,cx+cw-6,cy+ch},false,true)
+            X.label(cx+pad,mid+10,X.ui_text(tag),12,tag_col,4,EN,{cx+pad-2,mid,right,cy+ch},false,true)
         end
         hit(id,cx,cy,cw,ch,function() X.profile_tab_focus=false;sel=i;X.profile(def.name) end,i)
     end
@@ -203,7 +216,7 @@ function X.draw_profiles()
             X.label(rx+13,bottom-14,hint,11,issue and C.amber or C.mute,4,EN,{rx+10,bottom-26,edge-12,bottom-2},false,true)
         end
     end
-    local status=string.format('%02d / %02d   •   %s: %s   •   %s',sel,n,label('選択中','Selected'),
+    local status=string.format('%s: %s   •   %s',label('選択中','Selected'),
         tostring(prefs.av_profile or 'Original'),X.ui_text(processing_label))
     if compact and defs[hovered_idx or sel] then
         status=X.ui_text(defs[hovered_idx or sel].description)..'  ·  '..X.ui_text(prefs.av_profile or 'Original')

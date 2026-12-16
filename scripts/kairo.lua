@@ -190,6 +190,7 @@ local modules = {
     'media/subtitle_search',
     'pages/lists',
     'media/playlists',
+    'media/audio_cd',
     'pages/decks',
     'pages/soulseek',
     'pages/servers',

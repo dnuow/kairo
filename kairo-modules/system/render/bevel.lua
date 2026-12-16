@@ -10,7 +10,18 @@ function X.bevel_shadow_strength()
     return math.min(1.25,clamp(tonumber(prefs.bevel_strength) or 50,0,100)*.0144)
 end
 
-local function bevel_render_local(w,h,top,bottom,depth)
+-- Each pair shades one continuous rim, outside in. Positive values
+-- lift toward the theme's pearl, negative values recess toward black.
+local profiles={
+    raised={depth=2, rims={{.18,.09},{.08,-.10}}},
+    satin={depth=1, rims={{.16,.07}}},
+    compact={depth=0, rims={{.13,.065}}},
+    inset={depth=0, pressed=true, rims={{-.26,.13},{-.10,.05}}},
+    compact_inset={depth=0, pressed=true, rims={{-.22,.10}}},
+    framed={depth=0, rims={{-.24,.10},{.16,-.08}}},
+    flush={depth=0, rims={{.06,.06}}, soften=.32},
+}
+local function bevel_render_local(w,h,top,bottom,depth,profile)
     if w<=2 or h<=2 then lrect(0,0,w,h,top); return end
     local strength=clamp(tonumber(prefs.bevel_strength) or 50,0,100)/50
     if depth and depth>=1 and w>=10 and h>=14 then
@@ -33,6 +44,13 @@ local function bevel_render_local(w,h,top,bottom,depth)
         if bw<=2 or bh<=2 then return end
         local hi=mix(top,C.pearl,clamp(hi_strength*strength*X.layout.finish().rim,0,.78))
         local lo=mix(bottom,C.black,clamp(lo_strength*strength,0,.85))
+        if profile then
+            local k=strength*X.layout.finish().rim
+            local function shade(base,v)
+                return mix(base,v<0 and C.black or C.pearl,clamp(math.abs(v)*k,0,.78))
+            end
+            hi,lo=shade(gtop,hi_strength),shade(bottom,lo_strength)
+        end
         local n=math.min(segs,math.max(2,math.floor(bh)))
         for i=0,n-1 do
             local y1=math.floor(by+bh*i/n+.5)
@@ -45,11 +63,13 @@ local function bevel_render_local(w,h,top,bottom,depth)
             end
         end
         lrect(bx,by,bw,1,hi)
-        if inset==0 and bh>=18 then lrect(bx+2,by+1,bw-4,1,C.pearl,X.layout.finish().glint) end
+        if not profile and inset==0 and bh>=18 then lrect(bx+2,by+1,bw-4,1,C.pearl,X.layout.finish().glint) end
         lrect(bx,by+bh-1,bw,1,lo)
-        if inset==0 and bh>=18 then lrect(bx+2,by+bh-2,bw-4,1,mix(bottom,C.chrome,.28),'BA') end
+        if not profile and inset==0 and bh>=18 then lrect(bx+2,by+bh-2,bw-4,1,mix(bottom,C.chrome,.28),'BA') end
     end
-    if depth==2 then rim(0,.14,.22,16);rim(1,.24,.28,16)
+    if profile then
+        for i,pair in ipairs(profile.rims) do rim(i-1,pair[1],pair[2],16) end
+    elseif depth==2 then rim(0,.14,.22,16);rim(1,.24,.28,16)
     else rim(0,.22,.28,16) end
 end
 
@@ -58,6 +78,11 @@ function bevel(x,y,w,h,top,bottom,depth,opacity)
     local iw,ih=math.floor(x+w+.5)-px,math.floor(y+shift+h+.5)-py
     if iw<=0 or ih<=0 then return end
     top,bottom=X.layout.surface(top,bottom)
+    local profile=profiles[depth]
+    if profile and profile.pressed then top,bottom=bottom,top end
+    if profile and profile.soften then
+        top,bottom=mix(top,bottom,profile.soften),mix(bottom,top,profile.soften)
+    end
     if opacity and opacity<100 then
         X.finished_gradient(x,y,iw,ih,top,bottom,14,opacity)
         local strength=clamp(tonumber(prefs.bevel_strength) or 50,0,100)/100
@@ -70,6 +95,6 @@ function bevel(x,y,w,h,top,bottom,depth,opacity)
     local template=surface_cache[key]
     if template~=nil then X.surface_emit(template,px,py);return end
     local first=#layers
-    bevel_render_local(iw,ih,top,bottom,depth)
+    bevel_render_local(iw,ih,top,bottom,profile and profile.depth or depth,profile)
     X.surface_store_template(key,first,px,py)
 end

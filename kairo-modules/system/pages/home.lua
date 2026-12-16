@@ -53,7 +53,7 @@ local function home_footer(x,y,w)
     local playing=not idle()
     local compact=w<770
     X.role_soft(x,y,w,{
-        {'ファイル','Open media',function() open_media() end,false,playing and 'nav' or 'primary'},
+        X.open_audio_cd and {'音楽CD','Audio CD',X.open_audio_cd,false,'nav'} or {'ファイル','Open media',function() open_media() end,false,playing and 'nav' or 'primary'},
         {'検索','Search',X.global_search_open,false,'mode'},
         {'メディア共有','Media Sharing',X.share_open,false,'nav'},
         {idle() and 'メニューを閉じる' or '再生に戻る',idle() and 'Dismiss menu' or compact and 'Resume' or 'Return to playback',close_ui,false,playing and 'primary' or 'nav'},
@@ -163,8 +163,8 @@ local function draw_home_matrix()
     X.row_edges(rx,ry,rw,36,.6)
     rect(rx,ry+36,rw,1,C.line)
     local recent_filter=X.recent_filter=='Online' and 'All' or X.recent_filter or 'All'
-    local fy=ry+41;local fh=22
-    local body_top=fy+fh+7
+    local fy=ry+39;local fh=26
+    local body_top=fy+fh+5
     local avail=ry+rh-44-body_top
     local source=X.home_history()
     local filtered=recent_filter~='All' and X.recent_entries(recent_filter,nil,nil,nil,source)
@@ -179,12 +179,24 @@ local function draw_home_matrix()
     if total>0 then txt(rx+rw-12,ry+12,tostring(total),11,C.jade,9,NUM,nil,false,true) end
     local ftabs={{'All','すべて','All'},{'Music','音楽','Music'},{'Videos','動画','Videos'}}
     local fgw=math.floor((rw-20)/3)
-    rect(rx+7,fy-1,fgw*3+6,fh+2,C.deep)
+    local rail=mix(C.deep,C.panel,.35)
+    bevel(rx+7,fy-1,fgw*3+6,fh+2,mix(rail,C.chrome,.20),rail,'framed')
     for fi,ft in ipairs(ftabs) do
         local fk,fjp,fen=ft[1],ft[2],ft[3]
         local fx=rx+8+(fi-1)*(fgw+2)
         local fact=recent_filter==fk;local fhot=hover_id=='recent-tab-'..fk
-        local ffg,sink=X.tab_face('recent-tab-'..fk,fx,fy,fgw,fh,fact,fhot)
+        local id='recent-tab-'..fk
+        local hover=tween(id,fhot and 1 or 0)
+        local sink=X.press_feedback(id)>.35 and 1 or 0
+        local ffg=X.legible(rail)
+        if fact or sink>0 then
+            local top=mix(C.chrome,C.lcd,.44+.14*hover)
+            local bottom=mix(C.panel,C.jade,.38+.12*hover)
+            bevel(fx+1,fy+1+sink,fgw-2,fh-2-sink,top,bottom,sink>0 and 'inset' or 'raised')
+            ffg=X.legible(mix(top,bottom,.5))
+        elseif hover>.01 then
+            X.hover_coat(fx,fy+1,fgw,fh-2,C.chrome,C.panel,hover*.52)
+        end
         X.label(fx+fgw/2,fy+fh/2+sink,X.language_text(fjp,fen),11,ffg,5,EN,{fx+4,fy,fx+fgw-4,fy+fh},false,true)
         hit('recent-tab-'..fk,fx,fy,fgw,fh,function() X.recent_filter=fk;X.recent_offset=0;dirty=true end)
     end

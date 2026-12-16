@@ -42,6 +42,7 @@ local ids,sequence={},0
 local meter,release_timer,loader_key
 local ready,metrics
 local pictures={}
+local blend_timer,prime_timer
 local function stop()
     if X.canvas_live then X.icon_retry=true end
     X.canvas_live=nil;pictures={}
@@ -53,12 +54,20 @@ local function stop()
     ids,sequence={},0
     X.menu_gpu_active=nil
 end
+-- Transitions, artwork and the menu share one native canvas.
+local function release_when_idle()
+    if release_timer or X.canvas_live or active or loader_key or blend_timer then return end
+    release_timer=mp.add_timeout(8,function()
+        release_timer=nil
+        if not X.canvas_live and not active and not loader_key and not blend_timer then stop() end
+    end)
+end
 local function hide()
     if not active then return end
     if native.km_hide()~=0 then stop();return end
     active,signature,meter=nil,nil,nil
     X.menu_gpu_active=nil
-    release_timer=mp.add_timeout(8,stop)
+    release_when_idle()
 end
 function X.menu_gpu_reset(retry)
     if X.clear_blends then X.clear_blends();X.prime_motion(false);X.motion_loader() end
@@ -447,7 +456,6 @@ function X.motion_loader(x,y)
     loader_key=key
     return true
 end
-local blend_timer,prime_timer
 local kinds={focus=0,page=1,open_bars=2,close_bars=3,close_page=4,press=5,popup=6}
 function X.prime_motion(enable)
     if prime_timer then prime_timer:kill();prime_timer=nil end
@@ -468,7 +476,7 @@ function X.clear_blends()
     if not blend_timer then return end
     blend_timer:kill();blend_timer=nil
     if native and native.blend then native.blend(0,0,nil,0,0,0) end
-    if not active and not loader_key and not release_timer then release_timer=mp.add_timeout(8,stop) end
+    release_when_idle()
 end
 function X.blend_controls(rects,ms,kind)
     if not device_ready() or not native.blend then return false end
@@ -532,12 +540,12 @@ function X.menu_gpu_sync()
     end
     if (X.canvas_live or loader_key or blend_timer) and release_timer then release_timer:kill();release_timer=nil
     elseif not X.canvas_live and not active and not loader_key and not blend_timer and native and not release_timer and native.km_metrics(metrics)==1 then
-        release_timer=mp.add_timeout(8,stop)
+        release_when_idle()
     end
 end
 mp.register_event('shutdown',stop)
 function X.release_cover_grid()
-    if active=='covers' then stop() end
+    if active=='covers' then if X.canvas_live then hide() else stop() end end
     tiles,bytes,serial={},0,0
     plane,capacity,input=nil,0,nil
 end

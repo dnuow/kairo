@@ -838,7 +838,11 @@ function X.toggle_folder_monitor(resume)
     local stamps,queue,cursor,scan={},nil,1,nil
     local known,revision,index={},nil,1
     X.folder_monitor=stamps
-    X.invalidate()
+    -- Resuming the watcher changes only the management status. Keep the
+    -- visible catalog and any in-flight row build until discovery adds files.
+    if resume~=true or (X.browser and X.browser.view=='manage' and X.browser.group=='Folders and indexing') then
+        X.invalidate()
+    end
     local function poll()
         if X.quitting or X.folder_monitor~=stamps then return end
         if X.scan_busy then mp.add_timeout(2,poll);return end

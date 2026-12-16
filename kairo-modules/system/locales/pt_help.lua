@@ -73,7 +73,7 @@ return {
     ["Browse and manage saved playlists separately from the current playback queue."]="Consultar e gerenciar playlists salvas separadamente da fila de reprodução atual.",
     ["Capture an image of the current playback using the selected capture mode."]="Capturar uma imagem da reprodução atual usando o modo de captura selecionado.",
     ["Capture the current media."]="Capturar a mídia atual.",
-    ["Cards emphasize artwork; List is compact; Details prioritizes metadata; Cover flow is available in Music, Albums and Artists."]="Cartões destaca as capas; Lista é compacta; Detalhes prioriza metadados; O fluxo de capas está disponível em Música, Álbuns e Artistas.",
+    ["Cards pair covers with details. Gallery enlarges artwork. Tiles place text beside covers. List and Details prioritize text. Cover flow is available in Music, Albums and Artists."]="Cartões combina capas e detalhes. Galeria amplia as capas. Blocos coloca o texto ao lado das capas. Lista e Detalhes priorizam o texto. O fluxo de capas está disponível em Música, Álbuns e Artistas.",
     ["Change playback output volume. This is separate from the operating system volume."]="Alterar o volume de saída da reprodução. É independente do volume do sistema operacional.",
     ["Change playback speed. Higher speeds may require more decoding work; pitch correction is controlled separately."]="Alterar a velocidade da reprodução. Velocidades maiores podem exigir mais decodificação; a correção de tom é controlada separadamente.",
     ["Change subtitle outline thickness to improve readability over bright backgrounds."]="Alterar a espessura do contorno das legendas para melhorar a legibilidade sobre fundos claros.",

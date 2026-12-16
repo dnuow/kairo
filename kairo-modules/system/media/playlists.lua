@@ -1,7 +1,7 @@
 local is_windows=package.config:sub(1,1)=='\\'
 local file=path('~~/kairo-playlists.json')
 local playlists=read(file)
-local selected,track,pending
+local selected,pending
 local filter='M3U playlists|*.m3u8;*.m3u'
 local function save(change)
     local next_lists={}
@@ -120,6 +120,7 @@ local function build_rows()
                     if update(list.name,items) then back();toast('Added to playlist') end
                 else set_mode('saved-tracks') end
             end,'collection')
+            rows[#rows].cover=list.items[1] and list.items[1].path or nil
         end
     else
         local list=playlists[selected];if not list then return rows end
@@ -127,7 +128,20 @@ local function build_rows()
             add('Play all',list.name,function() load_tracks(list.items,true) end)
             add('Add to queue',list.name,function() load_tracks(list.items,false) end)
             add('Playlist options',list.name,function() set_mode('saved-options') end)
-            for i,v in ipairs(list.items) do add(v.title,v.path,function() track=i;set_mode('saved-track-actions') end,'track') end
+            for i,v in ipairs(list.items) do
+                add(v.title,v.path,function() load_tracks({v},true) end,'track')
+                local row=rows[#rows]
+                row.enqueue=function() load_tracks({v},false) end
+                -- Use the captured list generation and position, even for duplicate paths.
+                row.move=function(to)
+                    if playlists[selected]~=list or mode~='saved-tracks' then return end
+                    if to and (to==i or to<1 or to>#list.items) then return end
+                    local items=copy(list.items)
+                    table.remove(items,i)
+                    if to then table.insert(items,to,v) end
+                    if update(list.name,items) then sel=3+(to or math.min(i,#items));return true end
+                end
+            end
         elseif mode=='saved-options' then
             add('Add file','',function()
                 X.file_dialog('Add file','Media files|*.*',false,function(p)
@@ -143,35 +157,39 @@ local function build_rows()
             add('Cancel','',back)
             add('Delete playlist',list.name,function()
                 if save(function(lists) table.remove(lists,selected) end) then
-                    back();back();back()
+                    set_mode('saved-playlists')
                 end
-            end)
-        elseif track and list.items[track] then
-            local v=list.items[track]
-            add('Play',v.title,function() load_tracks({v},true) end)
-            add('Add to queue',v.title,function() load_tracks({v},false) end)
-            local function move(to)
-                local items=copy(list.items);table.remove(items,track);table.insert(items,to,v)
-                if update(list.name,items) then back();sel=to+3 end
-            end
-            if track>1 then add('Move up',v.title,function() move(track-1) end) end
-            if track<#list.items then add('Move down',v.title,function() move(track+1) end) end
-            add('Remove from playlist',v.title,function()
-                local items=copy(list.items);table.remove(items,track)
-                if update(list.name,items) then back() end
             end)
         end
     end
     return rows
 end
 
+function X.playlist_deck_actions()
+    local list=playlists[selected]
+    if not list then return {} end
+    return {
+        {'ファイル追加','Add file',function()
+            X.file_dialog('Add file','Media files|*.*',false,function(p)
+                if p then local items=copy(list.items);items[#items+1]={path=p,title=X.basename(p)};update(list.name,items) end
+            end)
+        end},
+        {'名前変更','Rename',function()
+            X.text_input('Playlist name',list.name,function(n)
+                n=n:match('^%s*(.-)%s*$');if n~='' then update(n,list.items) end
+            end)
+        end},
+        {'書き出し','Export',function() export_list(list) end},
+        {'削除','Delete',function() set_mode('saved-delete') end},
+    }
+end
 local row_cache
 function X.release_playlist_rows()
     row_cache=nil
 end
 
 function X.saved_playlist_rows()
-    if mode=='saved-options' or mode=='saved-track-actions' or mode=='saved-delete' then
+    if mode=='saved-options' or mode=='saved-delete' then
         return build_rows()
     end
     if not row_cache or row_cache.mode~=mode or row_cache.playlists~=playlists

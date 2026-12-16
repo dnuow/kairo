@@ -32,11 +32,14 @@ function X.coverflow_view()
 end
 function X.card_view()
     local v=X.browser.view
-    return not X.browser.album and X.library_layout()=='Cards' and v~='manage' and v~='remove' and v~='root' and v~='servers'
+    local layout=X.library_layout()
+    return not X.browser.album and (layout=='Cards' or layout=='Gallery' or layout=='Tiles') and v~='manage' and v~='remove' and v~='root' and v~='servers'
 end
 local audio_extensions=X.audio_extensions
 function X.queue_track_title(entry)
     local filename=entry.filename or ''
+    local cd=X.cd_tags and X.cd_tags(filename)
+    if cd then return cd.title end
     local remote=X.media_server_metadata and X.media_server_metadata(filename)
     if remote then return entry.title or remote.title end
     local shared=X.jam_shared_title and X.jam_shared_title(filename)
@@ -837,6 +840,22 @@ function X.library_split_header()
 end
 function X.library_grid(size,viewport_width,viewport_height)
     size=size or prefs.library_preview_size
+    -- Server grids supply their own viewport and keep their existing sizing.
+    local layout=not viewport_width and X.library_layout()
+    if layout=='Tiles' or layout=='Gallery' then
+        local _,h,_,width=X.library_area()
+        local height=h-182-(X.library_split_header() and 30 or 0)
+        local scale=math.max(1,(tonumber(prefs.text_scale) or 100)/100,W/(X.osd_w or W))
+        local level=({['Extra Dense']=1,Dense=2,Compact=3,Small=4,Medium=5,Large=6,['Extra Large']=7})[size] or 4
+        if layout=='Tiles' then
+            local cols=clamp(math.floor(width/(205*scale)),1,level<=2 and 3 or level>=6 and 1 or 2)
+            local pitch=({46,51,60,72,88,112,150})[level]
+            return cols,clamp(math.floor(height/(pitch*scale)),1,12)
+        end
+        local span=({100,124,150,180,220,290,480})[level]*scale
+        local cols=clamp(math.floor(width/span+.25),1,7)
+        return cols,clamp(math.floor(height/(width/cols+18)+.5),1,6)
+    end
     if size=='Dense' or size=='Extra Dense' then
         local _,h,_,width=X.library_area()
         local height=viewport_height or (h-182-(X.library_split_header() and 30 or 0))

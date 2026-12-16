@@ -111,11 +111,22 @@ do
     f.commands = {}; f.action('Add to queue')
     check(f.starts==1,'Appending leaves pause alone')
     check(#f.commands == 2 and f.commands[1][3] == 'append' and f.commands[2][3] == 'append', 'Append preserves the active queue')
-    f.action('Second'); f.action('Move up')
-    check(f.saved[1].items[1].title == 'Second' and f.env.sel == 4, 'Move up persists order and selection')
-    f.action('Second'); f.action('Move down')
-    check(f.saved[1].items[2].title == 'Second', 'Move down persists order')
-    f.action('Second'); f.action('Remove from playlist')
+    local function track(index)
+        local row = f.env.X.saved_playlist_rows()[3 + index]
+        check(row and row.title == 'Second', 'Expected the second track at its current position')
+        return row
+    end
+    f.commands = {}
+    local original = track(2)
+    original.fn()
+    check(#f.commands == 1 and f.commands[1][2] == '/music/second.flac' and f.commands[1][3] == 'replace', 'Track click plays the selected file')
+    original.enqueue()
+    check(#f.commands == 2 and f.commands[2][2] == '/music/second.flac' and f.commands[2][3] == 'append', 'Enqueue appends the selected file')
+    check(original.move(1) and f.saved[1].items[1].title == 'Second' and f.env.sel == 4, 'Drag up persists order and selection')
+    local writes = f.writes
+    check(not original.move(nil) and f.writes == writes, 'A stale drag cannot remove a different track')
+    check(track(1).move(2) and f.saved[1].items[2].title == 'Second' and f.env.sel == 5, 'Drag down persists order and selection')
+    check(track(2).move(nil), 'Trash removes the current track')
     check(#f.saved[1].items == 1 and f.saved[1].items[1].title == 'First', 'Remove affects only the selected track')
     check(#f.env.X.saved_playlist_rows() == 4, 'Rows are refreshed after a saved-list mutation')
 end

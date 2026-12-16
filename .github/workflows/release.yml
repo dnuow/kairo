@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       replace_source:
-        description: Published v0.7.0 source revision to archive before publishing the refresh
+        description: Published v0.7.1 source revision to archive before publishing the refresh
         required: false
         type: string
 
@@ -15,7 +15,7 @@ permissions:
 # Do not interrupt a draft upload. Each publication step also checks that this
 # commit is still the release branch head before changing a tag or release.
 concurrency:
-  group: kairo-release-0.7.0
+  group: kairo-release-0.7.1
   cancel-in-progress: false
 
 env:
@@ -204,7 +204,7 @@ jobs:
           retention-days: 14
 
   release:
-    if: github.ref == 'refs/heads/release/0.7.0'
+    if: github.ref == 'refs/heads/release/0.7.1'
     needs: [windows, linux, network]
     runs-on: ubuntu-latest
     timeout-minutes: 50

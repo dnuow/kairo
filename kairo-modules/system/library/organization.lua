@@ -231,6 +231,29 @@ function X.collection_queue(row,play)
         if X.jam_queue_tracks(files,play) then return end
     end
     if requested and #members>0 then perf.requested=requested end
+    -- Expand around the live playlist entry, keeping its decoder and ID intact.
+    if album and not play and mp.get_property_native then
+        local pos=mp.get_property_number('playlist-pos',-1)+1
+        local list=mp.get_property_native('playlist') or {}
+        local function matches(i,j)
+            return list[i] and members[j] and X.key(list[i].filename or '')==X.key(members[j].path)
+        end
+        for index in ipairs(members) do
+            if matches(pos,index) then
+                local first,last=index,index
+                while matches(pos+first-index-1,first-1) do first=first-1 end
+                while matches(pos+last-index+1,last+1) do last=last+1 end
+                local start=pos+first-index-1
+                local function insert(i)
+                    return mp.commandv('loadfile',members[i].path,'insert-at',tostring(start+i-1))
+                end
+                for i=1,first-1 do if not insert(i) then return toast('Could not queue album') end end
+                for i=last+1,#members do if not insert(i) then return toast('Could not queue album') end end
+                toast('Album added to queue')
+                return
+            end
+        end
+    end
     for i,item in ipairs(members) do
         if play and i==1 then X.play(item.path,true) else mp.commandv('loadfile',item.path,'append') end
     end

@@ -32,7 +32,7 @@ function X.music_tags()
         local host=p:lower():match('^https?://([^/:?#]+)')
         if host=='soundcloud.com' or (host and host:match('%.soundcloud%.com$')) then t.artist=t.uploader end
     end
-    local remote=X.media_server_metadata and X.media_server_metadata(p)
+    local remote=X.cd_tags and X.cd_tags(p) or X.media_server_metadata and X.media_server_metadata(p)
     if remote then for _,key in ipairs({'title','artist','album'}) do if not t[key] or t[key]=='' then t[key]=remote[key] end end end
     X.music_tag_cache={path=p,at=now,tags=t};return t
 end
@@ -124,8 +124,9 @@ function X.music_queue_data()
         for i=1,#raw do
             local v=raw[i]
             local title=X.queue_track_title(v)
+            local cd=X.cd_tags and X.cd_tags(v.filename or "")
             if q=='' or X.match(title..' '..(v.filename or '')) then
-                rows[#rows+1]={title=title,filename=v.filename,duration=v.duration,current=v.current,id=v.id,real_index=i-1,display_index=i}
+                rows[#rows+1]={title=title,filename=v.filename,duration=cd and cd.len/75 or v.duration,current=v.current,id=v.id,real_index=i-1,display_index=i}
             end
         end
         X.music_queue_cache={rev=X.index_rev,index=index,count=count,q=q,rows=rows}
@@ -196,7 +197,6 @@ function X.music_queue_action(id,action,before)
 end
 local function draw_queue_grip(id,left,y,height,muted,dragging,begin)
     local shade=(hover_id==id or dragging) and C.lcd or mix(C.edge,muted,.51)
-    rect(left+24,y+4,1,height-8,mix(C.line,muted,.22))
     for gy=-1,1 do
         for gx=0,1 do rect(left+9+gx*4,y+height/2+gy*4-1,2,2,shade) end
     end
@@ -390,6 +390,12 @@ local function pane_body(x,y,w,h,transparent)
     if key then surface_store(key,first) end
 end
 local function music_button(id,x,y,w,h,j,e,fn,selected,icon_name)
+    if id=='music-albums' or id=='music-details' or id=='music-media-options' then
+        local fg,sink=X.action_key_face(id,x,y,w,h,selected,false,'satin')
+        X.label(x+w/2,y+h/2+sink,X.language_text(j,e),12,fg,5,EN,{x+4,y,x+w-4,y+h})
+        hit(id,x,y,w,h,fn)
+        return
+    end
     button(id,x,y,w,h,j,e,fn,selected,nil,nil,nil,nil,icon_name)
 end
 local function icon_button(id,x,y,w,h,k,j,e,fn,selected)
@@ -533,7 +539,10 @@ function X.draw_music()
         cover=X.jam_draw_cover(guest,ax+inset,ay+inset,cover_size)
     elseif file and prefs.thumbnails=='yes' then
         local is_web=file:match('^%a[%w+.-]*://') or file:match('^ytdl://')
-        if X.media_server_is_uri and X.media_server_is_uri(file) then
+        local cd=X.cd_tags and X.cd_tags(file)
+        if cd then
+            cover_item=cd.cover
+        elseif X.media_server_is_uri and X.media_server_is_uri(file) then
             cover_item=X.media_server_playback_art(file)
         elseif is_web then
             local _,art=X.online_display(file:gsub('^ytdl://',''),nil,true)
@@ -615,7 +624,7 @@ function X.draw_music()
         music_button('music-albums',tx,by,ww,28,'アルバム','Albums',function() X.open_library();X.nav_to(X.nav_index('albums')) end)
         music_button('music-details',tx+ww+6,by,ww,28,'楽曲情報','Details',function() set_mode('music-details') end)
         if has_media_options then
-            music_button('music-media-options',tx+2*(ww+6),by,ww,28,'メディア操作','Media options',media_options,false,'dots')
+            music_button('music-media-options',tx+2*(ww+6),by,ww,28,'メディア操作','Media options',media_options)
         end
     end
     if g.tabs_y then
@@ -651,7 +660,7 @@ function X.draw_music()
             music_button('jam-music-add',action_x,qby,add_w,20,'楽曲を追加','Add track',X.jam_choose_track)
         end
         if not guest then
-        local fg,_,sink=X.button_face('music-auto-dj',dj_x,qby,dj_w,20,false,nil,dj_on and .78 or .12)
+        local fg,sink=X.selector_face('music-auto-dj',dj_x,qby,dj_w,20,dj_on,focused('music-auto-dj',false))
         X.label(dj_x+dj_w/2,qby+10+sink,dj_text,10,fg,5,EN,{dj_x+3,qby,dj_x+dj_w-3,qby+20})
         hit('music-auto-dj',dj_x,qby,dj_w,20,function()
             X.setting_apply(X.setting_specs.music_auto_dj,dj_on and 'no' or 'yes')
@@ -660,14 +669,14 @@ function X.draw_music()
         if can_clear then
             local bx=g.qx+g.qw-clear_w-6
             local id='music-queue-clear-all'
-            local fg,_,sink=X.button_face(id,bx,qby,clear_w,20,false,nil,.17)
+            local fg,sink=X.micro_key_face(id,bx,qby,clear_w,20,false,'flush')
             local caption=names('一覧を消去','Clear queue')
             if compact_header then X.action_glyph('trash',bx+clear_w/2,qby+10+sink,12,fg)
             else X.icon_button_label('trash',bx,qby+sink,clear_w,20,caption,fg,false) end
             hit(id,bx,qby,clear_w,20,X.music_queue_confirm_clear)
         end
         do
-            local qfg,_,sink=X.button_face('music-queue-search',qbx,qby,qbw,19,false,nil,q_open and .48 or nil)
+            local qfg,sink=X.micro_key_face('music-queue-search',qbx,qby,qbw,19,q_open,q_open and 'compact_inset' or 'framed')
             if q_open then
                 X.label(qbx+qbw/2,qby+9+sink,compact_header and '×' or names('消去','Clear'):sub(2),10,qfg,5,EN,{qbx+3,qby,qbx+qbw-3,qby+19},false,true)
             else
@@ -731,13 +740,11 @@ function X.draw_music()
             local left,right=g.qx+4,g.qx+g.qw-17
             local height=rowh-3
             if (guest and editable and v.place~='unavailable') or (not guest and not active) then
-                local compact=guest or g.qw<290
-                local width=compact and 25 or 68
-                local label=compact and '×' or names('削除','Remove')
+                local width=25
                 right=right-width
                 local action_id=id..'-remove'
-                local fg,_,sink=X.button_face(action_id,right,y,width,height,false,nil,.17)
-                X.icon_button_label('trash',right,y+sink,width,height,label,fg,compact,not use_bitmaps)
+                local fg,sink=X.micro_key_face(action_id,right,y,width,height,false,'compact_inset')
+                X.icon_button_label('trash',right,y+sink,width,height,'×',fg,true,not use_bitmaps)
                 hit(action_id,right,y,width,height,function()
                     X.music_queue_focus=true;X.music_queue_selected=i
                     X.music_queue_action(v.id,'remove')
@@ -748,12 +755,16 @@ function X.draw_music()
             local dragging=X.music_queue_drag and X.music_queue_drag.id==v.id
             local intensity=hot and .84 or dragging and .63 or active and .44 or 0
             if not X.music_queue_drag and (not guest or interactive and not active and v.place~='unavailable') then
-                -- The drag handle and play target share one surface. Animate its ink
-                -- and bevel together instead of blending only the play hit box.
+                -- Keep drag grip, title and row hover in sync.
                 intensity=tween(id,intensity,hot and 6 or 9)
             end
-            local ink,muted=X.key_face(left,y,right-left,height,intensity)
-            if active then X.panel_light(left+1,y+1,right-left-2,8) end
+            local base=active and mix(C.chrome,C.jade,.23) or C.panel
+            local face=mix(base,C.chrome,intensity*.63)
+            if active or intensity>.01 then
+                X.row_surface(left,y,right-left,height,face,mix(face,C.deep,.23))
+            elseif i>off+1 then X.divider(left+4,y-2,right-left-8) end
+            local ink=X.legible(face)
+            local muted=mix(ink,face,.24)
             if reorder and (not guest or v.place~='unavailable') then
                 draw_queue_grip(id..'-drag',left,y,height,muted,dragging,function()
                     if guest and guest.editing then return end
@@ -877,9 +888,9 @@ function X.draw_music()
         footer[#footer+1]={'ジャムから退出','Leave Jam',X.jam_leave,id='music-jam-leave'}
     end
     if not wide_actions then
-        footer[#footer+1]={'アルバム','Albums',function() X.open_library();X.nav_to(X.nav_index('albums')) end}
-        footer[#footer+1]={'楽曲情報','Details',function() set_mode('music-details') end}
-        if has_media_options then footer[#footer+1]={'メディア操作','Media options',media_options} end
+        footer[#footer+1]={'アルバム','Albums',function() X.open_library();X.nav_to(X.nav_index('albums')) end,id='music-albums'}
+        footer[#footer+1]={'楽曲情報','Details',function() set_mode('music-details') end,id='music-details'}
+        if has_media_options then footer[#footer+1]={'メディア操作','Media options',media_options,id='music-media-options'} end
     end
     local footer_w=guest and math.min(W-2*p,138*#footer+4*(#footer-1)) or W-2*p
     local footer_x=guest and W-p-footer_w or p

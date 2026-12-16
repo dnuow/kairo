@@ -113,7 +113,7 @@ render=function(now,sw,sh)
         and not resizing and not perf_report and X.motion_ms()>0
     local can_blend=gpu_motion
         and last_overlay_mode==mode and mode~='clean' and not X.open_pending and not X.music_entering
-        and not X.drag and not X.scroll_drag and not X.control_drag and not X.music_queue_drag
+        and not X.drag and not X.scroll_drag and not X.control_drag and not X.music_queue_drag and not X.track_drag
         and not X.dropdown and not X.library_popup and not X.settings_search_edit
         and not X.blend_retry and not X.editing and not X.inline_setting and not X.dialog
     X.blend_retry=nil
@@ -275,9 +275,13 @@ render=function(now,sw,sh)
         end
     end
     if targets and next(targets) then
-        local rects={}
+        local rects,seen={},{}
         for _,b in ipairs(hits) do
-            if targets[b.id]~=nil then rects[#rects+1]=b end
+            local bounds=b.focus_bounds or b
+            if targets[b.id]~=nil and not seen[bounds] then
+                rects[#rects+1]=bounds
+                seen[bounds]=true
+            end
         end
         if not X.blend_controls(rects,X.motion_ms()) then
             for id,old in pairs(targets) do anim[id]=old end

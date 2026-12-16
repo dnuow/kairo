@@ -288,6 +288,13 @@ local function format_choice() for _,v in ipairs(formats) do if v[1]==X.online.f
 X.online.metadata=type(X.online.metadata)=='table' and X.online.metadata or {}
 local function online_save() if not write(online_file,{history=X.online.history,format=X.online.format,metadata=X.online.metadata}) then toast(label('履歴を保存できません','Online preferences could not be saved'));return false end;return true end
 function X.online_format_label() return format_choice()[1] end
+function X.online_quality_width()
+    local width=138
+    for _,format in ipairs(formats) do
+        width=math.max(width,math.ceil(X.text_width(X.ui_text(format[1]),13,EN,false))+43)
+    end
+    return width
+end
 function X.online_quality_menu(x,y,w,h)
     local items,sel_index={},1
     local current=format_choice()[1]
@@ -301,7 +308,7 @@ function X.online_quality_menu(x,y,w,h)
             dirty=true
         end}
     end
-    X.dropdown={row=formats,x=x,y=y,w=w,h=h,items=items,sel=sel_index,offset=0,vis=#items}
+    X.dropdown={quality=true,row=formats,x=x,y=y,w=w,h=h,items=items,sel=sel_index,offset=0,vis=#items}
     dirty=true
 end
 local function online_record(url)

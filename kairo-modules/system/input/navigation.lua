@@ -1,6 +1,6 @@
 function X.cancel_drag()
     X.drag=nil;X.seek_preview=nil;X.scroll_drag=nil;X.control_drag=nil;X.palette_drag=nil;X.eq_drag=nil
-    X.music_queue_drag=nil
+    X.music_queue_drag=nil;X.track_drag=nil;X.track_drop=nil
     dirty=true
 end
 function X.clear_images()

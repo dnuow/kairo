@@ -243,7 +243,7 @@ function X.trim_memory(deep)
         X.info_cache={};X.info_keys={};X.info_next=1;X.thumb_state={};X.failed={}
         X.music_tag_cache=nil
         X.clear_surface_cache();X.clear_measure_cache()
-        if X.reset_osd_overlay and mode=='clean' then X.reset_osd_overlay() end
+        -- A closed menu can still show playback overlays. frame.lua recycles them once empty.
         if X.clear_color_cache then X.clear_color_cache() end
         X.last_scene=nil;layers={}
     end

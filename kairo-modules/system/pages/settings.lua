@@ -450,13 +450,16 @@ local function shortcut_summary(value,x,cy,w,h,active)
     end
 end
 
-local function control_face(cy,ch,index,id,bx,bw,active,label,fn,fg)
-    local chot=hover_id==id
+local function control_face(cy,ch,index,id,bx,bw,active,label,fn,fg,row)
     local yy=math.floor(cy-ch/2+.5)
-    local ink=X.key_face(bx,yy,bw,ch,tween(id,active and 1 or (chot and .4 or 0)))
+    local ink,sink
+    if row.text_entry then ink,sink=X.micro_key_face(id,bx,yy,bw,ch,active,'inset')
+    elseif row.e=='Sync from GitHub' then ink,sink=X.action_key_face(id,bx,yy,bw,ch,active,true,'satin')
+    else ink,sink=X.micro_key_face(id,bx,yy,bw,ch,active,row.e=='Check for updates' and 'compact_inset' or 'compact') end
+    yy=yy+sink
     ink=fg or ink
     X.label(bx+bw/2,yy+math.floor(ch/2+.5),label,11,ink,5,EN,{bx+4,yy,bx+bw-4,yy+ch},active,false,nil,true,nil,ink~='000000' and C.black or nil)
-    hit(id,bx,yy,bw,ch,fn,index)
+    hit(id,bx,yy-sink,bw,ch,fn,index)
 end
 
 local switch_boxes={}
@@ -518,6 +521,7 @@ function X.draw_choice_dropdown(fx,fy,fw,fh)
     end
     local anchor=d.x+pw>fx+fw-8 and d.x+d.w-pw or d.x
     local px,py=X.layout.anchor(anchor,d.y+d.h+4,pw,ph,d.y-4,fx+8,fy+48,fx+fw-8,fy+fh-48)
+    if d.quality then px=d.x+1;pw=d.w-2 end
     X.popup_image_bounds={px-2,py-1+shift,px+pw+2,py+ph+3+shift}
     rect(px-2,py+1,pw+4,ph+2,C.black,'70')
     rect(px-1,py-1,pw+2,ph+2,C.black)
@@ -635,7 +639,6 @@ draw_settings=function()
         local hot=hover_id=='cat'..i
         if active_cat then
             X.row_surface(x+12,by,cw,rh-3,mix(C.chrome,C.jade,.24),mix(C.panel,C.jade,.16))
-            if X.selection_mark then X.selection_mark(x+12,by,rh-3) end
             if input_mode=='keyboard' and settings_focus=='categories' and not filtering then X.focus_ring(x+12,by,cw,rh-3) end
         elseif hot and not X.dropdown then
             X.row_surface(x+12,by,cw,rh-3,mix(C.panel,C.chrome,.55),mix(C.deep,C.panel,.50),8)
@@ -802,7 +805,7 @@ draw_settings=function()
                     polygon(cx+bw-10,cy,{-2,-4,-1,-4,3,0,-1,4,-2,4,2,0},ink)
                     hit('action'..i,cx,yy,bw,ch,invoke)
                 else
-                    control_face(cy,ch,nil,'action'..i,cx,bw,false,value,invoke,empty_text and C.mute or nil)
+                    control_face(cy,ch,nil,'action'..i,cx,bw,false,value,invoke,empty_text and C.mute or nil,r)
                 end
             end
         elseif X.inline_setting and X.inline_setting.row==r then
@@ -821,6 +824,9 @@ draw_settings=function()
     X.scrollbar('scroll-categories',x,x+cw+15,ry,h-154,#cats,nav,X.category_offset,function(value) X.category_offset=value end)
     local function settings_footer(fx,fy,fw,items)
         for _,v in ipairs(items) do v[5]=v[2]:match('Reset') and 'danger' or (v[2]=='Back' or v[2]=='Close') and 'nav' or 'mode' end
+        for _,item in ipairs(items) do
+            if item[5]=='mode' then item.profile='satin' end
+        end
         X.role_soft(fx,fy,fw,items,36)
     end
     if filtering then

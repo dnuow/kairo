@@ -105,6 +105,19 @@ mp.add_key_binding(nil,'click',function(e)
     X.wake()
     e=e or {event='press'};last_input=mp.get_time()
     local p=mp.get_property_native('mouse-pos');local sw,sh=mp.get_osd_size()
+    if X.track_drag and (e.event=='up' or e.canceled) then
+        local d=X.track_drag
+        if not e.canceled and p and p.hover~=false and p.x and p.y and sw and sh and sw>0 and sh>0 then
+            X.track_drag_update(p.x*W/sw,p.y*H/sh,false)
+            if d.target and d.target~=d.from and d.row.move(d.target) then
+                X.track_drop=d
+                mp.add_timeout(.65,function()
+                    if X.track_drop==d then X.track_drop=nil;dirty=true;X.wake() end
+                end)
+            end
+        end
+        X.track_drag=nil;dirty=true;return
+    end
     if X.music_queue_drag and (e.event=='up' or e.canceled) then
         if not e.canceled and p and p.x and p.y and sw and sh and sw>0 and sh>0 then X.music_queue_drop(p.x*W/sw,p.y*H/sh)
         else X.music_queue_drag=nil end
@@ -138,7 +151,7 @@ mp.add_key_binding(nil,'click',function(e)
             local g=X.scrollbars[b.id];local top=g.y+(g.h-g.thumb)*g.position/(g.total-g.count)
             X.scroll_drag=g;g.anchor=y>=top and y<=top+g.thumb and y-top or g.thumb/2;X.scroll_drag_to(y)
         elseif b.id=='seek' and e.event=='down' and X.seek_geometry and X.seek_geometry.duration>0 then X.drag=true;X.seek_at(x,false)
-        elseif b.id:match('^music%-track%d+%-drag$') then if e.event=='down' then b.fn(x,y) end
+        elseif b.id:match('^plgrip%d+$') or b.id:match('^music%-track%d+%-drag$') then if e.event=='down' then b.fn(x,y) end
         else if not X.settings_search_edit then X.sound() end;b.fn(x,y) end
         dirty=true;return
     end
