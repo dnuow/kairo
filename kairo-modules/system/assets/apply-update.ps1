@@ -45,7 +45,7 @@ function Optimize-KairoInstall([string]$Config, [string]$Bin) {
     foreach ($dir in @($Config,$root,(Join-Path $root 'system'),$assets)) { Assert-KairoPlainPath $dir }
     $files = @('control-icons-v6.bgra','navigation-icons-v2.bgra','sharing-icons-v1.bgra','utility-icons-v1.bgra') |
         ForEach-Object { Join-Path $assets $_ }
-    $sizes = @(103612416,80913984,26277888,40894464)
+    $sizes = @(17268736,13485664,4379648,6815744)
     for ($i=0; $i -lt $files.Count; $i++) {
         Assert-KairoPlainPath $files[$i]
         if (-not [IO.File]::Exists($files[$i]) -or (Get-Item -LiteralPath $files[$i]).Length -ne $sizes[$i]) { return }
@@ -54,7 +54,7 @@ function Optimize-KairoInstall([string]$Config, [string]$Bin) {
     Assert-KairoPlainPath $manifest
     if (-not [IO.File]::Exists($manifest)) { return }
     if ((Get-KairoDigest $manifest) -ne '8eb0918c2cc765af28bc66507abcfaa2c8a6aa422e13b682e213d8e37e24d803' -or
-        (Get-KairoDigest $files[3]) -ne '727dfe2daf56728547a5dd99d8e1f47d6358b17153b99477255a6b10701b3753') { return }
+        (Get-KairoDigest $files[3]) -ne 'cd02954c25831492d79a6c0760122c8c579e68d68da34f5179ee68ffb2fd4fc6') { return }
     if ($Bin) {
         Assert-KairoPlainPath $Bin
         foreach ($name in @('ffmpeg.exe','mpv.exe','deno.exe')) {

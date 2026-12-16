@@ -117,8 +117,8 @@ def validate() -> tuple[str, dict[str, bytes]]:
     for name in required:
         if not read_file(name):
             raise ValueError(f"Required release file is empty: {name}")
-    for name, size in (("control-icons-v6", 103612416), ("navigation-icons-v2", 80913984),
-                       ("sharing-icons-v1", 26277888), ("utility-icons-v1", 40894464)):
+    for name, size in (("control-icons-v6", 17268736), ("navigation-icons-v2", 13485664),
+                       ("sharing-icons-v1", 4379648), ("utility-icons-v1", 6815744)):
         if (ROOT / MODULE_ROOT / "assets" / (name + ".bgra")).stat().st_size != size:
             raise ValueError(f"Invalid icon atlas: {name}")
     app = {"scripts/kairo.lua": read_file("scripts/kairo.lua")}

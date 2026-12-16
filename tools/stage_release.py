@@ -26,8 +26,8 @@ from build_release import BUILD_INFO, build_info, validate, validate_helpers
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PREVIOUS_TAG = "v0.6.17"
-PREVIOUS_SUMS = "53a1415393e8df9f92ef967ad8afcccb5e3d6e11f659260482a83e0473fb35e2"
+PREVIOUS_TAG = "v0.7.0"
+PREVIOUS_SUMS = "a9f00987853f4cd8be16beb2ab54c7fe44c873e29296fd783c7ef1ad05e6121b"
 PREVIOUS_URL = f"https://github.com/dnuow/kairo/releases/download/{PREVIOUS_TAG}/"
 BANKS = ("r5.8.6-resize",)
 WINDOWS_ASSETS = {
@@ -262,7 +262,7 @@ def pack_portable(stage: Path, output: Path) -> None:
 def release_assets(version: str) -> list[str]:
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise ValueError("Invalid release version")
-    return sorted([f"KAIRO-{version}-GitHub-Update.zip", "KAIRO-Patch.tar.gz", "KAIRO-Linux.tar.gz",
+    return sorted(["KAIRO-Patch.tar.gz", "KAIRO-Linux.tar.gz",
                    "KAIRO-Portable.zip", *WINDOWS_ASSETS.values()])
 
 

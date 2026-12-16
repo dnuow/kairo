@@ -58,15 +58,15 @@ class SettingsArtwork(unittest.TestCase):
             def pixel(bank, x, y):
                 start = offset + bank * stride + (int(y*size/80)*size + int(x*size/80))*4
                 return data[start:start+4]
-            for variant in (0, 5, 6, 11):
-                gray = 1440 + variant*11 + 6
+            for dark in (0, 1):
+                gray = 240 + dark*11 + 6
                 for hue in range(12):
-                    bank = (hue*12+variant)*10+6
+                    bank = (hue*2+dark)*10+6
                     for x, knob in ((22, 47), (40, 29), (58, 42)):
                         for y in (21, knob, 60):
-                            self.assertNotEqual(pixel(bank,x,y),pixel(gray,x,y),(size,variant,hue,x,y))
+                            self.assertNotEqual(pixel(bank,x,y),pixel(gray,x,y),(size,dark,hue,x,y))
                     self.assertEqual(pixel(bank,12,30),pixel(gray,12,30))
-            offset += stride * (1440+132)
+            offset += stride * (240+22)
         self.assertEqual(len(data), offset)
 
 

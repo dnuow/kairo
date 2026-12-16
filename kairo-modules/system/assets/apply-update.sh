@@ -217,10 +217,10 @@ retire_icons() {
     local assets="$root/system/assets"
     [[ -f "$assets/retired-icons.sha256" && -f "$assets/utility-icons-v1.bgra" ]] || return 0
     [[ "$(sha256sum < "$assets/retired-icons.sha256")" == '8eb0918c2cc765af28bc66507abcfaa2c8a6aa422e13b682e213d8e37e24d803  -' ]] || return 0
-    [[ "$(sha256sum < "$assets/utility-icons-v1.bgra")" == '727dfe2daf56728547a5dd99d8e1f47d6358b17153b99477255a6b10701b3753  -' ]] || return 0
-    [[ $(stat -c %s "$assets/control-icons-v6.bgra") == 103612416 &&
-       $(stat -c %s "$assets/navigation-icons-v2.bgra") == 80913984 &&
-       $(stat -c %s "$assets/sharing-icons-v1.bgra") == 26277888 ]] || return 0
+    [[ "$(sha256sum < "$assets/utility-icons-v1.bgra")" == 'cd02954c25831492d79a6c0760122c8c579e68d68da34f5179ee68ffb2fd4fc6  -' ]] || return 0
+    [[ $(stat -c %s "$assets/control-icons-v6.bgra") == 17268736 &&
+       $(stat -c %s "$assets/navigation-icons-v2.bgra") == 13485664 &&
+       $(stat -c %s "$assets/sharing-icons-v1.bgra") == 4379648 ]] || return 0
     while read -r hash rel; do
         file="$root/$rel"
         [[ -f "$file" && ! -L "$file" ]] || continue

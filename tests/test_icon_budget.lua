@@ -108,7 +108,7 @@ for name,tile in pairs({help=0,exit=1,close=2,guide=3}) do
             assert(X.ui_icon(name,50,60,32,false,ink))
             local t=X.icons[1]
             local dark=X.legible(ink)=='000000' and 0 or 1
-            local variant=(12*2+dark)*6+(alpha-50)/10
+            local variant=12*2+dark
             assert(t.file==file and t.offset==(variant*4+tile)*65536)
             assert(t.pixels==128 and not t.square and t.x==34 and t.y==44)
         end

@@ -44,10 +44,64 @@ local function prefiltered_atlas(name,sizes,tiles_per_size)
     end
     return atlas
 end
+local opacity_luts,scaled_tiles={},{}
+local function opacity_lut(opacity)
+    local lut=opacity_luts[opacity]
+    if not lut then
+        lut={}
+        local scale=opacity/100
+        for b=0,255 do lut[string.char(b)]=string.char(math.floor(b*scale+.5)) end
+        opacity_luts[opacity]=lut
+    end
+    return lut
+end
+local function scaled_icon_tile(file,offset,pixels,opacity)
+    if opacity>=100 then return file,offset end
+    local key=file..'|'..offset..'|'..pixels..'|'..opacity
+    local cached=scaled_tiles[key]
+    if cached~=nil then
+        if cached then return cached,0 end
+        return file,offset
+    end
+    local bytes=pixels*pixels*4
+    local tag=file:match('([^/\\]+)%.bgra$') or 'icon'
+    local target=path('~~/kairo-cache/icon-op-'..tag..'-'..offset..'-'..pixels..'-'..opacity..'.bgra')
+    local existing=utils and utils.file_info and utils.file_info(target)
+    if existing and existing.size==bytes then
+        scaled_tiles[key]=target
+        return target,0
+    end
+    local src=io.open(file,'rb')
+    if not src then
+        scaled_tiles[key]=false
+        return file,offset
+    end
+    src:seek('set',offset)
+    local raw=src:read(bytes)
+    src:close()
+    if not raw or #raw~=bytes then
+        scaled_tiles[key]=false
+        return file,offset
+    end
+    local out=io.open(target,'wb')
+    if not out then
+        scaled_tiles[key]=false
+        return file,offset
+    end
+    local ok=out:write((raw:gsub('.',opacity_lut(opacity))))
+    local closed=out:close()
+    if not (ok and closed) then
+        os.remove(target)
+        scaled_tiles[key]=false
+        return file,offset
+    end
+    scaled_tiles[key]=target
+    return target,0
+end
 local compact_art=prefiltered_atlas('control-icons-v6.bgra',{12,16,20,24,32,44,64},
-    (neutral_start+#compact_names)*2*6)
-local nav_art=prefiltered_atlas('navigation-icons-v2.bgra',{24,34,40,56,80},(12*(nav_count-1)+nav_count)*2*6)
-local function prefiltered_icon(atlas,choice,x,y,size)
+    (neutral_start+#compact_names)*2)
+local nav_art=prefiltered_atlas('navigation-icons-v2.bgra',{24,34,40,56,80},(12*(nav_count-1)+nav_count)*2)
+local function prefiltered_icon(atlas,choice,x,y,size,opacity)
     local target=size*(X.osd_w or W)/W
     local file=icon_path('~~/kairo-modules/system/assets/'..atlas.name)
     if X.icon_files[file]==nil then
@@ -59,13 +113,14 @@ local function prefiltered_icon(atlas,choice,x,y,size)
     local mip=1
     while sizes[mip+1] and target>math.sqrt(sizes[mip]*sizes[mip+1]) do mip=mip+1 end
     local pixels=sizes[mip]
-    X.icons[#X.icons+1]={file=file,x=x-size/2,y=y+shift-size/2,size=size,
-        offset=atlas.offsets[mip]+choice*pixels*pixels*4,pixels=pixels,square=true}
+    local draw_file,draw_offset=scaled_icon_tile(file,atlas.offsets[mip]+choice*pixels*pixels*4,pixels,opacity or 100)
+    X.icons[#X.icons+1]={file=draw_file,x=x-size/2,y=y+shift-size/2,size=size,
+        offset=draw_offset,pixels=pixels,square=true}
     return true
 end
 local sharing_tiles={transfers=0,link=1,server=2,['send-media']=3,['receive-media']=4,jams=5,['watch-together']=6,drive=7}
 local sharing_count=8
-local sharing_art=prefiltered_atlas('sharing-icons-v1.bgra',{16,24,36,56},sharing_count*13*2*6)
+local sharing_art=prefiltered_atlas('sharing-icons-v1.bgra',{16,24,36,56},sharing_count*13*2)
 local icon_limit=20
 local utility_limit=icon_limit-8
 -- Reserve space before drawing a repeated column, never midway through it.
@@ -145,8 +200,8 @@ local function metal_icon(name,x,y,size,foreground,unlit,style)
     local opacity=clamp(math.floor(preferred_opacity/10+.5)*10,50,100)
     local hue=unlit and 12 or tone
     if sharing then
-        local choice=((hue*sharing_count+sharing)*2+dark)*6+(opacity-50)/10
-        if prefiltered_icon(sharing_art,choice,x,y,size) then return true end
+        local choice=(hue*sharing_count+sharing)*2+dark
+        if prefiltered_icon(sharing_art,choice,x,y,size,opacity) then return true end
         if name=='drive' then return false end
         local fallback={transfers='queue',link='online',server='online',['send-media']='browser',
             ['receive-media']='online',jams='music',['watch-together']='chapter'}
@@ -155,20 +210,19 @@ local function metal_icon(name,x,y,size,foreground,unlit,style)
     if nav then
         -- Retain the themed artwork above 88 px too.
         -- Only the neutral bank stores the unshaded clapperboard.
-        local variant=dark*6+(opacity-50)/10
         local choice
         if nav==nav_tiles.chapter or hue==12 then
-            choice=12*12*(nav_count-1)+variant*nav_count+nav
+            choice=12*2*(nav_count-1)+dark*nav_count+nav
         else
-            choice=(hue*12+variant)*(nav_count-1)+nav-(nav>nav_tiles.chapter and 1 or 0)
+            choice=(hue*2+dark)*(nav_count-1)+nav-(nav>nav_tiles.chapter and 1 or 0)
         end
-        if prefiltered_icon(nav_art,choice,x,y,size) then return true end
+        if prefiltered_icon(nav_art,choice,x,y,size,opacity) then return true end
     end
     if stamp then
         local tinted=compact_tinted[name]
         local bank=hue~=12 and tinted and hue*#tinted_names+tinted or neutral_start+stamp
-        local choice=(bank*2+dark)*6+(opacity-50)/10
-        if prefiltered_icon(compact_art,choice,x,y,size) then return true end
+        local choice=bank*2+dark
+        if prefiltered_icon(compact_art,choice,x,y,size,opacity) then return true end
         if name=='stop' then tile=original_tiles.close end
     end
     if not tile then return false end
@@ -176,11 +230,12 @@ local function metal_icon(name,x,y,size,foreground,unlit,style)
     local file=icon_path('~~/kairo-modules/system/assets/utility-icons-v1.bgra')
     if X.icon_files[file]==nil then
         local info=utils.file_info(file)
-        X.icon_files[file]=info and info.size==13*2*6*4*65536 or false
+        X.icon_files[file]=info and info.size==13*2*4*65536 or false
     end
     if not X.icon_files[file] or X.icon_failed[file] then return false end
-    local variant=(hue*2+dark)*6+(opacity-50)/10
-    X.icons[#X.icons+1]={file=file,x=x-size/2,y=y+shift-size/2,size=size,offset=(variant*4+tile)*65536,pixels=128}
+    local variant=hue*2+dark
+    local draw_file,draw_offset=scaled_icon_tile(file,(variant*4+tile)*65536,128,opacity)
+    X.icons[#X.icons+1]={file=draw_file,x=x-size/2,y=y+shift-size/2,size=size,offset=draw_offset,pixels=128}
     return true
 end
 function icon(x,y,k,c,bg,size)
