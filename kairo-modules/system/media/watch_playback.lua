@@ -548,6 +548,9 @@ function X.watch_playback_update(r,received)
         -- Allow a bounded wait across pauses without retrying bad segments more.
         local stream_options={
             ['network-timeout']='8',cache='yes',['cache-secs']='5',['demuxer-readahead-secs']='5',
+            -- Our HLS stream has one known video stream and optional AAC.
+            -- Probe within the first segment while the room clock holds.
+            ['demuxer-lavf-analyzeduration']='0.25',
             ['cache-pause-initial']='yes',['cache-pause-wait']='0.6',['demuxer-lavf-format']='hls',
             ['demuxer-lavf-o']='live_start_index='..start_index..',seg_max_retry=3,max_reload=120'}
         options.vid='auto'

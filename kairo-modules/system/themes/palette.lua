@@ -68,9 +68,10 @@ function X.palette_record(before)
         return X.palette_save(forward and after or before)
     end}})
 end
--- A single hue family for the surfaces, a related accent and a warm
--- warning. Fixed lightness ranges keep labels legible across all hues.
-function X.generate_palette(h,offset)
+-- Keep surfaces in one hue family, with a separate accent and warm warning.
+function X.generate_palette(h,offset,depth,chroma,saturation,light)
+    depth,chroma=depth or 1,chroma or 1
+    saturation,light=saturation or .71,light or .76
     local function paint(hue,s,l)
         local a=s*math.min(l,1-l)
         local function channel(n)
@@ -80,17 +81,56 @@ function X.generate_palette(h,offset)
         return string.format('%02X%02X%02X',channel(0),channel(8),channel(4))
     end
     local accent=h+offset
-    return {black=paint(h,.26,.035),bg=paint(h,.25,.073),deep=paint(h,.26,.115),
-        panel=paint(h,.22,.17),line=paint(h,.19,.29),edge=paint(h,.23,.45),
-        chrome=paint(h,.24,.25),jade=paint(accent,.71,.76),pearl=paint(h,.32,.97),
-        mute=paint(h,.22,.80),lcd=paint(accent,.58,.85),ink=paint(h,.51,.12),
+    local function surface(s,l) return paint(h,s*chroma,l*depth) end
+    return {black=surface(.26,.035),bg=surface(.25,.073),deep=surface(.26,.115),
+        panel=surface(.22,.17),line=surface(.19,.29),edge=surface(.23,.45),
+        chrome=surface(.24,.25),jade=paint(accent,saturation,light),pearl=paint(h,.32,.97),
+        mute=paint(h,.22,.80),lcd=paint(accent,saturation*.82,light+.09),ink=paint(h,.51,.12),
         amber=paint(36,.9,.72)}
+end
+local function luminance(hex)
+    local function channel(i)
+        local v=tonumber(hex:sub(i,i+1),16)/255
+        return v<=.04045 and v/12.92 or ((v+.055)/1.055)^2.4
+    end
+    return .2126*channel(1)+.7152*channel(3)+.0722*channel(5)
+end
+local function readable(p)
+    local threshold=4.5*(luminance(p.panel)+.05)-.05
+    return luminance(p.jade)>=threshold and luminance(p.mute)>=threshold
+        and luminance(p.pearl)>=threshold and luminance(p.lcd)+.05>=4.5*(luminance(p.ink)+.05)
+end
+local function distance(a,b)
+    if not valid(b) then return math.huge end
+    local sum=0
+    for i=1,5,2 do sum=sum+(tonumber(a:sub(i,i+1),16)-tonumber(b:sub(i,i+1),16))^2 end
+    return sum
+end
+local function distinct(p,old)
+    return not old or (p.bg~=old.bg and distance(p.jade,old.jade)>=45^2
+        and distance(p.panel,old.panel)>=12^2)
+end
+-- Analogous, split-complementary and complementary accents.
+local harmonies={25,45,120,150,180}
+local function random_palette(previous)
+    local phase=math.floor(mp.get_time()*1000000)%360
+    for attempt=1,32 do
+        local h=(math.random(360)+phase)%360
+        local offset=harmonies[math.random(#harmonies)]*(math.random(2)==1 and -1 or 1)+math.random(-9,9)
+        local p=X.generate_palette(h,offset,math.random(72,119)/100,math.random(24,165)/100,
+            math.random(50,92)/100,math.random(68,81)/100)
+        if readable(p) and distinct(p,C) and distinct(p,previous) then return p end
+    end
+    -- Bounded fallback to the original, contrast-tested lightness range.
+    for i=0,11 do
+        local p=X.generate_palette(phase+i*30,37)
+        if distinct(p,C) and distinct(p,previous) then return p end
+    end
+    return X.generate_palette(phase,37)
 end
 function X.roll_palette()
     local before=X.palette_snapshot('Random')
-    local h=(math.random(360)+math.floor(mp.get_time()*1000))%360
-    local colors=X.generate_palette(h,math.random(18,58)*(math.random(2)==1 and -1 or 1))
-    if before.colors and before.colors.bg==colors.bg then colors=X.generate_palette((h+137)%360,36) end
+    local colors=random_palette(before.colors)
     if not X.palette_save({name='Random',active='Random',colors=colors}) then return false end
     X.palette_record(before)
     return true

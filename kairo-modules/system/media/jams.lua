@@ -136,6 +136,7 @@ local function remove_shared(key)
 end
 
 local function clear_shared(r)
+    if not next(shared_files) then return end
     local pl=mp.get_property_native('playlist') or {}
     local playing=not idle() and gn('playlist-pos',-1)+1 or 0
     for i=#pl,1,-1 do
@@ -515,11 +516,29 @@ local function playback_snapshot(r)
     return state,source,id
 end
 
-local function snapshot(r)
-    local pl=mp.get_property_native('playlist') or {}
+local function snapshot(r,publishing)
     local pos=gn('playlist-pos',-1)+1
     local first=math.max(1,pos-math.floor(MAX_QUEUE/4))
-    local last=math.min(#pl,first+MAX_QUEUE-1)
+    -- Only publication needs a window. Guest edits still use one complete
+    -- playlist snapshot for revision, indices and insertion bounds.
+    local count=publishing and gn('playlist-count',0) or 0
+    local pl
+    if count>MAX_QUEUE then
+        pl={}
+        for i=first,math.min(count,first+MAX_QUEUE-1) do
+            local item=mp.get_property_native('playlist/'..(i-1))
+            if type(item)~='table' then pl=nil;break end
+            pl[i]=item
+        end
+        if count~=gn('playlist-count',0) or pos~=gn('playlist-pos',-1)+1 then pl=nil end
+    end
+    if not pl then
+        pl=mp.get_property_native('playlist') or {}
+        count=#pl
+        pos=gn('playlist-pos',-1)+1
+        first=math.max(1,pos-math.floor(MAX_QUEUE/4))
+    end
+    local last=math.min(count,first+MAX_QUEUE-1)
     if r.watch and not pl[pos] then first,last=1,0 end
     local queue,paths,indices={}, {}, {}
     for i=first,last do
@@ -807,7 +826,9 @@ local function upload_next(r)
     if list==e.sent_list then return end
     if not e.sent_list and e.job then
         local _,segments=list:gsub('s%d%d%d%d%d%d%d%d%.ts[\r\n]','')
-        if segments<(r.watch and 2 or 3) then return end
+        if segments<(r.watch and 1 or 3) then return end
+        -- Guests can decode the first uploaded video segment while the
+        -- room clock still waits for the normal playback reserve.
     end
     local durations={}
     if r.watch then
@@ -847,38 +868,47 @@ local function upload_next(r)
             end
         end)
     end
-    for name in list:gmatch('(s%d%d%d%d%d%d%d%d%.ts)[\r\n]') do
-        if not e.sent[name] then
+    -- Publish a complete window even if the encoder advances during each PUT.
+    -- Otherwise a slow uplink can chase new segments indefinitely.
+    local segments=list:gmatch('(s%d%d%d%d%d%d%d%d%.ts)[\r\n]')
+    local function advance()
+        local name=segments()
+        while name and e.sent[name] do name=segments() end
+        if name then
             local segment=utils.join_path(e.dir,e.stem..name)
             local info=utils.file_info(segment)
-            if info then send(name,segment,function() e.sent[name]=true;upload_next(r) end,info.size) end
-            return
-        end
-    end
-    local manifest=utils.join_path(e.dir,e.stem..'upload.m3u8')
-    local f=io.open(manifest,'wb')
-    if not f then return end
-    local written=f:write(list)
-    f:close()
-    if not written then return end
-    send('live.m3u8',manifest,function()
-        e.sent_list=list
-        if r.watch then
-            e.published_end=e.produced_end
-            -- At higher playback speeds another host tick can let the HLS
-            -- window move past its held frame. Stop at publication instead.
-            if e.job and not e.frozen and e.codec and e.codec~='libx264' and not e.measured_end
-            and mp.get_time()-e.produced_at>12 and not e.upload and not r.seek then
-            fallback_encoder(r,e,'No output after 12 seconds')
-            return
-        elseif e.job and not e.frozen and X.watch_sync_freeze(r) then
-                e.frozen=true;mp.abort_async_command(e.job)
+            if info then
+                send(name,segment,function()
+                    e.sent[name]=true
+                    if r.watch then advance() else upload_next(r) end
+                end,info.size)
             end
+            return
         end
-        r.encoder_retries=0;r.encoder_retry_at=nil
-        -- Track only files in the current manifest.
-        for name in pairs(e.sent) do if not list:find(name,1,true) then e.sent[name]=nil end end
-    end)
+        local manifest=utils.join_path(e.dir,e.stem..'upload.m3u8')
+        local f=io.open(manifest,'wb')
+        if not f then return end
+        local written=f:write(list)
+        local closed,err=f:close()
+        if not written or not closed and err then return end
+        send('live.m3u8',manifest,function()
+            e.sent_list=list
+            if r.watch then
+                e.published_end=e.produced_end
+                -- At higher playback speeds another host tick can let the HLS
+                -- window move past its held frame. Stop at publication instead.
+                if e.job and not e.frozen and X.watch_sync_freeze(r) then
+                    e.frozen=true;mp.abort_async_command(e.job)
+                end
+            end
+            r.encoder_retries=0;r.encoder_retry_at=nil
+            -- Track only files in the current manifest.
+            for name in pairs(e.sent) do if not list:find(name,1,true) then e.sent[name]=nil end end
+            -- Drain a newer window without waiting for the next room tick.
+            if r.watch and not e.frozen and not r.seek then upload_next(r) end
+        end)
+    end
+    advance()
 end
 
 local function media_track(r,id,p)
@@ -1304,6 +1334,15 @@ local function download_track_copy(r,state)
 end
 
 local switch_media
+-- Count relay transit toward the Watch interval, retaining a quiet period
+-- after each reply. Never overlap requests or accelerate offline retries.
+local function next_state_poll(r,sent_at)
+    local now=mp.get_time()
+    if not r.watch then return now+.65 end
+    if r.offline then return now+.35 end
+    return math.max(sent_at+.35,now+.25)
+end
+
 local function host_tick(r)
     local status,p,id=playback_snapshot(r)
     -- A newly opened song cannot supply a video epoch. Keep the room and
@@ -1387,7 +1426,7 @@ local function host_tick(r)
         end
     end
     if r.polling or not reset and not status_changed and mp.get_time()<r.next_poll then return end
-    local queue,paths=snapshot(r)
+    local queue,paths=snapshot(r,true)
     local shared_status=r.encoder_error and 'unsupported' or status=='playing' and (r.resolving or r.refresh_source) and 'buffering' or status
     if r.watch then shared_status=X.watch_sync_status(r,shared_status) end
     local retained=(r.watch or direct) and p and id and (shared_status=='playing' or shared_status=='paused' or shared_status=='buffering')
@@ -1405,6 +1444,7 @@ local function host_tick(r)
         subtitles=r.watch and X.jam_subtitle_snapshot and X.jam_subtitle_snapshot(r) or nil}
     r.polling=true
     local epoch=r.epoch
+    local sent_at=mp.get_time()
     request(r.url..'/state','POST',r.state,function(code,result)
         if room~=r then return end
         r.polling=false
@@ -1420,7 +1460,7 @@ local function host_tick(r)
             X.activity_log(r.watch and 'Watch Together' or 'Jams',r.offline and 'Reconnecting' or 'Connected',
                 r.role..' | '..(code and code>0 and 'HTTP '..code or 'No relay response'),r.offline and 'warn' or 'info')
         end
-        r.next_poll=mp.get_time()+((not r.interactive and r.guest_count==0) and 1.4 or r.watch and .35 or .65)
+        r.next_poll=not r.interactive and r.guest_count==0 and mp.get_time()+1.4 or next_state_poll(r,sent_at)
         if r.offline then
             if r.encoder then stop_encoder(r) end
             r.seek=true
@@ -1836,11 +1876,10 @@ local function guest_tick(r)
     request(r.url..'/state','GET',nil,function(code,state)
         if room~=r then return end
         r.polling=false
-        -- Relay response time also consumes the video clock's prediction window.
-        r.next_poll=mp.get_time()+(r.watch and .35 or .65)
         if code==404 then finish(r);toast(room_text(r,'ジャムが終了しました','Jam ended','ルームが終了しました','Room ended'));return end
         local was_offline=r.offline
         r.offline=code~=200 or type(state)~='table' or type(state.queue)~='table'
+        r.next_poll=next_state_poll(r,sent_at)
         if X.activity_log and (r.offline or was_offline) and r.offline~=was_offline then
             X.activity_log(r.watch and 'Watch Together' or 'Jams',r.offline and 'Reconnecting' or 'Connected',
                 r.role..' | '..(code and code>0 and 'HTTP '..code or 'No relay response'),r.offline and 'warn' or 'info')
@@ -2233,7 +2272,7 @@ end
 
 mp.register_event('seek',function()
     if room and room.role=='host' then
-        room.seek=true;room.seek_ready_at=mp.get_time()+(room.watch and .18 or 0)
+        room.seek=true;room.seek_ready_at=mp.get_time()+(room.watch and .09 or 0)
     end
 end)
 mp.observe_property('volume','number',sync_guest_volume)
@@ -2263,7 +2302,15 @@ mp.register_event('file-loaded',function()
     end)
 end)
 mp.register_event('end-file',function()
+    -- Ordinary playback has no room files to retire. Avoid materializing
+    -- the entire mpv playlist on every track change.
+    if not next(shared_files) then return end
     mp.add_timeout(.25,function()
+        local pending=false
+        for _,entry in pairs(shared_files) do
+            if not entry.owner then pending=true;break end
+        end
+        if not pending then return end
         local current=gp('path')
         local active=not idle() and current and X.key(current)
         local pl=mp.get_property_native('playlist') or {}

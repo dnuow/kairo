@@ -192,6 +192,11 @@ function L.list(x,y,w,h,total,count,align)
     if align or input_mode=='keyboard' then X.scroll_selection(total,count) end
     X.list_geometry={mode=mode,x=x,y=y,w=w,h=h,count=count}
 end
+-- Auto-hide still needs a stable hit area while the thumb is invisible.
+function L.scroll_gutter(total,visible,width)
+    return total>visible and prefs.scrollbars~='Hidden' and width or 0
+end
+
 function L.capacity(height,pitch,minimum,maximum)
     local count=math.max(minimum or 1,math.floor(height/pitch))
     return maximum and math.min(count,maximum) or count

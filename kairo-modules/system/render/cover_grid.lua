@@ -328,9 +328,10 @@ function X.menu_gpu_seek(x,y,w,h,at,knob,thumb)
     if not enabled() or X.music_entering or X.music_cover_zoom or X.popup_image_bounds or X.drag
         or not thumb then return false end
     local sx,sy=X.osd_w/W,X.osd_h/H
-    local l,t=math.floor(x*sx),math.floor((y-2)*sy)
-    local width,height=math.ceil((x+w)*sx)-l,math.ceil((y+h+2)*sy)-t
-    local key=table.concat({'seek',x,y,w,h,at,sx,sy,C.deep,C.chrome,C.lcd,C.jade,C.pearl,C.black},':')
+    -- Include the outer pixel even at the two ends of the rail.
+    local l,t=math.floor(x*sx)-1,math.floor((y-1)*sy)-1
+    local width,height=math.ceil((x+w)*sx)+1-l,math.ceil((y+h+1)*sy)+1-t
+    local key=table.concat({'seek',x,y,w,h,at,knob,sx,sy,C.deep,C.chrome,C.lcd,C.jade,C.pearl,C.black},':')
     if key==signature then return true end
     if not begin('seek',l,t,width,height) then return false end
     local function gradient(index,a,b,c,d,top,bottom)
@@ -341,10 +342,9 @@ function X.menu_gpu_seek(x,y,w,h,at,knob,thumb)
     local center=y+math.floor(h/2)
     if not gradient(0,x,center-2,w,5,C.deep,C.chrome) then return false end
     if at>0 and not gradient(1,x,center-1,at+knob/2,3,C.lcd,C.jade) then return false end
-    -- Inset the face by one device pixel inside the solid outline.
     local dx,dy=1/sx,1/sy
-    if not gradient(2,x+at,y-2,knob,h+4,C.black,C.black) then return false end
-    if knob>2*dx and h+4>2*dy and not gradient(1,x+at+dx,y-2+dy,knob-2*dx,h+4-2*dy,C.lcd,C.jade) then return false end
+    if not gradient(2,x+at-dx,y-1-dy,knob+2*dx,h+2+2*dy,C.black,C.black) then return false end
+    if not gradient(2,x+at,y-1,knob,h+2,mix(C.lcd,C.pearl,.15),mix(C.jade,C.chrome,.62)) then return false end
     return finish(key)
 end
 function X.menu_gpu_meter(x,y,ink)
@@ -392,6 +392,17 @@ function X.canvas_width(text,size,family,bold)
         or not device_ready() or not native.width then return end
     local width=native.width(X.osd_w,X.osd_h,W,H,font,family,text,size,bold and 1 or 0)
     if width>=0 then return width end
+end
+-- Measure once in a quiet startup window, before the first menu needs
+-- DirectWrite. Let the normal idle timer reclaim the device if unused.
+if mp and mp.add_timeout then
+    mp.add_timeout(.35,function()
+        if X.quitting or X.tray_hidden or X.resize_until or X.canvas_live or native
+            or prefs.menu_gpu~='yes' or not (idle() or gb('pause',false))
+            or not X.osd_w or not X.osd_h or X.osd_w<1 or X.osd_h<1 then return end
+        X.canvas_width('KAIRO',14,EN,false)
+        if native then release_when_idle() end
+    end)
 end
 local function canvas_clear()
     if native and native.canvas and X.canvas_live then
@@ -615,10 +626,13 @@ local function sleeve(t,sh,gpu)
         local distance=math.abs(t.flow)
         for x=0,w-1 do
             local u=(x+.5)/w
+            -- Mirror the same perspective on both wings. Texture compression
+            -- follows the projected height, including at the far corners.
             local depth=t.flow<0 and u or 1-u
-            local inset=distance==0 and 0 or math.floor(h*.11*depth)
-            local light=distance==0 and 1 or .98-distance*.06-depth*.20
-            local sx=distance==0 and x or math.floor(w*u/(1+.24*(1-u)*(t.flow<0 and 1 or -1)))
+            local taper=distance==0 and 0 or .16
+            local inset=math.floor(h*taper*.5*depth)
+            local light=distance==0 and 1 or math.max(.42,.98-distance*.075-depth*.14)
+            local sx=math.floor(w*u*(t.flow<0 and 1-taper or 1)/(1-taper*depth))
             sx=math.min(w-1,sx)
             local span=h-2*inset
             for y=inset,h-inset-1 do
@@ -627,10 +641,10 @@ local function sleeve(t,sh,gpu)
                 local j=(y*w+x)*4
                 for c=0,2 do dst[j+c]=src[i+c]*light end
                 dst[j+3]=src[i+3]
-                local row=h-inset-y
+                local row=h-inset-1-y
                 if row<reflection then
                     local k=((h-inset+row)*w+x)*4
-                    local fade=.32*(1-row/reflection)^2
+                    local fade=.24*(1-row/reflection)^2
                     for c=0,3 do dst[k+c]=dst[j+c]*fade end
                 end
             end
@@ -657,7 +671,7 @@ function X.upload_cover_grid(list,wanted,sw,sh)
     local keys={'grid'}
     for i,t in ipairs(list) do
         if t.dw%1~=0 or t.dh%1~=0 or t.w%1~=0 or t.h%1~=0 or t.x%1~=0 or t.y%1~=0
-            or t.dw<1 or t.dh<1 or t.w<1 or t.h<1 or (not flow and (t.dw>t.w or t.dh>t.h)) or t.w>512 or t.h>512
+            or t.dw<1 or t.dh<1 or t.w<1 or t.h<1 or (not flow and not X.canvas_live and (t.dw>t.w or t.dh>t.h)) or t.w>512 or t.h>512
             or t.x<0 or t.y<0 or t.x+t.dw>sw or t.y+t.dh>sh then return false end
         if flow then
             t=sleeve(t,sh,project_gpu)
@@ -672,7 +686,9 @@ function X.upload_cover_grid(list,wanted,sw,sh)
     local slot=63
     local w,h=right-left,bottom-top
     local size=w*h*4
-    if size<=0 or size>12*1024*1024 then return false end
+    -- Native tiles scale independently. Only the CPU fallback allocates
+    -- a composite plane; its byte and downsampling limits break wide hovers.
+    if size<=0 or (not X.canvas_live and size>12*1024*1024) then return false end
     if flow and bytes>limit then
         -- The current list retains its pixel buffers until the upload finishes.
         tiles,bytes={},0

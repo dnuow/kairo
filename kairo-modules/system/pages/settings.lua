@@ -453,8 +453,8 @@ end
 local function control_face(cy,ch,index,id,bx,bw,active,label,fn,fg,row)
     local yy=math.floor(cy-ch/2+.5)
     local ink,sink
-    if row.text_entry then ink,sink=X.micro_key_face(id,bx,yy,bw,ch,active,'inset')
-    elseif row.e=='Sync from GitHub' then ink,sink=X.action_key_face(id,bx,yy,bw,ch,active,true,'satin')
+    if row.e=='Sync from GitHub' and X.updater and X.updater.state=='available' and X.updater.is_patch then
+        ink,sink=X.action_key_face(id,bx,yy,bw,ch,active,true,'satin')
     else ink,sink=X.micro_key_face(id,bx,yy,bw,ch,active,'compact') end
     yy=yy+sink
     ink=fg or ink

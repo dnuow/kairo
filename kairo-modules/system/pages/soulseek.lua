@@ -509,11 +509,12 @@ local function draw_rows(rows,left,top,width,body,count,pitch)
         end
     end
     local visible=X.soulseek_rows(offset+1,offset+count,rows)
+    local row_width=width-10-X.layout.scroll_gutter(#rows,count,8)
     for j=1,math.min(count,#rows-offset) do
         local i=offset+j
         local v=visible[i]
         local id='soulseek-row'..i
-        local rx,ry,rw=left+5,top+4+(j-1)*pitch,width-18
+        local rx,ry,rw=left+5,top+4+(j-1)*pitch,row_width
         local rh=math.min(pitch-3,body-8)
         local selected=sel==i
         local browsing=mode==search_page or mode==folder_page

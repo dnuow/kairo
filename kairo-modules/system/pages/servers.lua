@@ -179,13 +179,46 @@ function X.media_server_editor_tab(step)
     input_mode='keyboard';hover_id=nil;repaint()
 end
 
+-- Keep navigation on the standard footer keys. Tools and persistent choices
+-- share the same faces used by Online Media and the Music queue.
+local function server_action(id,x,y,w,h,j,e,fn,icon_name)
+    button(id,x,y,w,h,j,e,fn,false,nil,nil,nil,nil,icon_name,'raised')
+end
+
+local function server_tool(id,x,y,w,h,j,e,fn,icon_name)
+    local ink,dy=X.micro_key_face(id,x,y,w,h,false,'satin')
+    local label=X.language_text(j,e)
+    if icon_name then X.icon_button_label(icon_name,x,y+dy,w,h,label,ink,false)
+    else X.label(x+w/2,y+h/2+dy,label,12,ink,5,EN,{x+3,y,x+w-3,y+h}) end
+    hit(id,x,y,w,h,fn)
+end
+
+-- Resting choices keep a shallow rim. Reserve the dark inset for a press.
+local function server_choice(id,x,y,w,h,open)
+    local a=tween(id,(open or focused(id,false)) and 1 or 0)
+    local dy=X.press_feedback(id)>.35 and 1 or 0
+    local top=mix(mix(C.panel,C.chrome,.29),C.lcd,a*.36)
+    local bottom=mix(mix(C.deep,C.chrome,.18),C.chrome,a*.42)
+    bevel(x,y+dy,w,h-dy,top,bottom,dy>0 and 'compact_inset' or 'compact')
+    local light,base=X.layout.surface(top,bottom)
+    return X.legible(mix(light,base,X.layout.surface_position(.5,h))),dy
+end
+
+local function server_tab(id,x,y,w,h,j,e,active,fn)
+    local ink,dy
+    if active then ink,dy=X.selector_face(id,x,y,w,h,true,focused(id,false),.2)
+    else ink,dy=server_choice(id,x,y,w,h,false) end
+    X.label(x+w/2,y+h/2+dy,X.language_text(j,e),12,ink,5,EN,{x+3,y,x+w-3,y+h})
+    hit(id,x,y,w,h,fn)
+end
+
 local function draw_protocol(left,top,width,height)
     local edit=S.edit
     local id='media-action-protocol'
     local open=X.dropdown and X.dropdown.row==protocol_picker
-    local fg=X.key_face(left,top,width,height,(open or focused(id,false)) and .72 or .16)
-    X.label(left+10,top+height/2,protocol(edit.type).label,12,fg,4,EN,{left+8,top,left+width-25,top+height},false,true)
-    X.choice_arrow(left+width-12,top+height/2,fg,open)
+    local fg,dy=server_choice(id,left,top,width,height,open)
+    X.label(left+10,top+height/2+dy,protocol(edit.type).label,13,fg,4,EN,{left+8,top,left+width-25,top+height},false,true)
+    X.choice_arrow(left+width-14,top+height/2+dy,fg,open)
     hit(id,left,top,width,height,function()
         if edit.busy then return end
         X.settings_search_finish()
@@ -203,6 +236,12 @@ local function draw_protocol(left,top,width,height)
     if open then X.dropdown.x,X.dropdown.y,X.dropdown.w,X.dropdown.h=left,top,width,height end
 end
 
+local function field_surface(x,y,w,h,active)
+    local rim=active and mix(C.line,C.jade,.80) or C.line
+    rect(x,y,w,h,rim)
+    X.finished_gradient(x+1,y+1,w-2,h-2,mix(C.deep,C.black,.24),C.deep,10)
+end
+
 local function draw_field(field,left,top,width,height)
     local edit=S.edit
     local active=X.inline_setting and X.inline_setting.row==field
@@ -215,13 +254,13 @@ local function draw_field(field,left,top,width,height)
     local has_clear=field.secure and (saved or value~='')
     local reserve=has_clear and math.min(64,width*.24) or 0
     local fw=width-reserve-(has_clear and 5 or 0)
-    bevel(left,fy,fw,height,C.deep,(active or focused(id,false)) and C.jade or C.line,1)
+    field_surface(left,fy,fw,height,active or focused(id,false))
     if not X.inline_field(field,left,fy,fw,height,true) then
-        local color=C.pearl
+        local color=X.legible(C.deep)
         if field.secure then value=X.masked_text(value) end
         if value=='' then
             value=saved and tr('Saved · leave empty to keep') or (field.placeholder or '')
-            color=C.mute
+            color=mix(color,C.deep,.26)
         end
         X.label(left+9,fy+height/2,value,X.text_field_size(height),color,4,EN,{left+7,fy,left+fw-7,fy+height},false,true)
     end
@@ -230,7 +269,7 @@ local function draw_field(field,left,top,width,height)
             if active then X.text_field_click(X.inline_setting.geometry,px) else edit_focus(field) end
         end)
         if has_clear then
-            button('media-action-clear-'..field.id,left+width-reserve,fy,reserve,height,'消去','Clear',function()
+            server_tool('media-action-clear-'..field.id,left+width-reserve,fy,reserve,height,'消去','Clear',function()
                 X.settings_search_finish();edit.values[field.id]='';edit.changed[field.id]=true
                 edit.error=nil;edit.status='Saved value will be cleared when you save.';repaint()
             end)
@@ -250,8 +289,7 @@ local function draw_editor()
     for i,entry in ipairs(tabs) do
         local tx=left+(i-1)*(width+6)/#tabs
         local tw=(width-12)/#tabs
-        button('media-action-tab-'..i,tx,tab_y,tw,31,entry.jp,entry.label,function() switch_tab(i) end,
-            false,nil,1,nil,edit.tab==i and .5 or .12)
+        server_tab('media-action-tab-'..i,tx,tab_y,tw,31,entry.jp,entry.label,edit.tab==i,function() switch_tab(i) end)
     end
     local top=tab_y+43
     local pitch=math.min(63,math.max(36,math.floor((h-178)/3)))
@@ -279,7 +317,7 @@ local function draw_editor()
         actions[#actions+1]={'接続を確認','Test connection',function() apply_edit(true) end,false,'nav'}
         actions[#actions+1]={'保存','Save',function() apply_edit(false) end,false,'primary'}
     end
-    X.role_soft(left,y+h-43,width,actions,35,nil,true)
+    X.role_soft(left,y+h-43,width,actions,35)
     if X.dropdown and X.dropdown.row==protocol_picker then X.draw_choice_dropdown(x,y,w,h) end
 end
 
@@ -315,7 +353,7 @@ local function draw_remove()
             end)
         end,false,'primary'}
     end
-    X.role_soft(x+12,y+h-43,w-24,actions,35,nil,true)
+    X.role_soft(x+12,y+h-43,w-24,actions,35)
 end
 
 local function search_placeholder()
@@ -335,19 +373,19 @@ local function draw_search(left,top,width,height)
     local active=X.inline_setting and X.inline_setting.row==search_field
     local action_w=math.min(90,width*.23)
     local field_w=width-action_w-6
-    bevel(left,top,field_w,height,C.deep,(active or focused('media-action-search',false)) and C.jade or C.line,1)
+    field_surface(left,top,field_w,height,active or focused('media-action-search',false))
     if not X.inline_field(search_field,left,top,field_w,height,true) then
         local value=S.search_draft or S.query or ''
         local placeholder=search_placeholder()
-        X.label(left+9,top+height/2,value~='' and value or tr(placeholder),12,value~='' and C.pearl or C.mute,
+        X.label(left+9,top+height/2,value~='' and value or tr(placeholder),12,mix(X.legible(C.deep),C.deep,value~='' and 0 or .26),
             4,EN,{left+7,top,left+field_w-7,top+height},false,true)
     end
     hit('media-action-search',left,top,field_w,height,function(px)
         if active then X.text_field_click(X.inline_setting.geometry,px) else X.media_server_search_prompt() end
     end)
-    button('media-action-submit',left+field_w+6,top,action_w,height,'検索','Search',function()
+    server_action('media-action-submit',left+field_w+6,top,action_w,height,'検索','Search',function()
         if not S.loading then X.media_server_search(S.search_draft or S.query or '') end
-    end,false,nil,1,nil,.2,'search')
+    end,'search')
 end
 
 local function item_actions(source,item,container,x,y)
@@ -356,7 +394,9 @@ local function item_actions(source,item,container,x,y)
         choices[#choices+1]={label=tr(label),selected=selected,fn=function() X.dropdown=nil;fn() end}
     end
     if container then
-        add('Add to Library',function() X.media_server_import_library(source,item.id) end)
+        local folder=item.id
+        if type(folder)~='string' or folder=='' then return end
+        add('Add to Library',function() X.media_server_import_library(source,folder) end)
     else
         local uri=X.media_server_uri(source,item.id)
         if uri and X.library.server_media[uri] then
@@ -404,7 +444,8 @@ function X.media_server_rows(first,last)
                 key='Add server',fn=function() X.media_server_edit(source) end}
         end
     elseif mode=='media-server-browser' then
-        local scope=X.hash(S.source and S.source.url or '')
+        local source=S.source
+        local scope=X.hash(source and source.url or '')
         for i=first or 1,math.min(last or #S.items,#S.items) do
             local item=S.items[i]
             local container=item.kind=='folder' or item.kind=='playlist'
@@ -413,7 +454,7 @@ function X.media_server_rows(first,last)
                 card_shape=item.kind=='video' and 'frame' or 'square',
                 card_icon=({audio='music',video='chapter',playlist='playlist'})[item.kind] or 'file',
                 thumb=X.media_server_art(S.source.id,item,scope),
-                actions=not S.loading and function(x,y) item_actions(S.source,item,container,x,y) end or nil,
+                actions=not S.loading and function(x,y) if source==S.source and not S.loading then item_actions(source,item,container,x,y) end end or nil,
                 key=container and 'Open' or 'Play',
                 queue=not container and not S.loading and function() X.media_server_play(S.source,item,true) end or nil,
                 fn=function() X.media_server_enter(item) end}
@@ -423,7 +464,8 @@ function X.media_server_rows(first,last)
 end
 
 local function draw_rows(rows,left,top,width,height,empty)
-    bevel(left,top,width,height,mix(C.panel,C.deep,.26),C.deep,1)
+    local base=mix(C.panel,C.deep,.42)
+    bevel(left,top,width,height,base,C.deep,'compact_inset')
     local pitch=49
     local count=X.layout.capacity(height-8,pitch)
     X.layout.list(left,top,width,height,#rows,count)
@@ -434,17 +476,22 @@ local function draw_rows(rows,left,top,width,height,empty)
         X.empty_pane(left,top,width,height,'server',title,not S.error and not S.loading and tr(empty) or nil)
     end
     local visible=mode=='media-server-browser' and X.media_server_rows(offset+1,offset+count) or rows
+    local row_width=width-10-X.layout.scroll_gutter(#rows,count,8)
     for j=1,math.min(count,#rows-offset) do
         local index=offset+j
         local entry=visible[index]
-        local rx,ry,rw,rh=left+5,top+4+(j-1)*pitch,width-18,pitch-3
+        local rx,ry,rw,rh=left+5,top+4+(j-1)*pitch,row_width,pitch-3
         local first_hit=X.blend_targets and #hits+1
         local id='media-row-'..index
         local selected=sel==index
         local hot=focused(id,selected) or focused('media-row-edit-'..index,false)
             or focused('media-row-queue-'..index,false) or focused('media-action-item-'..index,false)
-        local fg,muted=X.key_face(rx,ry,rw,rh,tween(id,hot and .72 or selected and .24 or 0))
-        if selected then X.panel_light(rx+1,ry+1,rw-2,9) end
+        local a=tween(id,hot and 1 or selected and .42 or 0)
+        if j>1 then X.divider(rx+6,ry-2,rw-12) end
+        X.hover_coat(rx,ry,rw,rh,C.chrome,C.panel,a*.54)
+        local bg=mix(base,C.chrome,a*.36)
+        local fg=X.legible(bg)
+        local muted=mix(fg,bg,.24)
         local action=entry.edit or entry.queue
         local action_width=action and math.min(106,rw*.26) or 0
         local more_width=entry.actions and 26 or 0
@@ -458,7 +505,7 @@ local function draw_rows(rows,left,top,width,height,empty)
             local edge=rh-10
             local kind=entry.item.kind
             local aw=kind=='video' and math.floor(edge*16/9+.5) or edge
-            rect(ax,ay,aw,edge,C.deep);rect(ax,ay,aw,1,C.line)
+            if entry.thumb then rect(ax,ay,aw,edge,C.deep) end
             local available=entry.thumb and X.thumb(entry.thumb,ax+1,ay+1,aw-2,edge-2,entry.card_shape)
             if not available then
                 icon(ax+aw/2,ay+edge/2,kind=='audio' and 'music' or kind=='video' and 'chapter'
@@ -470,9 +517,9 @@ local function draw_rows(rows,left,top,width,height,empty)
         X.label(tx,ry+rh*.76,entry.sub,10,muted,4,EN,{tx-2,ry+rh*.5,rx+rw-reserve-10,ry+rh},false,true)
         if action then
             local id=entry.edit and 'media-row-edit-' or 'media-row-queue-'
-            button(id..index,rx+rw-reserve-4,ry+5,action_width,rh-10,
+            server_tool(id..index,rx+rw-reserve-4,ry+9,action_width,rh-18,
                 entry.edit and '編集' or 'キュー追加',entry.edit and 'Edit' or 'Queue',
-                function() sel=index;action() end,false,nil,nil,nil,nil,entry.queue and 'queue' or nil)
+                function() sel=index;action() end,entry.queue and 'queue' or nil)
         elseif not entry.actions then X.label(rx+rw-14,ry+rh/2,'›',17,fg,6,EN) end
         if entry.actions then
             local bx=rx+rw-more_width-4
@@ -496,6 +543,8 @@ local function server_grid(size,width,height)
     local cols,rows=X.library_grid(size,width,height)
     local scale=math.max(1,(tonumber(prefs.text_scale) or 100)/100)
     cols=math.min(cols,math.max(1,math.floor(width/(86*scale))))
+    -- A tall viewport can fit additional rows at the chosen card width.
+    rows=math.max(rows,math.floor(height/(width/cols+18)+.5))
     rows=math.min(rows,math.max(1,math.floor(height/(71*scale))))
     return cols,rows
 end
@@ -504,6 +553,7 @@ local function draw_server_grid(rows,left,top,width,height,empty)
     if #rows==0 then draw_rows(rows,left,top,width,height,empty);return end
     local grid_width=width-14
     local cols,grid_rows=server_grid(nil,grid_width,height)
+    grid_width=width-X.layout.scroll_gutter(#rows,cols*grid_rows,14)
     sel=clamp(sel,1,#rows)
     local count,lines,scroll_to=X.layout.grid(#rows,cols,grid_rows)
     X.list_geometry={mode=mode,x=left,y=top,w=width,h=height,columns=cols,step=cols,count=count,
@@ -520,8 +570,8 @@ local function server_view_controls(left,top,width,height,showing,detail)
         if prefs.media_server_layout==value then return end
         if X.commit_preference_values({media_server_layout=value}) then offset=0;repaint() end
     end
-    button('media-action-cards',left,top,tab_w,22,'カード','Cards',function() set_view('Cards') end,false,nil,1,nil,cards and .37 or .12)
-    button('media-action-list',left+tab_w+4,top,tab_w,22,'一覧','List',function() set_view('List') end,false,nil,1,nil,cards and .12 or .37)
+    server_tab('media-action-cards',left,top,tab_w,22,'カード','Cards',cards,function() set_view('Cards') end)
+    server_tab('media-action-list',left+tab_w+4,top,tab_w,22,'一覧','List',not cards,function() set_view('List') end)
     local detail_x=left+tab_w*2+12
     if cards then
         local x=detail_x
@@ -530,9 +580,9 @@ local function server_view_controls(left,top,width,height,showing,detail)
             return cols..'×'..rows
         end
         local opened=X.dropdown and X.dropdown.row==X.library_preview_setting
-        local ink=X.button_face('media-action-density',x,top,62,22,opened)
-        X.label(x+25,top+11,density(),11,ink,5,NUM,{x+1,top,x+46,top+22})
-        X.choice_arrow(x+52,top+11,ink,opened)
+        local ink,dy=server_choice('media-action-density',x,top,62,22,opened)
+        X.label(x+25,top+11+dy,density(),11,ink,5,NUM,{x+1,top,x+46,top+22})
+        X.choice_arrow(x+52,top+11+dy,ink,opened)
         hit('media-action-density',x,top,62,22,function() X.dropdown_open(X.library_preview_setting,x,top,62,22) end)
         local picker=X.dropdown
         if picker and picker.row==X.library_preview_setting then
@@ -551,15 +601,6 @@ local function server_view_controls(left,top,width,height,showing,detail)
     local detail_end=right-math.ceil(X.text_width(showing,10,EN))-8
     if detail_end>detail_x+20 then X.label(detail_x,top+11,detail,10,C.mute,4,EN,{detail_x,top,detail_end,top+22},false,true) end
     if detail_end>=detail_x then X.label(right,top+11,showing,10,C.mute,6,NUM) end
-end
-
-local function footer(x,y,width,actions)
-    local gap=6
-    local action_w=math.floor(X.layout.span(width,#actions,gap))
-    for i,action in ipairs(actions) do
-        local left=x+(i-1)*(action_w+gap)
-        button('soft'..i,left,y,action_w,35,action[1],action[2],action[3],false,nil,1,nil,action[4] and .28 or nil)
-    end
 end
 
 function X.draw_media_servers(embedded)
@@ -588,19 +629,19 @@ function X.draw_media_servers(embedded)
         local import_w=math.min(140,width*.33)
         local import_x=left+width-refresh_w-edit_w-import_w-12
         local heading_right=import_x-8
-        X.label(left+2,y+64,S.source.name or '',15,C.pearl,4,EN,{left,y+50,heading_right,y+79},true,true)
-        button('media-action-refresh',left+width-refresh_w-edit_w-6,y+51,refresh_w,28,
+        X.label(left+2,y+62,S.source.name or '',15,C.pearl,4,EN,{left,y+50,heading_right,y+79},true,true)
+        server_tool('media-action-refresh',left+width-refresh_w-edit_w-6,y+50,refresh_w,25,
             S.error and '再試行' or '再読込',S.error and 'Retry' or 'Refresh',X.media_server_refresh)
-        button('media-action-edit',left+width-edit_w,y+51,edit_w,28,'編集','Edit',function() X.media_server_edit(S.source) end)
+        server_tool('media-action-edit',left+width-edit_w,y+50,edit_w,25,'編集','Edit',function() X.media_server_edit(S.source) end)
         local syncing=X.media_server_sync_status(S.source.id)
         local source,folder=S.source,S.container
         local sub=(X.library.server_sync or {})[source.id]
         if S.server_import and S.server_import.source==source.id then
             local scan=S.server_import.scan
-            button('media-action-import',import_x,y+51,import_w,28,scan and '同期を一時停止' or '読み込みを中止',
+            server_action('media-action-import',import_x,y+50,import_w,25,scan and '同期を一時停止' or '読み込みを中止',
                 scan and 'Pause sync' or 'Cancel import',scan and function() X.media_server_pause_sync(source.id) end or X.media_server_cancel_import)
-        elseif (not S.loading and not S.error and S.container_kind~='playlist') or (sub and S.error) then
-            button('media-action-import',import_x,y+51,import_w,28,'ライブラリ',sub and 'Library sync' or 'Add to Library',function()
+        elseif (not S.error and S.container_kind~='playlist' and (not S.loading or (folder and S.container_kind=='folder'))) or (sub and S.error) then
+            server_action('media-action-import',import_x,y+50,import_w,25,'ライブラリ',sub and 'Library sync' or 'Add to Library',function()
                 local choices={}
                 local function option(label,fn,selected)
                     choices[#choices+1]={label=tr(label),selected=selected,fn=function() X.dropdown=nil;fn() end}
@@ -680,10 +721,10 @@ function X.draw_media_servers(embedded)
             or 'Add a server for Subsonic, Jellyfin, Emby, WebDAV, UPnP or a direct HTTP playlist.'
         if discovery then
             if not S.loading then actions[#actions+1]={'再検索','Search again',X.media_servers_discover} end
-            actions[#actions+1]={'手動で追加','Add manually',function() X.media_server_edit({type='upnp'}) end,true}
+            actions[#actions+1]={'手動で追加','Add manually',function() X.media_server_edit({type='upnp'}) end}
         else
             actions[#actions+1]={'サーバーを検出','Discover',X.media_servers_discover}
-            actions[#actions+1]={'サーバーを追加','Add server',function() X.media_server_edit() end,true}
+            actions[#actions+1]={'サーバーを追加','Add server',function() X.media_server_edit() end}
         end
     end
     local bottom=footer_y-9
@@ -709,6 +750,6 @@ function X.draw_media_servers(embedded)
         if S.query~='' and S.search_scope=='page' then showing=#rows..' '..tr('matches on this page') end
         server_view_controls(left,y+141,width,height,showing,detail)
     end
-    footer(left,footer_y,width,actions)
+    X.role_soft(left,footer_y,width,actions,35)
     if browsing then X.draw_choice_dropdown(frame_x,y,frame_w,frame_h) end
 end

@@ -42,7 +42,14 @@ function X.process_memory_report()
         end
     end
 end
-function X.release_working_set()
+local function collect_idle_memory()
+    -- No menu input does not mean the decoder or room is idle. Reclaim Lua
+    -- caches incrementally and leave the active player resident.
+    if not idle() or X.jam_room and X.jam_room() then
+        collectgarbage('step',160)
+        return
+    end
+    collectgarbage('collect')
     if use_ffi and kernel32 then
         pcall(function() kernel32.SetProcessWorkingSetSize(kernel32.GetCurrentProcess(),ffi.cast('size_t',-1),ffi.cast('size_t',-1)) end)
     end
@@ -257,7 +264,7 @@ function X.trim_memory(deep)
         if X.clear_color_cache then X.clear_color_cache() end
         X.last_scene=nil;layers={}
     end
-    if deep then collectgarbage('collect');X.release_working_set()
+    if deep then collect_idle_memory()
     else collectgarbage('step',160) end
 end
 
@@ -281,8 +288,7 @@ local function trim_tick()
         end
         if not idle_ws_done and now-last_input>=15 then
             idle_ws_done=true
-            collectgarbage('collect')
-            X.release_working_set()
+            collect_idle_memory()
         end
     end
 end

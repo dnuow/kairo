@@ -13,12 +13,17 @@ function X.bump_index()
     X.health_report=nil;X.health_check=nil
     if X.release_search_projection then X.release_search_projection() end
     X.index_rev=(X.index_rev or 0)+1
-    X.row_job=nil;X.cache=nil
+    X.row_job=nil;X.cache=nil;X.refresh_rows=nil;X.projection_key=nil
     X.catalog_paths=nil;X.catalog_local_paths=nil
     X.records=nil;X.records_rev=nil;X.records_by_key=nil;X.records_source=nil;X.video_index=nil;X.album_index=nil
     X.cover_results={}
 end
 function X.invalidate()
+    if mode~='library' then X.refresh_rows=nil
+    elseif X.cache and X.projection_key then
+        X.refresh_rows={rows=X.cache,key=X.projection_key,records=X.records}
+    end
+    X.projection_key=nil
     X.row_job=nil;X.cache=nil;dirty=true
     if X.wake then X.wake() end
 end

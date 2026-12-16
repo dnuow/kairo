@@ -254,11 +254,6 @@ function X.visualizer_apply()
     if ok then X.visualizer_owned=graph;X.visualizer_input=aid;X.visualizer_file=gp('path');if X.apply_video_margins then X.apply_video_margins(mode) end else toast('Visualizer could not be started') end
     dirty=true
 end
-function X.visualizer_cycle()
-    local names=X.visualizer_names;local index=1
-    for i,n in ipairs(names) do if prefs.visualizer==n then index=i end end
-    prefs.visualizer=names[index%#names+1];save_prefs();X.visualizer_apply()
-end
 function X.music_open()
     if X.jam_music_media() then set_mode('music');return end
     if not idle() and not X.audio_only then toast('Music view is available for audio-only media');return end

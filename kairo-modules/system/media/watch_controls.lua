@@ -35,11 +35,11 @@ local function clean(value,fallback,limit)
     return finish>0 and value:sub(1,finish) or fallback
 end
 
-local function catalog(kind)
+local function catalog(kind,entries)
     local result={}
     local selected={[gn(kind=='audio' and 'aid' or 'sid',-1)]=true}
     if kind=='sub' then selected[gn('secondary-sid',-1)]=true end
-    for _,track in ipairs(mp.get_property_native('track-list') or {}) do
+    for _,track in ipairs(entries) do
         local id=tonumber(track.id)
         if track.type==kind and id and id>0 and id<=1000000 and id%1==0 and (#result<64 or selected[id]) then
             if #result>=64 then
@@ -55,7 +55,8 @@ local function catalog(kind)
 end
 
 function X.jam_watch_state()
-    local state={audio_tracks=catalog('audio'),subtitle_tracks=catalog('sub')}
+    local entries=mp.get_property_native('track-list') or {}
+    local state={audio_tracks=catalog('audio',entries),subtitle_tracks=catalog('sub',entries)}
     for key,property in pairs(properties) do
         if booleans[key] then state[key]=gb(property,true)
         else
@@ -148,17 +149,6 @@ function X.jam_watch_rows(view)
     local function change(patch)
         if enabled then X.jam_watch_change(patch)
         else toast(X.ui_text('Host controls playback')) end
-    end
-    if view=='watch-controls' then
-        add('Playback speed',string.format('%.2fx',state.speed/1000),function() set_mode('watch-speed') end,'›')
-        local function title(key,list)
-            for _,track in ipairs(state[list] or {}) do if track.id==state[key] then return track.title end end
-            return X.ui_text('Disabled')
-        end
-        add('Audio track',title('aid','audio_tracks'),function() set_mode('watch-audio') end,'›')
-        add('Primary subtitles',title('sid','subtitle_tracks'),function() set_mode('watch-subtitles') end,'›')
-        add('Secondary subtitles',title('secondary_sid','subtitle_tracks'),function() set_mode('watch-secondary') end,'›')
-        return rows
     end
     if view=='watch-speed' then
         for _,value in ipairs({250,500,750,1000,1250,1500,1750,2000,2500,3000,4000}) do

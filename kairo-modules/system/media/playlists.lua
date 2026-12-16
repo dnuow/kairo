@@ -11,22 +11,61 @@ local function save(change)
     playlists=next_lists;dirty=true
     return true
 end
+local function replace(index,name,items,cover)
+    return save(function(lists)
+        lists[index]={name=name,items=items,cover=cover,follow_likes=lists[index].follow_likes}
+    end)
+end
 local function update(name,items)
-    return save(function(lists) lists[selected]={name=name,items=items,cover=playlists[selected].cover} end)
+    return replace(selected,name,items,playlists[selected].cover)
 end
 local function copy(items)
     local result={}
     for i,v in ipairs(items) do result[i]=v end
     return result
 end
-local function create(items,suggestion)
+local function create(items,suggestion,follow_likes)
     X.text_input('Playlist name',suggestion or '',function(name)
         name=name:match('^%s*(.-)%s*$')
         if name=='' then return end
-        if save(function(lists) lists[#lists+1]={name=name,items=items} end) then
+        if save(function(lists) lists[#lists+1]={name=name,items=items,follow_likes=follow_likes} end) then
             selected=#playlists;set_mode('saved-tracks');sel=1;offset=0
         end
     end)
+end
+function X.liked_playlist_index()
+    for i,list in ipairs(playlists) do
+        if list.follow_likes==true then return i end
+    end
+end
+local function liked_track(p,meta)
+    return {path=p,title=X.favorite_display_title(p,meta)}
+end
+function X.open_liked_playlist()
+    local index=X.liked_playlist_index()
+    if index then
+        selected=index
+        set_mode('saved-tracks')
+        return
+    end
+    local items={}
+    for _,p in ipairs(X.favorite_paths()) do
+        local meta=X.favorite_saved_metadata(p)
+        if X.favorite_kind(p,meta)=='Music' then items[#items+1]=liked_track(p,meta) end
+    end
+    create(items,X.ui_text('Liked songs'),true)
+end
+function X.append_liked_song(p,meta)
+    local index=X.liked_playlist_index()
+    if not index or X.favorite_kind(p,meta)~='Music' then return true end
+    local list=playlists[index]
+    local key=X.key(p)
+    for _,track in ipairs(list.items) do
+        if X.key(track.path)==key then return true end
+    end
+    local items=copy(list.items)
+    items[#items+1]=liked_track(p,meta)
+    return replace(index,list.name,items,list.cover)
 end
 local function queue_items()
     local items={}
@@ -99,7 +138,7 @@ function X.playlist_cover_menu(x,y,size)
     if not list then return end
     local function apply(image)
         if playlists[selected]~=list then return end
-        if save(function(lists) lists[selected]={name=list.name,items=list.items,cover=image} end) then
+        if replace(selected,list.name,list.items,image) then
             X.invalidate()
             toast(image and 'Cover updated' or 'Automatic cover restored')
         end
@@ -188,8 +227,21 @@ local function build_rows()
         elseif mode=='saved-delete' then
             add('Cancel','',back)
             add('Delete playlist',list.name,function()
+                if mode~='saved-delete' or playlists[selected]~=list then return end
                 if save(function(lists) table.remove(lists,selected) end) then
-                    set_mode('saved-playlists')
+                    -- Retire the deleted playlist's screens before leaving confirmation.
+                    selected=nil
+                    local stack=X.ui_stack
+                    while stack and #stack>0 do
+                        local page=stack[#stack].mode
+                        if page~='saved-options' and page~='saved-tracks' then break end
+                        table.remove(stack)
+                    end
+                    if stack and #stack>0 and stack[#stack].mode=='saved-playlists' then
+                        X.ui_back()
+                    else
+                        set_mode('saved-playlists',true)
+                    end
                 end
             end)
         end

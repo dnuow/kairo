@@ -67,20 +67,64 @@ function X.draw_inline_search_bar(id,x,y,w,h,tag_text,placeholder,is_global,icon
 end
 -- Keep the search field stationary as asynchronous results arrive. With an
 -- empty query the same list is a keyboard-accessible directory of its sources.
+-- Resolve only visible rows. Keep typing/filtering independent of media IO.
+function X.media_row_preview(entry,x,y,h,right)
+    local file=entry.export_path
+    if prefs.thumbnails~='yes' or not file or file=='' or right-x<160 then return x end
+    local item=entry.thumb
+    if not item then
+        if file:match('^%a[%w+.-]*://') then
+            if X.library.server_media and X.library.server_media[file] then
+                item=X.media_server_library_thumb(file)
+            elseif file:match('^https?://') then
+                local _,art=X.online_display(file,entry.title,'cached')
+                item=art
+            end
+        else
+            local key=X.key(file)
+            local rec=X.records_by_key and X.records_by_key[key]
+            local progress=X.library.progress and X.library.progress[key]
+            local music=X.media_kind(file,key)=='Music'
+            item={path=file,duration=(rec and rec.duration) or (progress and progress.duration),
+                preview_shape=music and 'music-cover' or nil,library_preview=not music}
+            if not music then item.preview_time=entry.preview_time end
+            entry.thumb=item
+        end
+    end
+    if not item then return x end
+    local square=item.preview_shape=='music-cover'
+    local th=math.min(38,math.floor(h-6))
+    local tw=square and th or math.floor(th*16/9)
+    local ty=y+math.floor((h-th)/2)
+    rect(x-1,ty-1,tw+2,th+2,C.line)
+    rect(x,ty,tw,th,C.black)
+    X.thumb(item,x,ty,tw,th)
+    return x+tw+10
+end
+
 function X.draw_global_search()
     local rows=X.global_search_rows()
     local browse=not (X.global_query or ''):find('%S')
     local w,h=X.page_size()
     local x,y=frame(w,h,'全体検索','GLOBAL SEARCH',true)
     local left,width=x+12,w-24
-    local back_w=88
-    X.draw_inline_search_bar('global-search',left,y+52,width-back_w-8,32,'',X.language_text('すべての項目を検索…','Search all sources…'),true)
+    local back_w=math.min(88,math.floor(width*.18))
+    local toggle_w=math.min(158,math.floor(width*.35))
+    local tx=left+width-back_w-8-toggle_w
+    local include=not X.search_skip_library
+    X.label(tx+5,y+68,X.language_text('ライブラリ','Library'),13,C.pearl,4,EN,{tx,y+52,tx+toggle_w-72,y+84})
+    X.setting_switch('global-library',tx,y+68,toggle_w,32,include,function(value)
+        X.search_skip_library=value=='no';sel=1;offset=0
+        X.global_results=X.global_search_build(X.global_query or '')
+        dirty=true;X.wake()
+    end,nil,'global-library')
+    X.draw_inline_search_bar('global-search',left,y+52,width-back_w-toggle_w-16,32,'',include and X.language_text('すべての項目を検索…','Search all sources…') or X.language_text('設定とキー割り当てを検索…','Search settings and keybinds…'),true)
     button('global-back',left+width-back_w,y+52,back_w,32,'戻る','Back',back,false)
     local pending=X.search_request~=nil
     X.deck_heading(left,y+93,width,browse and '検索対象' or '検索結果',browse and 'Browse sources' or 'Results',not pending and #rows or nil)
     local top=y+119
     local available=h-131
-    bevel(left,top,width,available,mix(C.panel,C.deep,.32),C.deep,1)
+    bevel(left,top,width,available,C.deep,mix(C.panel,C.deep,.5),'compact_inset')
     local scale=clamp(tonumber(prefs.text_scale) or 100,80,120)/100
     local count=X.layout.capacity(available-8,45*scale)
     local pitch=(available-8)/count
@@ -94,29 +138,40 @@ function X.draw_global_search()
         local status=pending and X.language_text('検索中…','Searching…') or X.language_text('一致する項目がありません','No matching results')
         X.empty_pane(left,top,width,available,'search',status)
     end
-    local source_icons={'library','favorites','history','playlist','bookmark','settings'}
+    local source_icons={'settings','library','favorites','history','playlist','bookmark'}
+    local row_width=width-10-X.layout.scroll_gutter(#rows,count,8)
     for j=1,math.min(count,#rows-offset) do
         local idx=offset+j
         local entry=rows[idx]
         local id='row'..idx
-        local rx,ry,rw,rh=left+5,top+4+(j-1)*pitch,width-16,pitch-3
+        local rx,ry,rw,rh=left+5,top+4+(j-1)*pitch,row_width,pitch-3
         local active=hover_id==id or (not X.inline_setting and input_mode=='keyboard' and idx==sel)
-        local fg,muted=X.key_face(rx,ry,rw,rh,tween(id,active and .9 or 0))
-        local tx=rx+12
-        local badge=browse and '›' or X.ui_text(entry.value)
-        local badge_w=browse and 22 or math.min(rw*.32,86)
-        local right=rx+rw-badge_w-8
-        if browse then
-            X.ui_icon(source_icons[idx],rx+23,ry+rh/2,math.min(31,rh-6),active,fg)
-            tx=rx+46
+        local a=tween(id,active and 1 or 0)
+        local bg=mix(C.deep,C.chrome,.09+.48*a)
+        if j>1 then X.divider(rx+8,ry-2,rw-16) end
+        if a>.01 then X.hover_coat(rx,ry,rw,rh,C.chrome,C.panel,a*.68) end
+        local fg=X.legible(bg)
+        local muted=mix(fg,bg,.30)
+        local tx,mid=rx+12,ry+rh/2
+        local new_source=browse or j==1 or rows[idx-1].value~=entry.value
+        local badge=browse and '›' or new_source and X.ui_text(entry.value) or ''
+        local right=rx+rw-(browse and 36 or math.min(rw*.28,108))
+        if not browse and not pending then tx=X.media_row_preview(entry,tx,ry,rh,right) end
+        if tx==rx+12 then
+            local glyph=browse and source_icons[idx] or entry.value=='Setting' and 'settings'
+                or entry.value=='Bookmark' and 'bookmark' or entry.value=='Queue' and 'playlist' or 'search'
+            if new_source then X.ui_icon(glyph,rx+25,mid,math.min(24,rh-6),false,fg) end
+            tx=rx+50
         end
-        -- Short titles already have room at the largest supported text scale.
-        -- Measure longer titles to keep the existing ellipsis behavior.
-        local title=tostring(entry.title or '')
-        local draw_title=right-tx>=#title*20+4 and txt or X.label
-        draw_title(tx,ry+rh*(browse and .5 or .34),title,14,fg,4,'KAIRO_MEDIA_EN',{tx,ry,right,ry+rh},false,true,nil,true)
-        if not browse then txt(tx,ry+rh*.74,entry.sub,10,muted,4,'KAIRO_MEDIA_EN',{tx,ry,right,ry+rh},false,true,nil,true) end
-        txt(rx+rw-8,ry+rh/2,badge,10,muted,6,EN,{right+4,ry,rx+rw-5,ry+rh},false,true,nil,true)
+        local detail=not browse and entry.sub and entry.sub~=''
+        local inline=detail and right-tx>485 and entry.value=='Setting'
+        local split=inline and tx+(right-tx)*.68 or right
+        X.label(tx,mid+(detail and not inline and -8 or 0),tostring(entry.title or ''),15,fg,4,'KAIRO_MEDIA_EN',{tx,ry,split-5,ry+rh},false,true)
+        if detail then
+            local dx=inline and split+5 or tx
+            X.label(dx,mid+(inline and 0 or 9),entry.sub,inline and 13 or 11,muted,4,'KAIRO_MEDIA_EN',{dx,ry,right-4,ry+rh},false,true)
+        end
+        X.label(rx+rw-12,mid,badge,12,muted,6,EN,{right,ry,rx+rw-6,ry+rh},false,true)
         hit(id,rx,ry,rw,rh,function() X.settings_search_finish();sel=idx;entry.fn() end,idx)
         hits[#hits].export_path=entry.export_path
     end
@@ -372,7 +427,7 @@ function get_list(first,last)
     if mode=='jams' or mode=='watch-together' or mode=='jam-switch' then return X.jam_rows() end
     if mode:match('^soulseek') then return X.soulseek_rows(first,last) end
     if mode:match('^media%-server') then return X.media_server_rows(first,last) end
-    if mode=='watch-controls' or mode=='watch-speed' or mode=='watch-audio' or mode=='watch-subtitles' or mode=='watch-secondary' then return X.jam_watch_rows(mode) end
+    if mode=='watch-audio' or mode=='watch-subtitles' or mode=='watch-secondary' then return X.jam_watch_rows(mode) end
     if mode=='watch-source-confirm' then
         local r=X.jam_room()
         if r and not r.watch then return X.jam_music_source_rows() end
@@ -422,7 +477,7 @@ function get_list(first,last)
             if X.query=='' or X.match(title..' '..(v.filename or '')) then
                 local n=i-1
                 a[#a+1]={title=title,sub=v.playing and X.language_text('再生中','Now playing') or '',
-                    value=string.format('%02d',i),playlist_index=n,
+                    value=string.format('%02d',i),playlist_index=n,export_path=v.filename,
                     fn=function() X.start_selection(mp.commandv('playlist-play-index',tostring(n)));close_ui() end}
             end
         end
@@ -471,7 +526,6 @@ function X.draw_browser()
     local b=X.browser
     local data=b.view~='servers' and X.library_rows() or nil
     local w,h,side,rw=X.library_area()
-    if b.view=='manage' and not X.full_app_presentation() then h=math.min(h,math.max(398,182+48*#data)) end
     local x,y=frame(w,h,'ライブラリ','MEDIA LIBRARY')
     local rx=x+side+20
     local footer_y=y+h-44
@@ -593,6 +647,18 @@ function X.draw_browser()
         local sort_w=clamp(math.floor(rw*.22),80,126)
         local dens_w=clamp(math.floor(rw*.14),58,84)
         local dens_x=rx+rw-dens_w-(b.album and 0 or sort_w+5)
+        local function toolbar_face(id,bx,bw,active)
+            local a=tween(id,(active or focused(id,false)) and 1 or 0)
+            local sink=X.press_feedback(id)>.35 and 1 or 0
+            local top=mix(C.panel,C.chrome,.56)
+            local bottom=mix(C.panel,C.chrome,.26)
+            top=mix(top,C.lcd,a*.56)
+            bottom=mix(bottom,mix(C.chrome,C.lcd,.50),a*.56)
+            local profile='compact'
+            bevel(bx,controls+sink,bw,21,top,bottom,(active or sink>0) and 'compact_inset' or profile)
+            local ink=X.legible(mix(top,bottom,.5))
+            return ink,controls+10+sink
+        end
         local info_right=dens_x-12
         local has_playable=false
         if b.album or b.season or b.folder then
@@ -613,17 +679,14 @@ function X.draw_browser()
                 local mid=by+math.floor(bh/2)+sink
                 local font=bh>24 and 13 or 11
                 local width=X.text_width(label,font,EN)
-                local symbol=width+28<=bw
                 local tx=bx+bw/2
-                if symbol then
-                    local ix=math.floor(tx-width/2-8)
-                    if play then
-                        polygon(ix,mid,{-4,-5,5,0,-4,5},ink)
-                    else
-                        for n=0,2 do rect(ix-5,mid-4+3*n,n==2 and 5 or 10,1,ink) end
-                        rect(ix+1,mid+2,5,1,ink);rect(ix+3,mid,1,5,ink)
+                local size=math.min(16,bh-5)
+                local gap=5
+                if width+size+gap+6<=bw then
+                    local ix=math.floor(tx-(width+gap)/2+.5)
+                    if X.ui_icon(play and 'play' or 'queue',ix,mid,size,ink=='000000',ink) then
+                        tx=tx+(size+gap)/2
                     end
-                    tx=tx+8
                 end
                 X.label(tx,mid,label,font,ink,5,EN,{bx+2,by,bx+bw-2,by+bh})
                 hit(id,bx,by,bw,bh,function() queue_collection(play) end)
@@ -644,15 +707,14 @@ function X.draw_browser()
             end
         elseif b.view=='music' and not b.album then
             local albums_on=prefs.music_library_view~='Tracks'
-            local pill_x=dens_x-122;local pill_y=controls
+            local pill_x=dens_x-120;local pill_y=controls
             info_right=pill_x-12
-            rect(pill_x-1,pill_y-1,114,23,C.deep)
             for i,key in ipairs({'Albums','Tracks'}) do
                 local id=i==1 and 'music-view-albums' or 'music-view-tracks'
-                local bx=pill_x+(i-1)*57
+                local bx=pill_x+(i-1)*60
                 local on=albums_on==(i==1)
-                local ink,sink=X.tab_face(id,bx,pill_y,55,21,on,focused(id,false))
-                X.label(bx+27,pill_y+10+sink,i==1 and X.language_text('アルバム','Albums') or X.language_text('曲一覧','Tracks'),11,ink,5,EN,{bx+1,pill_y,bx+54,pill_y+21})
+                local ink,mid=toolbar_face(id,bx,55,on)
+                X.label(bx+27,mid,i==1 and X.language_text('アルバム','Albums') or X.language_text('曲一覧','Tracks'),11,ink,5,EN,{bx+1,pill_y,bx+54,pill_y+21})
                 hit(id,bx,pill_y,55,21,function()
                     if prefs.music_library_view~=key then prefs.music_library_view=key;sel=1;offset=0;save_prefs();X.invalidate() end
                 end)
@@ -663,17 +725,7 @@ function X.draw_browser()
         local picker=X.dropdown
         local function selector(id,bx,bw,label,row)
             local opened=picker and picker.row==row
-            -- Both pickers share the same compact metal finish.
-            local a=tween(id,(opened or focused(id,false)) and 1 or 0)
-            local sink=X.press_feedback(id)>.35 and 1 or 0
-            local top=mix(C.panel,C.chrome,.56)
-            local bottom=mix(C.panel,C.chrome,.26)
-            top=mix(top,C.lcd,a*.56)
-            bottom=mix(bottom,mix(C.chrome,C.lcd,.50),a*.56)
-            local profile='compact'
-            bevel(bx,controls+sink,bw,21,top,bottom,(opened or sink>0) and 'compact_inset' or profile)
-            local ink=X.legible(mix(top,bottom,.5))
-            local mid=controls+10+sink
+            local ink,mid=toolbar_face(id,bx,bw,opened)
             local left=bx+7
             if bw>=74 and X.text_width(label,11,EN)<=bw-40 then
                 for n=0,2 do
@@ -721,10 +773,7 @@ function X.draw_browser()
     if b.album then X.draw_album_tracks(data,rx,content_top,rw,content_h,count,album_actions)
     elseif cards then X.draw_cards(data,rx,y,rw,h,content_top)
     elseif X.coverflow_view() then
-        X.draw_coverflow(data,rx,y,rw,h,content_top)
-        local sides=(count-1)/2
-        offset=math.max(0,sel-sides-1)
-        count=math.max(0,math.min(#data,sel+sides)-offset)
+        offset,count=X.draw_coverflow(data,rx,y,rw,h,content_top)
     else
         for j=1,count do local i=offset+j;local v=data[i];if v then
             local first_hit=X.blend_targets and #hits+1
@@ -754,7 +803,10 @@ function X.draw_browser()
             local muted=fg=='000000' and mix(C.ink,'000000',.35) or C.mute
             if managing then muted=mix(muted,fg,.55) end
             local tx=rx+12
-            if prefs.library_layout~='Details' and v.thumb and prefs.thumbnails=='yes' then
+            if v.folder_path then
+                icon(tx+13,by+ch/2,'browser',fg,C.panel,math.min(24,ch-5))
+                tx=tx+35
+            elseif prefs.library_layout~='Details' and v.thumb and prefs.thumbnails=='yes' then
                 local is_sq=v.kind=='Music' or (v.art_key and (v.art_key:match('^album:') or v.art_key:match('^artist:'))) or (v.thumb.path and X.media_kind(v.thumb.path)=='Music')
                 local th=math.min(40,ch-(compact_row and 6 or 8))
                 local slot=math.floor(th*(rw>=540 and 1.5 or 1))
@@ -771,7 +823,7 @@ function X.draw_browser()
                 X.mark_badge(v,tx,by+ch/2-9);tx=tx+24
             end
             local right_pad=math.min(rw*.31,(v.path or v.members) and 154 or 132)
-            if prefs.library_layout=='Details' and b.view~='manage' then
+            if prefs.library_layout=='Details' and b.view~='manage' and not v.folder_path then
                 txt(tx,by+math.floor(ch/2),v.title,13,fg,4,'KAIRO_MEDIA_EN',{tx,by,rx+rw*.52,by+ch},sel_here,true)
                 txt(rx+rw*.54,by+math.floor(ch/2),v.kind or (v.count and 'Collection' or ''),10,muted,4,EN,{rx+rw*.53,by,rx+rw*.70,by+ch})
                 txt(rx+rw*.71,by+math.floor(ch/2),tostring(v.year or ''),10,muted,4,NUM,{rx+rw*.70,by,rx+rw-right_pad,by+ch})
@@ -906,6 +958,9 @@ function X.draw_browser()
         {'管理','Manage',function() X.nav_to(X.nav_index('manage')) end,false,'utility'},
         {'再読込','Reload page',function() X.reload_page(data,offset+1,count) end,false,'primary',icon='refresh'}
     }
+    if b.view=='folders' and (not b.folder or data.folders_only) then
+        items[4]={'フォルダ追加','Add folder',X.add_folder,false,'primary'}
+    end
     if b.album then
         items[4]={'キュー追加','Add to queue',function()
             local row=data[sel];if row and row.path then X.queue_library_track(row.path) end
@@ -950,44 +1005,109 @@ function X.draw_browser()
     X.draw_choice_dropdown(x,y,w,h)
 end
 
+-- Local and shared timing controls use the same readout and three actions.
+-- The row callbacks own the actual timing units and host permissions.
+local function timing_strip(data,first,delay,x,y,w)
+    local readout=math.floor(w*.30)
+    bevel(x,y,readout,62,C.deep,mix(C.panel,C.deep,.45),'compact_inset')
+    X.label(x+readout/2,y+17,X.language_text('字幕の遅延','Subtitle delay'),12,C.mute,5,EN,{x+3,y,x+readout-3,y+29})
+    X.label(x+readout/2,y+40,delay,21,C.pearl,5,NUM,{x+3,y+26,x+readout-3,y+60},false,true)
+    local amounts={'−0.10 s','0.00 s','+0.10 s'}
+    for k=0,2 do
+        local i=first+k
+        local v,id=data[i],'row'..i
+        local bx,bw=X.layout.cell(x+readout+8,w-readout-8,3,5,k)
+        local ink,dy
+        if k==1 then ink,dy=X.micro_key_face(id,bx,y+6,bw,50,sel==i,'satin')
+        else ink,dy=X.action_key_face(id,bx,y+6,bw,50,sel==i,false,'raised') end
+        local caption=k==0 and X.language_text('早める','Earlier') or k==1 and X.language_text('リセット','Reset') or X.language_text('遅らせる','Later')
+        X.label(bx+bw/2,y+21+dy,caption,13,ink,5,EN,{bx+3,y+6,bx+bw-3,y+30})
+        X.label(bx+bw/2,y+41+dy,amounts[k+1],12,ink,5,NUM,{bx+2,y+30,bx+bw-2,y+56},false,true)
+        hit(id,bx,y+6,bw,50,function() sel=i;v.fn() end,i)
+    end
+end
+
 local function draw_subtitle_tools()
     local data=get_list()
-    local secondary=mode=='secondary-tools'
     local n=list_names[mode]
-    local w=math.min(520,W-24)
-    local h=math.min(H-24,207+(#data-3)*45)
+    local w,h=X.layout.dialog(588,180+(#data-3)*50)
     local x,y=frame(w,h,n[1],n[2])
-    local bx,by,bw=x+12,y+53,w-24
-    local key=secondary and 'secondary-sub-delay' or 'sub-delay'
+    local bx,bw=x+13,w-26
     sel=clamp(sel,1,#data)
-    bevel(bx,by,bw,61,mix(C.deep,C.black,.2),C.deep,1)
-    txt(bx+bw/2,by+16,X.language_text('字幕の遅延','Subtitle delay'),11,C.mute,5,EN)
-    txt(bx+bw/2,by+41,string.format('%+.2f s',gn(key,0)),22,C.pearl,5,NUM)
-    local gap=5
-    local kw=X.layout.span(bw,3,gap)
-    for i=1,3 do
-        local v=data[i]
-        local kx,ky=bx+(i-1)*(kw+gap),by+66
-        local id='row'..i
-        local a=tween(id,focused(id,sel==i) and 1 or 0)
-        local fg,muted=X.key_face(kx,ky,kw,39,a)
-        X.label(kx+kw/2,ky+12,X.language_text(v.jp,v.title),12,fg,5,EN,{kx+3,ky,kx+kw-3,ky+25},false,true)
-        txt(kx+kw/2,ky+28,v.sub,10,muted,5,NUM)
-        hit(id,kx,ky,kw,39,function() sel=i;v.fn() end,i)
-    end
-    local start=y+168
+    local key=mode=='secondary-tools' and 'secondary-sub-delay' or 'sub-delay'
+    timing_strip(data,1,string.format('%+.2f s',gn(key,0)),bx,y+55,bw)
     for i=4,#data do
-        local v=data[i]
-        local ry=start+(i-4)*45
-        local id='row'..i
+        local v,id=data[i],'row'..i
+        local ry=y+125+(i-4)*50
         local a=tween(id,focused(id,sel==i) and 1 or 0)
-        local fg,muted=X.key_face(bx,ry,bw,40,a*.8)
-        X.label(bx+11,ry+12,X.ui_text(v.title),12,fg,4,EN,{bx+8,ry,bx+bw-24,ry+24},false,true)
-        X.label(bx+11,ry+29,X.ui_text(v.sub),10,muted,4,EN,{bx+8,ry+21,bx+bw-24,ry+39},false,true)
-        txt(bx+bw-11,ry+20,v.value,12,muted,6,EN)
-        hit(id,bx,ry,bw,40,function() sel=i;v.fn() end,i)
+        X.divider(bx+2,ry-1,bw-4)
+        X.hover_coat(bx,ry+1,bw,47,C.chrome,C.panel,a*.52)
+        local bg=mix(C.panel,C.chrome,a*.34)
+        local fg=X.legible(bg)
+        X.ui_icon(i==4 and 'sub' or i==5 and 'settings' or 'repeat',bx+19,ry+24,22,false,fg)
+        X.label(bx+40,ry+16,X.ui_text(v.title),14,fg,4,EN,{bx+38,ry,bx+bw-32,ry+25},false,true)
+        X.label(bx+40,ry+35,X.ui_text(v.sub),11,mix(fg,bg,.21),4,EN,{bx+38,ry+24,bx+bw-32,ry+49},false,true)
+        txt(bx+bw-12,ry+24,v.value,17,fg,6,EN)
+        hit(id,bx,ry,bw,49,function() sel=i;v.fn() end,i)
     end
-    X.role_soft(bx,y+h-38,math.min(126,bw),{{'戻る','Back',back,false,'nav'}},29)
+    X.role_soft(bx,y+h-43,math.min(145,bw),{{'戻る','Back',back}},34)
+end
+
+local function room_choice(id,x,y,w,h,active,focus)
+    if active then return X.selector_face(id,x,y,w,h,true,focused(id,focus),.15) end
+    return X.micro_key_face(id,x,y,w,h,focus,'compact')
+end
+
+local function draw_room_subtitles(data)
+    -- watch_controls appends visibility, three timing commands and two positions.
+    local tracks=#data-6
+    local w,h=X.layout.dialog(630,253+math.min(tracks,5)*44)
+    local n=list_names[mode]
+    local x,y=frame(w,h,n[1],n[2])
+    local left,width=x+13,w-26
+    local top,height=y+88,h-253
+    local count=X.layout.capacity(height,43)
+    local pitch=height/count
+    sel=clamp(sel,1,#data)
+    if input_mode=='keyboard' and sel<=tracks then X.scroll_selection(tracks,count) end
+    offset=clamp(offset,0,math.max(0,tracks-count))
+    local function scroll(v)
+        offset=clamp(v,0,math.max(0,tracks-count))
+        if sel<=tracks then sel=clamp(sel,offset+1,offset+count) end
+    end
+    X.list_geometry={mode=mode,x=left,y=top,w=width,h=height,count=count,scroll=function(d) scroll(offset+d) end}
+    local vis=data[tracks+1]
+    local vis_id='row'..(tracks+1)
+    X.hover_coat(left,y+51,width,30,C.chrome,C.panel,focused(vis_id,sel==tracks+1) and .4 or 0)
+    X.label(left+5,y+66,X.ui_text(vis.title),14,C.pearl,4,EN,{left,y+46,left+width-80,y+83})
+    X.setting_switch('room-visible',left+width-70,y+66,68,29,vis.sub=='On',function() sel=tracks+1;vis.fn() end,tracks+1,vis_id)
+    bevel(left,top-3,width,height+5,C.panel,C.deep,'compact_inset')
+    for j=1,math.min(count,tracks-offset) do
+        local i=offset+j
+        local row,id=data[i],'row'..i
+        local by=top+(j-1)*pitch
+        local active=row.value=='SELECTED'
+        local a=tween(id,focused(id,sel==i) and 1 or 0)
+        local bg=mix(active and mix(C.chrome,C.jade,.24) or i==1 and C.panel or C.deep,C.chrome,a*.4)
+        local ink=X.legible(bg)
+        local rw=width-8-X.layout.scroll_gutter(tracks,count,9)
+        rect(left+4,by+1,rw,pitch-3,bg)
+        txt(left+24,by+pitch/2,active and '●' or '○',16,ink,5,EN)
+        X.row_text(left+42,by,row,ink,mix(ink,bg,.2),left+rw-8,by+pitch-2,row.raw_title)
+        hit(id,left+4,by,rw,pitch-2,function() sel=i;row.fn() end,i)
+    end
+    X.scrollbar('scroll-list',left,left+width-8,top,height,tracks,count,offset,scroll)
+    timing_strip(data,tracks+2,data[tracks+2].sub,left,y+h-154,width)
+    for k=0,1 do
+        local i=tracks+5+k
+        local row,id=data[i],'row'..i
+        local bx,bw=X.layout.cell(left,width,2,6,k)
+        local by=y+h-85
+        local fg,dy=room_choice(id,bx,by,bw,32,row.value=='SELECTED',sel==i)
+        X.label(bx+bw/2,by+16+dy,X.ui_text(row.title),13,fg,5,EN,{bx+4,by,bx+bw-4,by+32})
+        hit(id,bx,by,bw,32,function() sel=i;row.fn() end,i)
+    end
+    X.role_soft(left,y+h-43,140,{{'戻る','Back',back}},34)
 end
 
 local function draw_playlist_delete()
@@ -1102,20 +1222,21 @@ local function draw_activity()
         X.label(left+12,top+20,'No matching events',13,C.mute,4,EN,{left,top,left+width,top+40},false,true)
     end
     local message_x=left+math.min(194,math.floor(width*.47))
+    local content_w=width-X.layout.scroll_gutter(#activity,count,11)
     for i=1,math.min(count,#activity-offset) do
         local entry=activity[i+offset]
         local ry=top+4+(i-1)*pitch
         local current=input_mode=='keyboard' and not X.collection_focus and i+offset==sel
-        if current then rect(left+4,ry,width-12,pitch,C.line) end
-        if i>1 then X.divider(left+7,ry,width-18) end
+        if current then rect(left+4,ry,content_w-8,pitch,C.line) end
+        if i>1 then X.divider(left+7,ry,content_w-14) end
         txt(left+11,ry+pitch/2,entry.time,12,C.mute,4,NUM,{left+6,ry,left+78,ry+pitch})
         X.label(left+82,ry+pitch/2,X.ui_text(entry.area),12,C.jade,4,EN,{left+80,ry,message_x-7,ry+pitch},false,true)
         local accent=(entry.level=='error' or entry.level=='warn') and C.amber
         if accent then rect(left+4,ry+3,3,pitch-6,accent) end
         local more=entry.detail~=''
-        X.label(message_x,ry+pitch*(more and .29 or .5),event_text(entry.event),13,accent or C.pearl,4,EN,{message_x,ry,left+width-16,ry+pitch},false,true)
+        X.label(message_x,ry+pitch*(more and .29 or .5),event_text(entry.event),13,accent or C.pearl,4,EN,{message_x,ry,left+content_w-11,ry+pitch},false,true)
         if more then
-            X.label(message_x,ry+pitch*.73,entry.detail,12,C.mute,4,EN,{message_x,ry,left+width-16,ry+pitch},false,true)
+            X.label(message_x,ry+pitch*.73,entry.detail,12,C.mute,4,EN,{message_x,ry,left+content_w-11,ry+pitch},false,true)
         end
     end
     X.list_geometry={mode=mode,count=count,x=left,y=top,w=width,h=height,scroll=function(direction)
@@ -1144,8 +1265,8 @@ local function draw_palette_gallery(data,w,h)
     local x,y=frame(w,h,'配色プリセット','COLOR PRESETS')
     local scale=math.max(1,(tonumber(prefs.text_scale) or 100)/100)
     local left,top,width,height=x+12,y+53,w-28,h-121
-    local cols=X.layout.columns(width,285*scale,3)
-    local rows=X.layout.capacity(height,62*scale)
+    local cols=X.layout.columns(width,243*scale,3)
+    local rows=X.layout.capacity(height,89*scale)
     local count,lines,scroll_to=X.layout.grid(#data,cols,rows)
     local pitch=height/rows
     X.list_geometry={mode=mode,count=count,columns=cols,step=cols,x=left,y=top,w=width,h=height,
@@ -1158,30 +1279,34 @@ local function draw_palette_gallery(data,w,h)
         local bh=pitch-6
         local id='row'..i
         local a=tween(id,focused(id,sel==i) and 1 or 0)
-        local fg,sub=X.key_face(bx,by,bw,bh,a)
         local cy=by+bh/2
-        local tx=bx+15
+        local bg=mix(C.panel,C.chrome,.12+a*.32)
         if v.palette then
-            local colors=samples[v.palette]
-            if not colors then
-                colors=X.palette_colors(v.palette)
-                samples[v.palette]=colors
+            local colors=samples[v.palette] or X.palette_colors(v.palette)
+            samples[v.palette]=colors
+            local base=mix(bg,C.deep,.28)
+            if v.active then bg=mix(bg,C.jade,.32) end
+            bevel(bx,by,bw,bh,bg,base,'satin')
+            local sx,sy,sw=bx+10,by+9,bw-20
+            local sh=math.floor((bh-18)*.53)
+            rect(sx-1,sy-1,sw+2,sh+2,C.black)
+            local stops={0,.17,.34,.50,.80,.91,1}
+            for k,key in ipairs({'deep','panel','chrome','jade','lcd','pearl'}) do
+                local l=math.floor(sw*stops[k])
+                rect(sx+l,sy,math.floor(sw*stops[k+1])-l,sh,'!'..colors[key])
             end
-            local sx,sy=bx+13,math.floor(cy-17)
-            rect(sx-1,sy-1,78,36,C.edge)
-            rect(sx,sy,76,34,'!'..colors.bg)
-            rect(sx+5,sy+5,66,24,'!'..colors.panel)
-            rect(sx+5,sy+5,66,3,'!'..colors.jade)
-            rect(sx+11,sy+14,36,2,'!'..colors.pearl)
-            rect(sx+11,sy+21,22,2,'!'..colors.mute)
-            rect(sx+54,sy+14,11,9,'!'..colors.jade)
-            tx=sx+88
-        end
-        local clip={tx,by,bx+bw-10,by+bh}
-        local hint=v.active and 'Active palette' or v.sub
-        X.label(tx,hint and cy-9 or cy,X.ui_text(v.title),14,fg,4,EN,clip,false,true)
-        if hint then
-            X.label(tx,cy+10,X.ui_text(hint),11,a>.5 and sub or (v.active and C.jade or C.mute),4,EN,clip,false,true)
+            local mid=(sy+sh+by+bh)/2
+            local ink=X.legible(base)
+            X.label(sx+2,mid,X.ui_text(v.title),15,ink,4,EN,{sx,sy+sh,bx+bw-(v.active and 78 or 12),by+bh},false,true)
+            if v.active then X.label(sx+sw,mid,'✓  '..X.language_text('使用中','Active'),12,ink,6,EN,{sx+sw-64,sy+sh,sx+sw,by+bh}) end
+        else
+            local ink=X.micro_key_face(id,bx,by,bw,bh,input_mode=='keyboard' and sel==i,'satin')
+            local xx=bx+math.min(56,bw*.23)
+            local clip={xx,by+2,bx+bw-10,by+bh-2}
+            local symbol=i==1 and '+' or v.title=='Random' and '↻' or '◩'
+            txt((bx+xx)/2,cy,symbol,26,ink,5,EN)
+            X.label(xx,cy-9,X.ui_text(v.title),15,ink,4,EN,clip,false,true)
+            X.label(xx,cy+11,X.ui_text(v.sub or ''),12,ink,4,EN,clip,false,true)
         end
         hit(id,bx,by,bw,bh,function() sel=i;v.fn() end,i)
     end
@@ -1200,7 +1325,6 @@ function draw_list()
     if mode=='music-queue-clear' then X.draw_music_queue_clear();return end
     if mode=='watch-source-confirm' then X.draw_shared_site_prompt();return end
     if mode=='jams' or mode=='watch-together' or mode=='jam-switch' then X.draw_jams();return end
-    if mode=='watch-controls' then X.draw_room_playback_controls();return end
     if mode:match('^soulseek') then X.draw_soulseek();return end
     if mode:match('^media%-server') then X.draw_media_servers();return end
     if mode=='global-search' then X.draw_global_search();return end
@@ -1226,11 +1350,14 @@ function draw_list()
     if mode=='sync-confirm' then X.draw_sync_confirm();return end
     if mode=='sync-resume' then draw_sync_resume();return end
     local data=get_list()
+    local shared_subs=mode=='watch-subtitles' or mode=='watch-secondary'
+        or (mode=='subtitles' or mode=='secondary') and X.watch_media and X.watch_media()
+    if shared_subs and #data>=7 and data[#data-5].title=='Subtitle visibility' then draw_room_subtitles(data);return end
     local saved=mode=='saved-playlists' or mode=='playlist-picker' or mode:match('^saved%-')
     local wide=(saved or mode=='history' or mode=='favorites' or mode=='bookmarks')
     local w,h=X.layout.dialog(saved and 900 or (wide and 860 or 780),wide and 486 or 458,680)
     if mode=='palette-presets' then
-        w,h=X.menu_size(780,458,680)
+        w,h=X.menu_size(924,494,780)
         return draw_palette_gallery(data,w,h)
     end
     if mode=='saved-playlists' or mode=='saved-tracks' or mode=='playlist-picker' then
@@ -1245,13 +1372,30 @@ function draw_list()
     local watch_guest=tracks and X.watch_media and X.watch_media()
     local chapters=mode=='chapters'
     local active_chapter=chapters and gn('chapter',-1)
-    local picker=chapters or tracks
+    local room_tracks=mode=='watch-audio' or mode=='watch-subtitles' or mode=='watch-secondary'
+    local choices=room_tracks or mode=='devices'
+    local results=mode=='online-subs' or mode=='watch-queue'
+    local picker=chapters or tracks or choices
     if chapters then
-        w=math.min(w,620)
-        h=math.min(h,150+math.max(2,math.min(#data,6))*38)
-    elseif tracks then h=math.min(h,190+math.max(1,math.min(#data,6))*39) end
+        w=math.min(w,630)
+        h=math.min(h,151+math.max(2,math.min(#data,6))*45)
+    elseif tracks then
+        w=math.min(w,mode=='audio' and 590 or 720)
+        h=math.min(h,167+math.max(1,math.min(#data,6))*52)
+    end
     local count=mode=='setting-search' and X.list_capacity() or 6
     if search_view then h=math.min(h,156+math.max(1,math.min(#data,count))*34) end
+    if choices or results then
+        local pitch=56*math.max(1,(tonumber(prefs.text_scale) or 100)/100)
+        local reserved=162
+        local target=results and 718 or 648
+        w,h=X.menu_size(target,458,680)
+        count=X.layout.capacity(h-reserved,pitch)
+        if not X.full_app_presentation() then
+            count=math.min(count,math.max(2,#data))
+            h=math.min(h,reserved+count*pitch)
+        end
+    end
     if mode=='music-media-options' then w=math.min(w,480) end
     if item_actions then h=math.min(h,155+math.max(1,math.min(#data,count))*46) end
     if (mode=='saved-playlists' or mode=='saved-tracks') and #data==3 then h=math.min(h,243) end
@@ -1265,7 +1409,7 @@ function draw_list()
         h=math.min(h,187+math.max(2,#data-1)*58)
     end
     local nested=appearance or mode=='setting-values'
-    local dynamic_list=nested or mode=='series' or mode=='folders' or mode=='online-subs'
+    local dynamic_list=nested or mode=='series' or mode=='folders'
     if dynamic_list then
         count=X.layout.capacity(h-121,54*math.max(1,(tonumber(prefs.text_scale) or 100)/100))
     end
@@ -1278,27 +1422,23 @@ function draw_list()
     local top=(mode=='setting-search' or list_search_show) and 88 or 53
     local toolbar=saved and (mode=='saved-playlists' or mode=='saved-tracks' or mode=='playlist-picker')
     local actions=toolbar and (mode=='playlist-picker' and 1 or 3) or 0
-    if chapters then
-        top=79
-        bevel(x+12,y+52,w-24,h-118,mix(C.panel,C.deep,.25),C.deep,1)
-        txt(x+48,y+65,X.language_text('チャプター','Chapter'),10,C.mute,4,EN)
-        txt(x+w-29,y+65,X.language_text('開始時刻','Start time'),10,C.mute,6,EN)
-        X.divider(x+22,y+75,w-44)
-    elseif tracks then
-        top=123
-        local active
-        local total=0
-        for _,entry in ipairs(data) do
-            if entry.raw_title then
-                total=total+1
-                if entry.value=='SELECTED' then active=entry.title end
-            elseif entry.value=='SELECTED' and not active then active=X.ui_text(entry.title) end
-        end
-        bevel(x+12,y+52,w-24,h-117,mix(C.panel,C.deep,.25),C.deep,1)
-        txt(x+24,y+65,X.language_text('使用中','ACTIVE TRACK'),9,C.jade,4,EN)
-        txt(x+24,y+85,active or '—',14,C.pearl,4,'KAIRO_MEDIA_EN',{x+22,y+74,x+w-65,y+100},false,true)
-        txt(x+w-24,y+85,tostring(total),11,C.mute,6,NUM)
-        X.divider(x+22,y+99,w-44)
+    if choices or results then
+        top=94
+        local heading=mode=='devices' and X.language_text('出力デバイス','Output device')
+            or mode=='online-subs' and X.language_text('検索結果','Results')
+            or mode=='watch-queue' and X.language_text('再生一覧','Queue')
+            or X.language_text('音声トラック','Audio track')
+        X.deck_heading(x+12,y+53,w-24,heading,heading,#data)
+        bevel(x+12,y+84,w-24,h-142,C.panel,C.deep,'compact_inset')
+    elseif picker then
+        top=83
+        bevel(x+12,y+52,w-24,h-117,C.panel,C.deep,'compact_inset')
+        local heading=chapters and X.language_text('チャプター','Chapter') or X.language_text('トラック','Tracks')
+        if watch_guest then heading=X.ui_text('Host controls playback') end
+        txt(x+27,y+67,heading,12,C.pearl,4,EN)
+        local status=chapters and X.language_text('開始時刻','Start time') or X.language_text('状態','Status')
+        txt(x+w-30,y+67,status,12,C.mute,6,EN)
+        X.divider(x+21,y+80,w-42)
     end
     if item_actions then
         local target=mode=='library-actions' and X.context or nil
@@ -1334,7 +1474,7 @@ function draw_list()
         offset=clamp(offset,actions,math.max(actions,#data-count))
         rh=math.min(58,(h-68-top)/count)
     end
-    X.list_geometry={x=x+10,y=y+top,w=w-20,h=h-68-top,mode=mode,count=(mode=='shaders' or dynamic_list or toolbar) and count or nil}
+    X.list_geometry={x=x+10,y=y+top,w=w-20,h=h-68-top,mode=mode,count=(mode=='shaders' or dynamic_list or toolbar or choices or results) and count or nil}
     if toolbar then
         local bx,by,bw=x+12,y+52,w-24
         local button_w=(bw-16-(actions-1)*6)/actions
@@ -1373,23 +1513,23 @@ function draw_list()
         local empty_en=mode=='setting-search' and ((X.settings_query or '')=='' and 'Type to search settings' or 'No matching settings') or 'No items available'
         pair(x+w/2,search_view and y+101 or y+h*.42,'項目がありません',empty_en,16,C.mute,C.mute,8,{x+20,y+80,x+w-20,y+h-54})
     end
-    local track_section=false
-    if tracks then
-        local first=data[offset+1]
-        track_section=first and first.raw_title or false
-        local heading=track_section and X.language_text('トラック','TRACKS') or X.language_text('選択モード','TRACK SELECTION')
-        if watch_guest then heading=X.ui_text('Host controls playback') end
-        txt(x+24,y+112,heading,10,watch_guest and C.mute or C.jade,4,EN,{x+22,y+100,x+w-24,y+122},false,true)
-        if not track_section then rh=(h-68-top-16)/math.max(1,math.min(#data,count)) end
+    local disabled,spacer
+    if tracks or room_tracks then
+        local shown=math.min(count,#data-offset)
+        for j=1,shown do
+            local row=data[offset+j]
+            if not row.raw_title and row.title=='Disabled' then disabled=j;break end
+        end
+        if disabled and shown>1 then
+            spacer=math.min(9,math.max(0,math.floor((rh-36)*.6)))
+            rh=rh-spacer*((disabled>1 and 1 or 0)+(disabled<shown and 1 or 0))/shown
+        end
     end
-    local section_gap=0
     for j=1,count do local i=offset+j; local v=data[i]; if v then
-        local by=y+top+(j-1)*rh+section_gap; local ch=rh-5
-        if tracks and v.raw_title and not track_section then
-            track_section=true
-            section_gap=16
-            txt(x+24,by+5,X.language_text('トラック','TRACKS'),10,C.jade,4,EN)
-            by=by+section_gap
+        local by=y+top+(j-1)*rh; local ch=rh-5
+        if spacer then
+            if disabled>1 and j>=disabled then by=by+spacer end
+            if j>disabled then by=by+spacer end
         end
         local sel_here=input_mode=='keyboard' and sel==i or sel==i and mode=='setting-values'
         local hot=hover_id=='row'..i
@@ -1399,15 +1539,21 @@ function draw_list()
             if j>1 then X.divider(x+20,by-3,w-40) end
             if a>.01 then X.hover_coat(x+12,by,w-24,ch,C.chrome,C.panel,a*.65) end
             fg,subfg=C.pearl,C.mute
-        elseif tracks or chapters or search_view or item_actions then
+        elseif picker or results or search_view or item_actions then
             local selected=chapters and v.chapter_index==active_chapter or v.value=='SELECTED'
-            local base=(search_view or item_actions or v.raw_title) and C.deep or mix(C.deep,C.chrome,.30)
+            local base=results and mix(C.deep,C.panel,.35) or C.deep
             local bg=mix(base,C.chrome,a*.5+(selected and .22 or 0))
-            rect(x+17,by,w-39,ch,bg)
-            if tracks and not v.raw_title then
-                rect(x+17,by+ch-1,w-39,1,C.edge)
-            end
-            fg,subfg=C.pearl,C.mute
+            if selected then
+                bg=mix(bg,C.jade,.28)
+                bevel(x+17,by,w-39,ch,mix(bg,C.chrome,.14),bg,'compact')
+            elseif j==disabled then
+                bg=mix(C.panel,C.chrome,.15+.28*a)
+                bevel(x+17,by,w-39,ch,bg,mix(bg,C.deep,.28),'compact_inset')
+            elseif picker or results then
+                if j>1 and j-1~=disabled then X.divider(x+24,by-3,w-53) end
+                rect(x+17,by,w-39,ch,bg)
+            else rect(x+17,by,w-39,ch,bg) end
+            fg=X.legible and X.legible(bg) or C.pearl;subfg=mix(fg,bg,.24)
         else
             if adding then
                 if j>1 then X.divider(x+20,by-3,w-40) end
@@ -1416,7 +1562,7 @@ function draw_list()
             else fg,subfg=X.key_face(x+12,by,w-24,ch,a) end
         end
         local tx=x+50
-        if not saved and not picker and not search_view and not item_actions and not appearance then txt(x+22,by+9,string.format('%02d',i),10,a>.3 and fg or C.mute,7,NUM) end
+        if not saved and not picker and not results and not search_view and not item_actions and not appearance then txt(x+22,by+9,string.format('%02d',i),10,a>.3 and fg or C.mute,7,NUM) end
         if v.thumb and prefs.thumbnails=='yes' then
             local is_sq=v.thumb.preview_shape=='music-cover' or (v.thumb.path and X.media_kind(v.thumb.path)=='Music')
             local th=math.min(40,ch-6);local tw=math.floor(th*(is_sq and 1 or 16/9))
@@ -1450,22 +1596,30 @@ function draw_list()
             local right=x+w-24
             X.label(left,by+ch*((v.sub and v.sub~='') and .32 or .5),X.ui_text(v.title),12,fg,4,EN,{left,by,right,by+ch},false,true)
             X.label(left,by+ch*.72,X.ui_text(v.sub or ''),10,subfg,4,EN,{left,by,right,by+ch},false,true)
+        elseif results then
+            local now=v.value=='SELECTED'
+            local value=now and X.ui_text('Now playing') or v.value or ''
+            local reserve=value~='' and math.min(w*.32,X.text_width(value,12,EN)+22) or 0
+            local glyph=mode=='online-subs' and 'sub' or now and 'play' or 'chapter'
+            X.ui_icon(glyph,x+43,by+ch/2,24,false,fg)
+            X.row_text(x+69,by,v,fg,subfg,x+w-32-reserve,by+ch,true)
+            if reserve>0 then X.label(x+w-30,by+ch/2,value,12,fg,6,EN,{x+w-30-reserve,by,x+w-26,by+ch}) end
         elseif picker then
-            local left=(tracks or chapters) and x+47 or x+25
-            if chapters then
-                local now=v.chapter_index==active_chapter
-                txt(x+31,by+ch/2,now and '▶' or string.format('%02d',i),10,now and C.jade or C.mute,5,NUM)
-            end
-            if tracks then
-                local active=v.value=='SELECTED'
-                txt(x+31,by+ch/2,active and '●' or (v.raw_title and '○' or '–'),11,active and C.jade or C.mute,5,EN)
-            end
-            local sub=mode~='chapters' and v.sub and v.sub~=''
-            local width=x+w-102
-            txt(left,by+ch*(sub and .34 or .5),(v.raw_title and v.title or X.ui_text(v.title)),13,fg,4,EN,{left,by,width,by+ch},false,true)
-            if sub then txt(left,by+ch*.74,X.ui_text(v.sub),9,subfg,4,EN,{left,by,width,by+ch},false,true) end
-            local status=tracks and (v.value=='SELECTED' and X.ui_text('SELECTED') or '') or (v.value or '')
-            txt(x+w-29,by+ch/2,status,10,v.value=='SELECTED' and C.jade or fg,6,EN)
+            local left=x+61
+            local selected=chapters and v.chapter_index==active_chapter or v.value=='SELECTED'
+            local mid=by+ch/2
+            local mark=chapters and (selected and '▶' or string.format('%02d',i)) or (selected and '●' or '○')
+            if choices and selected and v.title~='Disabled' then
+                X.ui_icon('audio',x+39,mid,22,false,fg)
+            elseif chapters and selected and X.ui_icon then
+                X.ui_icon('play',x+38,mid,18,fg=='000000',fg)
+            else txt(x+38,mid,mark,chapters and 13 or 16,selected and fg or subfg,5,EN) end
+            local detail=(tracks or choices) and v.sub and v.sub~='' and ch>=30
+            local status=chapters and (v.value or '') or (selected and X.ui_text('SELECTED') or '')
+            local right=x+w-(status~='' and 116 or 32)
+            X.label(left,mid-(detail and 8 or 0),(v.raw_title or mode=='devices') and v.title or X.ui_text(v.title),15,fg,4,EN,{left,by,right,by+ch},false,true)
+            if detail then X.label(left,mid+9,X.ui_text(v.sub),11,subfg,4,EN,{left,by,right,by+ch},false,true) end
+            if status~='' then X.label(x+w-30,mid,status,12,fg,6,chapters and NUM or EN,{right+4,by,x+w-26,by+ch}) end
         elseif mode=='palette' and v.swatch then
             local side=math.min(28,math.floor(ch-8))
             X.swatch(x+24,by+math.floor((ch-side)/2),side,side,v.value,true)
@@ -1487,7 +1641,7 @@ function draw_list()
             X.label(bx+width/2,cy,X.ui_text(v.value or ''),11,disabled and C.mute or ink,5,EN,{bx+3,by,bx+width-3,by+ch})
         elseif appearance then
             txt(vx_val,by+ch/2,v.value or '',11,fg,6,NUM,{vx_val-134,by,vx_val+6,by+ch})
-        elseif not picker then
+        elseif not picker and not results then
             txt(vx_val,by+10,v.value or '',11,fg,9,NUM,{vx_val-134,by,vx_val+6,by+30})
         end
         if v.font_sample then txt(x+w-20,by+ch/2,'0123 / 再生',13,fg,6,'KAIRO_SPECIMEN:'..v.font_sample,{x+w-153,by,x+w-16,by+ch},false,true) end
@@ -1515,12 +1669,13 @@ function draw_list()
     end
     X.scrollbar('scroll-list',x,x+w-9,y+top,h-72-top,#data-actions,count,offset-actions,scroll_to)
     local searchable=mode=='favorites' or mode=='series' or mode=='history' or mode=='playlist' or mode=='setting-values'
-    if not adding and (not toolbar or #data>actions) then txt(x+14,y+h-61,list_position(#data,count)..(mode=='series' and ('   ·   '..tostring(X.group or '')) or '')..(searchable and ('   ·   '..(X.query~='' and (X.language_text('絞り込み','Filter')..': '..X.query) or ('Ctrl+K: '..X.ui_text('Search')))) or ''),10,C.mute,7,NUM,{x+12,y+h-64,x+w-12,y+h-46}) end
+    if not adding and not choices and not results and (not toolbar or #data>actions) then txt(x+14,y+h-61,list_position(#data,count)..(mode=='series' and ('   ·   '..tostring(X.group or '')) or '')..(searchable and ('   ·   '..(X.query~='' and (X.language_text('絞り込み','Filter')..': '..X.query) or ('Ctrl+K: '..X.ui_text('Search')))) or ''),10,C.mute,7,NUM,{x+12,y+h-64,x+w-12,y+h-46}) end
     local buttons={{'戻る','Back',back,false,'nav'}}
     local function add(jp,en,fn,role)
         buttons[#buttons+1]={jp,en,fn,false,role}
     end
-    if mode=='online-subs' then X.sub_buttons(add)
+    if mode=='online-subs' then
+        X.sub_buttons(add)
     elseif mode=='shaders' then
         local enabled=data.enabled
         if #enabled>0 then
@@ -1559,7 +1714,10 @@ function draw_list()
     elseif mode=='series' or mode=='setting-values' then
         add('検索','Search',X.search,'mode')
     end
-    X.role_soft(x+10,y+h-44,mode=='shaders' and w-20 or math.min(w-20,#buttons*205),buttons)
+    if (choices or results) and #buttons==1 and #data>count then
+        X.label(x+w-17,y+h-26,list_position(#data,count),12,C.mute,6,NUM)
+    end
+    X.role_soft(x+10,y+h-44,(mode=='shaders' or (picker or results) and #buttons>1) and w-20 or math.min(w-20,#buttons*205),buttons)
 end
 
 function X.file_browser_capacity()

@@ -24,6 +24,10 @@ function X.music_layout_available()
     return not X.browser.album and (v=='music' or v=='albums' or v=='artists')
 end
 function X.library_layout()
+    if X.browser.view=='folders' then
+        local rows=X.cache or (X.refresh_rows and X.refresh_rows.rows)
+        if (not X.browser.folder and #(X.library.roots or {})>0) or (rows and rows.folders_only) then return 'Details' end
+    end
     if prefs.library_layout=='Cover flow' and not X.music_layout_available() then return 'Cards' end
     return prefs.library_layout
 end
@@ -807,10 +811,23 @@ local function make_rows(records,checkpoint)
             cmp=function(a,c) local na,nc=a.sort_key,c.sort_key;if na==nc then return (a.path or a.sub or '')<(c.path or c.sub or '') end;return na<nc end
         end
         rows=X.sort_catalog_rows(rows,cmp,checkpoint)
+        if view=='folders' and #rows>0 then
+            local only=true
+            for _,row in ipairs(rows) do
+                if not row.folder_path then only=false;break end
+            end
+            if only then rows.folders_only=true end
+        end
     end
     return rows
 end
 
+local function projection_key()
+    local b=X.browser
+    return table.concat({b.view or '',b.folder or '',b.group or '',b.season or '',b.album or '',
+        X.query or '',prefs.library_sort or '',X.library_active_filter() or '',prefs.music_library_view or '',
+        prefs.language or '',tostring(prefs.library_completed)},'\0')
+end
 function X.library_rows()
     if X.browser.view=='servers' then return X.media_server_rows() end
     X.ensure_library()
@@ -835,18 +852,21 @@ function X.library_rows()
             for i,file in ipairs(members) do records[i]=X.records_by_key[X.key(file)] end
         end
     end
-    if #records<1000 then X.cache=make_rows(records);return X.cache end
+    if #records<1000 then X.refresh_rows=nil;X.cache=make_rows(records);return X.cache end
+    -- Only reuse a completed projection during a refresh of the same view.
+    if X.refresh_rows and (X.refresh_rows.key~=projection_key() or X.refresh_rows.records~=records) then X.refresh_rows=nil end
     if not X.row_job then
         local job={}
         X.row_job=job
         X.schedule_catalog_work(function(checkpoint) return make_rows(records,checkpoint) end,function()
             return X.row_job==job and X.records==records
         end,function(rows)
-            X.row_job=nil;X.cache=rows;dirty=true
+            X.row_job=nil;X.cache=rows;X.refresh_rows=nil;dirty=true
+            X.projection_key=projection_key()
             if X.wake then X.wake() end
         end)
     end
-    return {}
+    return X.refresh_rows and X.refresh_rows.rows or {}
 end
 
 function X.library_soulseek_query(rows)

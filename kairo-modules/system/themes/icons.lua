@@ -11,12 +11,6 @@ local function icon_path(relative)
     end
     return file
 end
-function X.matrix_icon_file()
-    return nil
-end
-function X.icon_collection_available(theme)
-    return theme=='Universal'
-end
 -- These four originals retain their 128px sampling and non-square OSD rounding.
 local original_tiles={help=0,exit=1,close=2,guide=3}
 -- Controls that previously shared the full overlay budget with navigation.

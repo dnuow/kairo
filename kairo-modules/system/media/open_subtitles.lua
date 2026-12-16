@@ -58,7 +58,7 @@ function X.subtitle_rows(secondary,utilities)
     row('Disabled','Disable '..(secondary and 'secondary' or 'primary')..' subtitles',function() if setopt(key,'no') and not secondary then X.return_to_playback_panel() end;dirty=true end,gp(key)=='no' and 'SELECTED' or '')
     for _,v in ipairs(tracks) do
         local id=v.id
-        local detail=X.track_summary(v)..' / '..X.ui_text(v.external and 'External' or 'Embedded')
+        local detail=X.track_summary(v)..(v.external and '' or ' / '..X.ui_text('Embedded'))
         local title=v.title or v['external-filename'] and X.basename(v['external-filename']) or 'Subtitle '..id
         row(title,detail,function()
             if secondary and tostring(id)==gp('sid') then toast('Choose a different track for secondary subtitles');return end

@@ -37,7 +37,7 @@ local function viewport(x,y,w,h,total,pitch,base,passive)
     rect(x,y,w,h,C.deep)
     if total>cap then
         X.scrollbar('share-scroll',x,x+w-6,y+1,h-2,total,cap,offset,scroll,4)
-        w=w-10
+        w=w-X.layout.scroll_gutter(total,cap,10)
     end
     return math.min(cap,total-offset),w,math.min(pitch+3,math.floor(h/cap))
 end
@@ -64,7 +64,7 @@ local function destination(rows,x,y,w,i)
     local inset=math.min(math.floor(w*.32),math.max(77,math.ceil(X.text_width(caption,13,EN,false))+26))
     label(x+11,y+17,inset-21,caption,13,C.jade)
     if open then
-        button('share-open',right-103,y+3,99,28,jp('Open folder'),'Open folder',open,false)
+        button('share-open',right-103,y+3,99,28,jp('Open folder'),'Open folder',open,false,nil,nil,nil,nil,nil,'satin')
         right=right-103
     end
     local path=rows.folder or ui('Choose before the first download')
@@ -79,7 +79,8 @@ local function destination(rows,x,y,w,i)
         if tail and tail~=path and X.text_width(path,12,EN,false)>max then path='…  /  '..tail end
     end
     label(x+inset,y+17,max,path,12,open and C.pearl or C.mute)
-    button(id,x+w-btn-3,y+3,btn,28,jp(change),change,rows.choose,i and sel==i,i,nil,nil,open and 0 or .20)
+    button(id,x+w-btn-3,y+3,btn,28,jp(change),change,rows.choose,i and sel==i,i,nil,nil,open and 0 or .20,
+        nil,mode=='sharing' and 'compact' or 'raised')
 end
 X.share_destination=destination
 
@@ -284,24 +285,28 @@ local function activity(rows,x,y,w,foot)
     if X.sharing_grid then preferences_grid(rows,x,y,w,foot);return end
     local detail=mode=='sharing-job'
     local room=mode=='sharing-files'
+    local transfers=mode=='sharing-transfers'
     local heading=settings and 'Sharing settings' or detail and 'Transfer details' or room and 'Room sharing' or 'Transfer activity'
     local note=rows[1] and rows[1].kind=='empty' and 'Send or receive media to get started' or settings and 'Choose where files go and how much bandwidth to use'
         or detail and 'Completed files stay on disk' or room and 'Only share originals with people you trust'
         or 'Select a transfer to pause, resume or find a saved file'
-    mast(x,y,w,heading,rows.transfer_status or note,rows.transfer_count,
-        settings and 'settings' or room and X.sharing_room_icon() or 'transfers')
-    if rows.room_state then
-        if rows.active then X.panel_light(x,y,w,10) end
+    if transfers or detail then
+        local title=detail and 'Completed files stay on disk' or rows.transfer_status or note
+        X.deck_heading(x,y,w,ui(title),ui(title),rows.transfer_count)
+        if rows.transfer_ratio then X.recent_progress(x,y+25,w,rows.transfer_ratio) end
+        y=y+36
+        if transfers then destination(rows,x,y,w);y=y+42 end
+    else
+        mast(x,y,w,heading,rows.transfer_status or note,rows.transfer_count,settings and 'settings' or room and X.sharing_room_icon() or 'transfers')
+        if rows.room_state and rows.active then X.panel_light(x,y,w,10) end
+        y=y+62
     end
-    if rows.transfer_ratio then
-        rect(x,y+52,w,2,C.line)
-        rect(x,y+52,math.floor(w*rows.transfer_ratio),2,C.jade)
-    end
-    y=y+62
-    if mode=='sharing-transfers' then destination(rows,x,y,w);y=y+42 end
     local unit=math.min(158,(w-12)/3)
-    button('soft1',x,foot,unit,36,'戻る','Back',back)
-    if room or mode=='sharing-transfers' then
+    if transfers then
+        X.role_soft(x,foot,w,{{'戻る','Back',back},{'操作ログ','Activity log',function() set_mode('activity-log') end},
+            {'共有設定','Sharing settings',function() set_mode('sharing-settings') end}},36)
+    else button('soft1',x,foot,unit,36,'戻る','Back',back) end
+    if room then
         button('soft2',x+w-unit*2-6,foot,unit,36,'操作ログ','Activity log',function() set_mode('activity-log') end)
         button('soft3',x+w-unit,foot,unit,36,'共有設定','Sharing settings',function() set_mode('sharing-settings') end)
     end
@@ -312,7 +317,7 @@ local function activity(rows,x,y,w,foot)
         X.label(x+w/2,mid+25,ui('Sends and downloads will appear here'),11,C.mute,5,EN,nil,false,true)
         return
     end
-    local count,width,pitch=viewport(x,y,w,foot-y-8,#rows,settings and 51 or 54,0)
+    local count,width,pitch=viewport(x,y,w,foot-y-8,#rows,(detail or transfers) and 64 or settings and 51 or 54,0)
     for k=1,count do
         local i=offset+k
         local r=rows[i]
@@ -321,37 +326,49 @@ local function activity(rows,x,y,w,foot)
         local hot=focused(id,sel==i)
         local read_only=r.kind=='info' or detail and r.kind=='transfer'
         local aside=r.progress and not detail and 75 or math.min(w*.36,read_only and 225 or room and 128 or 172)
+        if detail and not read_only and (not r.value or r.value=='') then aside=32 end
         local px=x+width-aside-6
         local value=r.value~='' and r.value or (read_only and '' or detail and r.title or 'Open')
-        if room and (value=='Revoke' or value=='ON') then
+        if (detail or transfers) and r.job then
+            local a=tween(id,hot and not read_only and 1 or 0)
+            local light,base=X.layout.surface(mix(C.panel,C.chrome,.20+a*.28),mix(C.deep,C.panel,.45))
+            bevel(x+1,top+1,width-2,pitch-4,light,base,'compact')
+            aside=math.min(width*.40,math.max(64,math.ceil(X.text_width(value,13,EN))+24))
+            px=x+width-aside-7
+        elseif room and (value=='Revoke' or value=='ON') then
             rect(x,top,width,pitch,mix(C.deep,C.jade,hot and .24 or .12))
         elseif hot and not read_only then
             rect(x,top,width,pitch,mix(C.deep,C.jade,.20))
         end
-        X.divider(x,top+pitch-1,width)
-        if r.value=='ON' or r.value=='Revoke' then X.panel_light(x,top,width,8) end
+        if not r.job then X.divider(x,top+pitch-1,width) end
         local inset=13
         if r.job then
             inset=61
             rect(x+11,top+pitch/2-20,38,38,C.panel)
             cover(r,x+11,top+pitch/2-20,38)
         end
-        label(x+inset,top+pitch/2-10,width-aside-inset-18,r.job and r.title or ui(r.title),15,C.pearl)
-        label(x+inset,top+pitch/2+9,width-aside-inset-18,(r.title=='Show in folder' or r.title=='Download folder' and rows.folder) and r.sub or ui(r.sub),12,mix(C.mute,C.pearl,.20))
+        local mid=top+pitch/2-(r.progress and 4 or 0)
+        label(x+inset,mid-10,width-aside-inset-18,r.job and r.title or ui(r.title),15,C.pearl)
+        label(x+inset,mid+9,width-aside-inset-18,(r.title=='Show in folder' or r.title=='Download folder' and rows.folder) and r.sub or ui(r.sub),12,mix(C.mute,C.pearl,.20))
         if r.progress then
-            rect(x+12,top+pitch-5,width-24,3,C.chrome)
-            rect(x+12,top+pitch-5,math.floor((width-24)*clamp(r.progress,0,1)),3,C.jade)
+            X.recent_progress(x+inset,top+pitch-14,width-inset-14,clamp(r.progress,0,1))
         end
         if value=='OFF' or value=='ON' then
             permission(id,px,top+pitch/2,aside,value=='ON',r.fn,i)
+        elseif detail and not read_only and (r.value=='' or r.value==nil) then
+            X.label(x+width-20,mid,'›',19,hot and C.pearl or C.mute,5,EN)
         elseif settings and not read_only then
             download_control(id,px+aside,top+pitch/2,aside,value,i)
         elseif room and not read_only and not r.progress and r.kind~='upload' then
             action(id,px,top+pitch/2-15,aside,value,value=='Revoke',r.fn,i)
         elseif read_only or r.progress or r.kind=='upload' then
-            label(px,top+pitch/2,aside-7,ui(value),14,C.jade,true)
+            label(px,mid,aside-7,ui(value),13,r.job and C.pearl or C.jade,true)
         else
-            button(id,px,top+pitch/2-16,aside,32,jp(value),value,r.fn,sel==i,i,nil,nil,(value=='ON' or value=='Revoke') and .72 or nil)
+            local bw=math.min(aside,math.max(76,math.ceil(X.text_width(ui(value),12,EN))+26))
+            local bx,by=px+aside-bw,top+pitch/2-13
+            local ink,dy=X.micro_key_face(id,bx,by,bw,26,sel==i,'satin')
+            X.label(bx+bw/2,by+13+dy,ui(value),12,ink,5,EN,{bx+4,by,bx+bw-4,by+26},false,true)
+            hit(id,bx,by,bw,26,r.fn,i)
         end
         if not read_only and (settings or r.title~='Download folder') then hit(id,x,top,width,pitch,r.fn,i) end
     end
@@ -361,6 +378,12 @@ function X.draw_shared_files()
     X.share_visible={}
     local rows=X.sharing_rows()
     local w,h=X.menu_size(890,mode=='sharing-settings' and 418 or mode=='sharing-files' and rows.room_state and 462 or 510,660)
+    if mode=='sharing-transfers' or mode=='sharing-job' then
+        local detail=mode=='sharing-job'
+        local count=math.max(2,#rows)
+        local target=(detail and 148 or 190)+count*66
+        w,h=X.layout.dialog(detail and 690 or 820,math.min(h,target))
+    end
     local title=list_names[mode][2]
     local x,y=frame(w,h,X.translations and X.translations[title] or title,title)
     sel=clamp(sel,1,math.max(1,#rows))

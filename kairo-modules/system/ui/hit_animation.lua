@@ -53,11 +53,6 @@ function focused(id,keyboard_focus)
     return input_mode=='keyboard' and (X.collection_focus==id or not X.collection_focus and keyboard_focus)
         or input_mode=='mouse' and hover_id==id
 end
-function X.item_state(id,selected)
-    local hot=input_mode=='mouse' and hover_id==id
-    local active=selected or hot
-    return tween(id,active and 1 or 0),hot,selected
-end
 function X.press_feedback(id)
     local p=X.pressed_control;if not p or p.id~=id or p.mode~=mode then return 0 end
     local duration=math.min(110,X.motion_ms());if duration<=0 then return 0 end

@@ -698,9 +698,12 @@ function X.media_server_import_library(source,container)
         if not finished then job.last_commit=mp.get_time() end
         return true
     end
+    -- Treat one Jellyfin/Emby folder as a single transaction. The browser
+    -- can still be loading, showing search hits or on a different page.
+    local album_check=container and container~='' and (source.type=='jellyfin' or source.type=='emby')
     -- Only seed from the exact folder being added. Search results may be
     -- server-wide even when the user is browsing a particular directory.
-    if S.source and S.source.id==source.id and S.container==container
+    if not album_check and S.source and S.source.id==source.id and S.container==container
         and not S.loading and not S.error and (not S.query or S.query=='') then
         local visible={}
         for _,item in ipairs(S.items) do
@@ -758,7 +761,7 @@ function X.media_server_import_library(source,container)
         page()
         return
     end
-    job.request=X.media_server_request({action='library-items',source_id=source.id,container=container},function(data,err)
+    local function complete(data,err)
         if S.server_import~=job then return end
         finish()
         if not data then toast(X.ui_text(err or 'Could not open media'))
@@ -769,6 +772,24 @@ function X.media_server_import_library(source,container)
             toast(X.ui_text('Imported part of the server. Add folders individually to import more.'))
         end
         repaint()
+    end
+    local function recursive()
+        job.request=X.media_server_request({action='library-items',source_id=source.id,container=container},complete)
+    end
+    if not album_check then recursive();return end
+    -- Use the same direct listing as opening an album. Fall back to the
+    -- paged descendant scan for multi-disc folders and larger collections.
+    job.request=X.media_server_request({action='browse',source_id=source.id,container=container,
+        offset=0,limit=200},function(data,err)
+        if S.server_import~=job then return end
+        if not data then complete(nil,err);return end
+        local rows=data.items
+        if type(rows)~='table' or #rows==0 or data.next_offset or tonumber(data.total)~=#rows
+            or data.limited or (tonumber(data.offset) or 0)~=0 then recursive();return end
+        for _,row in ipairs(rows) do
+            if row.kind~='audio' or not row.id then recursive();return end
+        end
+        complete(data)
     end)
 end
 

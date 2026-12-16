@@ -101,7 +101,24 @@ pad('MENU',pad_home)
 pad('LEFT_SHOULDER',function() X.wake();X.collection_tab(-1) end)
 pad('RIGHT_SHOULDER',function() X.wake();X.collection_tab(1) end)
 bind('end-key',function() input_mode='keyboard';hover_id=nil;if mode=='settings' then if settings_focus=='categories' then X.settings_category(#cats,'categories') else settings_row=#cats[category].rows;rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then sel=math.max(1,X.list_length());X.scroll_selection(sel,X.list_capacity(),X.list_step());dirty=true elseif mode=='home' then sel=#menu;dirty=true else local room,_,_,duration=X.watch_media();if room then X.watch_command('seek',duration or 0) else mp.commandv('seek','100','absolute-percent') end end end)
+local flow_hold
+local function stop_flow_hold()
+    if flow_hold then flow_hold:kill();flow_hold=nil end
+end
+local function repeat_flow(id)
+    local function step()
+        if mode~='library' or not X.coverflow_view() or X.dropdown or X.dialog or X.tray_hidden then stop_flow_hold();return end
+        local p=mp.get_property_native('mouse-pos')
+        local sw,sh=mp.get_osd_size()
+        local b=p and p.x and p.y and sw and sw>0 and sh>0 and X.pointer_target(p.x*W/sw,p.y*H/sh)
+        if not b or b.id~=id then stop_flow_hold();return end
+        b.fn();dirty=true;X.wake()
+        flow_hold=mp.add_timeout(.135,step)
+    end
+    flow_hold=mp.add_timeout(.36,step)
+end
 mp.add_key_binding(nil,'click',function(e)
+    stop_flow_hold()
     X.wake()
     e=e or {event='press'};last_input=mp.get_time()
     local p=mp.get_property_native('mouse-pos');local sw,sh=mp.get_osd_size()
@@ -155,6 +172,7 @@ mp.add_key_binding(nil,'click',function(e)
     local b=X.pointer_target(x,y)
     if b then
         hover_id=b.id;X.pressed_control={id=b.id,mode=mode,time=mp.get_time()};if b.index and (list_names[mode] or mode=='home') then sel=b.index end
+        if e.event=='down' and (b.id=='flow-prev' or b.id=='flow-next') then repeat_flow(b.id) end
         if e.event=='down' and X.arm_file_drag and X.arm_file_drag(b,p) then dirty=true;return end
         if mode=='palette-color' and (b.id=='palette-sv' or b.id=='palette-hue') and e.event=='down' then X.palette_drag=b.id;X.palette_pointer(b.id,x,y)
         elseif (b.id=='volume-control' or b.id=='speed-control') and e.event=='down' then X.control_drag=b.id;X.control_set(b.id,x)

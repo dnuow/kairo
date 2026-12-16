@@ -42,6 +42,10 @@ end
 function X.favorite_saved_metadata(p)
     return (X.library.favorite_metadata or {})[favorite_key(p)] or {}
 end
+function X.favorite_kind(p,meta)
+    if is_url(p) then return 'Online' end
+    return (meta.kind=='music' or X.media_kind(p)=='Music') and 'Music' or 'Videos'
+end
 function X.favorite_current_active() return X.is_favorite(current_path()) end
 function X.favorite(p)
     if not p or p=='' then toast(label('メディアを選択してください','Select a media file first'));return false end
@@ -68,6 +72,11 @@ function X.favorite(p)
         X.library.favorite_metadata[k]=meta
     end
     if not X.save_library() then X.library.favorites[k]=old;X.library.favorite_paths[k]=oldp;X.library.favorite_metadata[k]=oldmeta;return false end
+    if not old and X.append_liked_song and not X.append_liked_song(p,X.library.favorite_metadata[k]) then
+        X.invalidate()
+        toast('Favorite saved, but the playlist could not be updated')
+        return true
+    end
     if is_url(p) then
         if old then X.online_cleanup() else X.online_display(p,nil,true) end
     end
@@ -565,6 +574,7 @@ function X.online_display(url,fallback,request)
             X.cache_touch(file,nil,nil,info.size)
         end
     end
+    if request=='cached' then return title,art end
     local now=os.time()
     local fetch_art=wants_art and not art and (entry.cached_art or now-(tonumber(entry.art_checked) or 0)>(url==active_stream() and 300 or 86400))
     local fetch_info=(not known_title or type(entry.audio)~='boolean') and now-(tonumber(entry.checked) or 0)>86400
@@ -621,10 +631,10 @@ function X.online_check()
     if X.online.checking then return end;X.online.checking=true;X.online.status=label('確認中','Checking yt-dlp…');dirty=true
     local args=yt_candidates()
     local function probe(i)
-        if not args[i] then X.online.checking=false;X.online.bin=nil;X.online.status=label('yt-dlp が見つかりません','yt-dlp not found');X.invalidate();return end
+        if not args[i] then X.online.checking=false;X.online.bin=nil;X.online.status=label('yt-dlp が見つかりません','yt-dlp not found');if mode~='library' then X.invalidate() end;return end
         mp.command_native_async({name='subprocess',args={args[i],'--version'},capture_stdout=true,capture_stderr=true,playback_only=false},function(ok,res)
             if ok and res and res.status==0 and type(res.stdout)=='string' and res.stdout:match('%d%d%d%d[%.%-]%d%d') then
-                X.online.checking=false;X.online.bin=args[i];X.online.status='yt-dlp '..res.stdout:match('^%s*(.-)%s*$');X.invalidate()
+                X.online.checking=false;X.online.bin=args[i];X.online.status='yt-dlp '..res.stdout:match('^%s*(.-)%s*$');if mode~='library' then X.invalidate() end
             else probe(i+1) end
         end)
     end
@@ -830,7 +840,9 @@ local function search_results(q,checkpoint)
         end end
         return true
     end
+    local include_library=not X.search_skip_library
     local function better(a,b)
+        if a.source_rank~=b.source_rank then return a.source_rank<b.source_rank end
         if a.search_rank~=b.search_rank then return a.search_rank<b.search_rank end
         if a.search_title~=b.search_title then return a.search_title<b.search_title end
         return a.search_sequence<b.search_sequence
@@ -841,20 +853,39 @@ local function search_results(q,checkpoint)
         return results[limit]
     end
     local cutoff
-    local function put(title,sub,fn,kind,key,hay,normalized,file)
+    local function put(title,sub,fn,kind,key,hay,normalized,file,preview_time)
         tick()
         if seen[key] or (not normalized and not matches(X.search_text_key(hay or (tostring(title)..' '..tostring(sub))))) then return end
         seen[key]=true
         local name=X.search_text_key(title)
         local rank=name==q and 0 or name:sub(1,#q)==q and 1 or name:find(q,1,true) and 2 or 3
-        if cutoff and (rank>cutoff.search_rank or (rank==cutoff.search_rank and name>=cutoff.search_title)) then return end
+        local source_rank=kind=='Setting' and 1 or kind=='Library' and 3 or 2
+        if cutoff and source_rank>cutoff.source_rank then return end
+        if cutoff and source_rank==cutoff.source_rank and (rank>cutoff.search_rank or (rank==cutoff.search_rank and name>=cutoff.search_title)) then return end
         sequence=sequence+1
         local result=row(title,sub,fn,kind,true)
         result.export_path=file or ((kind=='History' or kind=='Favorite' or kind=='Queue') and sub or nil)
+        result.source_rank=source_rank;result.preview_time=preview_time
         result.search_title=name;result.search_rank=rank;result.search_sequence=sequence
         results[#results+1]=result
         if #results>=limit*2 then cutoff=trim() end
     end
+    -- Ctrl+K always searches UI commands first. The Library switch controls
+    -- all media sources, including files also found in history or the queue.
+    for ci,cat in ipairs(cats) do
+        for ri,s in ipairs(cat.rows) do
+            if not s.system_only then
+                local c,n=ci,ri
+                local description=X.descriptions[s.e] or ''
+                put(X.language_text(s.j,s.e),X.language_text(cat.j,cat.e),function()
+                    set_mode('settings');X.settings_category(c,'rows');settings_row=n
+                    rowpage(cats[c].rows);dirty=true
+                end,'Setting','setting:'..ci..':'..ri,
+                    table.concat({s.e,cat.e,cat.j,s.j,X.ui_text(s.e),X.ui_text(cat.e),description,X.ui_text(description)},' '))
+            end
+        end
+    end
+    if not include_library or #results>=limit then trim();return results end
     local stream_titles=X.saved_stream_titles()
     for _,v in ipairs(X.favorite_paths(checkpoint)) do
         local p=v;local key=favorite_key(p);local meta=X.favorite_saved_metadata(p)
@@ -900,12 +931,12 @@ local function search_results(q,checkpoint)
                     local subtitle=title..' · '..clock(item.time)
                     put(item.name,subtitle,function()
                         X.bookmark_selected={path=file,index=idx,item=item};set_mode('bookmark-actions')
-                    end,'Bookmark','mark:'..file..':'..idx,item.name..' '..subtitle..' '..file,nil,file)
+                    end,'Bookmark','mark:'..file..':'..idx,item.name..' '..subtitle..' '..file,nil,file,item.time)
                 end
             end
         end
     end
-    for ci,cat in ipairs(cats) do for ri,s in ipairs(cat.rows) do if not s.system_only then local c,n=ci,ri;put(X.language_text(s.j,s.e),X.language_text(cat.j,cat.e),function() set_mode('settings');X.settings_category(c,'rows');settings_row=n;rowpage(cats[c].rows);dirty=true end,'Setting','setting:'..ci..':'..ri,table.concat({s.e,cat.e,cat.j,s.j,X.ui_text(s.e),X.ui_text(cat.e),X.descriptions[s.e] or '',X.ui_text(X.descriptions[s.e] or '')},' ')) end end end
+    if #results>=limit then trim();return results end
     X.visit_search_records(function(p,key,title,kind,artist,album,hay,record)
         if matches(hay,record) then
             put(title,kind=='Music' and (artist..' / '..album) or p,function() X.play(p) end,'Library','file:'..key,nil,true,p)
@@ -917,7 +948,7 @@ end
 function X.global_search_build(q)
     X.search_request=nil
     if q:match('^%s*$') then return {} end
-    if #X.catalog_files()<1000 and (mode~='global-search' or mp.get_property_number('playlist-count',0)<1000) then
+    if X.search_skip_library or (#X.catalog_files()<1000 and (mode~='global-search' or mp.get_property_number('playlist-count',0)<1000)) then
         return search_results(q)
     end
     local request={}
@@ -945,13 +976,15 @@ end
 
 function X.global_search_rows()
     if (X.global_query or ''):find('%S') then return X.global_results or {} end
+    local settings=row(label('設定','Settings'),'',function() set_mode('settings') end,'›',true)
+    if X.search_skip_library then return {settings} end
     return {
+        settings,
         row(label('ライブラリ','Library'),'',X.open_library,'›',true),
         row(label('お気に入り','Favorites'),'',X.favorites_open,'›',true),
         row(label('履歴','History'),'',function() set_mode('history') end,'›',true),
         row(label('キュー','Queue'),'',function() set_mode('playlist') end,'›',true),
         row(label('ブックマーク','Bookmarks'),'',X.bookmark_open,'›',true),
-        row(label('設定','Settings'),'',function() set_mode('settings') end,'›',true)
     }
 end
 

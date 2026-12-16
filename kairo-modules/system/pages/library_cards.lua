@@ -129,11 +129,18 @@ function X.card_image(v,x,y,w,h)
     local shape=X.card_shape(v);local ratio=shape=='poster' and 2/3 or shape=='square' and 1 or 16/9
     local dw=math.min(w,h*ratio);local dh=dw/ratio
     local dx=x+(w-dw)/2;local dy=y+(h-dh)/2
+    local preview=v.thumb and prefs.thumbnails=='yes'
+    local style=shape and ('library-'..shape) or 'library-frame'
+    local silent=preview and v.card_icon and v.thumb.silent_preview
+    if v.card_icon and (not preview or (silent and not X.thumb(v.thumb,dx,dy,dw,dh,style))) then
+        icon(x+w/2,y+h/2,v.card_icon,C.mute,C.deep,math.floor(math.min(42,dw*.68,dh*.68)))
+        return
+    end
     X.shadow(dx-1,dy-1,dw+2,dh+2,1)
     rect(dx-1,dy-1,dw+2,dh+2,mix(C.edge,C.chrome,.50))
     rect(dx,dy,dw,dh,C.black)
-    if v.thumb and prefs.thumbnails=='yes' then X.thumb(v.thumb,dx,dy,dw,dh,shape and ('library-'..shape) or 'library-frame')
-    elseif v.card_icon then icon(x+w/2,y+h/2,v.card_icon,C.mute,C.deep,math.floor(math.min(42,dw*.55,dh*.55)))
+    if preview then
+        if not silent then X.thumb(v.thumb,dx,dy,dw,dh,style) end
     else txt(x+w/2,y+h/2,v.path and 'MEDIA' or 'COLLECTION',10,C.mute,5,EN) end
 end
 local previous_first,forward=0,true
@@ -203,11 +210,12 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
         if key and surface_cache[key] then add(surface_cache[key])
         else
             local first=key and #layers
-            if options or cards or gallery then
+            if cards then
+                bevel(cx,cy,cw,ch,mix(C.panel,C.chrome,.34),mix(C.deep,C.panel,.52),'satin')
+            elseif options or gallery then
                 X.shadow(cx,cy,cw,ch,.65)
                 rect(cx-1,cy-1,cw+2,ch+2,C.black,'54')
-                if options then bevel(cx,cy,cw,ch,mix(C.chrome,C.panel,.30),C.deep,1)
-                else bevel(cx,cy,cw,ch,mix(C.panel,C.chrome,.29),mix(C.deep,C.panel,.52),'compact') end
+                bevel(cx,cy,cw,ch,mix(C.panel,C.chrome,.29),mix(C.deep,C.panel,.52),'compact')
             else
                 X.shadow(cx,cy,cw,ch,.38)
                 bevel(cx,cy,cw,ch,mix(C.panel,C.chrome,.38),mix(C.deep,C.panel,.16),'compact')
@@ -237,6 +245,7 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
             and X.library.favorites[X.key(v.path)]
         local offline=not options and X.library_offline(v)
         local single=gallery and image and not offline
+        local thumb_count=#X.thumbs
         if options or (image and not tiles) then
             if gallery then
                 footer_h=single and 29 or (dense and 37 or 48)
@@ -247,18 +256,14 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
                 value_y=title_y+(dense and 14 or 18)
             end
             local base=mix(C.deep,highlight,a*.82)
-            if options then
-                grad(cx+2,cy+full_h,cw-4,footer_h-2,mix(base,C.chrome,.22),base,12)
-            else
-                -- Ease the metal behind the cover into the caption without a hard shelf.
-                local fade=math.min(24,math.floor(full_h*.38))
-                for n=1,fade do
-                    local t=n/fade
-                    local alpha=math.floor(255*(1-t*t*(3-2*t))+.5)
-                    rect(cx+2,cy+full_h-fade+n-1,cw-4,1,base,string.format('%02X',alpha))
-                end
-                rect(cx+2,cy+full_h,cw-4,footer_h-2,base)
+            -- Carry the same caption fade through server and local Library cards.
+            local fade=math.min(24,math.floor(full_h*.38))
+            for n=1,fade do
+                local t=n/fade
+                local alpha=math.floor(255*(1-t*t*(3-2*t))+.5)
+                rect(cx+2,cy+full_h-fade+n-1,cw-4,1,base,string.format('%02X',alpha))
             end
+            rect(cx+2,cy+full_h,cw-4,footer_h-2,base)
             local inset=gallery and 4 or pad
             -- Keep the badge clear of the separate cover overlay on narrow cards.
             if starred then inset=math.max(inset,math.min(23,math.floor(cw*.23))) end
@@ -272,6 +277,12 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
             end
             title_y=cy+math.floor((ch-(dense and 29 or 36))/2)-(tiles and 2 or 0)
             value_y=title_y+(dense and 15 or 19)
+        end
+        if not options and not offline and hover_id==id and v.path and #X.thumbs>thumb_count then
+            local t=X.thumbs[#X.thumbs]
+            if t.item.path==v.path and t.item.library_preview and t.item.preview_shape=='library-frame' then
+                t.hover_card=id
+            end
         end
         local base=layers
         if captions then layers=captions end
@@ -344,15 +355,19 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
 end
 
 function X.draw_coverflow(data,rx,y,rw,h,top_y)
-    if #data==0 then return end
+    if #data==0 then return 0,0 end
     local top=top_y or (y+106)
     local available=math.max(120,h-75-(top-y))
     local center_idx=clamp(sel,1,#data)
     local cv=data[center_idx]
     local stage=available-52
-    local mid=math.floor(rx+rw/2)
-    local sides=math.floor((X.library_capacity()-1)/2)
-    local gap=math.max(5,math.min(12,math.floor(rw*.014)))
+    -- Slide a full window along the ordered collection, without wrapping or duplicates.
+    local capacity=math.max(1,X.library_capacity())
+    local count=math.min(#data,capacity)
+    local first=clamp(center_idx-math.floor((count-1)/2),1,#data-count+1)
+    local left,right=center_idx-first,first+count-1-center_idx
+    local sides=(capacity-1)/2
+    local gap=clamp(math.floor(rw*.012),4,10)
     local shape=X.card_shape(cv)
     local aspect=shape=='poster' and 2/3 or shape=='square' and 1 or 16/9
     local hero=math.floor(math.min((stage-12)*.82*aspect,(rw-68)/(1+sides*.38)))
@@ -360,12 +375,17 @@ function X.draw_coverflow(data,rx,y,rw,h,top_y)
     local hh=math.floor(hero/aspect)
     local baseline=top+math.floor((stage-hh*1.18)/2)+hh
     local mid_y=baseline-math.floor(hh/2)
-    local room=math.max(0,(rw-hero)/2-34-sides*gap)
-    local weight=0
-    for d=1,sides do weight=weight+.83^(d-1) end
-    local wing=math.min(hero*.60,room/math.max(1,weight))
-    grad(rx,top,rw,stage,mix(C.deep,C.black,.35),mix(C.chrome,C.panel,.56),32)
-    grad(rx,baseline-7,rw,top+stage-baseline+7,mix(C.panel,C.deep,.55),C.deep,24)
+    local function weight(n) return (1-.83^n)/.17 end
+    local room=math.max(0,rw-68-hero-(count-1)*gap)
+    local wing=math.min(hero*.56,room/math.max(1,weight(left)+weight(right)))
+    local function extent(n) return n*gap+math.floor(wing*weight(n)+.5) end
+    local origin=math.floor(rx+(rw-hero+extent(left)-extent(right))/2+.5)
+    local mid=origin+hero/2
+    -- The wall and floor meet at the same shade, behind the reflection.
+    local horizon=baseline-math.floor(hh*.08)
+    local glow=mix(C.panel,C.chrome,.23)
+    grad(rx,top,rw,horizon-top,mix(C.deep,C.black,.27),glow,32)
+    grad(rx,horizon,rw,top+stage-horizon,glow,C.deep,24)
     local function slot(idx,d,x,w,h)
         local v=data[idx];if not v then return end
         local id='flow'..idx
@@ -392,19 +412,15 @@ function X.draw_coverflow(data,rx,y,rw,h,top_y)
             if sel==idx then v.fn() else sel=idx;offset=math.max(0,sel-1);X.browser.focus='content';dirty=true end
         end,idx);hits[#hits].library_row=v
     end
-    local edge=math.floor(hero/2)
-    for d=1,sides do
-        local w=math.floor(wing*.83^(d-1))
-        local h=math.floor(hh*.82*.88^(d-1))
-        if w>=12 then
-            edge=edge+gap
-            slot(center_idx-d,-d,mid-edge-w,w,h)
-            slot(center_idx+d,d,mid+edge,w,h)
-            edge=edge+w
-        end
+    slot(center_idx,0,origin,hero,hh)
+    for d=1,math.max(left,right) do
+        local edge=extent(d)
+        local w=edge-extent(d-1)-gap
+        local height=math.floor(hh*.84*.90^(d-1))
+        if d<=left then slot(center_idx-d,-d,origin-edge,w,height) end
+        if d<=right then slot(center_idx+d,d,origin+hero+edge-w,w,height) end
     end
-    slot(center_idx,0,mid-math.floor(hero/2),hero,hh)
-    preload_album_covers(data,math.max(1,center_idx-sides),math.min(#data,center_idx+sides))
+    preload_album_covers(data,first,first+count-1)
     local cap=top+stage
     grad(rx,cap,rw,52,C.deep,mix(C.deep,C.panel,.50),16)
     local clip={rx+40,cap,rx+rw-40,cap+52}
@@ -428,4 +444,5 @@ function X.draw_coverflow(data,rx,y,rw,h,top_y)
         end)
     end
     arrow(-1,'flow-prev');arrow(1,'flow-next')
+    return first-1,count
 end

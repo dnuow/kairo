@@ -60,13 +60,15 @@ function X.row_text(x,y,v,fg,muted,right,bottom,plain)
     local sub_bot=math.min(bottom-2,split+sub_h+gap)
     X.label(x,(split+sub_bot)/2,v.sub,sub_size,muted,4,EN,{x,split,right,bottom-2},false,plain)
 end
+local linear={}
+for i=0,255 do
+    local v=i/255
+    linear[i]=v<=.04045 and v/12.92 or ((v+.055)/1.055)^2.4
+end
 function X.legible(background)
     local color=rgb(background)
-    local function linear(i)
-        local v=tonumber(color:sub(i,i+1),16)/255
-        return v<=.04045 and v/12.92 or ((v+.055)/1.055)^2.4
-    end
-    local luminance=.2126*linear(5)+.7152*linear(3)+.0722*linear(1)
+    local luminance=.2126*linear[tonumber(color:sub(5,6),16)]
+        +.7152*linear[tonumber(color:sub(3,4),16)]+.0722*linear[tonumber(color:sub(1,2),16)]
     return luminance>.179 and '000000' or 'FFFFFF'
 end
 local function button_labels(x,y,w,h,j,e,fg,subfg,press_sink,opacity,icon_name)
@@ -115,7 +117,8 @@ function X.key_face(x,y,w,h,amount,opacity)
     if not colors then
         local top=mix(mix(C.panel,C.chrome,.22),C.lcd,q)
         local bottom=mix(C.deep,mix(C.chrome,C.lcd,.66),q)
-        colors={top,bottom,X.legible(mix(top,bottom,.5)),X.legible(mix(top,bottom,.75))}
+        local light,base=X.layout.surface(top,bottom)
+        colors={top,bottom,X.legible(mix(light,base,X.layout.surface_position(.5,h))),X.legible(mix(light,base,X.layout.surface_position(.75,h)))}
         faces[q]=colors
     end
     bevel(x,y,w,h,colors[1],colors[2],1,opacity)
@@ -138,10 +141,6 @@ function X.tab_face(id,x,y,w,h,active,hot)
     return fg,sink
 end
 
-function X.selection_mark(x,y,h)
-    local inset=math.max(3,math.floor(h*.18))
-    rect(x+2,y+inset,3,h-2*inset,C.jade)
-end
 function X.nav_face(x,y,w,h,active,amount)
     if active or amount>.01 then
         local light=active and (.36+amount*.08) or amount*.24
@@ -170,7 +169,8 @@ function X.selector_face(id,x,y,w,h,selected,hot,corner_shade)
     local top=mix(selected and mix(C.chrome,C.jade,.40) or C.panel,C.lcd,a*.38)
     local bottom=mix(selected and mix(C.panel,C.jade,.32) or C.deep,C.chrome,a*.46)
     bevel(x,y+sink,w,h-sink,top,bottom,selected and sink==0 and 'satin' or 'inset',nil,corner_shade)
-    return X.legible(mix(top,bottom,.5)),sink
+    local light,base=X.layout.surface(top,bottom)
+    return X.legible(mix(light,base,X.layout.surface_position(.5,h))),sink
 end
 function X.micro_key_face(id,x,y,w,h,focus,profile)
     local a=tween(id,focused(id,focus) and 1 or 0)
@@ -179,7 +179,8 @@ function X.micro_key_face(id,x,y,w,h,focus,profile)
     local top=mix(mix(C.panel,C.chrome,.46),C.lcd,a*.75)
     local bottom=mix(mix(C.panel,C.chrome,.25),mix(C.chrome,C.lcd,.56),a*.75)
     bevel(x,y+sink,w,h,top,bottom,sink>0 and 'compact_inset' or profile or 'compact')
-    return X.legible(mix(top,bottom,.5)),sink
+    local light,base=X.layout.surface(top,bottom)
+    return X.legible(mix(light,base,X.layout.surface_position(.5,h))),sink
 end
 function X.action_key_face(id,x,y,w,h,focus,primary,profile)
     local a=tween(id,focused(id,focus) and 1 or 0)
@@ -187,10 +188,18 @@ function X.action_key_face(id,x,y,w,h,focus,primary,profile)
     local sink=press>.35 and 1 or 0
     local base_top=primary and mix(C.chrome,C.jade,.29) or mix(C.chrome,C.pearl,.08)
     local base_bot=primary and mix(mix(C.chrome,C.jade,.28),C.panel,.22) or mix(C.panel,C.chrome,.56)
+    if profile=='home_satin' then
+        profile='satin'
+        base_top=mix(base_top,mix(C.panel,C.chrome,.22),.12)
+        base_bot=mix(base_bot,C.deep,.12)
+    end
     local top=mix(base_top,C.lcd,a*.85)
     local bottom=mix(base_bot,mix(C.chrome,C.lcd,.68),a*.85)
+    local shade=.135*(1-a)
+    top,bottom=mix(top,C.deep,shade),mix(bottom,C.deep,shade)
     bevel(x,y+sink,w,h,top,bottom,sink>0 and 'inset' or profile or (primary and 'raised' or 'satin'))
-    return X.legible(mix(top,bottom,.5)),sink
+    local light,base=X.layout.surface(top,bottom)
+    return X.legible(mix(light,base,X.layout.surface_position(.5,h))),sink
 end
 function X.icon_button_label(icon_name,x,y,w,h,label,fg,compact,skip_bitmap)
     -- names() marks translated text. Plain labels bypass the usual marker removal.

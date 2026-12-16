@@ -47,30 +47,47 @@ end
 function X.draw_media_info()
     local data=X.media_info_rows()
     local count=X.list_capacity()
-    local w,h=X.menu_size(1060,126+math.min(count,#data)*24)
+    local w,h=X.menu_size(980,140+math.min(count,#data)*26,780)
     local x,y=frame(w,h,'メディア情報','MEDIA INFORMATION')
-    local top=76
+    local top=idle() and 57 or 88
     local visible=math.max(1,math.min(count,#data))
-    local rh=X.layout.span(h-top-50,visible,0)
+    local rh=X.layout.span(h-top-56,visible,0)
     local capacity=count
     local first={}
-    local buttons={{'戻る','Back',back,false,'nav'}}
+    local tabs={}
     local sections={{'ファイル','File'},{'映像','Video'},{'音声','Audio'},{'描画','Rendering'},{'処理','Processing'},{'トラック','Tracks'}}
     for i,row in ipairs(data) do first[row.section]=first[row.section] or i end
     for _,section in ipairs(sections) do
         local index=first[label(section[1],section[2])]
         if index and not idle() then
-            buttons[#buttons+1]={section[1],section[2],function()
+            tabs[#tabs+1]={name=data[index].section,jump=function()
                 sel=index;offset=math.min(index-1,math.max(0,#data-capacity));dirty=true
-            end,false,'nav'}
+            end}
         end
     end
     sel=clamp(sel,1,math.max(1,#data))
     offset=clamp(offset,0,math.max(0,#data-capacity))
     if input_mode=='keyboard' then X.scroll_selection(#data,capacity) end
-    X.list_geometry={x=x+10,y=y+top,w=w-20,h=h-top-50}
     local cw=w-32
-    local previous
+    local body=rh*visible
+    X.list_geometry={x=x+10,y=y+top,w=w-20,h=body}
+    local current=data[sel] and data[sel].section
+    for k,tab in ipairs(tabs) do
+        local bx,bw=X.layout.cell(x+12,w-24,#tabs,3,k-1)
+        local id='info-section'..k
+        local active=tab.name==current
+        local a=tween(id,focused(id,false) and 1 or 0)
+        local dy=X.press_feedback(id)>.35 and 1 or 0
+        local top=mix(C.panel,C.chrome,.52+.21*a)
+        local bottom=mix(C.panel,C.chrome,.17+.21*a)
+        if active then top,bottom=mix(top,C.jade,.42),mix(bottom,C.jade,.31) end
+        bevel(bx,y+51+dy,bw,28-dy,top,bottom,'satin')
+        local light,base=X.layout.surface(top,bottom)
+        local ink=X.legible(mix(light,base,X.layout.surface_position(.5,28)))
+        X.label(bx+bw/2,y+65+dy,tab.name,12,ink,5,EN,{bx+3,y+51,bx+bw-3,y+79},false,true)
+        hit(id,bx,y+51,bw,28,tab.jump)
+    end
+    bevel(x+10,y+top-3,w-20,body+6,C.panel,C.deep,'compact_inset')
     for j=1,capacity do
         local i=offset+j
         local row=data[i]
@@ -78,24 +95,29 @@ function X.draw_media_info()
             local bx=x+12
             local by=y+top+(j-1)*rh
             local center=by+rh/2
-            local split=bx+cw*.34
+            local split=bx+math.floor(cw*.37)
             local active=focused('info-row'..i,sel==i)
-            if j==1 then
-                txt(bx+5,y+62,row.section,11,C.jade,4,EN)
-                X.divider(bx,y+73,cw)
+            local bg=active and mix(C.deep,C.chrome,.43) or mix(C.deep,C.panel,j%2==0 and .47 or .16)
+            local ink=X.legible(bg)
+            local key=label(row.j,row.title)
+            local heading=i>1 and data[i-1].section~=row.section
+            if heading then
+                bg=mix(bg,C.chrome,.2)
+                ink=X.legible(bg)
             end
-            rect(bx,by,cw,rh-1,active and mix(C.deep,C.chrome,.55) or mix(C.deep,C.panel,j%2*.25))
-            if row.section~=previous then X.divider(bx,by,cw) end
-            previous=row.section
-            X.label(bx+5,center,label(row.j,row.title),11,C.mute,4,EN,{bx+4,by,split-5,by+rh},false,true)
-            X.label(split,center,row.sub,12,C.pearl,4,'KAIRO_MEDIA_EN',{math.floor(split)-2,by,bx+cw-5,by+rh},false,true)
+            rect(bx,by,cw,rh,bg)
+            X.label(bx+12,center,key,13,mix(ink,bg,.19),4,EN,{bx+8,by,split-8,by+rh},false,true)
+            X.label(split,center,row.sub,14,ink,4,'KAIRO_MEDIA_EN',{split-2,by,bx+cw-7,by+rh},false,true)
             hit('info-row'..i,bx,by,cw,rh,function() sel=i;dirty=true end,i)
         end
     end
-    X.scrollbar('scroll-list',x,x+w-10,y+top,h-top-50,#data,capacity,offset,function(v)
+    X.scrollbar('scroll-list',x,x+w-10,y+top,body,#data,capacity,offset,function(v)
         offset=v;sel=clamp(sel,offset+1,math.min(#data,offset+capacity))
     end)
-    X.role_soft(x+10,y+h-42,math.min(w-20,#buttons*145),buttons)
+    X.role_soft(x+10,y+h-42,math.min(w*.32,176),{{'戻る','Back',back,false,'nav'}})
+    if not idle() then
+        X.label(x+w-16,y+h-25,data[1].sub,12,C.mute,6,'KAIRO_MEDIA_EN',{x+math.min(w*.32,176)+20,y+h-45,x+w-12,y+h-6},false,true)
+    end
 end
 -- Event-based OSD, independent of the playback dock. Do not announce initial observer values.
 X.osd_seen={};X.osd_event=nil

@@ -247,7 +247,7 @@ function X.update_check(manual)
     if sync_busy or u.state=='checking' or u.state=='downloading' or u.state=='installing' or u.state=='updated' then return end
     next_auto_check=mp.get_time()+4*60*60
     u.state='checking';u.err=nil
-    if X.invalidate then X.invalidate() end
+    if mode~='library' and X.invalidate then X.invalidate() end
     local args={curl_bin(),'-fsSL','--max-time','8','-H','User-Agent: KAIRO-Updater','-H','Accept: application/vnd.github+json',api_url}
     mp.command_native_async({name='subprocess',args=args,capture_stdout=true,capture_stderr=true,playback_only=false},function(ok,res)
         if not ok or not res or res.status~=0 or not res.stdout or res.stdout=='' then
@@ -261,7 +261,7 @@ function X.update_check(manual)
                     ' | '..(tip or 'Check network access')..' | Exit '..tostring(code or 'unknown'),'warn')
             end
             if manual then toast(label('更新の確認に失敗しました','Could not check for updates')) end
-            if X.invalidate then X.invalidate() end
+            if mode~='library' and X.invalidate then X.invalidate() end
             return
         end
         local data=utils.parse_json(res.stdout)
@@ -270,7 +270,7 @@ function X.update_check(manual)
             u.state=manual and 'error' or 'idle'
             if X.activity_log then X.activity_log('Update','Invalid update response','Missing release information','error') end
             if manual then toast(label('更新情報を読み取れませんでした','Invalid update response')) end
-            if X.invalidate then X.invalidate() end
+            if mode~='library' and X.invalidate then X.invalidate() end
             return
         end
         u.page_url=type(data.html_url)=='string' and data.html_url or u.page_url
@@ -337,7 +337,7 @@ function X.update_check(manual)
             u.title=nil;u.notes={};u.asset_url=nil;u.asset_size=0;u.is_patch=false
             if manual then toast(label('KAIRO は最新です ('..KAIRO_VERSION..')','KAIRO is up to date ('..KAIRO_VERSION..')')) end
         end
-        if X.invalidate then X.invalidate() end
+        if mode~='library' and X.invalidate then X.invalidate() end
     end)
 end
 

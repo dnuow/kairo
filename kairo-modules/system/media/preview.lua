@@ -126,9 +126,9 @@ function X.thumbnail_process(item,p,done,job)
     local function ffmpeg(callback)
         local runtime=read(path('~~/kairo-runtime.json'));local binary=runtime.ffmpeg or 'ffmpeg';local args={binary,'-nostdin','-hide_banner','-loglevel','error','-y'}
         if item.server_cover then args[#args+1]='-protocol_whitelist';args[#args+1]='file' end
-        if seek_preview then args[#args+1]='-noaccurate_seek' end
+        -- A timestamp may fall after the last keyframe. Accurate input
+        -- seeking decodes from the preceding keyframe to the requested frame.
         if not cover then args[#args+1]='-ss';args[#args+1]=tostring(pos) end
-        if seek_preview then for _,v in ipairs({'-skip_frame','nokey'}) do args[#args+1]=v end end
         for _,v in ipairs({'-threads','2','-filter_threads','1','-i',item.path,'-map','0:v:0','-frames:v','1','-an','-sn','-vf',ff_vf}) do args[#args+1]=v end
         for _,v in ipairs({'-pix_fmt','bgra','-threads','1','-f','rawvideo',p..'.tmp'}) do args[#args+1]=v end
         local id=mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=true,capture_stderr=true},callback)
@@ -144,7 +144,7 @@ function X.thumbnail_process(item,p,done,job)
         if fast then
             for _,v in ipairs({'--hr-seek=no','--demuxer-readahead-secs=0','--cache=no','--autoload-files=no','--sub-auto=no','--audio-file-auto=no'}) do args[#args+1]=v end
         end
-        if seek_preview then for _,v in ipairs({'--hr-seek=no','--vd-lavc-skiploopfilter=all','--vd-lavc-fast=yes'}) do args[#args+1]=v end end
+        if seek_preview then args[#args+1]='--hr-seek=yes' end
         if not cover then args[#args+1]='--start='..(unknown and (tostring(percent)..'%') or tostring(pos)) end
         for _,v in ipairs({'--of=rawvideo','--ovc=rawvideo','--vf=lavfi=['..mpv_vf..'],format=bgra','--o='..p..'.tmp','--',item.path}) do args[#args+1]=v end
         local id=mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=true,capture_stderr=true},callback)

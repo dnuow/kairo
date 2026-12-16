@@ -60,7 +60,7 @@ local function home_footer(x,y,w)
         {compact and '終了' or 'アプリケーションを終了',compact and 'Exit' or 'Exit to desktop',X.quit,false,'utility'}
     }
     for _,action in ipairs(actions) do
-        action.profile=action[5]=='primary' and 'satin' or 'framed'
+        action.profile='home_satin'
     end
     X.role_soft(x,y,w,actions,36)
 end
@@ -140,12 +140,27 @@ local function draw_home_matrix()
     -- recent column alongside the tiles so its filters and footer remain usable.
     local portrait=X.portrait_layout and H>=574
     local w,h=X.page_size()
+    -- Keep the familiar grid on the left and spend extra width on history.
+    local wide=W>=1000 and W>=2*H
+    if wide then w=math.max(w,math.min(W-24,1800)) end
     local x,y=frame(w,h,'メインメニュー','MAIN MENU')
-    local left=portrait and w or math.floor(w*.615)
+    -- On a desktop-sized screen, give extra width to the media list.
+    local expanded=not portrait and w>=800 and (X.osd_w or W)>=1200
+        and (gb('fullscreen',false) or gb('window-maximized',false) or X.full_app_presentation())
+    local left=portrait and w or math.floor(w*(expanded and .59 or .615))
+    if wide then left=clamp(math.floor(w*.49),458,660) end
     local bx0=x+14;local by0=y+56
-    local gap=8
+    local gap=(expanded or wide) and 10 or 8
     local tile_w=X.layout.span(left-28,3,gap)
-    local tile_h=portrait and clamp(math.floor(h*.09),50,64) or X.layout.span(h-152,3,gap)
+    local bottom_space=expanded and 80 or 96
+    local tall=portrait and h>=840 and tile_w>=124
+    local tile_h=tall and math.min(148,math.floor(h*.135)) or portrait and clamp(math.floor(h*.09),50,72) or X.layout.span(h-56-bottom_space,3,gap)
+    local room=math.min(tile_w,tile_h)
+    local growth=clamp((room-80)/80,0,1)
+    local title_size=16+math.floor(4*growth+.5)
+    local sub_size=10+math.floor(3*growth+.5)
+    local preferred=clamp(tonumber(prefs.icon_size) or 40,24,44)
+    if not expanded and not wide and room>=110 then preferred=math.floor(preferred*1.2+.5) end
     local tile_bottom=math.floor(by0+3*(tile_h+gap)-gap+.5)
     for i,k in ipairs(menu) do
         local column=(i-1)%3
@@ -156,18 +171,16 @@ local function draw_home_matrix()
         local press=X.press_feedback('tile'..i)
         local sink=press>.35 and 1 or 0
         local fg,subfg=X.key_face(bx,by,bw,bh,a)
-        local idx_col=fg=='000000' and mix(C.ink,'000000',.25) or mix(C.mute,C.jade,.45)
         local etch=fg~='000000' and C.black or nil
-        if not portrait then txt(bx+10,by+sink+7,string.format('%02d',i),11,idx_col,7,EN,nil,false,true,nil,true) end
         local j,e,f,g=names(k[2],k[3])
         if prefs.language=='Português' and bw<165 then
             local compact={bookmark='Marcadores',playlist='Playlists',browser='Arquivos',music='Música'}
             if compact[k[1]] then j=string.char(1)..compact[k[1]] end
         end
         local clip={bx+8,by+sink+4,bx+bw-8,by+sink+bh-4}
-        if portrait then
+        if portrait and not tall then
             local roomy=tile_w>=160 and tile_h>=56
-            local size=math.min(roomy and 40 or 34,bh-16,tonumber(prefs.icon_size) or 40)
+            local size=math.floor(math.min(roomy and 40 or 34,bh-16,tonumber(prefs.icon_size) or 40)*.92+.5)
             local cy=by+sink+bh/2
             local tx=bx+size+19
             icon(bx+11+size/2,cy,k[1],fg,mix(C.chrome,C.lcd,a),size)
@@ -180,15 +193,10 @@ local function draw_home_matrix()
         else
             local center=bx+bw/2
             -- Scale the stack with the shorter tile dimension, preserving the icon preference.
-            local room=math.min(tile_w,tile_h)
-            local growth=clamp((room-80)/80,0,1)
-            local title_size=16+math.floor(4*growth+.5)
-            local sub_size=10+math.floor(3*growth+.5)
             local title_h=X.text_height(title_size,f)
             local sub_h=e and X.text_height(sub_size,g) or 0
             local gap=4
-            local size=math.floor(clamp(tonumber(prefs.icon_size) or 40,24,44)*(room>=110 and 1.2 or 1)+.5)
-            size=math.min(size,math.max(22,bh-10-title_h-sub_h-gap))
+            local size=math.max(22,math.floor(math.min(preferred,bh-10-title_h-sub_h-gap)*.85+.5))
             local block=size+gap+title_h+sub_h
             local top=by+sink+math.floor((bh-block)/2)
             local online=k[1]=='online'
@@ -228,6 +236,7 @@ local function draw_home_matrix()
     local total=filtered and #filtered or #source
     -- Keep the wheel and scrollbar in rows, including a partial final row.
     local columns=portrait and rw>=500 and 2 or 1
+    if wide then columns=rw>=870 and 3 or 2 end
     local rows=math.ceil(total/columns)
     local visible,grid_w,card_step,scrolling,text_height=X.recent_layout(rw,avail,rows)
     local max_cards=visible*columns
@@ -241,17 +250,13 @@ local function draw_home_matrix()
     pair(rx+12,heading_y,'再生履歴','RECENT MEDIA',13,C.pearl,C.mute,7,{rx+10,ry,heading_edge-reserve,ry+35})
     if total>0 then txt(heading_edge-12,ry+12,tostring(total),11,C.jade,9,NUM,nil,false,true) end
     local ftabs={{'All','すべて','All'},{'Music','音楽','Music'},{'Videos','動画','Videos'}}
-    if not portrait then
-        filter_x=rx+(rw-grid_w)/2-7
-        filter_w=grid_w+14
-    end
-    local fgw=math.floor((filter_w-20)/3)
-    if not portrait then filter_x=filter_x+math.floor((filter_w-20-fgw*3)/2) end
+    -- Match the history footer even when the cards reserve a scrollbar.
+    local rail_x,rail_w=filter_x+8,filter_w-16
     local rail=mix(C.deep,C.panel,.35)
-    bevel(filter_x+7,fy-1,fgw*3+6,fh+2,mix(rail,C.chrome,.20),rail,'framed')
+    bevel(rail_x,fy-1,rail_w,fh+2,mix(rail,C.chrome,.20),rail,'framed')
     for fi,ft in ipairs(ftabs) do
         local fk,fjp,fen=ft[1],ft[2],ft[3]
-        local fx=filter_x+8+(fi-1)*(fgw+2)
+        local fx,fgw=X.layout.cell(rail_x+1,rail_w-2,3,2,fi-1)
         local fact=recent_filter==fk;local fhot=hover_id=='recent-tab-'..fk
         local id='recent-tab-'..fk
         local hover=tween(id,fhot and 1 or 0)
@@ -328,6 +333,7 @@ local function draw_home_matrix()
         X.label(tx,(split+bar-3)/2,tag..'  ·  '..clock(item.pos)..' / '..clock(item.duration),roomy and 10 or recent_detail_size,subfg,4,NUM,{tx,split,edge-8,bar-3},false,true)
         local progress_w=edge-8-tx
         if progress_w>2 then
+            rect(tx-1,bar-1,progress_w+2,5,rim)
             rect(tx,bar,progress_w,3,mix(C.deep,C.black,.5))
             if entry.progress>0 then rect(tx,bar,clamp(math.floor(progress_w*entry.progress+.5),2,progress_w),3,C.jade) end
         end
@@ -341,14 +347,14 @@ local function draw_home_matrix()
         end)
     end
     do
-        local card_x,card_w=grid_x,grid_w
+        local card_x,card_w=rx+8,rw-16
         local by=ry+rh-38
-        local ink,sink=X.action_key_face('library',card_x,by,card_w,31,false,false,'satin')
+        local ink,sink=X.action_key_face('library',card_x,by,card_w,31,false,false,'home_satin')
         local cy=by+15+sink
         icon(card_x+19,cy,'history',ink,C.panel,18)
         X.label(card_x+36,cy,X.language_text('履歴一覧','View history'),12,ink,4,EN,
             {card_x+35,by,card_x+card_w-28,by+31},false,true)
-        polygon(card_x+card_w-15,cy,{-3,-5,-1,-5,4,0,-1,5,-3,5,2,0},ink)
+        polygon(card_x+card_w-15,cy,{-2,-5,-1,-5,4,0,-1,5,-2,5,3,0},ink)
         hit('library',card_x,by,card_w,31,function() set_mode('history') end)
     end
     local info=sel
@@ -358,13 +364,14 @@ local function draw_home_matrix()
     local info_right=show_upd and (x+w-200) or (x+left)
     if not portrait then
         local hint=hovered_title or (menu[info] and menu[info][4]) or ''
-        X.label(x+14,y+h-68,hint,13,hovered_title and C.pearl or C.mute,4,hovered_title and 'KAIRO_MEDIA_EN' or EN,
-            {x+14,y+h-88,show_upd and info_right or x+w-14,y+h-48},false,hovered_title~=nil)
+        local hint_y=(tile_bottom+y+h-44)/2
+        X.label(x+14,hint_y,hint,13,hovered_title and C.pearl or C.mute,4,hovered_title and 'KAIRO_MEDIA_EN' or EN,
+            {x+14,tile_bottom+3,show_upd and info_right or x+w-14,y+h-47},false,hovered_title~=nil)
     else
         txt(x+16,y+h-72,menu[info] and menu[info][4] or '',12,C.mute,7,EN,{x+14,y+h-78,info_right,y+h-50})
     end
     if show_upd then
-        local bw,bh=176,22;local bx,by=x+w-16-bw,y+h-75
+        local bw,bh=176,22;local bx,by=x+w-16-bw,y+h-(expanded and 73 or 75)
         local uhot=hover_id=='home-update'
         local ucol=u.state=='updated' and C.jade or C.amber
         rect(bx,by,bw,bh,uhot and mix(C.deep,ucol,.26) or C.deep)

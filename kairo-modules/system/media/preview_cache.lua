@@ -295,15 +295,194 @@ local function submit(wanted,id,key,file,off,x,y,dw,dh,nw,nh,stride)
         if ok and ret then X.shown[id]=key else wanted[id]=nil end
     end
 end
+-- One silent clip per hover. Keep the still in the normal cache and
+-- read frames by offset, so no decoded video buffers live on the Lua heap.
+local hover,hover_serial=nil,0
+local hover_seconds,hover_fps=15,12
+-- Most recently used first. Three full 256x144 clips occupy at most 76 MiB.
+local clips={}
+local function discard_clip(c)
+    if c.discarded then return end
+    c.discarded=true
+    for i,v in ipairs(clips) do if v==c then table.remove(clips,i);break end end
+    if c.expiry then c.expiry:kill() end
+    if c.deadline then c.deadline:kill() end
+    if c.request then mp.abort_async_command(c.request);c.request=nil end
+    c.frames=0
+    os.remove(c.file)
+end
+local function release_clip(job)
+    local c=job.clip
+    job.clip=nil;job.offset=nil
+    if c and not c.discarded then
+        c.expiry=mp.add_timeout(60,function() discard_clip(c) end)
+    end
+end
+local function stop_hover()
+    local job=hover
+    if not job then return end
+    hover=nil
+    if job.timer then job.timer:kill() end
+    release_clip(job)
+end
+local function clear_hover_cache()
+    stop_hover()
+    while #clips>0 do discard_clip(clips[#clips]) end
+end
+if mp.register_event then mp.register_event('shutdown',clear_hover_cache) end
+local function hover_enabled()
+    return input_mode=='mouse' and prefs.thumbnails=='yes'
+        and not (X.quitting or X.tray_hidden or X.loading_media or X.buffering or X.resize_until
+            or X.track_drag or X.music_queue_drag or X.scroll_drag or X.export_drag or X.drag or X.library_popup or X.dropdown
+            or X.popup_image_bounds or X.dialog or X.editing
+            or (X.settings_search_edit and not (X.inline_setting and X.inline_setting.row==X.inline_search_row
+                and (mode=='playlist' or mode=='global-search'))))
+        and X.motion_ms()>0
+end
+local function on_target(job)
+    return hover_enabled() and mode==job.mode and hover_id==job.id
+end
+local function acquire_clip(job)
+    local item=job.item
+    local duration=tonumber(item.duration) or 0
+    local percent=item.library_preview and X.library_frame_percent(item) or tonumber(prefs.thumbnail_position) or 20
+    local start=tonumber(item.preview_time) or math.min(duration*percent/100,duration-hover_seconds)
+    start=math.max(0,start)
+    local length=duration>start and math.min(hover_seconds,duration-start) or hover_seconds
+    local source=utils.file_info(item.path)
+    if not source then return end
+    local key=table.concat({item.path,source.size or 0,source.mtime or 0,job.still,job.source_size,start,length},'\0')
+    for i,c in ipairs(clips) do
+        if c.key==key then
+            local info=utils.file_info(c.file)
+            if c.request or (info and info.size==c.frames*c.bytes) then
+                if c.expiry then c.expiry:kill();c.expiry=nil end
+                table.remove(clips,i);table.insert(clips,1,c)
+                return c
+            end
+            discard_clip(c);break
+        end
+    end
+    -- A new miss takes priority over finishing a previous hover.
+    for i=#clips,1,-1 do if clips[i].request then discard_clip(clips[i]) end end
+    if #clips>=3 then discard_clip(clips[#clips]) end
+    local runtime=read(path('~~/kairo-runtime.json'))
+    hover_serial=hover_serial+1
+    local clip={key=key,frames=0,bytes=job.w*job.h*4,
+        file=utils.join_path(X.cache_dir,'hover-'..utils.getpid()..'-'..hover_serial..'.tmp')}
+    table.insert(clips,1,clip)
+    local size=job.w..':'..job.h
+    -- Use blend's one-based frame counter. T can use the input time base
+    -- with the single-frame second source, ending the fade in eight frames.
+    local last=math.max(2,math.floor(length*hover_fps+.5))
+    local graph="[0:V:0]fps="..hover_fps..",scale="..size..":force_original_aspect_ratio=decrease,"..
+        "pad="..size..":(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv444p[v];"..
+        "[1:v]scale="..size..",setsar=1,format=yuv444p[s];"..
+        "[v][s]blend=all_expr='B+(A-B)*clip(min(N-1,"..last.."-N)*0.5,0,1)'"
+    -- Pace the single decoder during playback.
+    local args={runtime.ffmpeg or 'ffmpeg','-nostdin','-loglevel','error','-y',
+        '-protocol_whitelist','file','-threads','2','-ss',tostring(start),'-readrate','1.5','-t',tostring(length),'-i',item.path,
+        '-f','rawvideo','-pix_fmt','bgra','-video_size',job.source_size,'-i',job.still,
+        '-filter_complex_threads','1','-filter_complex',graph,'-an','-sn','-frames:v',tostring(hover_seconds*hover_fps),
+        '-pix_fmt','bgra','-threads','1','-flush_packets','1','-f','rawvideo',clip.file}
+    -- Windows canvas pictures use an exclusive reader. The Library's tile
+    -- uploader supports shared reads, but standalone pictures need a closed clip.
+    clip.wait_closed=X.canvas_live and mode~='library'
+    if clip.wait_closed then
+        for i,arg in ipairs(args) do
+            if arg=='-readrate' then table.remove(args,i);table.remove(args,i);break end
+        end
+    end
+    clip.deadline=mp.add_timeout(hover_seconds+7,function() discard_clip(clip) end)
+    clip.request=mp.command_native_async({name='subprocess',args=args,playback_only=false},function(ok,res)
+        if clip.discarded then os.remove(clip.file);return end
+        clip.request=nil;clip.deadline:kill()
+        local info=ok and res and res.status==0 and utils.file_info(clip.file)
+        if not info or info.size<2*clip.bytes or info.size%clip.bytes~=0 then discard_clip(clip);return end
+        clip.frames=info.size/clip.bytes
+    end)
+    return clip
+end
+local function begin_hover(job)
+    if hover~=job then return end
+    if not on_target(job) then stop_hover();return end
+    local clip=acquire_clip(job)
+    if not clip then return end
+    job.clip=clip
+    local began,progress=nil,mp.get_time()
+    job.timer=mp.add_periodic_timer(1/hover_fps,function()
+        if hover~=job then return end
+        if not on_target(job) then stop_hover();dirty=true;X.wake('background');return end
+        local now=mp.get_time()
+        local frame=began and math.floor((now-began)*hover_fps+.5) or 0
+        -- Only poll when the next complete frame isn't known to be on disk.
+        if clip.request and clip.wait_closed then return end
+        if clip.request and clip.frames<=math.max(1,frame) then
+            local info=utils.file_info(clip.file)
+            local n=info and math.floor(info.size/clip.bytes) or 0
+            if n>clip.frames then clip.frames=n;progress=now end
+            if now-progress>6 then discard_clip(clip)
+            elseif clip.frames<=math.max(1,frame) then return end
+        end
+        if clip.frames<2 or frame>=clip.frames then
+            job.timer:kill();release_clip(job)
+        else
+            began=began or now
+            job.offset=frame*clip.bytes
+        end
+        dirty=true;X.wake('background')
+    end)
+end
+local function hover_frame(blocked)
+    local target
+    if not blocked and hover_id and hover_enabled() then
+        -- Reuse the active row/card hit area, including its title, on every page.
+        local bounds
+        for i=#hits,1,-1 do
+            if hits[i].id==hover_id then bounds=hits[i];break end
+        end
+        for _,t in ipairs(X.thumbs) do
+            local item=t.item
+            if t.ready and not t.direct and item and item.path and not (item.still_image or item.stream_art_key
+                or item.server_cover or item.art_key) and t.nw and t.nh and t.nw*9==t.nh*16 then
+                local x,y=t.x+t.w/2,t.y+t.h/2
+                if t.hover_card==hover_id or (bounds and x>=bounds.x and x<bounds.x+bounds.w
+                    and y>=bounds.y and y<bounds.y+bounds.h) then target=t;break end
+            end
+        end
+    end
+    if not target then stop_hover();return end
+    local file=target.item.path
+    if hover and (hover.mode~=mode or hover.id~=hover_id or hover.still~=target.path or hover.item.path~=file) then stop_hover() end
+    if not hover then
+        if not (file:match('^%a:[/\\]') or file:match('^/[^/]')) then return end
+        if X.media_kind(file)=='Music' then return end
+        local job={id=hover_id,mode=mode,still=target.path,item=target.item,
+            w=math.min(target.nw,256),h=math.min(target.nh,144),source_size=target.nw..'x'..target.nh}
+        hover=job
+        job.timer=mp.add_timeout(.4,function() begin_hover(job) end)
+    elseif hover.offset then
+        return target,{item=target.item,path=hover.clip.file,offset=hover.offset,direct=true,
+            x=target.x,y=target.y,w=target.w,h=target.h,nw=hover.w,nh=hover.h}
+    end
+end
 function X.sync_thumbs(blocked)
+    local target,frame=hover_frame(blocked)
     local sw,sh=X.osd_w,X.osd_h;if not sw or sw<=0 or not sh or sh<=0 then return end
     local wanted,best,priority={},nil,-math.huge
-    local grid=mode=='library' and X.upload_cover_grid and not uploads[63] and (#X.thumbs>=2 or #X.thumbs==1 and (prefs.menu_gpu=='yes' or X.thumbs[1].flow)) and #X.thumbs<=42 and {}
+    local grid=mode=='library' and X.upload_cover_grid and not uploads[63] and (frame or #X.thumbs>=2 or #X.thumbs==1 and (prefs.menu_gpu=='yes' or X.thumbs[1].flow)) and #X.thumbs<=42 and {}
     desired=wanted
     local clipped
     local reserved=(X.popup_image_bounds or X.osd_image_bounds) and {}
     if not blocked and prefs.thumbnails=='yes' then
         for i,t in ipairs(X.thumbs) do
+            -- Keep the animated tile in its normal grid slot. A separate
+            -- picture layer can disappear under the grid during a redraw.
+            local animated=t==target and frame and grid and X.canvas_live and not reserved
+            -- Only the native grid can share an open decoder output. Keep
+            -- the poster during popups until the standalone reader can open it.
+            local writing=X.canvas_live and hover and hover.clip and hover.clip.request
+            if t==target and not animated and not writing then t=frame end
             local x,y,dw,dh=X.fit_preview(t,sw,sh);local id=20+i;local off=t.offset or 0
             wanted[t.path]=true
             local nw,nh=t.nw or select(1,X.thumb_dims(t.item)),t.nh or select(2,X.thumb_dims(t.item))
@@ -320,6 +499,10 @@ function X.sync_thumbs(blocked)
                             v.key=table.concat({key,v.offset,v.x,v.y,v.w,v.h,v.nw,v.nh,v.stride},':')
                             clipped[#clipped+1]=v
                         end
+                    elseif animated then
+                        local source=frame.path..':'..frame.offset
+                        grid[#grid+1]={id=id,key=source..':'..key,source=source,path=frame.path,offset=frame.offset,
+                            x=x,y=y,w=frame.nw,h=frame.nh,dw=dw,dh=dh,still=t}
                     elseif grid and not t.direct and off==0 and not t.stride and (t.flow or t.item.preview_shape=='library-square'
                         or prefs.menu_gpu=='yes' and (t.item.preview_shape=='library-frame' or t.item.preview_shape=='library-poster')) then
                         grid[#grid+1]={id=id,key=key,path=t.path,flow=t.flow,stage=t.flow and t or nil,x=x,y=y,w=nw,h=nh,dw=dw,dh=dh}
@@ -338,7 +521,12 @@ function X.sync_thumbs(blocked)
     if grid and #grid>0 and not X.upload_cover_grid(grid,wanted,sw,sh) then
         for _,t in ipairs(grid) do
             if reserved then reserved[t.id]=true end
-            submit(wanted,t.id,t.key,t.path,0,t.x,t.y,t.dw,t.dh,t.w,t.h)
+            local still=t.still
+            if still then
+                submit(wanted,t.id,table.concat({still.path,0,t.x,t.y,t.dw,t.dh},':'),still.path,0,t.x,t.y,t.dw,t.dh,still.nw,still.nh)
+            else
+                submit(wanted,t.id,t.key,t.path,0,t.x,t.y,t.dw,t.dh,t.w,t.h)
+            end
         end
     end
     -- A batched grid releases its individual slots. Fill those holes first,
@@ -446,6 +634,7 @@ function X.toggle_cover_batch()
 end
 
 function X.clear_cache()
+    clear_hover_cache()
     if X.release_cover_grid then X.release_cover_grid() end
     X.cover_batch=nil
     if X.reset_cover_lookup then X.reset_cover_lookup() end
