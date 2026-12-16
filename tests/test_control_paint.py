@@ -17,7 +17,7 @@ class ControlPaint(unittest.TestCase):
                 for dark in range(2):
                     def tile(name):
                         slot = hue * len(icons.TINTED) + icons.TINTED.index(name)
-                        start = offset + (slot * 12 + dark * 6 + 5) * frame
+                        start = offset + (slot * 2 + dark) * frame
                         return bank[start:start + frame]
 
                     funnel = tile('filter')
@@ -28,5 +28,5 @@ class ControlPaint(unittest.TestCase):
                         actual = median(ring[i + channel] / ring[i + 3]
                                         for i in range(0, frame, 4) if ring[i + 3] >= 185)
                         self.assertLess(abs(actual - target) * 255, 4, (size, hue, dark))
-            offset += frame * 12 * (12 * len(icons.TINTED) + len(icons.ICONS))
+            offset += frame * 2 * (12 * len(icons.TINTED) + len(icons.ICONS))
         self.assertEqual(offset, len(bank))

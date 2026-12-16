@@ -81,8 +81,6 @@ def extract_source(atlas):
 def build_navigation():
     data = zlib.decompress(SOURCE.read_bytes())
     offset = 0
-    tables = [bytes(round(c * opacity / 100) for c in range(256))
-              for opacity in range(50, 101, 10)]
     with OUTPUT.open("wb") as atlas:
         for size in SIZES:
             count = size * size * len(SOURCE_TILES)
@@ -191,12 +189,10 @@ def build_navigation():
                     if base[start:end] != original[(5+6*dark)*stride+start:(5+6*dark)*stride+end]:
                         raise ValueError("Clapperboard now needs its own tint")
                     del base[start:end]
-                    for table in tables:
-                        atlas.write(base.translate(table))
+                    atlas.write(base)
             for dark in range(2):
                 start = (5 + 6*dark) * stride
-                for table in tables:
-                    atlas.write(original[start:start + stride].translate(table))
+                atlas.write(original[start:start + stride])
     if offset != len(data):
         raise ValueError("Invalid navigation source")
 

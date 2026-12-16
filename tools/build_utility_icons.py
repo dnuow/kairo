@@ -236,10 +236,8 @@ def variant(tile, accents, hue, dark, brightness, stroke_lift=0.0, reference=Non
 def bake(output, sizes, icons, tinted):
     variants = [(hue, name) for hue in range(12) for name in tinted]
     variants.extend((None, name) for name in icons)
-    opacity_tables = [bytes(round(channel * opacity / 100) for channel in range(256))
-                      for opacity in range(50, 101, 10)]
     with output.open("wb") as atlas:
-        # Match the renderer's pixel sizes, tinted and neutral banks, contrast and opacity.
+        # Match the renderer's pixel sizes, tinted and neutral banks, contrast. Opacity is applied at runtime.
         for size in sizes:
             tiles = {name: sprite(name, size) for name in icons}
             references = play_references(tiles, size)
@@ -251,8 +249,7 @@ def bake(output, sizes, icons, tinted):
                     art = "refresh-painted" if name == "refresh" and hue is not None else name
                     painted = variant(*tiles[art], hue, dark, brightness, stroke_lift,
                                       references.get(name))
-                    for table in opacity_tables:
-                        atlas.write(painted.translate(table))
+                    atlas.write(painted)
 
 
 def build_sharing():
