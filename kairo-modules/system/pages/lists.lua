@@ -655,7 +655,7 @@ function X.draw_browser()
             top=mix(top,C.lcd,a*.56)
             bottom=mix(bottom,mix(C.chrome,C.lcd,.50),a*.56)
             local profile='compact'
-            bevel(bx,controls+sink,bw,21,top,bottom,(active or sink>0) and 'compact_inset' or profile)
+            bevel(bx,controls+sink,bw,21-sink,top,bottom,(active or sink>0) and 'compact_inset' or profile)
             local ink=X.legible(mix(top,bottom,.5))
             return ink,controls+10+sink
         end
@@ -1336,6 +1336,7 @@ function draw_list()
     if mode=='library' then X.draw_browser();return end
     if mode=='media-info' then X.draw_media_info();return end
     if mode=='music-details' then X.draw_music_details();return end
+    if mode=='guide' then X.draw_guide_index();return end
     if mode=='guide-detail' then X.draw_guide_detail();return end
     if mode=='online-input' then X.draw_url_entry();return end
     if mode=='online-media' and X.draw_online_deck then X.draw_online_deck();return end
@@ -1806,7 +1807,7 @@ function X.draw_file_browser()
     if user_home then
         for _,n in ipairs({'Videos','Music','Downloads','Documents'}) do
             local full=utils.join_path(user_home,n);local info=X.cached_info(full)
-            if info and info.is_dir then add_loc(n,full,'folder',location_art[n]) end
+            if info and info.is_dir then add_loc(X.ui_text(n),full,'folder',location_art[n]) end
         end
     end
     for _,p in ipairs(X.system_drives and X.system_drives() or b.roots or {}) do

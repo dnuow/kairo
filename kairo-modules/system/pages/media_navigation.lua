@@ -1013,13 +1013,49 @@ function X.guide_detail_rows()
     if prefs.language=='Português' then X.load_portuguese_help() end
     local a={};for _,g in ipairs(guide) do if g[1]==X.guide_topic then for _,v in ipairs(g[4]) do a[#a+1]=row(label(v[2],v[1]),label(v[4],v[3]),function() end,'',true) end end end;return a
 end
+-- Give chapters the same navigation treatment as Library. The second
+-- line previews the actual topics instead of repeating a chapter number.
+function X.draw_guide_index()
+    local rows=X.guide_rows()
+    local w,h=X.menu_size(882,478,660)
+    local x,y=frame(w,h,'操作ガイド','USER GUIDE')
+    local left,top,span=x+14,y+54,w-28
+    local body=h-112
+    local pitch=body/#rows
+    local icons={'guide','play','library','online','settings','music'}
+    X.layout.list(left,top,span,body,#rows,#rows)
+    bevel(left,top,span,body,C.panel,C.deep,'compact_inset')
+    for i,v in ipairs(rows) do
+        local id='row'..i
+        local yy=top+(i-1)*pitch
+        local hot=focused(id,input_mode=='keyboard' and sel==i)
+        local a=tween(id,hot and 1 or 0)
+        if i>1 then X.divider(left+12,yy,span-24) end
+        X.hover_coat(left+3,yy+2,span-6,pitch-4,C.chrome,C.panel,a*.58)
+        local bg=mix(C.panel,C.deep,(i-.5)/#rows)
+        local fg=X.legible(mix(bg,C.chrome,a*.32))
+        local cy=yy+pitch/2
+        icon(left+30,cy,icons[i] or 'guide',fg,bg,math.min(30,pitch*.56))
+        local tx=left+57
+        local topics={}
+        for _,topic in ipairs(guide[i][4]) do
+            topics[#topics+1]=prefs.language=='Português' and X.pt_text(topic[1])
+                or ((prefs.language=='JP / EN' or prefs.language=='Japanese only') and topic[2] or topic[1])
+        end
+        X.label(tx,cy-9,v.title,14,fg,4,EN,{tx,yy+2,left+span-32,cy},true,true)
+        X.label(tx,cy+10,table.concat(topics,'  ·  '),11,mix(fg,bg,.24),4,EN,{tx,cy,left+span-32,yy+pitch-2},false,true)
+        txt(left+span-18,cy,'›',18,fg,5,EN)
+        hit(id,left+3,yy,span-6,pitch,function() sel=i;v.fn() end,i)
+    end
+    soft(left,y+h-45,math.min(210,span),{{'戻る','Back',back}})
+end
 local function guide_wrap(text,width,size,bold)
     return X.wrap_readable(text,width,size,EN,bold)
 end
 local function guide_geometry()
     local w,h=X.menu_size(920,490,760)
     local scale=clamp(tonumber(prefs.text_scale) or 100,80,120)/100
-    local title_size,body_size=17,13
+    local title_size,body_size=18,14
     return w,h,title_size,body_size,math.ceil(title_size*scale*1.35)+4,math.ceil(body_size*scale*1.48)+4
 end
 function X.guide_pages()
@@ -1027,11 +1063,23 @@ function X.guide_pages()
     local r=rows[clamp(sel,1,math.max(1,#rows))];if not r then return {} end
     local key=table.concat({r.title,r.sub,w,h,prefs.font_ui,prefs.font_weight,prefs.text_scale,X.osd_w or 0,X.osd_h or 0},'|')
     if X.guide_cache and X.guide_cache.key==key then return X.guide_cache.pages end
-    local content_w=w-248
+    local content_w=w-math.min(244,math.floor(w*.32))-36
     local heading=guide_wrap(r.title,content_w-32,ts,true)
-    local lines=guide_wrap(r.sub,content_w-32,bs,false)
+    local body=r.sub
+    if prefs.language=='JP / EN' or prefs.language=='EN / JP' then
+        for _,chapter in ipairs(guide) do
+            if chapter[1]==X.guide_topic then
+                local entry=chapter[4][sel]
+                if entry then
+                    body=prefs.language=='JP / EN' and entry[4]..'\n\n'..entry[3] or entry[3]..'\n\n'..entry[4]
+                end
+                break
+            end
+        end
+    end
+    local lines=guide_wrap(body,content_w-32,bs,false)
     local top=66+#heading*tp+16
-    local capacity=X.layout.capacity(h-68-top,bp)
+    local capacity=X.layout.capacity(h-88-top,bp)
     local pages={}
     for i=1,math.max(1,#lines),capacity do
         local page={heading=heading,lines={},top=top,title_pitch=tp,body_pitch=bp}
@@ -1052,8 +1100,8 @@ end
 function X.draw_guide_detail()
     local a=X.guide_detail_rows();sel=clamp(sel,1,math.max(1,#a))
     local w,h,ts,bs=guide_geometry();local x,y=frame(w,h,'操作ガイド','USER GUIDE')
-    local side=212;local rx=x+side+22;local rw=w-side-34
-    rect(x+10,y+52,side,h-106,C.deep);rect(x+10,y+52,side,1,C.edge)
+    local side=math.min(244,math.floor(w*.32));local rx=x+side+22;local rw=w-side-34
+    bevel(x+10,y+52,side,h-106,C.panel,C.deep,'compact_inset')
     txt(x+20,y+60,label('セクション','SECTIONS'),10,C.jade,7,EN)
     X.divider(x+16,y+76,side-12)
     for i,sec in ipairs(a) do
@@ -1061,12 +1109,12 @@ function X.draw_guide_detail()
         if sy+34<=y+h-58 then
             local active=sel==i
             local hot=hover_id=='guidesec'..i
-            if active or hot then rect(x+14,sy,side-8,34,active and mix(C.deep,C.chrome,.65) or C.chrome) end
-            X.label(x+24,sy+17,string.format('%02d  ',i)..sec.title,11,active and C.pearl or C.mute,4,EN,{x+22,sy,x+side+2,sy+34},active,true)
+            local fg,sink=X.selector_face('guidesec'..i,x+14,sy,side-8,34,active,hot)
+            X.label(x+10+side/2,sy+17+sink,sec.title,12,fg,5,EN,{x+18,sy,x+side+2,sy+34},active)
             hit('guidesec'..i,x+14,sy,side-8,34,function() sel=i;offset=0;dirty=true end)
         end
     end
-    rect(rx-2,y+52,rw+4,h-106,C.deep);rect(rx-2,y+52,rw+4,1,C.line)
+    bevel(rx-2,y+52,rw+4,h-106,mix(C.panel,C.deep,.56),C.deep,'compact_inset')
     local pages=X.guide_pages();offset=clamp(offset,0,math.max(0,#pages-1));local page=pages[offset+1]
     if page then
         for i,v in ipairs(page.heading) do txt(rx+14,y+64+(i-1)*page.title_pitch,v,ts,C.pearl,7,EN,{rx+10,y+58,rx+rw-10,y+page.top-6},true,true,nil,true) end
@@ -1075,7 +1123,7 @@ function X.draw_guide_detail()
     end
     local indicator=label('項目','Topic')..string.format(' %02d / %02d',sel,#a)
     if #pages>1 then indicator=indicator..'   ·   '..label('ページ','Page')..string.format(' %02d / %02d',offset+1,#pages) end
-    X.label(rx+rw-8,y+h-68,indicator,10,C.jade,9,EN,{rx,y+h-72,rx+rw,y+h-48},false,true)
+    X.label(rx+rw-12,y+h-70,indicator,11,C.mute,6,EN,{rx,y+h-82,rx+rw,y+h-56},false,true)
     X.role_soft(x+10,y+h-44,w-20,{
         {'目次へ','Chapters',back,false,'nav'},
         {'前へ','Previous',function() X.guide_turn(-1) end,false,'mode'},

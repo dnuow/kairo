@@ -377,20 +377,18 @@ local function remember_music_scope(uri,item)
     end
 end
 
-function X.media_server_dj(source,recent,excluded,current,callback)
+function X.media_server_dj(source,recent,excluded,current,callback,rank)
     local source_id=X.media_server_parse(source)
     local seed=X.media_server_metadata(source)
     if not source_id or not seed then callback();return end
     local function pick(scope)
         local selected,score
-        local artist=(seed.artist or ''):lower()
         for _,item in ipairs(scope.items or {}) do
             if item.kind=='audio' then
                 local uri=X.media_server_uri(source_id,item.id)
                 local key=uri and X.key(uri)
                 if key and not excluded[key] then
-                    local candidate=(recent[key] and 0 or 8)+math.random()
-                    if artist~='' and (item.artist or ''):lower()==artist then candidate=candidate+4 end
+                    local candidate=rank(item,key)
                     if not score or candidate>score then selected,score=item,candidate end
                 end
             end

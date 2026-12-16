@@ -18,7 +18,8 @@ function X.music_geometry()
     end
     local art=cover_height(body)
     -- Guests need room actions. Narrow players may need the metadata buttons below.
-    if guest or art<140 or left-art-23<198 then
+    local guest_row=guest and W>=860 and art>=140 and left-art-23>=198
+    if (guest and not guest_row) or art<140 or left-art-23<198 then
         dock=math.floor(clamp(H*.18,112,122)+.5)
         art=cover_height(math.max(80,H-dock-10-top))
     end
@@ -41,7 +42,7 @@ function X.music_geometry()
         ly=qe-lyricH;qe=ly-10
     elseif vertical then ly=qy;lyricH=qe-qy end
     local viewport=vis and {x=qx+1,y=vy+1,w=qw-2,h=vh-2}
-    return {tabs_y=tabs_y,pad=pad,top=top,bottom=bottom,dock=dock,left=left,art=art,infoh=infoh,qx=qx,qy=qy,qw=qw,qe=qe,
+    return {guest_row=guest_row,tabs_y=tabs_y,pad=pad,top=top,bottom=bottom,dock=dock,left=left,art=art,infoh=infoh,qx=qx,qy=qy,qw=qw,qe=qe,
         ly=ly,lh=lyricH,viewport=viewport,vx=qx,vy=vy,vw=qw,vh=vh}
 end
 function X.music_tags()
@@ -508,47 +509,56 @@ function X.music_queue_window(index,cap,filtered)
 end
 
 local function heading(x,y,w,j,e,detail,actions)
-    bevel(x,y,w,25,mix(C.chrome,C.panel,.42),C.panel,'compact')
+    -- The pane owns the outer rim, including the header corners.
+    local top=mix(C.chrome,C.pearl,.055)
+    local base=mix(C.panel,C.deep,.23)
+    grad(x+2,y+2,w-4,23,top,base)
+    local body=mix(C.panel,C.deep,.34)
+    local shade=.44*X.bevel_shadow_strength()
+    if shade>0 then X.finished_gradient(x+2,y+25,w-4,5,mix(body,C.black,shade),body,5) end
     local reserve=actions or (detail and math.min(w*.4,X.text_width(tostring(detail),10,NUM,false)+20) or 8)
-    X.label(x+10,y+6,X.language_text(j,e),12,C.pearl,7,EN,{x+8,y,x+w-reserve,y+25},false,true)
-    if detail then X.label(x+w-9,y+7,detail,10,C.mute,9,NUM,{x+w-reserve,y,x+w-7,y+25},false,true) end
+    X.label(x+10,y+13,X.language_text(j,e),12,C.pearl,4,EN,{x+8,y,x+w-reserve,y+25},false,true)
+    if detail then X.label(x+w-9,y+13,detail,10,C.mute,6,NUM,{x+w-reserve,y,x+w-7,y+25},false,true) end
 end
-local function pane_body(x,y,w,h,transparent,top_color)
+local function pane_body(x,y,w,h,transparent,now_playing)
     if h<=2 then return end
     local strength=X.bevel_shadow_strength()
     local key,first
     if surface_cache and not X.resize_until and not X.music_entering then
-        key=table.concat({'music-pane',x,y,w,h,shift or 0,transparent and 1 or 0,top_color or '',strength,
+        key=table.concat({'music-pane',x,y,w,h,shift or 0,transparent and 1 or 0,now_playing and 1 or 0,strength,C.chrome,C.pearl,prefs.bevel_strength,
             C.panel,C.deep,C.black,C.edge,C.line,prefs.material,prefs.color_theme,prefs.gradient_quality},':')
         if surface_cache[key] then add(surface_cache[key]);return end
         first=#layers
     end
     X.shadow(x,y,w,h,strength)
-    if not transparent then
-        local top,bottom=top_color or mix(C.panel,C.deep,.22),C.deep
-        grad(x+1,y+1,w-2,h-2,top,bottom)
+    if transparent then
+        local rim=mix(C.line,C.edge,.45)
+        rect(x,y,w,1,rim)
+        rect(x,y+h-1,w,1,rim)
+        rect(x,y+1,1,h-2,rim)
+        rect(x+w-1,y+1,1,h-2,rim)
+    elseif now_playing then
+        bevel(x,y,w,h,mix(C.panel,C.chrome,.64),mix(C.deep,C.black,.14),'framed')
+    else
+        bevel(x,y,w,h,mix(C.panel,C.deep,.34),mix(C.deep,C.black,.25),'framed')
     end
-    rect(x,y,w,1,C.edge)
-    rect(x,y+h-1,w,1,C.line)
-    rect(x,y+1,1,h-2,C.line)
-    rect(x+w-1,y+1,1,h-2,C.line)
     if key then surface_store(key,first) end
 end
 local function music_button(id,x,y,w,h,j,e,fn,selected,icon_name)
     local pane=id=='pane-queue' or id=='pane-lyrics'
     if pane or id=='music-albums' or id=='music-details' or id=='music-media-options' then
         local fg,sink=X.action_key_face(id,x,y,w,h,not pane and selected,pane and selected,'satin')
-        X.label(x+w/2,y+h/2+sink,X.language_text(j,e),12,fg,5,EN,{x+4,y,x+w-4,y+h})
+        X.key_caption(x,y,w,h,j,e,fg,sink)
         hit(id,x,y,w,h,fn)
         return
     end
     button(id,x,y,w,h,j,e,fn,selected,nil,nil,nil,nil,icon_name)
 end
 local function icon_button(id,x,y,w,h,k,j,e,fn,selected)
-    local fg,_,sink=X.button_face(id,x,y,w,h,false,nil,not fn and .12 or nil)
+    local fg,_,sink=X.button_face(id,x,y,w,h,false,nil,nil,nil,fn and .32 or 0)
     if not fn then fg=C.mute end
     local cx,cy=x+w/2,y+h/2+sink
-    local unlit=(k=='repeat' or k=='shuffle') and not selected
+    local unlit=(k=='repeat' or k=='shuffle') and not selected and not focused(id,false)
     if not X.ui_icon(k,cx,cy,X.control_icon_size(w,h,k),fg=='000000',fg,unlit) then
         X.label(cx,cy,X.language_text(j,e),10,fg,5,EN,{x,y,x+w,y+h})
     end
@@ -556,28 +566,28 @@ local function icon_button(id,x,y,w,h,k,j,e,fn,selected)
 end
 local function music_slider(x,y,w,h,value,thumb,seek)
     if w<12 then return end
-    local knob=math.min(seek and 11 or 13,math.floor(w*.25))
+    local knob=math.min(12,math.floor(w*.25))
     local at=math.floor((w-knob)*clamp(value,0,1)+.5)
-    if seek and X.menu_gpu_seek and X.menu_gpu_seek(x,y,w,h,at,knob,thumb) then X.menu_gpu_used=true;return end
+    if seek and X.menu_gpu_seek and X.menu_gpu_seek(x,y,w,h,at,knob,thumb) then X.menu_gpu_used=true;return knob end
     local center=math.floor(h/2)
     grad(x,y+center-2,w,5,C.deep,C.chrome)
     if at>0 then grad(x,y+center-1,at+knob/2,3,C.lcd,C.jade) end
     if thumb then
-        local inset=seek and 0 or 1
         -- The face rounds to layout units. Extend its backing by one physical pixel.
         local dx,dy=W/(X.osd_w or W),H/(X.osd_h or H)
-        local l,t=math.floor(x+at+inset+.5),math.floor(y+shift-.5)
-        local r,b=l+knob-2*inset,t+h+2
+        local l,t=math.floor(x+at+.5),math.floor(y+shift-.5)
+        local r,b=l+knob,t+h+2
         local function unit(v) return math.floor(v*64+.5) end
         l,t,r,b=unit(l-dx),unit(t-dy),unit(r+dx),unit(b+dy)
         add(string.format('{\\an7\\pos(0,0)\\bord0\\shad0\\p7\\1c&H%s&}m %d %d l %d %d %d %d %d %d{\\p0}',rgb(C.black),l,t,r,t,r,b,l,b))
-        if seek then
-            grad(x+at,y-1,knob,h+2,mix(C.lcd,C.pearl,.15),mix(C.jade,C.chrome,.62))
-            return
+        local kx,kw=x+at,knob
+        grad(kx,y-1,kw,h+2,mix(C.chrome,C.pearl,.65),mix(C.chrome,C.black,.42))
+        if kw>4 then
+            grad(kx+1,y,kw-2,h,mix(C.chrome,C.lcd,.52),mix(C.chrome,C.jade,.22))
+            grad(kx+2,y+1,kw-4,h-2,mix(C.lcd,C.pearl,.48),mix(C.chrome,C.jade,.46))
         end
-        grad(x+at+1,y-1,knob-2,h+2,C.lcd,C.jade)
-        if knob>5 then grad(x+at+2,y,knob-4,h,mix(C.lcd,C.pearl,.48),mix(C.jade,C.chrome,.45)) end
     end
+    return knob
 end
 function X.music_media_options(p,title,ready)
     if not ready then
@@ -623,12 +633,12 @@ end
 local function draw_lyrics(lx,ly,lw,lh,file,pos,force_header,track,duration,seek)
     local lines,timed=X.music_lyrics(file,track,duration)
     local header=(force_header or (timed and X.lyric_manual)) and 25 or 0
+    pane_body(lx,ly,lw,lh)
     if header>0 then
         local position=not X.lyric_manual and timed and #lines>0 and clock(pos) or nil
         heading(lx,ly,lw,'歌詞','LYRICS',position)
     end
     local body_y,body_h=ly+header,lh-header
-    pane_body(lx,body_y,lw,body_h,false,mix(C.panel,C.jade,.055))
     local pitch=math.max(23,math.floor(music_size(27,30)*clamp(tonumber(prefs.text_scale) or 100,80,120)/100));local n=X.layout.capacity(body_h-5,pitch,0);local active=0
     if timed then local lo,hi=1,#lines;while lo<=hi do local mid=math.floor((lo+hi)/2);if lines[mid].time<=pos then active=mid;lo=mid+1 else hi=mid-1 end end end
     X.next_lyric_time=timed and lines[active+1] and lines[active+1].time or nil
@@ -737,7 +747,7 @@ function X.draw_music()
     else rect(0,0,W,H,C.bg) end
     music_header(p,guest)
     local ax,ay=p,g.top;local as=g.art
-    pane_body(ax,ay,g.left,g.infoh,false,mix(C.panel,C.chrome,.40))
+    pane_body(ax,ay,g.left,g.infoh,false,true)
     local inset=math.max(4,math.floor(as*.045))
     local cover_size=as-inset*2
     bevel(ax+inset-2,ay+inset-2,cover_size+4,cover_size+4,C.deep,C.chrome,1)
@@ -757,7 +767,7 @@ function X.draw_music()
     local tx=ax+as+14;local right=p+g.left;local clip={tx,ay,right-9,ay+g.infoh};local tw=right-tx-9
     local extra=loaded and not guest and math.max(0,g.infoh-150) or 0
     local label_y=ay+math.floor(extra*.46)
-    txt(tx,label_y+7,guest and X.jam_status_text(guest) or loaded and (paused and X.language_text('一時停止','PAUSED') or X.language_text('再生中','NOW PLAYING')) or X.language_text('音楽','MUSIC'),10,C.jade,7,EN,clip)
+    X.label(tx,label_y+13,guest and X.jam_status_text(guest) or loaded and (paused and X.language_text('一時停止','PAUSED') or X.language_text('再生中','NOW PLAYING')) or X.language_text('音楽','MUSIC'),11,C.jade,4,EN,clip)
     X.label(tx,label_y+23,title,music_size(math.min(25,math.max(14,tw/12)),26),C.pearl,7,'KAIRO_MEDIA',clip,false,true)
     X.label(tx,label_y+52,artist,music_size(14,18),C.pearl,7,'KAIRO_MEDIA',clip,false,true)
     if file and X.arm_file_drag then
@@ -822,7 +832,7 @@ function X.draw_music()
         music_button('music-albums',tx,by,ww,28,'アルバム','Albums',function() X.open_library();X.nav_to(X.nav_index('albums')) end)
         music_button('music-details',tx+ww+6,by,ww,28,'楽曲情報','Details',function() set_mode('music-details') end)
         if has_media_options then
-            music_button('music-media-options',tx+2*(ww+6),by,ww,28,'メディア操作','Media options',media_options)
+            music_button('music-media-options',tx+2*(ww+6),by,ww,28,'操作','Options',media_options)
         end
     end
     if g.tabs_y then
@@ -837,12 +847,12 @@ function X.draw_music()
         local q_active=type(X.query)=='string' and X.query~=''
         local q_open=q_editing or q_active or X.music_queue_searching
         local compact_header=g.qw<320
-        local qbw=compact_header and 29 or 82;local qby=g.qy+3
+        local qbw=compact_header and 29 or 82;local qby,qbh=g.qy+3,20
         local clear_w=compact_header and 29 or 91
         local can_clear=not guest and can_clear_queue()
         local qbx=g.qx+g.qw-qbw-7-(can_clear and clear_w+5 or 0)
-        local dj_text=names('自動選曲','Auto DJ')
-        local dj_w=math.min(94,math.ceil(X.text_width(dj_text,10,EN))+16)
+        local dj_text=X.language_text('自動選曲','Auto DJ')
+        local dj_w=math.min(compact_header and 62 or 112,math.ceil(X.text_width(dj_text,10,EN))+16)
         local dj_x=qbx-dj_w-5
         local dj_on=prefs.music_auto_dj=='yes'
         local add_w=editable and guest.state.can_offer and math.min(107,math.max(64,g.qw*.30)) or 0
@@ -850,41 +860,41 @@ function X.draw_music()
         local available=action_x-g.qx-20
         local name=X.language_text('再生一覧','QUEUE')
         local count=q_active and (#rows..' / '..(guest and #guest.state.queue or #X.music_queue_cache.all)) or tostring(#rows)
-        local show_count=available>X.text_width(name,12,EN)+X.text_width(count,10,NUM)+16
+        local show_count=available>X.text_width(name,12,EN)+X.text_width(count,11,NUM)+16
         local reserve=show_count and X.text_width(count,11,NUM)+15 or 0
+        pane_body(g.qx,g.qy,g.qw,qh)
         heading(g.qx,g.qy,g.qw,'再生一覧','QUEUE',nil,g.qx+g.qw-action_x+5+reserve)
         if show_count then X.label(g.qx+20+X.text_width(name,12,EN),g.qy+13,count,11,C.jade,4,NUM,nil,false,true) end
         if add_w>0 then
-            music_button('jam-music-add',action_x,qby,add_w,20,'楽曲を追加','Add track',X.jam_choose_track)
+            music_button('jam-music-add',action_x,qby,add_w,qbh,'楽曲を追加','Add track',X.jam_choose_track)
         end
         if not guest then
-        local fg,sink=X.selector_face('music-auto-dj',dj_x,qby,dj_w,20,dj_on,focused('music-auto-dj',false),.22)
-        X.label(dj_x+dj_w/2,qby+10+sink,dj_text,10,fg,5,EN,{dj_x+3,qby,dj_x+dj_w-3,qby+20})
-        hit('music-auto-dj',dj_x,qby,dj_w,20,function()
+        local fg,sink=X.micro_key_face('music-auto-dj',dj_x,qby,dj_w,qbh,false,'framed_toggle',dj_on)
+        X.label(dj_x+dj_w/2,qby+qbh/2+sink,dj_text,10,fg,5,EN,{dj_x+3,qby,dj_x+dj_w-3,qby+qbh})
+        hit('music-auto-dj',dj_x,qby,dj_w,qbh,function()
             X.setting_apply(X.setting_specs.music_auto_dj,dj_on and 'no' or 'yes')
         end)
         end
         if can_clear then
             local bx=g.qx+g.qw-clear_w-6
             local id='music-queue-clear-all'
-            local fg,sink=X.micro_key_face(id,bx,qby,clear_w,20,false,'framed')
+            local fg,sink=X.micro_key_face(id,bx,qby,clear_w,qbh,false,'framed')
             local caption=names('一覧を消去','Clear queue')
-            if compact_header then X.action_glyph('trash',bx+clear_w/2,qby+10+sink,12,fg)
-            else X.label(bx+clear_w/2,qby+10+sink,caption,10,fg,5,EN,{bx+3,qby,bx+clear_w-3,qby+20}) end
-            hit(id,bx,qby,clear_w,20,X.music_queue_confirm_clear)
+            if compact_header then X.action_glyph('trash',bx+clear_w/2,qby+qbh/2+sink,12,fg)
+            else X.label(bx+clear_w/2,qby+qbh/2+sink,caption,10,fg,5,EN,{bx+3,qby,bx+clear_w-3,qby+qbh}) end
+            hit(id,bx,qby,clear_w,qbh,X.music_queue_confirm_clear)
         end
         do
-            local qfg,sink=X.micro_key_face('music-queue-search',qbx,qby,qbw,20,false,'framed')
+            local qfg,sink=X.micro_key_face('music-queue-search',qbx,qby,qbw,qbh,false,'framed')
             if q_open then
-                X.label(qbx+qbw/2,qby+10+sink,compact_header and '×' or names('消去','Clear'):sub(2),10,qfg,5,EN,{qbx+3,qby,qbx+qbw-3,qby+20},false,true)
+                X.label(qbx+qbw/2,qby+qbh/2+sink,compact_header and '×' or names('消去','Clear'):sub(2),10,qfg,5,EN,{qbx+3,qby,qbx+qbw-3,qby+qbh},false,true)
             else
                 local label=names('検索','Search')
-                if compact_header then X.action_glyph('search',qbx+qbw/2,qby+10+sink,12,qfg)
-                else X.icon_button_label('search',qbx,qby+sink,qbw,20,label,qfg,false) end
+                if compact_header then X.action_glyph('search',qbx+qbw/2,qby+qbh/2+sink,12,qfg)
+                else X.icon_button_label('search',qbx,qby+sink,qbw,qbh,label,qfg,false) end
             end
-            hit('music-queue-search',qbx,qby,qbw,20,function() if q_open then X.settings_search_finish();X.query='';X.music_queue_searching=nil;X.music_queue_offset=0;dirty=true else X.music_queue_search_begin() end end)
+            hit('music-queue-search',qbx,qby,qbw,qbh,function() if q_open then X.settings_search_finish();X.query='';X.music_queue_searching=nil;X.music_queue_offset=0;dirty=true else X.music_queue_search_begin() end end)
         end
-        pane_body(g.qx,g.qy+25,g.qw,qh-25)
         local q_top=g.qy+27
         if q_open and qh>=92 then
             local sx0,sy0,sw0,sh0=g.qx+6,g.qy+29,g.qw-12,24
@@ -941,7 +951,7 @@ function X.draw_music()
         for i=off+1,off+visible do
             local v=rows[i]
             local y=q_top+(i-off-1)*rowh
-            local active=guest and v.current or local_playing and (v.display_index==index+1 or v.current)
+            local active=guest and v.current or local_playing and v.display_index==index+1
             local id='music-track'..i
             local action_id=id..'-remove'
             local removable=(guest and editable and v.place~='unavailable') or (not guest and not active)
@@ -1030,13 +1040,13 @@ function X.draw_music()
         X.music_lyric_geometry=nil
     end
     if viewport then
+        pane_body(g.vx,g.vy-25,g.vw,g.vh+25,true)
         heading(g.vx,g.vy-25,g.vw,'ビジュアライザー','VISUALIZER',X.ui_text(prefs.visualizer))
-        pane_body(g.vx,g.vy,g.vw,g.vh,true)
     end
     local bottom=H-g.dock;rect(0,bottom,W,g.dock,C.deep);grad(0,bottom,W,30,C.panel,C.deep)
     local sx,sw=p+72,W-p*2-144;local sy=bottom+15;local shown=X.drag and X.seek_preview or pos
-    music_slider(sx,sy,sw,9,dur>0 and clamp(shown/dur,0,1) or 0,seekable,true)
-    X.seek_geometry=seekable and {x=sx,w=sw,y=sy,duration=dur,jam=guest,second=math.floor(shown)} or nil
+    local seek_knob=music_slider(sx,sy,sw,9,dur>0 and clamp(shown/dur,0,1) or 0,seekable,true)
+    X.seek_geometry=seekable and {x=sx,w=sw,y=sy,knob=seek_knob,duration=dur,jam=guest,second=math.floor(shown)} or nil
     if seekable then hit('seek',sx,sy-5,sw,19,function(px) X.seek_at(px,true) end) end
     local by=bottom+g.dock-27;local cy=bottom+34;local size=math.min(36,(W-40)/12);local center=W/2;local gap=5
     if not guest then size=math.min(size,math.floor((center-p-5.5*gap)/6)) end
@@ -1093,7 +1103,7 @@ function X.draw_music()
     local function slider(id,y,label,property,value,min,max)
         local color=id=='volume-control' and muted and C.amber or C.pearl
         X.label(vx,y,label,10,color,7,NUM,{vx,y,railx-2,y+step},false,true)
-        music_slider(railx,y+2,railw,8,(value-min)/(max-min),true)
+        music_slider(railx,y+2,railw,9,(value-min)/(max-min),true)
         X.control_geometry[id]={x=railx,w=railw,min=min,max=max,property=property,y=y,h=step};hit(id,railx,y,railw,step,function(px) X.control_set(id,px) end)
     end
     local volume_y=guest and cy+math.floor((size-step)/2) or cy+1
@@ -1113,6 +1123,20 @@ function X.draw_music()
     local footer_w=guest and math.min(W-2*p,138*#footer+4*(#footer-1)) or W-2*p
     local footer_x=guest and W-p-footer_w or p
     local bw2=#footer>0 and X.layout.span(footer_w,#footer,4) or 0
+    local footer_h,footer_step=24,bw2+4
+    if g.guest_row then
+        footer_h,by=size,cy
+        if interactive then
+            -- Mirror the room actions around the transport, clear of volume and status.
+            local inner=center+1.5*size+gap
+            bw2=math.min(138,vx-inner-24)
+            local leave_x=math.floor((inner+vx-bw2)/2)
+            footer_x=#footer==2 and W-leave_x-bw2 or leave_x
+            footer_step=leave_x-footer_x
+        else
+            footer_x=center-footer_w/2
+        end
+    end
     local hint
     if hover_id=='music-jam-soulseek' then
         hint=X.language_text('共有ファイルと検索','Shared originals and Soulseek')
@@ -1137,9 +1161,15 @@ function X.draw_music()
         local state=X.jam_activity(guest)
         local role=editable and X.language_text('参加型','Interactive') or X.language_text('リスナー','Listener')
         local label=X.language_text('ジャム','Jam')..'  ·  '..role
-        rect(p+2,cy+size/2-3,6,6,guest.offline and C.amber or C.jade)
-        X.label(p+15,cy+size/2,label,12,C.pearl,4,EN,{p+10,cy,transport_left-5,cy+size},true,true)
-        X.label(p+2,by+12,hint or state,11,C.mute,4,EN,{p,by,footer_x-8,by+24},false,true)
+        local title_y=cy+size/2-(g.guest_row and 8 or 0)
+        local edge=g.guest_row and math.min(footer_x-8,transport_left-5) or transport_left-5
+        rect(p+2,title_y-3,6,6,guest.offline and C.amber or C.jade)
+        X.label(p+15,title_y,label,12,C.pearl,4,EN,{p+10,cy,edge,cy+size},true,true)
+        if g.guest_row then
+            X.label(p+15,title_y+17,hint or state,11,C.mute,4,EN,{p+10,cy+size/2,edge,cy+size},false,true)
+        else
+            X.label(p+2,by+12,hint or state,11,C.mute,4,EN,{p,by,footer_x-8,by+24},false,true)
+        end
     elseif hint then
         local start=p+4*(size+gap)+8
         if transport_left-start>=76 then
@@ -1149,7 +1179,7 @@ function X.draw_music()
             X.label(W/2,(cy+size+limit)/2,hint,10,C.pearl,5,EN,{p,cy+size,W-p,limit},false,true)
         end
     end
-    for i,v in ipairs(footer) do music_button(v.id or 'music-action'..i,footer_x+(i-1)*(bw2+4),by,bw2,24,v[1],v[2],v[3]) end
+    for i,v in ipairs(footer) do music_button(v.id or 'music-action'..i,footer_x+(i-1)*footer_step,by,bw2,footer_h,v[1],v[2],v[3]) end
     -- Keep both clocks together so elapsed time never invalidates the
     -- queue and transport surfaces independently.
     if X.retain_controls and not X.music_cover_zoom and not X.music_entering then X.plane_split=#layers end
@@ -1212,70 +1242,124 @@ function X.visualizer_move(dir)
 end
 
 -- Static previews avoid running five audio graphs while browsing.
-local function preview(kind,x,y,w,h)
-    rect(x,y,w,h,C.deep)
-    local mid=y+h/2
-    local step=(w-12)/32
-    local dim=mix(C.deep,C.jade,.35)
+local function preview_graph(kind,w,h)
+    -- Templates position the graph as one unit, so keep all vertices local.
+    local function bar_rect(x,y,bw,bh,color)
+        polygon(0,-shift,{x,y,x+bw,y,x+bw,y+bh,x,y+bh},color)
+    end
+    local ink=mix(C.jade,C.pearl,.18)
+    local dim=mix(C.deep,C.jade,.34)
     if kind=='Off' then
-        local pitch=(h-6)/4
+        local pitch=h/4
         for i,length in ipairs({.53,.7,.44,.61}) do
-            local top=y+3+(i-1)*pitch
-            if i==2 then rect(x+5,top,w-10,pitch,dim) end
-            local ink=i==2 and C.pearl or C.mute
-            rect(x+10,top+pitch/2-1,(w-20)*length,2,ink)
-            rect(x+w-22,top+pitch/2-1,12,2,ink)
+            local top=(i-1)*pitch
+            local size=math.min(18,pitch*.72)
+            local cy=top+pitch/2
+            local color=i==2 and C.pearl or C.mute
+            if i==2 then bar_rect(0,top,w,pitch,dim) end
+            bar_rect(5,cy-size/2,size,size,mix(C.deep,color,.58))
+            bar_rect(10+size,cy-2,(w-size-32)*length,2,color)
+            bar_rect(w-18,cy-2,12,2,color)
         end
         return
     end
-    rect(x+6,mid,w-12,1,dim)
-    for i=1,32 do
-        local px=x+6+(i-1)*step
-        local z=(.5+.5*math.sin(i*.48))*.55+.28+.15*math.cos(i*2.3)
+    if kind=='Stereo' then
+        for channel=1,2 do
+            local pts={}
+            for i=0,80 do
+                local t=i/80
+                local wave=math.sin(t*24+channel)*.62+math.sin(t*55+channel*3)*.25+math.cos(t*93)*.13
+                pts[#pts+1]=w*t
+                pts[#pts+1]=h*((channel-.5)/2+.19*wave)
+            end
+            for i=#pts,2,-2 do
+                pts[#pts+1]=pts[i-1]
+                pts[#pts+1]=pts[i]+1.5
+            end
+            polygon(0,-shift,pts,channel==1 and C.jade or C.pearl)
+        end
+        return
+    end
+    local n=kind=='Waveform' and 64 or 32
+    local step=w/n
+    for i=1,n do
+        local px=(i-1)*step
+        local z=.48+.24*math.sin(i*.48)+.14*math.cos(i*2.3)+.1*math.sin(i*.87)
         local bw=math.max(1,step-1)
-        if kind=='Stereo' then
-            rect(px,mid-h*.2+math.sin(i*.8)*h*.17*z,bw,2,C.jade)
-            rect(px,mid+h*.2+math.cos(i*1.3)*h*.16*z,bw,2,C.pearl)
-        elseif kind=='Spectrogram' then
-            for j=1,5 do
-                rect(px,y+h*(.08+.17*(j-1)),bw,h*.15,mix(dim,C.jade,z*(j/5)*(.65+.35*math.sin(i+j))))
+        if kind=='Spectrogram' then
+            for j=1,8 do
+                local power=(.5+.5*math.sin(.65*i+j*.68))*.32+z*(j/8)*.85
+                bar_rect(px,(j-1)*h/8,bw,h/8-1,mix(C.deep,ink,power))
             end
         elseif kind=='Spectrum' then
-            local bar=h*z*(1-i/48)*.85
-            rect(px,y+h-4-bar,bw,bar,C.jade)
+            local bar=h*z*(1-i/52)
+            bar_rect(px,h-bar,bw,bar,mix(dim,ink,.32+z*.68))
+        elseif kind=='Mirror' then
+            local bar=h*.49*z*(1-i/64)
+            bar_rect(px,h/2-bar,bw,bar,ink)
+            bar_rect(px,h/2+1,bw,bar,dim)
         else
-            local bar=h*.4*z*(kind=='Mirror' and 1-i/52 or .3+.7*math.abs(math.cos(i*1.4)))
-            rect(px,mid-bar,bw,bar,C.jade)
-            rect(px,mid,bw,bar,kind=='Mirror' and dim or C.jade)
+            local bar=math.max(1,h*.49*z*(.4+.6*math.abs(math.cos(i*.14))))
+            bar_rect(px,h/2-bar,bw,bar*2,mix(C.jade,C.pearl,z*.45))
         end
     end
+end
+
+local function preview(kind,x,y,w,h)
+    bevel(x,y,w,h,C.deep,mix(C.deep,C.black,.38),'inset')
+    local pad=math.min(8,math.floor(h/6))
+    w,h=w-2*pad,h-2*pad
+    if w<36 or h<12 then return end
+    local key=table.concat({'vis',kind,w,h,C.deep,C.jade,C.pearl,C.mute},':')
+    local px,py=x+pad,math.floor(y+shift+pad+.5)
+    if surface_cache[key] then X.surface_emit(surface_cache[key],px,py);return end
+    local first=#layers
+    preview_graph(kind,w,h)
+    X.surface_store_template(key,first,px,py)
 end
 function X.draw_visualizers()
     local w,h=X.menu_size(880,464,760)
     local x,y=frame(w,h,'ビジュアライザー','VISUALIZER')
     local cols=X.portrait_layout and 2 or 3
-    local cw=(w-20)/cols-8
-    local ch=(h-112)/(6/cols)-8
     for i,name in ipairs(X.visualizer_names) do
-        local cx,cy=X.layout.position(x+14,y+56,i-1,cols,cw+8,ch+8)
+        local cx,cw=X.layout.cell(x+14,w-28,cols,9,(i-1)%cols)
+        local cy,ch=X.layout.cell(y+56,h-116,6/cols,9,math.floor((i-1)/cols))
         local active=prefs.visualizer==name
         local id='visualizer-'..i
-        local fg,sub,sink=X.button_face(id,cx,cy,cw,ch,sel==i,nil,active and .35 or 0)
+        local a=tween(id,focused(id,sel==i) and 1 or 0)
+        local sink=X.press_feedback(id)>.35 and 1 or 0
         local top=cy+sink
-        if active then X.panel_light(cx,top,cw,8) end
-        local box={cx+8,top,cx+cw-8,top+ch}
-        X.label(cx+12,top+17,X.ui_text(name),14,fg,4,EN,box)
-        if active then X.label(cx+cw-12,top+17,X.ui_text('ACTIVE'),9,fg,6,EN,box) end
-        preview(name,cx+11,top+33,cw-22,ch-65)
-        X.label(cx+12,top+ch-16,X.ui_text(captions[name]),11,sub,4,EN,box)
+        local base=mix(C.panel,C.chrome,.12+.36*a)
+        local face=mix(base,C.jade,active and .21 or 0)
+        bevel(cx,top,cw,ch-sink,mix(face,C.chrome,.36),face,'framed')
+        local fg=X.legible(face)
+        local footer=math.min(51,math.floor(ch*.42))
+        local by=cy+ch-footer
+        preview(name,cx+6,top+6,cw-12,by-top-6)
+        local right=cx+cw-11
+        local mid=by+footer*.33
+        if active then
+            local label=X.ui_text('ACTIVE')
+            local aw=math.min(cw*.4,math.ceil(X.text_width(label,10,EN))+14)
+            bevel(right-aw,mid-9,aw,18,C.jade,C.jade,'compact')
+            X.label(right-aw/2,mid,label,10,X.legible(C.jade),5,EN,{right-aw+3,mid-9,right-3,mid+9})
+            right=right-aw-5
+        end
+        X.label(cx+11,mid,X.ui_text(name),15,fg,4,EN,{cx+10,by,right,by+footer*.57})
+        X.label(cx+11,by+footer*.73,X.ui_text(captions[name]),11,mix(fg,face,.22),4,EN,{cx+10,by+footer*.57,cx+cw-10,cy+ch-1})
         hit(id,cx,cy,cw,ch,function() X.visualizer_select(i) end,i)
     end
-    local bw=(w-20)/3-8
     for j,title in ipairs({X.ui_text('Back'),X.ui_text('Quality')..'  /  '..X.ui_text(prefs.visualizer_quality),X.ui_text('Fullscreen visualizer')}) do
-        local cx,cy=x+14+(j-1)*(bw+8),y+h-48
+        local cx,bw=X.layout.cell(x+14,w-28,3,9,j-1)
+        local cy=y+h-48
         local id='vis-action'..j
-        local fg=X.button_face(id,cx,cy,bw,36,j>1 and sel==j+5)
-        X.label(cx+bw/2,cy+18,title,11,fg,5,EN,{cx+5,cy,cx+bw-5,cy+36})
+        local fg,sink
+        if j==2 then
+            fg,sink=X.micro_key_face(id,cx,cy,bw,36,sel==7,'framed')
+        else
+            fg,sink=X.action_key_face(id,cx,cy,bw,36,j==3 and sel==8,false,'home_satin')
+        end
+        X.label(cx+bw/2,cy+18+sink,title,12,fg,5,EN,{cx+5,cy,cx+bw-5,cy+36})
         hit(id,cx,cy,bw,36,function() if j==1 then back() else X.visualizer_select(j+5) end end)
     end
 end

@@ -49,9 +49,10 @@ local function opacity_lut(opacity)
     end
     return lut
 end
-local function scaled_icon_tile(file,offset,pixels,opacity)
-    if opacity>=100 then return file,offset end
-    local key=file..'|'..offset..'|'..pixels..'|'..opacity
+local function scaled_icon_tile(file,offset,pixels,opacity,inward)
+    if opacity>=100 and not inward then return file,offset end
+    local variant=inward and '-inward' or ''
+    local key=file..'|'..offset..'|'..pixels..'|'..opacity..variant
     local cached=scaled_tiles[key]
     if cached~=nil then
         if cached then return cached,0 end
@@ -59,7 +60,7 @@ local function scaled_icon_tile(file,offset,pixels,opacity)
     end
     local bytes=pixels*pixels*4
     local tag=file:match('([^/\\]+)%.bgra$') or 'icon'
-    local target=path('~~/kairo-cache/icon-op-'..tag..'-'..offset..'-'..pixels..'-'..opacity..'.bgra')
+    local target=path('~~/kairo-cache/icon-op-'..tag..'-'..offset..'-'..pixels..'-'..opacity..variant..'.bgra')
     local existing=utils and utils.file_info and utils.file_info(target)
     if existing and existing.size==bytes then
         scaled_tiles[key]=target
@@ -82,7 +83,17 @@ local function scaled_icon_tile(file,offset,pixels,opacity)
         scaled_tiles[key]=false
         return file,offset
     end
-    local ok=out:write((raw:gsub('.',opacity_lut(opacity))))
+    if inward then
+        -- Exchange opposite quadrants without rotating the metal highlights.
+        local rows,stride={},pixels*4
+        for y=0,pixels-1 do
+            local pos=((y+pixels/2)%pixels)*stride
+            rows[y+1]=raw:sub(pos+stride/2+1,pos+stride)..raw:sub(pos+1,pos+stride/2)
+        end
+        raw=table.concat(rows)
+    end
+    if opacity<100 then raw=raw:gsub('.',opacity_lut(opacity)) end
+    local ok=out:write(raw)
     local closed=out:close()
     if not (ok and closed) then
         os.remove(target)
@@ -95,7 +106,7 @@ end
 local compact_art=prefiltered_atlas('control-icons-v6.bgra',{12,16,20,24,32,44,64},
     (neutral_start+#compact_names)*2)
 local nav_art=prefiltered_atlas('navigation-icons-v2.bgra',{24,34,40,56,80},(12*(nav_count-1)+nav_count)*2)
-local function prefiltered_icon(atlas,choice,x,y,size,opacity)
+local function prefiltered_icon(atlas,choice,x,y,size,opacity,inward)
     local target=size*(X.osd_w or W)/W
     local file=icon_path('~~/kairo-modules/system/assets/'..atlas.name)
     if X.icon_files[file]==nil then
@@ -107,7 +118,8 @@ local function prefiltered_icon(atlas,choice,x,y,size,opacity)
     local mip=1
     while sizes[mip+1] and target>math.sqrt(sizes[mip]*sizes[mip+1]) do mip=mip+1 end
     local pixels=sizes[mip]
-    local draw_file,draw_offset=scaled_icon_tile(file,atlas.offsets[mip]+choice*pixels*pixels*4,pixels,opacity or 100)
+    local draw_file,draw_offset=scaled_icon_tile(file,atlas.offsets[mip]+choice*pixels*pixels*4,pixels,opacity or 100,inward)
+    if inward and draw_file==file then return false end
     X.icons[#X.icons+1]={file=draw_file,x=x-size/2,y=y+shift-size/2,size=size,
         offset=draw_offset,pixels=pixels,square=true}
     return true
@@ -262,6 +274,8 @@ local function nearest_inlay(hue)
 end
 local last_color,last_mode,tone
 local function metal_icon(name,x,y,size,foreground,unlit,style)
+    local inward=name=='windowed'
+    if inward then name='fullscreen' end
     local tile=original_tiles[name]
     local outlined=unlit and (name=='repeat' or name=='shuffle')
     local stamp=(style=='control' or not nav_tiles[name]) and compact_tiles[outlined and name..'-off' or name]
@@ -311,7 +325,7 @@ local function metal_icon(name,x,y,size,foreground,unlit,style)
         local tinted=compact_tinted[name]
         local bank=hue~=12 and tinted and hue*#tinted_names+tinted or neutral_start+stamp
         local choice=bank*2+dark
-        if prefiltered_icon(compact_art,choice,x,y,size,opacity) then return true end
+        if prefiltered_icon(compact_art,choice,x,y,size,opacity,inward) then return true end
         if name=='stop' then tile=original_tiles.close end
     end
     if not tile then return false end

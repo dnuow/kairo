@@ -418,8 +418,18 @@ local function draw_connection(left,top,width,bottom)
         end
     end
     if can_set_up and not S.configured and not S.connecting and not S.signing_out then
-        button('soulseek-action-sign-in',rx,y+height-37,math.min(172,rw),30,'サインイン','Sign in',
-            open_sign_in,false,nil,1,nil,.40,nil,'raised')
+        local id='soulseek-action-sign-in'
+        local by,bw=y+height-38,math.min(144,rw)
+        local focus=tween(id,focused(id,false) and 1 or 0)
+        local sink=X.press_feedback(id)>.35 and 1 or 0
+        local top=mix(mix(C.panel,C.chrome,.60),C.jade,.22*focus)
+        local bottom=mix(C.deep,C.chrome,.22+.34*focus)
+        bevel(rx,by+sink,bw,31-sink,top,bottom,sink>0 and 'compact_inset' or 'satin')
+        local light,base=X.layout.surface(top,bottom)
+        local ink=X.legible(mix(light,base,X.layout.surface_position(.5,31)))
+        local inset=bw>=116 and X.ui_icon('soulseek',rx+19,by+15+sink,18,ink=='000000',ink) and 27 or 0
+        X.key_caption(rx+inset,by,bw-inset,31,'サインイン','Sign in',ink,sink)
+        hit(id,rx,by,bw,31,open_sign_in)
     end
 end
 local function view_mode()

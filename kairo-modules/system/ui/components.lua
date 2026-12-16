@@ -65,11 +65,50 @@ for i=0,255 do
     local v=i/255
     linear[i]=v<=.04045 and v/12.92 or ((v+.055)/1.055)^2.4
 end
-function X.legible(background)
+local function luminance_of(background)
     local color=rgb(background)
     local luminance=.2126*linear[tonumber(color:sub(5,6),16)]
         +.7152*linear[tonumber(color:sub(3,4),16)]+.0722*linear[tonumber(color:sub(1,2),16)]
+    return luminance
+end
+function X.readable_ink(preferred,background)
+    local ink,bg=luminance_of(preferred),luminance_of(background)
+    if math.max(ink,bg)+.05>=4.5*(math.min(ink,bg)+.05) then return preferred end
+    return bg>.179 and '000000' or 'FFFFFF'
+end
+function X.legible(background)
+    local luminance=luminance_of(background)
     return luminance>.179 and '000000' or 'FFFFFF'
+end
+-- A fixed red core with a contrasting bezel. Only the halo changes on
+-- existing status refreshes, so the live signal never blinks out.
+local dots={
+    [4]='m 4 0 b 6 0 8 2 8 4 8 6 6 8 4 8 2 8 0 6 0 4 0 2 2 0 4 0',
+    [5]='m 5 0 b 8 0 10 2 10 5 10 8 8 10 5 10 2 10 0 8 0 5 0 2 2 0 5 0',
+    [6]='m 6 0 b 9 0 12 3 12 6 12 9 9 12 6 12 3 12 0 9 0 6 0 3 3 0 6 0',
+    [3]='m 3 0 b 5 0 6 1 6 3 6 5 5 6 3 6 1 6 0 5 0 3 0 1 1 0 3 0',
+    [2]='m 2 0 b 3 0 4 0 4 1 4 2 3 2 2 2 1 2 0 2 0 1 0 0 1 0 2 0'
+}
+local function dot(x,y,r,color,alpha)
+    add(string.format('{\\an7\\pos(%d,%d)\\bord0\\shad0\\1c&H%s&\\1a&H%s&\\p1}%s{\\p0}',
+        x-r,y-r,rgb(color),alpha or '00',dots[r]))
+end
+function X.status_dot(cx,cy,background,live,idle_color,now)
+    local dark=X.legible(background)=='FFFFFF'
+    local core=live and (dark and '!FF3941' or '!D51C2A') or idle_color
+    local x,y=math.floor(cx+.5),math.floor(cy+.5)
+    if live then
+        local pulse=prefs.motion~=0 and math.floor(now or mp.get_time())%2==0
+        dot(x,y,6,core,pulse and 'A8' or 'D8')
+    end
+    dot(x,y,5,dark and '0B0E12' or 'FFFFFF')
+    if live then
+        dot(x,y,4,dark and '!C51C26' or '!950C1A')
+        dot(x,y-1,3,core)
+        dot(x,y,2,'!FFB1AA','56')
+    else
+        dot(x,y,4,core)
+    end
 end
 local function button_labels(x,y,w,h,j,e,fg,subfg,press_sink,opacity,icon_name)
     local pad_x=math.min(12,math.max(6,math.floor(w*.08)))
@@ -83,7 +122,7 @@ local function button_labels(x,y,w,h,j,e,fg,subfg,press_sink,opacity,icon_name)
     local py=y+press_sink+h/2
     local qy
     clip[2],clip[4]=y+press_sink+1,y+press_sink+h-1
-    if q and h<30 then
+    if q and h<25 then
         -- A single bilingual line leaves more space for each script on short keys.
         local both=p..'  '..q:sub(2)
         if X.text_width(both,psize,f)<=w-2*pad_x then p,q=both,nil end
@@ -106,6 +145,10 @@ local function button_labels(x,y,w,h,j,e,fg,subfg,press_sink,opacity,icon_name)
         local sub_outline=opacity and opacity<60 and subfg~='000000' and C.black or nil
         X.label(text_x,qy,q,qsize,subfg,5,g,clip,false,false,sub_outline,true,nil,subfg~='000000' and dark_etch or nil)
     end
+end
+-- Keep label order, sizing and press travel consistent on custom faces.
+function X.key_caption(x,y,w,h,j,e,fg,sink)
+    button_labels(x,y,w,h,j,e,fg,fg,sink or 0)
 end
 -- Share RGB calculations at the actual rendered intensity for
 -- every matching face in the frame, especially repeated queue controls.
@@ -156,11 +199,15 @@ function X.choice_arrow(cx,cy,ink,open)
     polygon(cx,cy,{-4,-d,-3,-d,0,2*d,3,-d,4,-d,0,3*d},ink)
 end
 
-function X.button_face(id,x,y,w,h,focus,opacity,minimum_highlight)
+function X.button_face(id,x,y,w,h,focus,opacity,minimum_highlight,profile,highlight_scale)
+    if profile then
+        local fg,sink=X.action_key_face(id,x,y,w,h,focus,false,profile)
+        return fg,fg,sink
+    end
     local a=tween(id,focused(id,focus) and 1 or 0)
     local press=X.settings_search_edit and 0 or X.press_feedback(id)
     local sink=press>.35 and 1 or 0
-    local fg,sub=X.key_face(x,y+sink,w,h,math.max(minimum_highlight or 0,a),opacity)
+    local fg,sub=X.key_face(x,y+sink,w,h-sink,math.max(minimum_highlight or 0,a*(highlight_scale or 1)),opacity)
     return fg,sub,sink
 end
 function X.selector_face(id,x,y,w,h,selected,hot,corner_shade)
@@ -172,13 +219,17 @@ function X.selector_face(id,x,y,w,h,selected,hot,corner_shade)
     local light,base=X.layout.surface(top,bottom)
     return X.legible(mix(light,base,X.layout.surface_position(.5,h))),sink
 end
-function X.micro_key_face(id,x,y,w,h,focus,profile)
+function X.micro_key_face(id,x,y,w,h,focus,profile,selected)
     local a=tween(id,focused(id,focus) and 1 or 0)
     local press=X.settings_search_edit and 0 or X.press_feedback(id)
     local sink=press>.35 and 1 or 0
     local top=mix(mix(C.panel,C.chrome,.46),C.lcd,a*.75)
     local bottom=mix(mix(C.panel,C.chrome,.25),mix(C.chrome,C.lcd,.56),a*.75)
-    bevel(x,y+sink,w,h,top,bottom,sink>0 and 'compact_inset' or profile or 'compact')
+    if selected then
+        top=mix(C.jade,C.lcd,.35+.4*a)
+        bottom=mix(C.chrome,C.jade,.55+.25*a)
+    end
+    bevel(x,y+sink,w,h-sink,top,bottom,sink>0 and 'compact_inset' or profile or 'compact')
     local light,base=X.layout.surface(top,bottom)
     return X.legible(mix(light,base,X.layout.surface_position(.5,h))),sink
 end
@@ -188,18 +239,32 @@ function X.action_key_face(id,x,y,w,h,focus,primary,profile)
     local sink=press>.35 and 1 or 0
     local base_top=primary and mix(C.chrome,C.jade,.29) or mix(C.chrome,C.pearl,.08)
     local base_bot=primary and mix(mix(C.chrome,C.jade,.28),C.panel,.22) or mix(C.panel,C.chrome,.56)
-    if profile=='home_satin' then
+    local shared=profile=='home_satin'
+    if shared then
         profile='satin'
-        base_top=mix(base_top,mix(C.panel,C.chrome,.22),.12)
-        base_bot=mix(base_bot,C.deep,.12)
+        if primary then
+            base_bot=mix(base_bot,base_top,.72)
+        else
+            base_top=mix(C.panel,C.chrome,.58)
+            base_bot=mix(C.deep,C.panel,.64)
+        end
     end
-    local top=mix(base_top,C.lcd,a*.85)
-    local bottom=mix(base_bot,mix(C.chrome,C.lcd,.68),a*.85)
-    local shade=.135*(1-a)
+    local highlight=a*(shared and .78 or .85)
+    local top=mix(base_top,C.lcd,highlight)
+    local bottom=mix(base_bot,mix(C.chrome,C.lcd,.68),highlight)
+    local shade=.135
+    if shared and primary then
+        -- Keep the selected face distinct without letting the upper reflection wash out the caption.
+        local bright=X.legible(mix(base_bot,C.deep,.18))=='000000'
+        shade=bright and .135 or (X.layout.finish().reflection and .42 or .34)
+    end
+    shade=shade*(1-a)
     top,bottom=mix(top,C.deep,shade),mix(bottom,C.deep,shade)
-    bevel(x,y+sink,w,h,top,bottom,sink>0 and 'inset' or profile or (primary and 'raised' or 'satin'))
+    bevel(x,y+sink,w,h-sink,top,bottom,sink>0 and 'inset' or profile or (primary and 'raised' or 'satin'))
+    if shared and sink==0 then top=X.layout.raised_light(top,clamp(tonumber(prefs.bevel_strength) or 50,0,100)/50) end
     local light,base=X.layout.surface(top,bottom)
-    return X.legible(mix(light,base,X.layout.surface_position(.5,h))),sink
+    local mid=mix(light,base,X.layout.surface_position(.5,h))
+    return X.legible(mid),sink,mid
 end
 function X.icon_button_label(icon_name,x,y,w,h,label,fg,compact,skip_bitmap)
     -- names() marks translated text. Plain labels bypass the usual marker removal.
@@ -289,10 +354,8 @@ function button(id,x,y,w,h,j,e,fn,focus,index,depth,opacity,minimum_highlight,ic
     else
         local first=key and #layers
         local fg,sub
-        if profile then
-            fg,sink=X.action_key_face(id,x,y,w,h,focus,false,profile)
-            sub=fg
-        else fg,sub=X.key_face(x,y+sink,w,h,amount,opacity) end
+        if profile then fg,sub,sink=X.button_face(id,x,y,w,h,focus,opacity,minimum_highlight,profile)
+        else fg,sub=X.key_face(x,y+sink,w,h-sink,amount,opacity) end
         button_labels(x,y,w,h,j,e,fg,sub,sink,opacity,icon_name)
         if key then surface_store(key,first) end
     end

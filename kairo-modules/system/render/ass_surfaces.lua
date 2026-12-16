@@ -459,7 +459,33 @@ function X.label(x,y,value,size,color,align,face,clip,bold,plain,outline,no_wrap
         size=X.fit_height(size,face,height)
         local column=((align or 7)-1)%3
         local width=column==0 and clip[3]-x or column==2 and x-clip[1] or 2*math.min(x-clip[1],clip[3]-x)
+        local original=value
         value,size=X.fit_text(value,math.max(0,width-2),size,face,bold,plain)
+        -- Keep the two scripts together on short controls. Never split
+        -- media metadata, literal labels or path / shortcut separators.
+        if not plain and value:sub(-3)=='…' and (prefs.language=='JP / EN' or prefs.language=='EN / JP')
+            and type(original)=='string' and original:byte(1)~=1 and X.split_bilingual then
+            local text=X.ui_text(original)
+            local j,e=X.split_bilingual(text)
+            if j and e and j~='' and e~='' then
+                local jp=prefs.language=='JP / EN'
+                local first,second=jp and j or e,jp and e or j
+                if align==5 and height>=24 then
+                    local half=math.floor(height/2)
+                    local primary,secondary=jp and JP or EN,jp and EN or JP
+                    local a=X.fit_height(math.min(13,size+1),primary,half)
+                    local b=X.fit_height(math.min(11,size),secondary,half)
+                    local aa,sz1=X.fit_text(first,width-2,a,primary,bold,true)
+                    local bb,sz2=X.fit_text(second,width-2,b,secondary,false,true)
+                    if aa==first and bb==second then
+                        txt(x,y-half/2,first,sz1,color,5,primary,clip,bold,true,outline,true,outline_width,etch)
+                        txt(x,y+half/2,second,sz2,color,5,secondary,clip,false,true,outline,true,outline_width,etch)
+                        return sz1
+                    end
+                end
+                value,size=X.fit_text(first,math.max(0,width-2),size,face,bold,true)
+            end
+        end
         plain=true
     end
     txt(x,y,value,size,color,align,face,clip,bold,plain,outline,true,outline_width,etch)

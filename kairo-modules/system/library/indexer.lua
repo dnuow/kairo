@@ -85,6 +85,9 @@ local function read_posix_tags(slice,done,signatures)
                             end
                             merge(details.format and details.format.tags)
                             media[entry.path]={title=fields.title,artist=fields.artist,album=fields.album,year=fields.date or fields.year,
+                                genre=fields.genre,style=fields.style,mood=fields.mood,bpm=fields.bpm or fields.tbpm,
+                                musical_key=fields.initialkey or fields.key or fields.tkey,key_confidence=fields.key_confidence,
+                                originaldate=fields.originaldate,albumartist=fields.albumartist or fields.album_artist,
                                 track=fields.track or fields.tracknumber,disc=fields.disc or fields.discnumber or fields.partofset,
                                 duration=tonumber(details.format and details.format.duration),has_art=art,album_order_read=true,fingerprint=signature}
                         else
@@ -132,6 +135,8 @@ end
 -- Read FLAC metadata without starting a separate process. Only read
 -- STREAMINFO and bounded Vorbis comments; seek past pictures and audio.
 local flac_fields={TITLE='title',ARTIST='artist',ALBUM='album',DATE='year',YEAR='year',
+    GENRE='genre',STYLE='style',MOOD='mood',BPM='bpm',TBPM='bpm',KEY='musical_key',INITIALKEY='musical_key',
+    KEY_CONFIDENCE='key_confidence',ORIGINALDATE='originaldate',ALBUMARTIST='albumartist',ALBUM_ARTIST='albumartist',
     TRACKNUMBER='track',TRACK='track',DISCNUMBER='disc',DISC='disc',PARTOFSET='disc'}
 local function read_flac_blocks(f)
     local size=f:seek('end')
@@ -177,6 +182,9 @@ local function read_flac_blocks(f)
                     local field=key and flac_fields[key:upper()]
                     if field and not value:find('%z') then
                         if field=='artist' and tags.artist then value=tags.artist..', '..value end
+                        if (field=='genre' or field=='style' or field=='mood') and tags[field] then
+                            value=tags[field]..';'..value
+                        end
                         if #value<=8192 then tags[field]=value end
                     end
                 end
@@ -208,7 +216,7 @@ local function read_native_flac(entry)
     if not ok or not tags then return end
     if info.mtime>=os.time()-1 or type(entry.fingerprint)=='string' and entry.fingerprint:sub(1,#signature+1)==signature..':' then
         local h=5381
-        for _,field in ipairs({'title','artist','album','year','track','disc','duration','has_art'}) do
+        for _,field in ipairs({'title','artist','album','year','track','disc','genre','style','mood','bpm','musical_key','key_confidence','originaldate','albumartist','duration','has_art'}) do
             local value=tostring(tags[field] or '')..'\0'
             for i=1,#value do h=(h*33+value:byte(i))%4294967296 end
         end
@@ -408,7 +416,9 @@ try {
                     }
                 } catch {}
             }
-            foreach($entry in @(@('title','title'),@('artist','artist'),@('album','album'),@('year','year'),@('date','year'),@('track','track'),@('tracknumber','track'),@('disc','disc'),@('discnumber','disc'),@('partofset','disc'))){
+            foreach($entry in @(@('genre','genre'),@('style','style'),@('mood','mood'),@('bpm','bpm'),@('tbpm','bpm'),
+                @('key','musical_key'),@('initialkey','musical_key'),@('tkey','musical_key'),@('key_confidence','key_confidence'),
+                @('originaldate','originaldate'),@('album_artist','albumartist'),@('albumartist','albumartist'),@('title','title'),@('artist','artist'),@('album','album'),@('year','year'),@('date','year'),@('track','track'),@('tracknumber','track'),@('disc','disc'),@('discnumber','disc'),@('partofset','disc'))){
                 $value=$native.($entry[0]);if($value){$key=$entry[1];$tag[$key]=[string]$value}
             }
             if(!$read){$unread.Add($file);continue}
@@ -591,7 +601,7 @@ function X.scan_tags(files,cap,summary,upgrade_album_order,check_changes,force)
             local file=paths[i]
             local cached=media_table[X.key(file)]
             local ext=X.library_audio_extension(file)
-            local reuse=not force and cached and (not ext or cached.album_order_read)
+            local reuse=not force and cached and (not ext or (cached.album_order_read and cached.dj_read))
             slice[#slice+1]={path=file,ext=ext,video=not ext,fingerprint=reuse and cached.fingerprint or nil}
         end
         cursor=stop_i+1
@@ -609,11 +619,12 @@ function X.scan_tags(files,cap,summary,upgrade_album_order,check_changes,force)
                     if tags.partial then
                         record.fingerprint=nil;record.fast_sig=nil
                     else
-                        for _,field in ipairs({'title','artist','album','year','disc','track','has_art','fast_sig','duration'}) do record[field]=nil end
+                        for _,field in ipairs({'title','artist','album','year','disc','track','genre','style','mood','bpm','musical_key','key_confidence','originaldate','albumartist','has_art','fast_sig','duration'}) do record[field]=nil end
                     end
                     for field,value in pairs(tags) do
                         if field~='partial' and value~='' then record[field]=value end
                     end
+                    if not tags.partial and tags.album_order_read then record.dj_read=true end
                     media_table[key]=record
                     unsaved_tags=true
                 end

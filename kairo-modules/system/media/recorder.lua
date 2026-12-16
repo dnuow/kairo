@@ -228,16 +228,15 @@ function X.draw_recording_badge(now)
     local mm=math.floor(elapsed/60)
     local ss=elapsed%60
     local text=string.format('REC  %02d:%02d',mm,ss)
-    local bx,by,bw,bh=16,16,112,26
-    X.mask_osd_images(bx-1,by-1,bw+2,bh+2)
-    rect(bx-1,by-1,bw+2,bh+2,C.black,'54',true)
-    rect(bx,by,bw,bh,C.deep,'18',true)
-    rect(bx,by,bw,1,C.edge,nil,true)
-    rect(bx,by+bh-1,bw,1,C.line,nil,true)
-    local pulse=(elapsed%2)==0 and '4848E8' or '303098'
-    rect(bx+10,by+9,8,8,pulse,nil,true)
-    txt(bx+26,by+bh/2,text,11,C.pearl,4,NUM,nil,false,true)
-    hit('rec-badge',bx,by,bw,bh,function() X.record_stop(false) end)
+    local bx,by,bw,bh=16,16,math.max(78,math.ceil(X.text_width(text,11,NUM,false))+30),22
+    X.mask_osd_images(bx-1,by-1,bw+2,bh+3)
+    local face='E8EBEF'
+    rect(bx-1,by-1,bw+2,bh+3,'000000','70',true)
+    rect(bx,by,bw,bh,'ADB4BC',nil,true)
+    rect(bx+1,by+1,bw-2,bh-2,face,nil,true)
+    X.status_dot(bx+12,by+bh/2,face,true,nil,elapsed)
+    txt(bx+22,by+bh/2-shift,text,11,'1B2027',4,NUM,nil,false,true)
+    hit('rec-badge',bx,by-2,bw,bh+4,function() X.record_stop(false) end)
 end
 
 mp.register_event('end-file',function()

@@ -153,7 +153,7 @@ function X.timeline_frame(now,sw)
         and not dirty and not active_animation and not X.resize_until
         and not perf_report and not X.buffering and g.duration>0 and v and mark>=v.mark
         and (not X.next_lyric_time or pos<X.next_lyric_time) then
-        local knob=math.min(11,math.floor(g.w*.25))
+        local knob=g.knob or math.min(12,math.floor(g.w*.25))
         local at=math.floor((g.w-knob)*clamp(pos/g.duration,0,1)+.5)
         local started=perf and mp.get_time()
         if X.menu_gpu_seek(g.x,g.y,g.w,9,at,knob,true) then

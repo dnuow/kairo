@@ -62,8 +62,10 @@ function X.scrollbar_thumb(id,left,x,y,h,top,thumb,position,idle_width)
     if a<.01 then return pane end
     local expand=tween('grip-'..id,hot and 1 or 0,5)
     local thin=math.min(5,idle_width or 5)
-    local color=mix(mix(C.chrome or C.line,C.jade,.35),mix(C.jade,C.pearl or C.lcd,.28),expand)
-    local alpha=string.format('%02X',math.floor(255-a*(176+79*expand)+.5))
+    -- Keep the thumb readable at rest and bring out the grip on hover.
+    local metal=mix(C.chrome or C.line,C.jade,.48)
+    local color=mix(metal,mix(C.jade,C.pearl or C.lcd,.12),expand*.78)
+    local alpha=string.format('%02X',math.floor(255-a*(210+36*expand)+.5))
     -- Snap the resting edges to device pixels, interpolating between aligned widths.
     local sx,sy=(X.osd_w or W)/W,(X.osd_h or H)/H
     local function snap(v,s) return math.floor(v*s+.5)/s end
@@ -75,15 +77,23 @@ function X.scrollbar_thumb(id,left,x,y,h,top,thumb,position,idle_width)
     local r=l+unit(pixels/sx)
     local t,b=unit(snap(top+shift,sy)),unit(snap(top+shift+thumb,sy))
     -- Keep the outline one device pixel wide at every menu scale.
-    local function box(x1,y1,x2,y2,ink)
-        add(string.format('{\\an7\\pos(0,0)\\bord0\\shad0\\p7\\1c&H%s&\\1a&H%s&}m %d %d l %d %d %d %d %d %d{\\p0}',
-            rgb(ink),alpha,x1,y1,x2,y1,x2,y2,x1,y2))
+    local function box(x1,y1,x2,y2,ink,extra)
+        add(string.format('{\\an7\\pos(0,0)\\bord0\\shad0\\p7\\1c&H%s&\\1a&H%s&}m %d %d l %d %d %d %d %d %d%s{\\p0}',
+            rgb(ink),alpha,x1,y1,x2,y1,x2,y2,x1,y2,extra or ''))
     end
     local dx,dy=unit(1/sx),unit(1/sy)
-    box(l,t,r,b,mix(C.black,C.line,.35))
+    -- Draw the one-pixel rail with the rim so they fade together.
+    local rail=unit(math.floor((x+2.5)*sx)/sx)
+    local function segment(y1,y2)
+        if y2<=y1 then return '' end
+        return string.format(' m %d %d l %d %d %d %d %d %d',
+            rail,y1,rail+dx,y1,rail+dx,y2,rail,y2)
+    end
+    box(l,t,r,b,C.line,
+        segment(unit(snap(y+shift,sy)),t)..segment(b,unit(snap(y+shift+h,sy))))
     if b-t>4*dy then
-        local light=mix(color,'FFFFFF',.42)
-        local shade=mix(color,C.deep or C.black,.52)
+        local light=mix(color,C.pearl or C.lcd,.25)
+        local shade=mix(color,C.deep or C.black,.32)
         box(l+dx,t+dy,r-dx,b-dy,color)
         box(l+dx,t+dy,r-dx,t+2*dy,light)
         box(l+dx,t+2*dy,l+2*dx,b-2*dy,light)
@@ -94,11 +104,12 @@ function X.scrollbar_thumb(id,left,x,y,h,top,thumb,position,idle_width)
         local center=unit(snap(top+shift+thumb/2,sy))
         local inset=math.floor(pixels/4)*dx
         if b-t>=(2*step+8)*dy and r-l-2*inset>=2*dx then
-            local groove=mix(color,C.deep,.67)
+            local groove=mix(color,C.deep or C.black,.16+.18*expand)
+            local lip=mix(color,light,.4+.42*expand)
             for i=-1,1 do
                 local mid=center+unit(i*step/sy)
                 box(l+inset,mid-dy,r-inset,mid,groove)
-                box(l+inset,mid,r-inset,mid+dy,light)
+                box(l+inset,mid,r-inset,mid+dy,lip)
             end
         end
     end

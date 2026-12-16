@@ -1,40 +1,48 @@
 # KAIRO Media Player
 
-KAIRO is a media player for Windows and Linux built around [mpv](https://mpv.io/). Browse your albums in Cover flow, watch a film with two subtitle tracks, or invite a friend to a listening room.
-
-To get a feel for it, open a file and press `F2`. You can look through the Library, change how the picture looks or start a listening room while the file plays. Press `F2` again to get back to it.
+KAIRO is a Windows and Linux media player built around [mpv](https://mpv.io/). Follow an episode with two subtitle tracks, listen to a record with timed lyrics, or bring a friend into a private room.
 
 [Download KAIRO](https://github.com/dnuow/kairo/releases/latest) · [Installation](#download-and-install) · [Update an existing installation](#update-an-existing-installation)
 
 ## Playback
 
-![Playback](docs/screenshots/playback.png)
+![Nisemonogatari playing in KAIRO with the Obsidian theme](docs/screenshots/playback.png)
+
+Press `F2` to open the main menu over what’s playing. Pick up a recent episode, change a video profile or queue an album. Press `F2` again to return to playback.
 
 ## Explore the interface
 
-| Matrix over video | Media library |
+The gallery shows the current source build. You can find the theme named beside each view under **Settings → Appearance → Color theme**.
+
+### Browse and listen
+
+| Main menu · Indigo | Library · Emerald |
 | :---: | :---: |
-| ![Main menu](docs/screenshots/home.png) | ![Library](docs/screenshots/library.png) |
-| **Video profiles** | **10-band equalizer** |
-| ![Profiles](docs/screenshots/profiles.png) | ![Equalizer](docs/screenshots/equalizer.png) |
-| **Settings** | **Online Media** |
-| ![Settings](docs/screenshots/settings.png) | ![Online media](docs/screenshots/online-media.png) |
-| **Media servers in Library** | **Browsing a server** |
-| ![Media servers](docs/screenshots/media-servers.png) | ![Server library](docs/screenshots/server-library.png) |
-| **Music System** | **File browser** |
-| ![Music](docs/screenshots/music.png) | ![File browser](docs/screenshots/file-browser.png) |
-| **Music Jams** | **Watch Together** |
-| ![Music Jam lobby](docs/screenshots/jams-lobby.png) | ![Watch together](docs/screenshots/watch-together.png) |
-| **Appearance preview** | **Queue URLs** |
-| ![Appearance preview](docs/screenshots/appearance-preview.png) | ![Add URL to queue](docs/screenshots/queue-add-url.png) |
-| **Global Search** | **Album tracks** |
-| ![Search](docs/screenshots/search.png) | ![Album tracks](docs/screenshots/album.png) |
+| ![English and Japanese menu with recent episodes](docs/screenshots/home.png) | ![Nisemonogatari episode previews](docs/screenshots/library.png) |
+| **Music System · Teal** | **Album tracks · Copper** |
+| ![Fishmans playing ナイトクルージング with lyrics and queue](docs/screenshots/music.png) | ![Luv(sic) Hexalogy by Nujabes feat. Shing02](docs/screenshots/album.png) |
+| **File browser · Amber** | **Play queue · Graphite** |
+| ![Fishmans albums in the Japanese file browser](docs/screenshots/file-browser.png) | ![Six queued episodes with thumbnails](docs/screenshots/queue-add-url.png) |
+| **Video profiles · Sakura** | **10-band equalizer · Glacier** |
+| ![Video profile comparison controls](docs/screenshots/profiles.png) | ![Warm EQ preset and gain controls in Portuguese](docs/screenshots/equalizer.png) |
+
+### Find media and share playback
+
+| Online Media · Amethyst | Global Search · Burgundy |
+| :---: | :---: |
+| ![Bad Apple!! in recent streams](docs/screenshots/online-media.png) | ![Searching for preview settings](docs/screenshots/search.png) |
+| **Media servers · Silver** | **Server library · Cobalt** |
+| ![Saved server connections](docs/screenshots/media-servers.png) | ![Browsing episodes over WebDAV](docs/screenshots/server-library.png) |
+| **Music Jams · Sepia** | **Watch Together · Rosewood** |
+| ![Start or join a Jam](docs/screenshots/jams-lobby.png) | ![Start or join a video room](docs/screenshots/watch-together.png) |
+| **Library settings · Olive** | **Appearance preview · Pearl** |
+| ![Library views and sorting](docs/screenshots/settings.png) | ![Previewing the Pearl palette](docs/screenshots/appearance-preview.png) |
 
 ### How much of the video do you want to see?
 
 Choose **Hanging panel** to keep an eye on the video while you browse. For a large library, **Full window** gives the covers more room. You’ll find both under **Settings → Interface → App presentation**.
 
-![Full-window Matrix](docs/screenshots/matrix-full.png)
+![Full-window Matrix in Marine](docs/screenshots/matrix-full.png)
 
 Video keeps playing behind the menus by default. Turn on **Pause video in menus** if you’d rather pick up where you left off. KAIRO resumes when you close the last menu, provided you’ve left the same video paused. Music keeps playing either way.
 
@@ -58,7 +66,7 @@ Start with a package from [Releases](https://github.com/dnuow/kairo/releases). T
 
 ### Linux
 
-The bundled helper targets glibc-based Linux on x86-64. Install mpv with your distribution's package manager, download [`KAIRO-Linux.tar.gz`](https://github.com/dnuow/kairo/releases/latest/download/KAIRO-Linux.tar.gz), and run:
+The bundled helper targets glibc-based Linux on x86-64. Use mpv 0.41 or newer for scaled artwork and Watch Together subtitles. Older builds such as Ubuntu 24.04's mpv 0.37 lack the overlay sizing controls KAIRO uses. Install a recent mpv build, download [`KAIRO-Linux.tar.gz`](https://github.com/dnuow/kairo/releases/latest/download/KAIRO-Linux.tar.gz), and run:
 
 ```bash
 tar -xzf KAIRO-Linux.tar.gz
@@ -137,7 +145,7 @@ To choose which subtitle tracks KAIRO tries first, open **Settings → Subtitles
 
 ### Languages
 
-Choose **English only**, **Japanese only**, **EN / JP**, **JP / EN**, or **Português** in the interface-language setting. Bilingual labels follow the selected order. Interface language does not translate media filenames, metadata, subtitles, or external service responses.
+Choose **English only**, **Japanese only**, **EN / JP**, **JP / EN**, or **Português** in the interface-language setting. EN / JP places English first. JP / EN places Japanese first. On narrow controls, the first language takes priority. Interface language does not translate media filenames, metadata, subtitles, or external service responses.
 
 The Windows tray menu follows the player’s language setting.
 

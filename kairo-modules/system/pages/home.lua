@@ -229,8 +229,8 @@ local function draw_home_matrix()
     local filter_x=rx+rw-filter_w
     local heading_edge=inline and filter_x or rx+rw
     local fy=ry+(inline and 5 or 39);local fh=26
-    local body_top=inline and ry+42 or fy+fh+5
-    local avail=ry+rh-44-body_top
+    local body_top=inline and ry+40 or fy+fh+4
+    local avail=ry+rh-(inline and 46 or 45)-body_top
     local source=X.home_history()
     local filtered=recent_filter~='All' and X.recent_entries(recent_filter,nil,nil,nil,source)
     local total=filtered and #filtered or #source
@@ -325,8 +325,8 @@ local function draw_home_matrix()
         if hot then hovered_title=title end
         local roomy=not portrait and card_w>=250 and ch>=48
         local pad=math.max(4,math.floor((ch-math.max(roomy and 38 or 34,text_height+6))/2))
-        local bar=by+ch-pad-3
-        local top_pad=by+pad-1
+        local bar=by+ch-pad-4
+        local top_pad=by+pad-2
         local split=top_pad+math.floor((bar-top_pad-3)*.54)
         X.label(tx,(top_pad+split)/2,title,roomy and 14 or recent_title_size,fg,4,'KAIRO_MEDIA_EN',{tx,top_pad,edge-8,split},false,true)
         local tag=entry.is_web and not entry.is_server and X.language_text('ウェブ','WEB') or (entry.kind=='Music' and X.language_text('音楽','AUDIO') or X.language_text('動画','VIDEO'))

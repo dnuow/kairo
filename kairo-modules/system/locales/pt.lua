@@ -1686,7 +1686,7 @@ end
 
 function X.language_text(japanese,english)
     if prefs.language=='Português' then return X.pt_text(english) end
-    if prefs.language=='English only' then return english end
+    if japanese==english or prefs.language=='English only' then return english end
     if prefs.language=='Japanese only' then return japanese end
     return prefs.language=='EN / JP' and english..' / '..japanese or japanese..' / '..english
 end
@@ -2564,4 +2564,26 @@ for e,t in pairs({
     ["Updated in Library"]="Atualizado na biblioteca",
     ["On this PC, try http://127.0.0.1:8096. For another device, use its network address."]="Neste PC, use http://127.0.0.1:8096. Para outro dispositivo, use o endereço de rede dele.",
     ["Check Jellyfin on this PC and its port. For another device, use its network address."]="Confira a porta do Jellyfin neste PC. Para outro dispositivo, use o endereço de rede dele.",
+}) do X.translations_pt[e]=t;X.translations_pt_caps[e:upper()]=t end
+
+for e,t in pairs({
+    ['Options']='Opções',['Documents']='Documentos',['Audio CD']='CD de áudio',['Song']='Faixa',['Show subtitles']='Mostrar legendas',
+    ['Album tracks']='Faixas do álbum',['Add to favorites']='Adicionar aos favoritos',
+    ['Remove from favorites']='Remover dos favoritos',['Remove from list']='Remover da lista',
+    ['Favorite saved, but the playlist could not be updated']='Favorito salvo, mas não foi possível atualizar a playlist',
+    ['Ask the host to open a video or switch to a music Jam']='Peça ao anfitrião para abrir um vídeo ou iniciar uma Jam de música',
+    ['Cannot replace preferences file. Try again.']='Não foi possível substituir o arquivo de preferências. Tente novamente.',
+    ['Preferences changed in another window. Reopen KAIRO.']='As preferências foram alteradas em outra janela. Abra o KAIRO novamente.',
+    ['Chinese']='Chinês',['Korean']='Coreano',['Could not add subtitle']='Não foi possível adicionar a legenda',
+    ['Could not read subtitle']='Não foi possível ler a legenda',['Could not save subtitle']='Não foi possível salvar a legenda',
+    ['Could not select subtitle']='Não foi possível selecionar a legenda',['Could not fetch files']='Não foi possível obter os arquivos',
+    ['Could not start audio. Check the audio output device.']='Falha ao iniciar o áudio. Verifique o dispositivo de saída.',
+    ['No audio track found in this song']='Nenhuma faixa de áudio encontrada nesta música',
+    ['Output device']='Dispositivo de saída',['Edit cover']='Editar capa',['Exact match']='Correspondência exata',
+    ['Fuzzy match']='Correspondência aproximada',['Export']='Exportar',['FONTS']='FONTES',['Guest videos']='Vídeos dos convidados',
+    ['Loading...']='Carregando…',['No matches']='Nenhum resultado',['No supported subtitles']='Nenhuma legenda compatível',
+    ['RELEASE TO CANCEL']='SOLTE PARA CANCELAR',['REORDER TRACKS']='REORDENAR FAIXAS',['Search failed']='A busca falhou',
+    ['Shared originals and Soulseek']='Originais compartilhados e Soulseek',['Step']='Passo',['Switched to music Jam']='Jam de música iniciada',
+    ['Try again']='Tentar novamente',['Unassigned']='Sem atalho',['Video changed']='Vídeo alterado',
+    ['Frequency']='Frequência',['Gain']='Ganho',
 }) do X.translations_pt[e]=t;X.translations_pt_caps[e:upper()]=t end

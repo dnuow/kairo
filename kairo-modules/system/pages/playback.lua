@@ -5,7 +5,8 @@ function X.seek_at(x,final)
         if final then X.watch_command() end
         return
     end
-    local value=clamp((x-s.x)/s.w,0,1)*s.duration
+    local knob=s.knob or 0
+    local value=clamp((x-s.x-knob/2)/math.max(1,s.w-knob),0,1)*s.duration
     X.seek_preview=value;dirty=true
     if s.jam then
         if final then X.jam_control('seek',value) end
@@ -55,7 +56,12 @@ local function transport_glyph(kind,cx,cy,col)
         r(-11,-4,5,8);tri(-3,{-3,-4,5,-9,5,9,-3,4});r(5,-6,2,12);r(9,-9,2,18)
     elseif kind=='chapters' then
         for i=0,2 do r(-10,-7+i*7,3,3);r(-4,-7+i*7,14,2) end
-    elseif kind=='fullscreen' or kind=='windowed' then
+    elseif kind=='windowed' then
+        for _,dx in ipairs({-10,4}) do for _,dy in ipairs({-9,3}) do
+            r(dx,dy+(dy<0 and 4 or 0),6,2)
+            r(dx+(dx<0 and 4 or 0),dy,2,6)
+        end end
+    elseif kind=='fullscreen' then
         for _,dx in ipairs({-10,4}) do for _,dy in ipairs({-9,3}) do r(dx,dy,6,2);r(dx+(dx>0 and 4 or 0),dy,2,6) end end
     elseif kind=='info' then
         txt(cx,cy,'i',18,col,5,EN,nil,true)
@@ -71,15 +77,18 @@ end
 
 function X.transport_button(id,x,y,w,h,kind,fn)
     local favorite=kind=='favorite' and X.favorite_current_active()
-    local fg,_,sink=X.button_face(id,x,y,w,h,false,100)
+    local fg,_,sink=X.button_face(id,x,y,w,h,false,nil,nil,nil,fn and .32 or 0)
     if not fn then fg=C.mute end
     local icon_name=kind=='favorite' and (favorite and 'favorite-on' or 'favorite-off')
         or kind=='close' and 'transport-stop' or 'transport-'..kind
     local cx,cy=x+w/2,y+h/2+sink
     local size=X.control_icon_size(w,h,icon_name)
-    if not X.ui_icon(icon_name,cx,cy,size,fg=='000000',fg) then transport_glyph(kind,cx,cy,fg) end
+    if not X.ui_icon(icon_name,cx,cy,size,fg=='000000',fg) then
+        transport_glyph(kind,cx,cy,fg)
+    end
     if fn then hit(id,x,y,w,h,fn) end
 end
+
 
 local function header_button(id,x,y,w,h,j,e,fn,glyph,label_width)
     local fg,sub,sink=X.button_face(id,x,y,w,h,false,100)

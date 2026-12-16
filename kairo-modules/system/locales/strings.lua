@@ -42,7 +42,7 @@ X.translations={
     ["amber"]="琥珀色",
     ["chrome"]="金属色",
     ["black"]="黒",
-    ["Warm"]="暖かい音",
+    ["Warm"]="温かみのある音",
     ["Vocal"]="ボーカル",
     ["Bass"]="低音",
     ["Classical"]="クラシック",
@@ -177,7 +177,7 @@ X.translations={
     ["Downscaling"]="縮小処理",
     ["Dropped frames"]="描画落ち",
     ["Dynamic"]="動的",
-    ["EQ automatic headroom"]="自動余裕",
+    ["EQ automatic headroom"]="EQの自動ヘッドルーム調整",
     ["EQ preamp (dB)"]="プリアンプ",
     ["Edit"]="編集",
     ["Edit collection grouping"]="コレクションの分類を編集",
@@ -485,7 +485,7 @@ for e,j in pairs({['Discovering media files']='メディアファイルを検索
 X.translation_caps={}
 for e,j in pairs(X.translations) do X.translation_caps[e:upper()]={e,j} end
 function X.language_text(japanese,english)
-    if prefs.language=='English only' then return english end
+    if japanese==english or prefs.language=='English only' then return english end
     if prefs.language=='Japanese only' then return japanese end
     return prefs.language=='EN / JP' and english..' / '..japanese or japanese..' / '..english
 end
@@ -2215,4 +2215,18 @@ for e,j in pairs({
 }) do
     X.translations[e]=j
     X.translation_caps[e:upper()]={e,j}
+end
+
+for e,j in pairs({
+    ['Options']='オプション',['Documents']='ドキュメント',['Audio CD']='音楽CD',['Auto DJ']='自動選曲',
+    ['Song']='曲',['Show subtitles']='字幕を表示',['Album tracks']='アルバムの曲',
+    ['Start Jam']='ジャムを開始',['Join room']='ルームに参加',['Controls']='操作',
+    ['Edit cover']='カバーを変更',['Guest videos']='ゲストの動画',['Remove from list']='リストから削除',
+    ['REORDER TRACKS']='曲を並べ替え',['RELEASE TO CANCEL']='離すとキャンセル',
+    ['Favorite saved, but the playlist could not be updated']='お気に入りに保存しましたが、プレイリストを更新できませんでした',
+    ['Offline']='オフライン',['Output device']='出力デバイス',['Try again']='もう一度試す',
+    ['Shared originals and Soulseek']='元ファイルの共有とSoulseek',['No matches']='一致する項目がありません',
+    ['Frequency']='周波数',['Gain']='ゲイン',['No supported subtitles']='対応する字幕がありません',
+}) do
+    if not X.translations[e] then X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
 end

@@ -344,7 +344,11 @@ function X.menu_gpu_seek(x,y,w,h,at,knob,thumb)
     if at>0 and not gradient(1,x,center-1,at+knob/2,3,C.lcd,C.jade) then return false end
     local dx,dy=1/sx,1/sy
     if not gradient(2,x+at-dx,y-1-dy,knob+2*dx,h+2+2*dy,C.black,C.black) then return false end
-    if not gradient(2,x+at,y-1,knob,h+2,mix(C.lcd,C.pearl,.15),mix(C.jade,C.chrome,.62)) then return false end
+    if not gradient(2,x+at,y-1,knob,h+2,mix(C.chrome,C.pearl,.65),mix(C.chrome,C.black,.42)) then return false end
+    if knob>4 then
+        if not gradient(2,x+at+1,y,knob-2,h,mix(C.chrome,C.lcd,.52),mix(C.chrome,C.jade,.22)) then return false end
+        if not gradient(2,x+at+2,y+1,knob-4,h-2,mix(C.lcd,C.pearl,.48),mix(C.chrome,C.jade,.46)) then return false end
+    end
     return finish(key)
 end
 function X.menu_gpu_meter(x,y,ink)

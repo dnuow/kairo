@@ -2,6 +2,8 @@
 -- while we collect metadata, even with --frames=0. Never emit file paths.
 local utils=require 'mp.utils'
 local fields={title='title',artist='artist',album='album',date='year',year='year',
+    genre='genre',style='style',mood='mood',bpm='bpm',tbpm='bpm',key='musical_key',initialkey='musical_key',
+    tkey='musical_key',key_confidence='key_confidence',originaldate='originaldate',albumartist='albumartist',album_artist='albumartist',
     track='track',tracknumber='track',disc='disc',discnumber='disc',partofset='disc'}
 local function merge(out,metadata)
     for key,value in pairs(metadata or {}) do

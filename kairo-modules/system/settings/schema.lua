@@ -200,7 +200,7 @@ cats={
     ui('可視化','Visualizer','visualizer',X.visualizer_names,'Off'),
     ui('描画品質','Visualizer quality','visualizer_quality',{'Balanced','High'},'Balanced'),
     act('イコライザー','Equalizer',function() set_mode('equalizer') end),
-    ui('自動余裕','EQ automatic headroom','eq_headroom',yn,'yes'),
+    ui('EQの自動ヘッドルーム調整','EQ automatic headroom','eq_headroom',yn,'yes'),
     uin('プリアンプ','EQ preamp (dB)','eq_preamp',-18,0,1,0)}},
  {j='情報',e='System',rows={
     {j='KAIRO バージョン',e='KAIRO version',value=function() return X.build_version and X.build_version() or KAIRO_VERSION end,read_only=true,system_only=true},

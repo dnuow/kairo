@@ -12,13 +12,15 @@ end
 
 -- Each pair shades one continuous rim, outside in. Positive values
 -- lift toward the theme's pearl, negative values recess toward black.
+local frame_rim={-.24,.10}
 local profiles={
     raised={depth=2, rims={{.18,.09},{.08,-.10}}},
     satin={depth=1, rims={{.16,.07}}},
     compact={depth=0, rims={{.13,.065}}},
     inset={depth=0, pressed=true, rims={{-.26,.13},{-.10,.05}}},
     compact_inset={depth=0, pressed=true, rims={{-.22,.10}}},
-    framed={depth=0, rims={{-.24,.10},{.16,-.08}}},
+    framed={depth=0, rims={frame_rim,{.16,-.08}}},
+    framed_toggle={depth=0, rims={frame_rim,{-.18,.055}}},
     flush={depth=0, rims={{.06,.06}}, soften=.32},
 }
 local function bevel_render_local(w,h,top,bottom,depth,profile,corner_shade)

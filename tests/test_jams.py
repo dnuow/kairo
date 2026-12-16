@@ -525,7 +525,9 @@ local function consume()
             if room.music_copy_id and room.audio_info then
                 once('copy-'..room.audio_info.codec,tostring(room.audio_info.samplerate))
             end
-            local peak=tonumber((mp.get_property('af-metadata/signal/lavfi.astats.Overall.Peak_level')))
+            -- mpv 0.37 crashes when a lavfi metadata field is queried as a nested property.
+            local signal=mp.get_property_native('af-metadata/signal')
+            local peak=tonumber(signal and signal['lavfi.astats.Overall.Peak_level'])
             if peak and peak>-80 then
                 once('pcm-'..starts,tostring(peak))
                 if c.mode=='music' and not room.watch and room.state.track and room.state.track.title=='Alpha.wav' then

@@ -215,10 +215,33 @@ local function permission(id,x,cy,w,on,fn,i)
     end,i)
 end
 
-local function action(id,x,y,w,value,active,fn,i)
-    local fg,_,sink=X.button_face(id,x,y,w,30,false,nil,active and .78 or .22)
-    X.label(x+w/2,y+15+sink,ui(value),15,fg,5,EN,{x+7,y,x+w-7,y+30},false,true)
-    hit(id,x,y,w,30,fn,i)
+local function room_action(id,x,mid,w,value,row,i)
+    local right=x+w
+    local save=row.title=='Get this track' or row.title=='Get this album' or row.kind=='file' and not row.job
+    local caption=ui(save and 'Save' or value)
+    local size=13
+    local bw=math.min(w,math.max(72,math.ceil(X.text_width(caption,size,EN))+22))
+    if save then
+        bw=math.min(bw,math.floor(w*.52))
+        label(x,mid,w-bw-7,ui(value),12,C.mute,true)
+    end
+    if value=='Open' then
+        -- The row itself is the navigation target.
+        local ink=focused(id,sel==i) and C.pearl or C.jade
+        local cy=mid+(X.press_feedback(id)>.35 and 1 or 0)
+        label(x,cy,w-22,caption,size,ink,true)
+        polygon(right-9,cy,{-3,-5,-1,-5,4,0,-1,5,-3,5,2,0},ink)
+        return
+    end
+    local bx,by=right-bw,mid-14
+    local fg,sink
+    if save then
+        fg,sink=X.action_key_face(id,bx,by,bw,28,sel==i,false,'home_satin')
+    else
+        fg,sink=X.micro_key_face(id,bx,by,bw,28,sel==i,value=='Revoke' and 'compact_inset' or 'compact')
+    end
+    X.label(bx+bw/2,mid+sink,caption,size,fg,5,EN,{bx+4,by,right-4,by+28},false,true)
+    hit(id,bx,by,bw,28,row.fn,i)
 end
 
 local function download_control(id,right,mid,limit,value,i)
@@ -327,6 +350,9 @@ local function activity(rows,x,y,w,foot)
         local read_only=r.kind=='info' or detail and r.kind=='transfer'
         local aside=r.progress and not detail and 75 or math.min(w*.36,read_only and 225 or room and 128 or 172)
         if detail and not read_only and (not r.value or r.value=='') then aside=32 end
+        if room and (r.title=='Get this track' or r.title=='Get this album' or r.kind=='file') then
+            aside=math.min(w*.42,184)
+        end
         local px=x+width-aside-6
         local value=r.value~='' and r.value or (read_only and '' or detail and r.title or 'Open')
         if (detail or transfers) and r.job then
@@ -360,7 +386,7 @@ local function activity(rows,x,y,w,foot)
         elseif settings and not read_only then
             download_control(id,px+aside,top+pitch/2,aside,value,i)
         elseif room and not read_only and not r.progress and r.kind~='upload' then
-            action(id,px,top+pitch/2-15,aside,value,value=='Revoke',r.fn,i)
+            room_action(id,px,top+pitch/2,aside,value,r,i)
         elseif read_only or r.progress or r.kind=='upload' then
             label(px,mid,aside-7,ui(value),13,r.job and C.pearl or C.jade,true)
         else

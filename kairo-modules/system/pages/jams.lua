@@ -121,6 +121,10 @@ function X.watch_queue_rows()
     return rows
 end
 
+local function room_key(id,x,y,w,h,j,e,fn,icon)
+    button(id,x,y,w,h,j,e,fn,false,nil,nil,nil,nil,icon,'home_satin')
+end
+
 local function row_button(row,i,x,y,w,h,highlight)
     button('row'..i,x,y,w,h,row.j,row.e,row.fn,sel==i,i,nil,nil,highlight)
 end
@@ -131,7 +135,8 @@ local function centered_bounds(x,y,w,h,max_w,wanted_h)
 end
 
 local function back_button(x,y,w)
-    button('soft1',x,y,w,36,'戻る','Back',back)
+    if mode=='sharing' then button('soft1',x,y,w,36,'戻る','Back',back)
+    else room_key('soft1',x,y,w,36,'戻る','Back',back) end
 end
 
 local function lobby_card(row,i,x,y,w,h,stacked,watch)
@@ -145,7 +150,7 @@ local function lobby_card(row,i,x,y,w,h,stacked,watch)
         bevel(x,y+sink,w,h-sink,top,base,sink>0 and 'inset' or 'raised')
         fg,sub=X.legible(mix(top,base,.5)),X.legible(mix(top,base,.75))
     else
-        fg,sub,sink=X.button_face(id,x,y,w,h,sel==i,nil,.12)
+        fg,sub,sink=X.button_face(id,x,y,w,h,sel==i,nil,nil,'home_satin')
     end
     y=y+sink
     X.panel_light(x+1,y+1,w-2,12)
@@ -242,23 +247,40 @@ end
 local function display(x,y,w,h,track,status,room,guest_count)
     local role=room and room.role
     local interactive=room and not room.watch and X.jam_can_control(room)
-    local led=status=='playing' and C.lcd or (status=='reconnecting' or status=='unsupported') and C.amber or C.jade
+    local led=(status=='reconnecting' or status=='unsupported') and C.amber or C.jade
     -- A satin surround with a recessed display, separate from the tool keys.
     bevel(x,y,w,h,mix(C.chrome,C.panel,.27),mix(C.panel,C.chrome,.33),'satin')
     bevel(x+3,y+3,w-6,h-6,mix(C.panel,C.chrome,.38),mix(C.deep,C.panel,.27),'framed')
-    local wide=w>=540
-    local inset=wide and 85 or 0
-    if wide then
-        bevel(x+12,y+11,66,66,C.deep,mix(C.deep,C.panel,.38),'framed')
-        X.ui_icon((room and room.watch or mode=='watch-together') and 'chapter' or 'music',x+45,y+44,42,false,C.lcd)
+    local watch=room and room.watch or mode=='watch-together'
+    local inset=0
+    if w>=440 then
+        local ph=w>=540 and 64 or 46
+        local pw=watch and math.floor(ph*16/9+.5) or ph
+        local px,py=x+13,y+math.floor((h-ph)/2)
+        inset=pw+14
+        bevel(px-2,py-2,pw+4,ph+4,C.deep,mix(C.deep,C.panel,.38),'framed')
+        local ready=false
+        if track and prefs.thumbnails=='yes' then
+            if role=='host' and room.path and room.path~='' then
+                if not watch then
+                    ready=X.draw_music_art(nil,room.path,px,py,ph)
+                elseif not room.path:match('^%a[%w+.-]*://') then
+                    ready=X.thumb({path=absolute(room.path),duration=gn('duration',0),silent_preview=true},px,py,pw,ph)
+                end
+            elseif role=='guest' and not watch and X.jam_music_cover() then
+                ready=X.jam_draw_cover(room,px,py,ph)
+            end
+        end
+        if not ready then X.ui_icon(watch and 'chapter' or 'music',px+pw/2,py+ph/2,math.floor(ph*.62),false,C.lcd) end
     end
     x=x+inset;w=w-inset
+    local bg=mix(C.panel,C.chrome,.30)
+    local ink=X.readable_ink and X.readable_ink(C.jade,bg) or C.jade
     if status=='paused' then
-        rect(x+16,y+16,2,10,C.lcd)
-        rect(x+21,y+16,2,10,C.lcd)
-    else
-        rect(x+16,y+17,7,7,C.black)
-        rect(x+17,y+18,5,5,led)
+        rect(x+16,y+17,2,10,ink)
+        rect(x+21,y+17,2,10,ink)
+    elseif X.status_dot then
+        X.status_dot(x+19,y+22+shift,bg,status=='playing' and role=='host',status=='playing' and C.lcd or led)
     end
     local right=x+w-16
     if role then
@@ -281,15 +303,15 @@ local function display(x,y,w,h,track,status,room,guest_count)
         main=tr('動画を開いて視聴を開始','Open a video to start watching')
     end
     local eyebrow=track and summary or tr('招待制ルーム','Invite-only room')
-    X.label(x+29,y+22,eyebrow,13,C.jade,4,EN,{x+29,y+9,right,y+35},false,true)
+    X.label(x+30,y+22,eyebrow,13,ink,4,EN,{x+30,y+9,right,y+35},false,true)
     local title_right=x+w-16
     if interactive then
         local bx=title_right-94
         local paused=status=='paused'
-        button('jam-play-pause',bx,y+h-42,94,28,paused and '再生' or '一時停止',paused and 'Play' or 'Pause',
+        room_key('jam-play-pause',bx,y+h-42,94,28,paused and '再生' or '一時停止',paused and 'Play' or 'Pause',
             function()
                 if role=='host' then X.transport_command('cycle pause') else X.jam_control('toggle') end
-            end,false,nil,nil,nil,.2,paused and 'play' or 'pause')
+            end,paused and 'play' or 'pause')
         title_right=bx-10
     end
     local item=room and room.state and room.state.track
@@ -350,8 +372,8 @@ end
 
 local function quality_button(r,x,y,w,h)
     local value=X.ui_text(prefs.watch_quality or 'Auto')
-    button('jam-watch-quality',x,y,w,h,'画質  ·  '..value,'Quality  ·  '..value,
-        function() quality_menu(r,x,y+h,w) end,false,nil,nil,nil,nil,nil,'framed')
+    room_key('jam-watch-quality',x,y,w,h,'画質  ·  '..value,'Quality  ·  '..value,
+        function() quality_menu(r,x,y+h,w) end)
 end
 
 local function watch_room_details(r,x,y,w)
@@ -360,42 +382,41 @@ local function watch_room_details(r,x,y,w)
     X.label(x+2,y+11,tr('ホストが再生を操作','Host controls playback'),12,C.pearl,4,EN,
         {x,y,x+w,y+24},true,true)
     local top=y+31
-    local action_width=math.min(190,math.floor(w*.34))
-    local action_x=x+w-action_width-10
-    local quality_w=math.min(190,math.floor(w*.29))
+    local action_width=math.floor((w-7)/2)
+    local action_x=x+w-action_width
+    local quality_w=action_width
     local quality=(r.state or {}).quality or {}
     local preferred=r.role=='host' and prefs.watch_quality or quality.mode
     local label=tr('共有画質','Sharing quality')..'  ·  '..X.ui_text(preferred or 'Auto')
-    grad(x,top,w,86,mix(C.panel,C.deep,.43),C.deep)
+    X.divider(x+2,top-3,w-4)
     local direct=r.direct_url or r.state and r.state.direct_url
     if direct and r.link_failed then
-        button('jam-link-retry',x+10,top+9,quality_w,31,'再試行','Retry link',function() X.watch_retry_link(r) end,false,nil,nil,nil,nil,'link')
-        X.label(x+13,top+55,r.link_reason or tr('動画リンクを再生できません','Could not play the video link'),11,C.pearl,4,EN,{x+10,top+43,x+w-10,top+67},false,true)
-        X.label(x+13,top+74,tr('ホストに「動画を配信」を依頼してください','Ask the host to select Stream video in Room'),10,C.mute,4,EN,{x+10,top+65,x+w-10,top+85},false,true)
+        room_key('jam-link-retry',x,top+9,quality_w,31,'再試行','Retry link',function() X.watch_retry_link(r) end,'link')
+        X.label(x+2,top+55,r.link_reason or tr('動画リンクを再生できません','Could not play the video link'),11,C.pearl,4,EN,{x,top+43,x+w-2,top+67},false,true)
+        X.label(x+2,top+74,tr('ホストに「動画を配信」を依頼してください','Ask the host to select Stream video in Room'),10,C.mute,4,EN,{x,top+65,x+w-2,top+85},false,true)
         return
     elseif direct and r.role=='host' then
-        button('jam-stream-video',x+10,top+9,quality_w,31,'動画を配信','Stream video',function() X.jam_stream_current(r) end)
+        room_key('jam-stream-video',x,top+9,quality_w,31,'動画を配信','Stream video',function() X.jam_stream_current(r) end)
     elseif direct then
-        X.label(x+13,top+24,tr('元の画質','Source quality'),12,C.pearl,4,EN,{x+10,top+7,action_x-8,top+42},false,true)
+        X.label(x+2,top+24,tr('元の画質','Source quality'),12,C.pearl,4,EN,{x,top+7,action_x-8,top+42},false,true)
     elseif r.role=='host' then
-        quality_button(r,x+10,top+9,quality_w,31)
+        quality_button(r,x,top+9,quality_w,31)
     else
-        X.label(x+13,top+24,label,12,C.pearl,4,EN,{x+10,top+7,action_x-8,top+42},false,true)
+        X.label(x+2,top+24,label,12,C.pearl,4,EN,{x,top+7,action_x-8,top+42},false,true)
     end
     if not track and not direct then
         local allowed=r.role=='host' and r.guest_videos or r.state and r.state.guest_videos
         local prompt=allowed and tr('ゲストは動画を追加できます','Guests can add videos')
             or tr('ホストが動画を選択します','The host chooses the video')
-        X.label(x+13,top+62,prompt,13,C.mute,4,EN,{x+10,top+43,x+w-10,top+81},false,true)
+        X.label(x+2,top+62,prompt,13,C.mute,4,EN,{x,top+43,x+w-2,top+81},false,true)
         return
     end
-    button('jam-watch-video',action_x,top+9,action_width,31,'動画に戻る','Return to video',X.jam_show_video,
-        false,nil,nil,nil,.24)
-    X.label(x+13,top+55,direct and tr('各プレーヤーで元の動画を再生','Play the source on each player') or watch_quality_text(r),
-        13,C.pearl,4,EN,{x+10,top+43,x+w-10,top+67},false,true)
-    X.label(x+13,top+74,direct and r.role=='host' and tr('リンクが開けない場合は配信します','Stream this video if a guest cannot open the link') or live and tr('再開すると全員がライブ位置に戻ります','Resume returns everyone to the live edge')
-        or not direct and watch_health(r) or r.role=='host' and tr('通常の再生バーで操作できます','Use the normal playback controls') or '',12,C.mute,4,EN,
-        {x+10,top+65,x+w-10,top+85},false,true)
+    room_key('jam-watch-video',action_x,top+9,action_width,31,'動画に戻る','Return to video',X.jam_show_video)
+    X.label(x+2,top+59,direct and tr('各プレーヤーで元の動画を再生','Play the source on each player') or watch_quality_text(r),
+        13,C.pearl,4,EN,{x,top+43,x+w-2,top+67},false,true)
+    X.label(x+2,top+81,direct and r.role=='host' and tr('リンクが開けない場合は配信します','Stream this video if a guest cannot open the link') or live and tr('再開すると全員がライブ位置に戻ります','Resume returns everyone to the live edge')
+        or not direct and watch_health(r) or r.role=='host' and tr('通常の再生バーで操作できます','Use the normal playback controls') or '',12,X.readable_ink and X.readable_ink(C.mute,C.panel) or C.mute,4,EN,
+        {x,top+70,x+w-2,top+94},false,true)
 end
 
 local function empty_message(x,y,w,h,j,e)
@@ -410,8 +431,7 @@ local function room_switch(id,x,y,w,j,e,on,toggle)
         button(id,x,y,w,36,j..(on and '・オン' or '・オフ'),e..(on and ' · On' or ' · Off'),toggle,on)
         return
     end
-    grad(x,y,w,36,mix(C.panel,C.chrome,.18),C.deep)
-    X.label(x+10,y+18,tr(j,e),13,C.pearl,4,EN,{x+7,y,x+w-82,y+36},false,true)
+    X.label(x+w-87,y+18,tr(j,e),13,C.pearl,6,EN,{x+2,y,x+w-87,y+36})
     X.setting_switch(id,x+w-78,y+18,68,30,on,toggle,nil,id)
     hit(id,x,y,w,36,toggle)
 end
@@ -420,7 +440,7 @@ local function room_footer(r,x,y,w)
     local back_w=math.min(120,math.floor(w*.19))
     local end_w=math.min(142,math.floor(w*.22))
     if not r.watch and r.role=='guest' then
-        button('jam-music-player',x,y,back_w,36,'音楽プレーヤー','Music player',function() set_mode('music') end)
+        room_key('jam-music-player',x,y,back_w,36,'音楽プレーヤー','Music player',function() set_mode('music') end)
     else back_button(x,y,back_w) end
     local end_x=x+w-end_w
     if r.role=='host' then
@@ -428,24 +448,24 @@ local function room_footer(r,x,y,w)
         local invite_w=math.min(156,w-back_w-end_w-toggle_w-24)
         local invite_right=end_x-toggle_w-10
         if r.watch and r.guest_videos and r.video_invite then
-            button('jam-review-video',x+back_w+8,y,invite_w,36,'動画を確認','Review video',
-                function() X.review_guest_video(r) end,false,nil,nil,nil,.55,'receive-media')
+            room_key('jam-review-video',x+back_w+8,y,invite_w,36,'動画を確認','Review video',
+                function() X.review_guest_video(r) end,'receive-media')
         else
-            button('jam-copy-invite',x+back_w+8,y,invite_w,36,'招待をコピー','Copy invite',
-                function() copy_invite(r.invite) end,false,nil,nil,nil,.28,'copy')
+            room_key('jam-copy-invite',x+back_w+8,y,invite_w,36,'招待をコピー','Copy invite',
+                function() copy_invite(r.invite) end,'copy')
         end
         if r.watch then
             room_switch('jam-guests-video',invite_right,y,toggle_w,'ゲストの動画追加','Guest videos',r.guest_videos,
                 function() r.video_invite=nil;r.video_generation=(r.video_generation or 0)+1;r.guest_videos=not r.guest_videos;r.next_poll=0;dirty=true end)
         else room_switch('jam-queue-switch',invite_right,y,toggle_w,'共同操作','Interactive',r.interactive,X.jam_toggle_queue) end
-        button('jam-end',end_x,y,end_w,36,r.watch and 'ルームを終了' or 'ジャムを終了',r.watch and 'End room' or 'End Jam',X.jam_leave)
+        room_key('jam-end',end_x,y,end_w,36,r.watch and 'ルームを終了' or 'ジャムを終了',r.watch and 'End room' or 'End Jam',X.jam_leave)
     elseif r.watch then
         if r.state and r.state.guest_videos then
             local bw=math.min(164,math.floor((w-back_w-end_w-24)/2))
-            button('jam-local-video',end_x-2*bw-16,y,bw,36,'ローカル動画','Local video',function() X.share_guest_video(r) end,false,nil,nil,nil,.38,'file')
-            button('jam-add-video',end_x-bw-8,y,bw,36,'YouTube','YouTube',X.jam_add_video,false,nil,nil,nil,.28,'link')
+            room_key('jam-local-video',end_x-2*bw-16,y,bw,36,'ローカル動画','Local video',function() X.share_guest_video(r) end,'file')
+            room_key('jam-add-video',end_x-bw-8,y,bw,36,'YouTube','YouTube',X.jam_add_video,'link')
         end
-        button('jam-leave',end_x,y,end_w,36,'ルームから退出','Leave room',X.jam_leave)
+        room_key('jam-leave',end_x,y,end_w,36,'ルームから退出','Leave room',X.jam_leave)
     else
         local controls_right=end_x
         if not r.watch and r.state and (r.offer_job or r.state.interactive and r.state.can_offer and not r.offline) then
@@ -456,7 +476,7 @@ local function room_footer(r,x,y,w)
                 X.label(controls_right+add_w/2,y+18,tr('楽曲を送信中…','Sending track…'),11,C.mute,5,EN,
                     {controls_right+4,y,controls_right+add_w-4,y+36},false,true)
             else
-                button('jam-offer',controls_right,y,add_w,36,'楽曲を追加','Add a track',X.jam_choose_track,false,nil,nil,nil,.24)
+                room_key('jam-offer',controls_right,y,add_w,36,'楽曲を追加','Add a track',X.jam_choose_track)
             end
         end
         local vx=x+back_w+16
@@ -469,7 +489,7 @@ local function room_footer(r,x,y,w)
         X.closed_track(rx,y+14,rail,9,clamp(volume/max_volume,0,1),true)
         X.control_geometry={['volume-control']={x=rx,w=rail,min=0,max=max_volume,property='volume'}}
         hit('volume-control',rx-3,y+3,rail+6,30,function(px) X.control_set('volume-control',px) end)
-        button('jam-leave',end_x,y,end_w,36,r.watch and 'ルームから退出' or 'ジャムから退出',r.watch and 'Leave room' or 'Leave Jam',X.jam_leave)
+        room_key('jam-leave',end_x,y,end_w,36,r.watch and 'ルームから退出' or 'ジャムから退出',r.watch and 'Leave room' or 'Leave Jam',X.jam_leave)
     end
 end
 
@@ -519,7 +539,7 @@ function X.draw_jams()
         local cell=math.floor(X.layout.span(width,n,7))
         local cursor=left
         local function tool(id,j,e,fn,glyph)
-            button(id,cursor,top,cell,30,j,e,fn,false,nil,nil,nil,nil,glyph,'compact')
+            room_key(id,cursor,top,cell,30,j,e,fn,glyph)
             cursor=cursor+cell+7
         end
         if originals then
