@@ -369,7 +369,14 @@ function X.draw_playlist_deck()
         local loop_active=lf=='inf' or lf=='yes' or lp=='inf' or lp=='yes'
         local loop_lbl=(lf=='inf' or lf=='yes') and X.language_text('リピート: 1曲','Loop: One') or ((lp=='inf' or lp=='yes') and X.language_text('リピート: 全曲','Loop: All') or X.language_text('リピート: なし','Loop: Off'))
         local pills={
-            {id='pl-shuffle',label=X.language_text('シャッフル','Shuffle'),w=68,active=false,fn=function() if total>1 then mp.commandv('playlist-shuffle');toast(X.language_text('シャッフルしました','Queue shuffled'));X.invalidate() end end},
+            {id='pl-shuffle',label=X.language_text('シャッフル','Shuffle'),w=68,active=false,disabled=total<2,fn=function()
+                if gn('playlist-count',0)<2 then
+                    toast(X.language_text('シャッフルするには2件以上必要です','Add at least two items to shuffle'));return
+                end
+                if mp.commandv('playlist-shuffle') then
+                    toast(X.language_text('シャッフルしました','Queue shuffled'));X.invalidate()
+                else toast(X.language_text('シャッフルできませんでした','Could not shuffle the queue')) end
+            end},
             {id='pl-loop',label=loop_lbl,w=82,active=loop_active,fn=function()
                 if lf=='inf' or lf=='yes' then mp.set_property('loop-file','no');mp.set_property('loop-playlist','inf')
                 elseif lp=='inf' or lp=='yes' then mp.set_property('loop-playlist','no');mp.set_property('loop-file','no')
@@ -390,9 +397,11 @@ function X.draw_playlist_deck()
         for i=#pills,1,-1 do
             local p=pills[i]
             px_r=px_r-p.w
-            local fg,sink=X.action_key_face(p.id,px_r,bar_y+3,p.w,bar_h-6,false,p.active,'satin')
+            local face_id=p.disabled and (p.id..'-disabled') or p.id
+            local fg,sink=X.action_key_face(face_id,px_r,bar_y+3,p.w,bar_h-6,false,p.active,'satin')
+            if p.disabled then fg=C.mute end
             X.label(px_r+p.w/2,bar_y+bar_h/2+sink,p.label,11,fg,5,EN,{px_r+3,bar_y,px_r+p.w-3,bar_y+bar_h},false,true)
-            hit(p.id,px_r,bar_y+3,p.w,bar_h-6,p.fn)
+            if not p.disabled then hit(p.id,px_r,bar_y+3,p.w,bar_h-6,p.fn) end
             px_r=px_r-5
         end
         if px_r>x+96 then
