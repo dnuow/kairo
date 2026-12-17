@@ -203,22 +203,26 @@ function X.settings_search_focus(inline)
         local rows=X.setting_search_rows()
         if rows[sel] then rows[sel].fn() end
     end)
-    local function global_tab(step)
+    local function search_tab(step)
+        local field=mode=='file-browser' and 'file-filter-input' or 'global-search-input'
         X.settings_search_finish()
         inline.commit(inline.text)
         if X.collection_tab then
-            X.collection_focus='global-search-input'
+            X.collection_focus=field
             X.collection_tab(step)
         end
     end
+    local function filter_toolbar()
+        return inline and (mode=='global-search' or (mode=='file-browser' and inline.row==X.inline_search_row))
+    end
     bind('TAB','tab',function()
-        if mode=='global-search' and inline then global_tab(1);return end
+        if filter_toolbar() then search_tab(1);return end
         X.settings_search_finish()
         if mode=='soulseek-sign-in' or mode=='soulseek' or mode=='online-media' or mode:match('^media%-server') then X.collection_tab(1)
         elseif inline and mode~='online-input' then inline.commit(inline.text) end
     end)
-    if mode=='global-search' and inline then
-        bind('Shift+TAB','tab-back',function() global_tab(-1) end)
+    if filter_toolbar() then
+        bind('Shift+TAB','tab-back',function() search_tab(-1) end)
     elseif mode=='soulseek-sign-in' or mode=='soulseek' or mode=='online-media' or mode:match('^media%-server') then
         bind('Shift+TAB','tab-back',function() X.settings_search_finish();X.collection_tab(-1) end)
     end
@@ -232,7 +236,7 @@ function X.settings_search_focus(inline)
     local blocked={'Ctrl+i','Ctrl+k','Ctrl+f','Ctrl+,','Ctrl+l','Ctrl+m','Ctrl+e','Ctrl+o','Ctrl+w','Ctrl+h','Ctrl+p','Ctrl+j','Ctrl+u','Ctrl+b','Ctrl+d','Ctrl+Shift+r','Ctrl+Shift+p','Ctrl+Shift+l','Ctrl+Shift+f','Ctrl+Shift+b','Ctrl+Alt+b','F1','F2','F3','F4','F9','F11','F12','Shift+F12','Alt+LEFT'}
     for i,k in ipairs(blocked) do bind(k,'block-'..i,function() end) end
     bind('DOWN','down',function()
-        if inline and inline.on_down and X.inline_setting==inline and (mode=='music' or mode=='library') then
+        if inline and inline.on_down and X.inline_setting==inline and (mode=='music' or mode=='library' or mode=='file-browser') then
             if inline.on_down(inline) then
                 X.collection_focus=nil;input_mode='keyboard';hover_id=nil;dirty=true
             end
@@ -776,7 +780,7 @@ draw_settings=function()
                 local value=tostring(X.setting_value(r) or ''):gsub(',%s*',', ')
                 if value=='' then value=X.language_text('自動','Auto') end
                 X.label(cx+bw-22,cy,value,13,C.pearl,6,EN,{cx+4,yy,cx+bw-20,yy+ch},false,true)
-                polygon(cx+bw-10,cy,{-2,-4,-1,-4,3,0,-1,4,-2,4,2,0},ink)
+                polygon(cx+bw-10,X.layout.chevron_label_y(cy,value),{-2,-4,-1,-4,3,0,-1,4,-2,4,2,0},ink)
             elseif r.font then
                 local family=displayval(r)
                 local face=family=='Original' and EN or 'KAIRO_SPECIMEN:'..family
@@ -785,7 +789,7 @@ draw_settings=function()
                     vx=vx+28
                 end
                 X.label(vx,cy,family,13,C.pearl,4,EN,{vx,yy,cx+bw-17,yy+ch},false,true)
-                polygon(cx+bw-10,cy,{-2,-4,-1,-4,3,0,-1,4,-2,4,2,0},ink)
+                polygon(cx+bw-10,X.layout.chevron_label_y(cy,family),{-2,-4,-1,-4,3,0,-1,4,-2,4,2,0},ink)
             else
                 rect(cx,yy,bw,ch,C.deep)
                 grad(cx+1,yy+1,bw-2,ch-2,mix(C.deep,C.chrome,.05+amount*.22),mix(C.panel,C.chrome,.10+amount*.23),14)

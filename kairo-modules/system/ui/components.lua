@@ -266,7 +266,7 @@ function X.action_key_face(id,x,y,w,h,focus,primary,profile)
     local mid=mix(light,base,X.layout.surface_position(.5,h))
     return X.legible(mid),sink,mid
 end
-function X.icon_button_label(icon_name,x,y,w,h,label,fg,compact,skip_bitmap)
+function X.icon_button_label(icon_name,x,y,w,h,label,fg,compact,skip_bitmap,icon_dy)
     -- names() marks translated text. Plain labels bypass the usual marker removal.
     if label:byte(1)==1 then label=label:sub(2) end
     local size=math.min(16,h-5)
@@ -277,7 +277,7 @@ function X.icon_button_label(icon_name,x,y,w,h,label,fg,compact,skip_bitmap)
     local clip={x+3,y,x+w-3,y+h}
     if not skip_bitmap and (compact or labeled) then
         local ix=labeled and cx-group_width/2+size/2 or cx
-        if X.ui_icon(icon_name,ix,y+h/2,size,fg=='000000',fg) then
+        if X.ui_icon(icon_name,ix,y+h/2+(icon_dy or 0),size,fg=='000000',fg) then
             if labeled then X.label(ix+size/2+5,y+h/2,label,10,fg,4,EN,clip,false,true) end
             return
         end

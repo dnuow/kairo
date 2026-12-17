@@ -187,6 +187,10 @@ end
 
 X.file_browser={dir=nil,entries={},roots={},token=0,sort_by='name',descending=false}
 function X.file_browser_scan(dir)
+    if X.inline_setting and X.inline_setting.row==X.inline_search_row and X.settings_search_finish then
+        X.settings_search_finish()
+    end
+    X.inline_search_open=nil
     local b=X.file_browser;b.dir=dir;b.entries={};b.error=nil;b.loading=false;b.token=b.token+1;b.rows_key=nil
     X.query='';sel=1;offset=0
     if dir then

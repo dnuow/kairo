@@ -171,8 +171,8 @@ function X.collection_tab(step)
         local id=target.id
         local recent=mode=='home' and (id=='library' or id:match('^recent%-tab%-') or id:match('^recent%d+$'))
         local file=mode=='file-browser'
-        local file_control=file and (id=='file-path' or id:match('^fileloc%d+$')
-            or id:match('^file%-crumb') or id:match('^file%-sort%-'))
+        local file_control=file and (id=='file-path' or id=='file-filter-input' or id=='file-filter-clear'
+            or id:match('^fileloc%d+$') or id:match('^file%-crumb') or id:match('^file%-sort%-'))
         local visible=(recent or file) and target.fn and target.x and target.y
             and (target.w or 0)>0 and (target.h or 0)>0
             and target.x<W and target.y<H and target.x+target.w>0 and target.y+target.h>0

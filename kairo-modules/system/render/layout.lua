@@ -201,3 +201,9 @@ function L.capacity(height,pitch,minimum,maximum)
     local count=math.max(minimum or 1,math.floor(height/pitch))
     return maximum and math.min(count,maximum) or count
 end
+
+-- Latin text usually sits below the ASS line midpoint; CJK glyphs already fill it.
+-- Only use this for a chevron next to a centered label, not a standalone icon.
+function X.layout.chevron_label_y(y,label)
+    return tostring(label or ''):find('[\227-\233][\128-\191][\128-\191]') and y or y+1
+end

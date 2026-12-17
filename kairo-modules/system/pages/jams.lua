@@ -244,6 +244,11 @@ function X.jam_activity(r)
     return tr('共有キュー','Shared queue')
 end
 
+-- Center visible ink against other elements in the status rail, not the ASS line box.
+local function status_caption_y(value,anchor)
+    return anchor-(value:find('[\227-\233][\128-\191][\128-\191]') and 1 or 2)
+end
+
 local function display(x,y,w,h,track,status,room,guest_count)
     local role=room and room.role
     local interactive=room and not room.watch and X.jam_can_control(room)
@@ -276,23 +281,24 @@ local function display(x,y,w,h,track,status,room,guest_count)
     x=x+inset;w=w-inset
     local bg=mix(C.panel,C.chrome,.30)
     local ink=X.readable_ink and X.readable_ink(C.jade,bg) or C.jade
+    local status_y=y+22
     if status=='paused' then
-        rect(x+16,y+17,2,10,ink)
-        rect(x+21,y+17,2,10,ink)
+        rect(x+16,status_y-5,2,10,ink)
+        rect(x+21,status_y-5,2,10,ink)
     elseif X.status_dot then
-        X.status_dot(x+19,y+22+shift,bg,status=='playing' and role=='host',status=='playing' and C.lcd or led)
+        X.status_dot(x+19,status_y+shift,bg,status=='playing' and role=='host',status=='playing' and C.lcd or led)
     end
     local right=x+w-16
     if role then
         local role_text=role=='host' and tr('ホスト','Host') or tr('ゲスト','Guest')
         local left=right-math.ceil(X.text_width(role_text,13,EN))-6
-        X.label(right,y+23,role_text,13,C.pearl,6,EN,{left,y+11,right,y+35},false,true)
+        X.label(right,status_caption_y(role_text,status_y),role_text,13,C.pearl,6,EN,{left,y+11,right,y+35},false,true)
         right=left-8
         if status~='reconnecting' and type(guest_count)=='number' and guest_count>=0 then
             local presence=guest_count==0 and tr('接続中のゲストなし','No guests connected')
                 or tr('接続中のゲスト','Guests connected')..'  ·  '..guest_count
             local presence_left=right-math.min(w*.42,math.ceil(X.text_width(presence,13,EN))+18)
-            X.label(right-8,y+23,presence,13,guest_count>0 and C.lcd or C.pearl,6,EN,
+            X.label(right-8,status_caption_y(presence,status_y),presence,13,guest_count>0 and C.lcd or C.pearl,6,EN,
                 {presence_left+7,y+11,right-6,y+35},false,true)
             right=presence_left-9
         end
@@ -303,7 +309,7 @@ local function display(x,y,w,h,track,status,room,guest_count)
         main=tr('動画を開いて視聴を開始','Open a video to start watching')
     end
     local eyebrow=track and summary or tr('招待制ルーム','Invite-only room')
-    X.label(x+30,y+22,eyebrow,13,ink,4,EN,{x+30,y+9,right,y+35},false,true)
+    X.label(x+30,status_caption_y(eyebrow,status_y),eyebrow,13,ink,4,EN,{x+30,y+9,right,y+35},false,true)
     local title_right=x+w-16
     if interactive then
         local bx=title_right-94

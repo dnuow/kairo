@@ -354,9 +354,10 @@ local function draw_home_matrix()
         local ink,sink=X.action_key_face('library',card_x,by,card_w,31,false,false,'home_satin')
         local cy=by+15+sink
         icon(card_x+19,cy,'history',ink,C.panel,18)
-        X.label(card_x+36,cy,X.language_text('履歴一覧','View history'),12,ink,4,EN,
+        local caption=X.language_text('履歴一覧','View history')
+        X.label(card_x+36,cy,caption,12,ink,4,EN,
             {card_x+35,by,card_x+card_w-28,by+31},false,true)
-        polygon(card_x+card_w-15,cy,{-2,-5,-1,-5,4,0,-1,5,-2,5,3,0},ink)
+        polygon(card_x+card_w-15,X.layout.chevron_label_y(cy,caption),{-2,-5,-1,-5,4,0,-1,5,-2,5,3,0},ink)
         hit('library',card_x,by,card_w,31,function() set_mode('history') end)
     end
     local info=tonumber((hover_id or ''):match('^tile(%d+)$'))

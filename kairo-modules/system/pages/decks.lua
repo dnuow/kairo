@@ -201,7 +201,8 @@ function X.draw_online_deck()
     hit('online-play-btn',px+12,by,play_w,bh,function() online_deck_submit(false) end)
     local qx=px+12+play_w+8
     local fg2,q_sink=X.action_key_face('online-queue-btn',qx,by,queue_w,bh,false,false,'raised')
-    X.icon_button_label('queue',qx,by+q_sink,queue_w,bh,X.language_text('追加','Queue'),fg2,false)
+    -- Only the Queue bitmap sits high against the caption in this toolbar.
+    X.icon_button_label('queue',qx,by+q_sink,queue_w,bh,X.language_text('追加','Queue'),fg2,false,nil,1.5)
     hit('online-queue-btn',qx,by,queue_w,bh,function() online_deck_submit(true) end)
     local qual_x=qx+queue_w+12
     local picker=X.dropdown
@@ -316,7 +317,7 @@ function X.draw_online_deck()
             local function action(id,bx,bw,text,icon_name,fn)
                 local by=ry+math.floor((ch-24)/2)
                 local ink,sink=X.micro_key_face(id,bx,by,bw,24,false,'satin')
-                X.icon_button_label(icon_name,bx,by+sink,bw,24,text,ink,false,not row_icons)
+                X.icon_button_label(icon_name,bx,by+sink,bw,24,text,ink,false,not row_icons,icon_name=='queue' and 1.5 or nil)
                 hit(id,bx,by,bw,24,fn,idx)
                 hits[#hits].focus_bounds=focus
             end

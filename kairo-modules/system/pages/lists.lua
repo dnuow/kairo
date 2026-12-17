@@ -9,6 +9,17 @@ local function library_search_down(inline)
     X.browser.focus='content';sel=1;offset=0
     return true
 end
+local function file_browser_search_down(inline)
+    if inline.text~=(X.query or '') then return end
+    for i,result in ipairs(X.file_browser_rows()) do
+        if result.browser_path and result.browser_kind~='up' then
+            X.settings_search_finish()
+            inline.commit(inline.text)
+            sel=i;offset=0
+            return true
+        end
+    end
+end
 function X.inline_search_begin(is_global)
     if X.editing or X.dialog then return end
     if not is_global then X.inline_search_open=true end
@@ -30,7 +41,8 @@ function X.inline_search_begin(is_global)
     end)
     if X.inline_setting then
         X.settings_search_anchor=nil
-        if mode=='library' and not is_global then X.inline_setting.on_down=library_search_down end
+        if mode=='library' and not is_global then X.inline_setting.on_down=library_search_down
+        elseif mode=='file-browser' and not is_global then X.inline_setting.on_down=file_browser_search_down end
     end
 end
 function X.draw_inline_search_bar(id,x,y,w,h,tag_text,placeholder,is_global,icon)
@@ -64,10 +76,24 @@ function X.draw_inline_search_bar(id,x,y,w,h,tag_text,placeholder,is_global,icon
     end)
     if clear_w>0 then
         local bx,by_c,bw,bh=x+w-clear_w-3,y+3,clear_w,h-6
-        local chot=hover_id==(id..'-clear')
-        local cfg=X.key_face(bx,by_c,bw,bh,tween(id..'-clear',chot and .85 or .14))
-        txt(bx+bw/2,by_c+bh/2,'×',11,cfg,5,EN,nil,false,true)
-        hit(id..'-clear',bx,by_c,bw,bh,function()
+        local clear_id=id..'-clear'
+        if id=='file-filter' then
+            -- Keep this inline, like the Queue search clear. No resting key face.
+            local keyboard_clear=input_mode=='keyboard' and X.collection_focus==clear_id
+            local hot=tween(clear_id,focused(clear_id,false) and 1 or 0)
+            local down=X.press_feedback(clear_id)>.35
+            if hot>0 or down then
+                local fill=down and mix(C.deep,C.chrome,.45) or mix(C.deep,C.chrome,hot*.34)
+                rect(bx,by_c,bw,bh,fill)
+            end
+            txt(bx+bw/2,by_c+bh/2+(down and 1 or 0),'×',11,mix(C.mute,C.pearl,.65+hot*.35),5,EN,nil,false,true)
+            if keyboard_clear and X.focus_ring then X.focus_ring(bx+1,by_c+1,bw-2,bh-2) end
+        else
+            local chot=hover_id==clear_id
+            local cfg=X.key_face(bx,by_c,bw,bh,tween(clear_id,chot and .85 or .14))
+            txt(bx+bw/2,by_c+bh/2,'×',11,cfg,5,EN,nil,false,true)
+        end
+        hit(clear_id,bx,by_c,bw,bh,function()
             if is_global then
                 if not active then X.inline_search_begin(true) end
                 if X.settings_clear_text then X.settings_clear_text() end
@@ -608,7 +634,7 @@ function X.draw_browser()
     if rail>inset+90 then
         txt(start,y+64,root,13,C.mute,4,EN)
         local cx=rx+inset-4
-        polygon(cx,y+64,{-2,-4,-1,-4,3,0,-1,4,-2,4,2,0},C.mute)
+        polygon(cx,X.layout.chevron_label_y(y+64,root..X.ui_text(label)),{-2,-4,-1,-4,3,0,-1,4,-2,4,2,0},C.mute)
         start=cx+10
     end
     X.label(start,y+64,(X.ui_text(label):gsub(' / ','  ›  ')),14,C.pearl,4,'KAIRO_MEDIA_EN',{start-1,y+51,rx+rail-8,y+77},false,true)
@@ -1737,9 +1763,13 @@ function draw_list()
     X.role_soft(x+10,y+h-44,(mode=='shaders' or (picker or results) and #buttons>1) and w-20 or math.min(w-20,#buttons*205),buttons)
 end
 
+local function file_browser_filter_height()
+    local active=X.inline_setting and X.inline_setting.row==inline_search_row
+    return (active or X.inline_search_open or (X.query or '')~='') and 32 or 0
+end
 function X.file_browser_capacity()
     local _,h=X.page_size()
-    return X.layout.capacity(h-162,29,5)
+    return X.layout.capacity(h-162-file_browser_filter_height(),29,5)
 end
 
 function X.file_browser_pinned(dir)
@@ -1810,7 +1840,9 @@ function X.draw_file_browser()
     local side,rw=X.layout.sidebar(w,X.portrait_layout and math.min(156,math.floor(w*.28)) or 192,34)
     local rx=x+side+20
     local count=X.file_browser_capacity()
-    local list_y=b.dir and 108 or 84
+    local search_y=b.dir and 108 or 84
+    local filter_height=file_browser_filter_height()
+    local list_y=search_y+filter_height
     local top,body_h=y+list_y,h-list_y-54
     local pitch=body_h/count
 
@@ -1914,7 +1946,7 @@ function X.draw_file_browser()
                 local ink=current and C.jade or (a>.1 and C.pearl or C.mute)
                 X.label(cursor+span/2,y+66,c.name,13,ink,5,'KAIRO_MEDIA_EN',{cursor+2,y+54,cursor+span-2,y+78},false,true)
                 if not current then
-                    polygon(cursor+width-5,y+66,{-2,-4,-1,-4,3,0,-1,4,-2,4,2,0},C.mute)
+                    polygon(cursor+width-5,X.layout.chevron_label_y(y+66,c.name),{-2,-4,-1,-4,3,0,-1,4,-2,4,2,0},C.mute)
                 end
                 hit(id,cursor,y+52,width,28,function() X.file_browser_scan(c.path or nil) end)
                 hits[#hits].focus_key=key
@@ -1959,6 +1991,10 @@ function X.draw_file_browser()
         column('size',X.language_text('サイズ','Size'),rx+rw*.83,rw*.17,0,true)
     end
 
+    if filter_height>0 then
+        X.draw_inline_search_bar('file-filter',rx,y+search_y+1,rw,27,'',
+            X.language_text('一覧を絞り込む…','Filter this list…'),false)
+    end
     X.layout.list(rx,top,rw,body_h,#data,count)
     -- Keep a single style across the pane, including the last partial page.
     local bitmap_rows=0
@@ -1973,6 +2009,8 @@ function X.draw_file_browser()
     grad(rx,top,rw,5,mix(tray,C.black,.26),tray,5)
     if #data==0 then
         X.empty_pane(rx,top,rw,body_h,'browser',b.error or X.language_text('メディアが見つかりません','No matching folders or media files'))
+    elseif (X.query or '')~='' and #data==1 and data[1].browser_kind=='up' and body_h>pitch then
+        X.empty_pane(rx,top+pitch,rw,body_h-pitch,'browser',X.language_text('一致する項目がありません','No matching folders or media files'))
     end
     for j=1,count do local i=offset+j;local v=data[i];if v then
         local yy=top+(j-1)*pitch;local ch=pitch-1
