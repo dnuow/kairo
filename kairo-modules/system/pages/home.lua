@@ -257,8 +257,8 @@ local function draw_home_matrix()
     for fi,ft in ipairs(ftabs) do
         local fk,fjp,fen=ft[1],ft[2],ft[3]
         local fx,fgw=X.layout.cell(rail_x+1,rail_w-2,3,2,fi-1)
-        local fact=recent_filter==fk;local fhot=hover_id=='recent-tab-'..fk
         local id='recent-tab-'..fk
+        local fact=recent_filter==fk;local fhot=focused(id,false)
         local hover=tween(id,fhot and 1 or 0)
         local sink=X.press_feedback(id)>.35 and 1 or 0
         local ffg=X.legible(rail)
@@ -291,8 +291,9 @@ local function draw_home_matrix()
         local item=entry.item
         local by,ch=X.layout.track(body_top,card_step,recent_gap,math.floor((slot-1)/columns))
         local edge=card_x+card_w
-        local hot=hover_id=='recent'..i
-        local a=tween('recent'..i,hot and 1 or 0)
+        local id='recent'..i
+        local hot=focused(id,false) and (input_mode~='keyboard' or X.collection_focus_key==item.path)
+        local a=tween(id,hot and 1 or 0)
         local title,art=entry.title,nil
         if entry.is_server then art=X.recent_server_art(item)
         elseif entry.is_web then title,art=X.online_display(item.path,title,true) end
@@ -337,7 +338,8 @@ local function draw_home_matrix()
             rect(tx,bar,progress_w,3,mix(C.deep,C.black,.5))
             if entry.progress>0 then rect(tx,bar,clamp(math.floor(progress_w*entry.progress+.5),2,progress_w),3,C.jade) end
         end
-        hit('recent'..i,card_x,by,card_w,ch,function() recent(item) end)
+        hit(id,card_x,by,card_w,ch,function() recent(item) end)
+        hits[#hits].focus_key=item.path
         hits[#hits].export_path=item.path
     end
     if scrolling then

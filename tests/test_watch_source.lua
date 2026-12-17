@@ -5,10 +5,10 @@ local function check(value,message)
 end
 
 local function fixture()
-    local f={props={},jsons={},jobs={},timers={},events={},serial=0}
+    local f={props={},jsons={},jobs={},timers={},events={},serial=0,reads={}}
     local env=setmetatable({X={}}, {__index=_G})
     env.mp={
-        get_property_native=function(key) return f.props[key] end,
+        get_property_native=function(key) f.reads[key]=(f.reads[key] or 0)+1;return f.props[key] end,
         get_property_number=function(key,default) return tonumber(f.props[key]) or default end,
         get_property_bool=function(key,default)
             if f.props[key]==nil then return default end
@@ -332,4 +332,63 @@ do
     assert(not allow('video.example.org'))
     assert(not allow('localhost','https://localhost/test'))
     assert(not allow('example.org','https://example.org/play?token=private'))
+end
+
+-- A host tick may try a shareable webpage before falling back to its
+-- existing stream. Reuse only the stack-local result of this exact read.
+do
+    local page='https://watch.fixture.invalid/watch'
+    local stream='https://media.fixture.invalid/video.mp4'
+    local f=fixture()
+    local info={id='synthetic',webpage_url=page,title='Mock',extractor='generic',
+        formats={{format_id='mock',url=stream,vcodec='h264',acodec='aac'}}}
+    local tracks={
+        {type='video',id=1,selected=true,['ff-index']=0},
+        {type='audio',id=2,selected=true,['ff-index']=2},
+        {type='audio',id=99,selected=true,albumart=true,['ff-index']=99},
+    }
+    f:open(page,stream,info,tracks)
+    f.props['file-local-options/http-header-fields']={'X-Synthetic: first'}
+    local expected=assert(f.X.watch_source_get(page))
+    f.reads={}
+    for _=1,250 do
+        local direct,source,record,handled=f.X.watch_direct_source(page,false,true)
+        assert(not direct and handled and record and source==expected)
+    end
+    assert(f.reads['track-list']==250 and f.reads['user-data/mpv/ytdl/json-subprocess-result']==250,
+        'Stable direct/fallback decisions must read each native property only once per tick')
+
+    -- A new selected track on the same page invalidates the existing
+    -- record before either decision, so fallback uses the new context.
+    tracks[2]={type='audio',id=3,selected=true,['ff-index']=8}
+    f.props['file-local-options/http-header-fields']={'X-Synthetic: next'}
+    local direct,source,record,handled=f.X.watch_direct_source(page,false,true)
+    assert(not direct and handled and record and source and source~=expected)
+    assert(source.audio_index==8 and source.video.headers:find('X-Synthetic: next',1,true))
+    assert(source==f.X.watch_source_get(page),'Fallback must equal the ordinary validated stream')
+
+    -- A failed extractor must not leave prior metadata in the fallback
+    -- or trigger a second native read to discover the same failure.
+    f.props['user-data/mpv/ytdl/json-subprocess-result']={status=1,stdout='initial'}
+    f.props['stream-open-filename']=''
+    f.reads={}
+    direct,source,record,handled=f.X.watch_direct_source(page,false,true)
+    assert(not direct and not source and handled and record and not record.info)
+    assert(f.reads['track-list']==1 and f.reads['user-data/mpv/ytdl/json-subprocess-result']==1)
+
+    f.X.watch_source_cancel()
+    info.extractor='fixture'
+    f.props['user-data/mpv/ytdl/json-subprocess-result']={status=0,stdout='initial'}
+    f.props['stream-open-filename']=stream
+    f.props['file-local-options/http-header-fields']={'X-Synthetic: reconnect'}
+    local url,site=f.X.watch_direct_source(page,false)
+    assert(url==page and site=='watch.fixture.invalid','Legacy direct-call return values changed')
+    direct,source,record,handled=f.X.watch_direct_source(page,false,true)
+    assert(direct==page and not source and not handled,'Direct webpages must remain primary')
+    assert(f.X.watch_source_get(page).video.headers:find('X-Synthetic: reconnect',1,true))
+
+    -- Local video never consumes the stream fallback, so the host can
+    -- still apply its existing local source/caption handling.
+    direct,source,record,handled=f.X.watch_direct_source('/mock/local.mkv',false,true)
+    assert(not direct and not source and not record and not handled)
 end

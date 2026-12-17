@@ -203,12 +203,23 @@ function X.settings_search_focus(inline)
         local rows=X.setting_search_rows()
         if rows[sel] then rows[sel].fn() end
     end)
+    local function global_tab(step)
+        X.settings_search_finish()
+        inline.commit(inline.text)
+        if X.collection_tab then
+            X.collection_focus='global-search-input'
+            X.collection_tab(step)
+        end
+    end
     bind('TAB','tab',function()
+        if mode=='global-search' and inline then global_tab(1);return end
         X.settings_search_finish()
         if mode=='soulseek-sign-in' or mode=='soulseek' or mode=='online-media' or mode:match('^media%-server') then X.collection_tab(1)
         elseif inline and mode~='online-input' then inline.commit(inline.text) end
     end)
-    if mode=='soulseek-sign-in' or mode=='soulseek' or mode=='online-media' or mode:match('^media%-server') then
+    if mode=='global-search' and inline then
+        bind('Shift+TAB','tab-back',function() global_tab(-1) end)
+    elseif mode=='soulseek-sign-in' or mode=='soulseek' or mode=='online-media' or mode:match('^media%-server') then
         bind('Shift+TAB','tab-back',function() X.settings_search_finish();X.collection_tab(-1) end)
     end
     for c in ('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'):gmatch('.') do
@@ -221,6 +232,12 @@ function X.settings_search_focus(inline)
     local blocked={'Ctrl+i','Ctrl+k','Ctrl+f','Ctrl+,','Ctrl+l','Ctrl+m','Ctrl+e','Ctrl+o','Ctrl+w','Ctrl+h','Ctrl+p','Ctrl+j','Ctrl+u','Ctrl+b','Ctrl+d','Ctrl+Shift+r','Ctrl+Shift+p','Ctrl+Shift+l','Ctrl+Shift+f','Ctrl+Shift+b','Ctrl+Alt+b','F1','F2','F3','F4','F9','F11','F12','Shift+F12','Alt+LEFT'}
     for i,k in ipairs(blocked) do bind(k,'block-'..i,function() end) end
     bind('DOWN','down',function()
+        if inline and inline.on_down and X.inline_setting==inline and (mode=='music' or mode=='library') then
+            if inline.on_down(inline) then
+                X.collection_focus=nil;input_mode='keyboard';hover_id=nil;dirty=true
+            end
+            return
+        end
         if mode=='font-preview' then X.settings_search_finish();X.font_move(0);return end
         if not inline or mode=='global-search' or mode=='online-media' or mode=='soulseek' or mode=='media-server-browser' then
             X.settings_search_finish();sel=1;offset=0;X.collection_focus=nil;input_mode='keyboard';hover_id=nil;dirty=true
@@ -320,10 +337,23 @@ function X.settings_search_field(x,y,w,h,active)
     end)
 end
 
+function X.clear_active_search()
+    if X.editing or X.dialog or X.settings_search_edit then return end
+    if mode=='setting-search' then
+        X.settings_search_update('')
+    elseif mode=='global-search' then
+        X.global_query=''
+        X.global_results=X.global_search_build('')
+        sel=1;offset=0;X.invalidate();dirty=true;X.wake()
+    else
+        X.query='';sel=1;offset=0;X.invalidate()
+    end
+end
+
 function X.search()
     if mode=='home' and X.global_search_open then X.global_search_open();return end
     if mode=='settings' or mode=='setting-search' then X.begin_settings_search();return end
-    if mode=='music' and X.music_queue_search_begin then X.music_queue_search_begin();return end
+    if mode=='music' and X.music_queue_search_begin then X.music_queue_search_begin(true);return end
     if mode=='global-search' and X.global_search_prompt then X.global_search_prompt();return end
     if (mode=='library' or mode=='history' or mode=='playlist' or mode=='favorites' or mode=='series'
         or mode=='file-browser') and X.inline_search_begin then X.inline_search_begin(false);return end
@@ -490,7 +520,10 @@ function X.setting_switch(i,cx,cy,width,ch,on,choose,index,action_id,hit_width)
         rect(mid+dx+1,grip_y,1,grip_h,'FFFFFF','AD')
     end
     X.label(text.x+text.w/2,y+h/2,label,12,on and C.pearl or mix(C.mute,C.pearl,.45+hover*.55),5,EN,{text.x,y,text.x+text.w,y+h},false,true)
-    hit(id,cx,yy,hit_width or width,ch,function() choose(on and 'no' or 'yes') end,index)
+    -- A caller may provide one larger target for the switch and its caption.
+    if hit_width~=false then
+        hit(id,cx,yy,hit_width or width,ch,function() choose(on and 'no' or 'yes') end,index)
+    end
 end
 
 function X.draw_choice_dropdown(fx,fy,fw,fh)
@@ -826,12 +859,16 @@ draw_settings=function()
     local function settings_footer(fx,fy,fw,items)
         for _,v in ipairs(items) do v[5]=v[2]:match('Reset') and 'danger' or (v[2]=='Back' or v[2]=='Close') and 'nav' or 'mode' end
         for _,item in ipairs(items) do
-            if item[5]=='mode' then item.profile='satin' end
+            if item[5]=='mode' then item.profile=item[2]=='Clear search' and 'home_satin' or 'satin' end
         end
         X.role_soft(fx,fy,fw,items,36)
     end
     if filtering then
-        settings_footer(x+10,y+h-44,w-20,{{'戻る','Back',back},{'検索解除','Clear search',function() X.settings_search_update('');X.settings_search_focus() end},{'項目初期化','Reset item',function() local r=rows[sel];if r and (r.k or r.keybind) then change(r,0,true) end end},{'閉じる','Close',close_ui}})
+        local selected=rows[sel]
+        local can_reset=selected and not selected.read_only and (selected.k or selected.keybind)
+        local reset={'項目初期化','Reset item',can_reset and function() change(selected,0,true) end}
+        reset.disabled=not can_reset
+        settings_footer(x+10,y+h-44,w-20,{{'戻る','Back',back},{'検索解除','Clear search',function() X.settings_search_update('');X.settings_search_focus() end},reset,{'閉じる','Close',close_ui}})
     elseif X.resettable(cats[category]) then
         local items={{'戻る','Back',back}};local selected=rows[settings_row];if selected and (selected.k or selected.keybind) then items[#items+1]={'項目初期化','Reset item',function() change(rows[settings_row],0,true) end} end;items[#items+1]={'カテゴリ初期化','Reset category',X.request_category_reset};items[#items+1]={'閉じる','Close',close_ui};settings_footer(x+10,y+h-44,w-20,items)
     else settings_footer(x+10,y+h-44,w-20,{{'戻る','Back',back},{'閉じる','Close',close_ui}}) end

@@ -177,53 +177,105 @@ if mp.add_periodic_timer and ffi.new then
     end
 end
 
--- Use the shell's native file data object. Load OLE only on a real drag.
+-- mpv owns mouse capture on its window thread. Relinquish it briefly, then
+-- run the blocking OLE loop in a disposable process, never on a player thread.
 if ffi.new and pcall(ffi.cdef,[[
-    int __stdcall OleInitialize(void*);
-    void __stdcall OleUninitialize(void);
-    void __stdcall CoTaskMemFree(void*);
-    int __stdcall CLSIDFromString(const wchar_t*,void*);
-    void* __stdcall ILCreateFromPathW(const wchar_t*);
-    int __stdcall SHCreateShellItemArrayFromIDLists(unsigned,void**,void**);
-    int __stdcall SHDoDragDrop(void*,void*,void*,unsigned,unsigned*);
     short __stdcall GetAsyncKeyState(int);
-    typedef unsigned (__stdcall *kairo_release_fn)(void*);
-    typedef int (__stdcall *kairo_bind_fn)(void*,void*,const void*,const void*,void**);
+    DWORD __stdcall GetCurrentThreadId(void);
+    BOOL __stdcall AttachThreadInput(DWORD,DWORD,BOOL);
+    HWND __stdcall GetCapture(void);
+    BOOL __stdcall ReleaseCapture(void);
+    HANDLE __stdcall CreateFileMappingW(HANDLE,void*,DWORD,DWORD,DWORD,const wchar_t*);
+    void* __stdcall MapViewOfFile(HANDLE,DWORD,DWORD,DWORD,size_t);
+    BOOL __stdcall UnmapViewOfFile(const void*);
+    BOOL __stdcall CloseHandle(HANDLE);
+    DWORD __stdcall GetLastError(void);
 ]]) then
-    local function method(obj,index,kind)
-        return ffi.cast(kind,ffi.cast('void***',obj)[0][index])
+    local current_drag
+    local function release_capture()
+        local user=ffi.load('user32')
+        local id=tonumber((mp.get_property_native('window-id')))
+        if not id or id<=0 then return false end
+        local hwnd=ffi.cast('HWND',id)
+        local pid=ffi.new('DWORD[1]')
+        local gui=user.GetWindowThreadProcessId(hwnd,pid)
+        if gui==0 or pid[0]~=ffi.C.GetCurrentProcessId() then return false end
+        local me=ffi.C.GetCurrentThreadId()
+        if me~=gui and user.AttachThreadInput(me,gui,1)==0 then return false end
+        local owner=user.GetCapture()
+        local released=owner==nil or (owner==hwnd and user.ReleaseCapture()~=0)
+        if me~=gui then user.AttachThreadInput(me,gui,0) end
+        if not released then return false end
+        -- The shell consumes mouse-up. Reset mpv now, before another press.
+        mp.commandv('keyup','MBTN_LEFT')
+        return user.GetAsyncKeyState(1)<0
     end
-    local function with_files(files,consume)
-        local shell,ole=ffi.load('shell32'),ffi.load('ole32')
-        local paths=ffi.new('void*[?]',#files)
-        local items,data=ffi.new('void*[1]'),ffi.new('void*[1]')
-        local function guid(s)
-            local g=ffi.new('uint32_t[4]')
-            assert(ole.CLSIDFromString(to_wide(s),g)==0)
-            return g
+    local function finish(d,cancel)
+        if current_drag~=d then return end
+        current_drag=nil
+        if d.timer then d.timer:kill() end
+        if cancel then
+            d.view[0]=0
+            if d.job then mp.abort_async_command(d.job) end
         end
-        if ole.OleInitialize(nil)<0 then return false end
-        local success,result=pcall(function()
-            for i,file in ipairs(files) do
-                paths[i-1]=shell.ILCreateFromPathW(assert(to_wide(file)))
-                if paths[i-1]==nil then return false end
-            end
-            if shell.SHCreateShellItemArrayFromIDLists(#files,paths,items)<0 then return false end
-            -- IShellItemArray::BindToHandler(BHID_DataObject, IID_IDataObject)
-            local bind=method(items[0],3,'kairo_bind_fn')
-            if bind(items[0],nil,guid('{B8C0BD9F-ED24-455C-83E6-D5390C4FE8C4}'),
-                guid('{0000010E-0000-0000-C000-000000000046}'),data)<0 then return false end
-            return consume(shell,data[0])
-        end)
-        if data[0]~=nil then method(data[0],2,'kairo_release_fn')(data[0]) end
-        if items[0]~=nil then method(items[0],2,'kairo_release_fn')(items[0]) end
-        for i=0,#files-1 do ole.CoTaskMemFree(paths[i]) end
-        ole.OleUninitialize()
-        return success and result
+        ffi.C.UnmapViewOfFile(d.view)
+        ffi.C.CloseHandle(d.map)
     end
-    local function copy_drag(shell,data)
-        if ffi.load('user32').GetAsyncKeyState(1)>=0 then return true end
-        return shell.SHDoDragDrop(nil,data,nil,1,ffi.new('unsigned[1]'))>=0
+    function X.cancel_file_drag()
+        if X.export_drag then
+            X.export_drag=nil;X.pressed_control=nil;dirty=true
+            return true
+        end
+        local d=current_drag
+        if not d then return false end
+        -- Escape goes to mpv's window. Let OLE notify the target of cancellation,
+        -- but do not let a frozen destination keep the worker alive.
+        d.view[0]=0
+        if d.timer then d.timer:kill() end
+        d.timer=mp.add_timeout(.25,function() finish(d,true) end)
+        return true
+    end
+    mp.register_event('shutdown',function()
+        if current_drag then finish(current_drag,true) end
+    end)
+    local function copy_drag(files)
+        local helper=path('~~/kairo-modules/system/assets/kairo-drag.exe')
+        local info=utils.file_info(helper)
+        if not info or not info.is_file or not mp.command_native_async or not mp.abort_async_command then return false end
+        if not release_capture() then return end
+        if current_drag then finish(current_drag,true) end
+        -- Windows mpv has no subprocess stdin. Share UTF-16 paths in memory
+        -- so they never go into a command line, debug environment log or file.
+        local list=table.concat(files,'\0')..'\0'
+        local n=ffi.C.MultiByteToWideChar(65001,8,list,#list,nil,0)
+        if n<=0 or n>1024*1024 then return false end
+        local pid=ffi.C.GetCurrentProcessId()
+        local name=string.format('Local\\KairoDrag-%d-%.0f',pid,mp.get_time()*1000000)
+        local size=8+n*2
+        local map=ffi.C.CreateFileMappingW(ffi.cast('HANDLE',-1),nil,4,0,size,to_wide(name))
+        if map==nil then return false end
+        if ffi.C.GetLastError()==183 then ffi.C.CloseHandle(map);return false end
+        local view=ffi.C.MapViewOfFile(map,2,0,0,size)
+        if view==nil then ffi.C.CloseHandle(map);return false end
+        local header=ffi.cast('DWORD*',view)
+        header[0],header[1]=pid,n
+        local count=ffi.C.MultiByteToWideChar(65001,8,list,#list,ffi.cast('wchar_t*',header+2),n)
+        if count~=n then ffi.C.UnmapViewOfFile(view);ffi.C.CloseHandle(map);return false end
+        local d={map=map,view=header}
+        current_drag=d
+        d.timer=mp.add_timeout(60,function() finish(d,true) end)
+        local ok,job=pcall(mp.command_native_async,{name='subprocess',playback_only=false,
+            args={helper,name}},function(success,r)
+            if current_drag~=d then return end
+            finish(d,false)
+            if not success or not r or r.status~=0 then
+                toast(r and r.status==2 and 'Drag requires local files available on disk'
+                    or 'Windows could not start the file drag')
+            end
+        end)
+        if not ok or not job then finish(d,false);return false end
+        if current_drag==d then d.job=job end
+        return true
     end
     local function local_file(p)
         if type(p)~='string' or p=='' or p:find('%z') or p:find('://',1,true) then return end
@@ -233,6 +285,7 @@ if ffi.new and pcall(ffi.cdef,[[
         if name:match('^%a:\\') and not name:find(':',3,true) then return name end
     end
     function X.arm_file_drag(b,p)
+        if b.export_valid and not b.export_valid() then return false end
         local row=b.library_row
         local album=row and row.art_key and row.art_key:match('^album:') and row.members
         local queued=b.export_index and gp('playlist/'..b.export_index..'/filename','')
@@ -250,18 +303,18 @@ if ffi.new and pcall(ffi.cdef,[[
             end
             album=rec.members
         end
+        if album and #album>4096 then toast('Too many files to drag');return end
         local files={}
         for _,p in ipairs(album or {d.file}) do
             local name=local_file(p)
-            local info=name and utils.file_info(name)
-            if not info or not info.is_file then toast('Drag requires local files available on disk');return end
+            if not name then toast('Drag requires local files available on disk');return end
             files[#files+1]=name
         end
-        if not with_files(files,copy_drag) then toast('Windows could not start the file drag') end
+        if copy_drag(files)==false then toast('Windows could not start the file drag') end
     end
     function X.update_export_drag(p)
         local d=X.export_drag
-        if d.mode~=mode then X.export_drag=nil;return end
+        if d.mode~=mode or d.button.export_valid and not d.button.export_valid() then X.export_drag=nil;return end
         if not p or not p.x or not p.y or (p.hover~=false and math.abs(p.x-d.x)<6 and math.abs(p.y-d.y)<6) then return end
         X.export_drag=nil;X.pressed_control=nil
         if not pcall(export,d) then toast('Windows could not start the file drag') end

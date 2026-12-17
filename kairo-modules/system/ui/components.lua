@@ -402,7 +402,13 @@ function X.role_soft(x,y,w,items,height,opacity,emphasize_primary)
     local gap=6
     for i,v in ipairs(items) do
         local left,width=X.layout.cell(x,w,#items,gap,i-1)
-        button('soft'..i,left,y,width,height or 36,v[1],v[2],v[3],v[4],nil,1,opacity,
-            emphasize_primary and v[5]=='primary' and .25 or nil,v.icon,v.profile)
+        local h=height or 36
+        if v.disabled then
+            X.key_face(left,y,width,h,0,opacity)
+            button_labels(left,y,width,h,v[1],v[2],C.mute,C.mute,0,opacity,v.icon)
+        else
+            button('soft'..i,left,y,width,h,v[1],v[2],v[3],v[4],nil,1,opacity,
+                emphasize_primary and v[5]=='primary' and .25 or nil,v.icon,v.profile)
+        end
     end
 end

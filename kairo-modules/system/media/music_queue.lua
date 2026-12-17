@@ -45,7 +45,7 @@ end)
 -- Resolve metadata only for painted rows. Both queue snapshots expire on
 -- library revision changes, so offscreen tracks need no extra lookups.
 function X.queue_details(v)
-    if v.detail~=nil then return v.detail end
+    if v.detail~=nil then return v.detail,v.detail_artist,v.detail_album end
     local path=v.filename or v.export_path
     local m=path and X.media_server_metadata and X.media_server_metadata(path)
     local override
@@ -60,12 +60,15 @@ function X.queue_details(v)
         for _,key in ipairs({'artist','album'}) do
             local text=override and override[key]
             if not text or text=='' then text=m and m[key] end
-            if type(text)=='string' and text~='' and text~=v.title and text~=parts[1] then parts[#parts+1]=text end
+            if type(text)=='string' and text~='' and text~=v.title and text~=parts[1] then
+                parts[#parts+1]=text
+                if key=='artist' then v.detail_artist=text else v.detail_album=text end
+            end
         end
         v.duration=v.duration or tonumber(m and m.duration)
     end
     v.detail=table.concat(parts,' · ')
-    return v.detail
+    return v.detail,v.detail_artist,v.detail_album
 end
 
 local dj_track,dj_job,requested

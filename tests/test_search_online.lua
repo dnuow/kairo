@@ -238,6 +238,7 @@ assert(X.global_results[1].title=='Signal')
 assert(X.global_results[1000].title=='Signal 0999')
 -- Authenticated server favorites must retain the sanitized server metadata.
 do
+    mode='favorite-actions'
     local uri='kairo-media://Source_A7/Item_aZ9'
     local signed='https://media.example/stream?token=synthetic-secret'
     local current=uri

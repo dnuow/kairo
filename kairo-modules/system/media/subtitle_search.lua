@@ -227,7 +227,10 @@ files=function(s,items,folder,inside)
         end
     end
     table.sort(rows,function(a,b) if a.rank==b.rank then return a.title<b.title end return a.rank<b.rank end)
-    if #rows==0 then rows[1]=row(tr('対応する字幕がありません','No supported subtitles'),folder,back) end
+    if #rows==0 then
+        local location=(X.soulseek_cache_label and X.soulseek_cache_label(folder)) or folder
+        rows[1]=row(tr('対応する字幕がありません','No supported subtitles'),location,back)
+    end
     show(s,rows)
 end
 local function directory(s,item)

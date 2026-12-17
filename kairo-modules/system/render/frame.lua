@@ -90,6 +90,9 @@ function X.exit_draw(now)
 end
 render=function(now,sw,sh)
     if X.quitting or X.tray_hidden then return end
+    -- Avoid bootstrapping the ASS renderer while native minimize-to-tray finishes.
+    local tray=X.window_minimized and X.tray_session
+    if tray and tray.native_paint_deadline and now<tray.native_paint_deadline then return end
     local p=perf
     local monitor_grid=mode=='library' and prefs.menu_gpu=='yes'
     local start=(p or monitor_grid) and mp.get_time()

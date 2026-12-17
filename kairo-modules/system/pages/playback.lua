@@ -108,6 +108,7 @@ draw_panel=function()
     local duration,pos=gn('duration',0),X.timeline_position();local paused=gb('pause',false)
     local guest,track,watch_pos,watch_duration
     if X.watch_media then guest,track,watch_pos,watch_duration=X.watch_media() end
+    X.panel_hit_guest=guest and true or false
     local room=X.jam_room and X.jam_room()
     local watching=room and room.watch
     if guest then
@@ -177,8 +178,10 @@ draw_panel=function()
         end
     end
     X.track_fill(tx,sy,tw,9,progress)
+    local chapters
     if not guest and prefs.timeline_chapters=='yes' and duration>0 then
-        for _,c in ipairs(mp.get_property_native('chapter-list') or {}) do rect(tx+2+(tw-5)*clamp((c.time or 0)/duration,0,1),sy+2,1,5,C.mute) end
+        chapters=mp.get_property_native('chapter-list') or {}
+        for _,c in ipairs(chapters) do rect(tx+2+(tw-5)*clamp((c.time or 0)/duration,0,1),sy+2,1,5,C.mute) end
     end
     if not guest and prefs.timeline_bookmarks~='no' and duration>0 then for _,b in ipairs(X.bookmark_markers()) do rect(tx+2+(tw-5)*clamp(b.time/duration,0,1),sy+2,2,5,C.amber) end end
     if not guest and duration>0 then
@@ -203,7 +206,10 @@ draw_panel=function()
         local py=y-132
         if not guest and prefs.timeline_preview=='yes' and prefs.thumbnails=='yes' then X.timeline_thumb(time,px,py) end
         local chapter=''
-        if not guest then for _,c in ipairs(mp.get_property_native('chapter-list') or {}) do if (c.time or 0)<=time then chapter=c.title or '' end end end
+        if not guest then
+            chapters=chapters or mp.get_property_native('chapter-list') or {}
+            for _,c in ipairs(chapters) do if (c.time or 0)<=time then chapter=c.title or '' end end
+        end
         X.playback_surface(px-3,y-44,150,40,C.chrome,C.deep,math.max(70,opacity))
         X.timer_text(px+72,y-31,string.format('%s.%03d',clock(time),math.floor((time%1)*1000)),11,C.pearl,5)
         if chapter~='' then X.label(px+72,y-15,chapter,10,C.mute,5,EN,{px,y-24,px+144,y-4},false,true) end
@@ -240,14 +246,15 @@ draw_panel=function()
     local actions={{'audio','audio',function() set_mode('audio') end},{'subtitles','subtitle',function() set_mode('subtitles') end},{'chapters','chapters',not guest and function() set_mode('chapters') end},{'fullscreen',gb('fullscreen',false) and 'windowed' or 'fullscreen',function() X.toggle_fullscreen() end},{'info','info',function() set_mode('media-info') end},{'bookmark-add','bookmark-add',not guest and X.bookmark_quick},{'favorite','favorite',not guest and X.favorite_current},{'close','close',guest and X.jam_leave or X.close_media}}
     for i,b in ipairs(actions) do X.transport_button('panel-'..b[1],action_x+(i-1)*(btn_w+space),bottom_y,btn_w,bh,b[2],b[3]) end
     local hint
-    if hover_id then
+    local action_focus=hover_id or (input_mode=='keyboard' and X.collection_focus)
+    if action_focus then
         local hints={['panel-bookmark-add']={'しおり追加','Add quick bookmark'},['panel-info']={'メディア情報','Media information'},['panel-audio']={'音声','Audio tracks'},['panel-subtitles']={'字幕','Subtitles'},['panel-chapters']={'チャプター','Chapters'},['panel-fullscreen']={'全画面','Fullscreen / Windowed'},['panel-favorite']={'お気に入り',X.favorite_current_active() and 'Remove favorite' or 'Add favorite'},['panel-close']={'再生終了','Close media'},['transport-prev']={'前のチャプター','Previous chapter'},['transport-next']={'次のチャプター','Next chapter'},['transport-rew']={'早戻し','-'..step..' s'},['transport-ff']={'早送り','+'..step..' s'},['transport-play']={paused and '再生' or '一時停止',paused and 'Play' or 'Pause'}}
         if watching then
             hints['transport-prev']={'前の動画','Previous video'}
             hints['transport-next']={'次の動画','Next video'}
         end
         if guest then hints['panel-close']={'ルームから退出','Leave room'} end
-        hint=hints[hover_id]
+        hint=hints[action_focus]
     end
     local info_clip={tx+math.min(110,tw*.42),y,W-12,sy}
     if hint then X.label(W-15,y+4,X.language_text(hint[1],hint[2]),10,C.pearl,9,EN,info_clip,false,true,outline)

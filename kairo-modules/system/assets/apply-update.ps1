@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory = $true, ParameterSetName = 'Archive')][string]$Archive,
     [Parameter(Mandatory = $true)][string]$ConfigDir,
     [string]$ExpectedVersion = '',
+    [Parameter(ParameterSetName = 'Archive')][string]$MinimumVersion = '',
     [switch]$RequireClosed,
     [Parameter(Mandatory = $true, ParameterSetName = 'Optimize')][switch]$Optimize,
     [Parameter(ParameterSetName = 'Optimize')][string]$BundledBin
@@ -89,7 +90,7 @@ function Optimize-KairoInstall([string]$Config, [string]$Bin) {
 }
 
 function Assert-KairoClosed {
-    $running = @(Get-Process -Name 'mpv', 'kairo-tray', 'kairo-sound' -ErrorAction SilentlyContinue)
+    $running = @(Get-Process -Name 'mpv', 'kairo-tray', 'kairo-sound', 'kairo-drag' -ErrorAction SilentlyContinue)
     if ($running.Count -gt 0) {
         throw 'Close mpv/KAIRO, including its tray icon, before applying this PC update. No process was stopped.'
     }
@@ -152,6 +153,32 @@ function Assert-KairoArchive([string]$Tar, [string]$Path) {
     }
 }
 
+function Get-KairoBootstrapVersion([string]$Source) {
+    $match = [regex]::Match($Source, '(?m)^\s*KAIRO_VERSION\s*=\s*([''"])(?<version>\d+\.\d+\.\d+)\1\s*(?:--[^\r\n]*)?$')
+    if ($match.Success) { return $match.Groups['version'].Value }
+}
+
+function Assert-KairoVersionFloor([string]$Config, [string]$Incoming, [string]$Minimum) {
+    # In-app callers opt in; a deliberate manual rollback does not.
+    if (-not $Minimum) { return }
+    try {
+        if ($Minimum -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid running version.' }
+        $floor = [version]$Minimum
+        $core = Join-Path $Config 'kairo-modules/system/core'
+        $bootstrap = Join-Path $core 'bootstrap.lua'
+        Assert-KairoPlainPath $core
+        Assert-KairoPlainPath $bootstrap
+        if ([IO.File]::Exists($bootstrap)) {
+            $installed = Get-KairoBootstrapVersion ([IO.File]::ReadAllText($bootstrap, (New-Object Text.UTF8Encoding($false, $true))))
+            if (-not $installed) { throw 'Invalid installed version.' }
+            if ([version]$installed -gt $floor) { $floor = [version]$installed }
+        }
+        $next = [version]$Incoming
+    } catch { throw '[BUILD_INFO] Cannot compare the running, installed and downloaded versions.' }
+    if ($next -lt $floor) { throw '[OLDER_BUILD] The incoming KAIRO version is older than this installation.' }
+}
+
+
 function Get-KairoPayload([string]$Root, [string]$Expected) {
     $canonical = Join-Path $Root 'kairo-modules/system'
     $legacy = Join-Path $Root 'kairo-modules/r6.5-system'
@@ -167,9 +194,8 @@ function Get-KairoPayload([string]$Root, [string]$Expected) {
     Assert-KairoFile $bootstrapPath
     $utf8 = New-Object Text.UTF8Encoding($false, $true)
     $bootstrap = [IO.File]::ReadAllText($bootstrapPath, $utf8)
-    $match = [regex]::Match($bootstrap, '(?m)^\s*KAIRO_VERSION\s*=\s*([''"])(?<version>\d+\.\d+\.\d+)\1\s*(?:--[^\r\n]*)?$')
-    if (-not $match.Success) { throw 'The payload has no valid KAIRO version.' }
-    $version = $match.Groups['version'].Value
+    $version = Get-KairoBootstrapVersion $bootstrap
+    if (-not $version) { throw 'The payload has no valid KAIRO version.' }
     if ([version]$version -lt [version]'0.6.10') { throw 'This updater requires a system-layout release, version 0.6.10 or later.' }
     if ($Expected -and (($Expected -replace '^[vV]', '') -cne $version)) { throw 'Payload version does not match the requested release.' }
     if ($hasLegacy) {
@@ -187,6 +213,10 @@ function Get-KairoPayload([string]$Root, [string]$Expected) {
     foreach ($entry in $modules) { Assert-KairoFile (Join-Path $moduleRoot ($entry.Groups['name'].Value + '.lua')) }
     foreach ($file in @('settings/descriptions_data.lua', 'locales/pt_help.lua', 'assets/kairo-tray.exe', 'assets/kairo-sound.exe', 'assets/apply-update.ps1', 'assets/apply-update.sh')) {
         Assert-KairoFile (Join-Path $moduleRoot $file)
+    }
+    $window = Join-Path $moduleRoot 'system/window_icon.lua'
+    if ([IO.File]::Exists($window) -and [IO.File]::ReadAllText($window, $utf8).Contains('kairo-drag.exe')) {
+        Assert-KairoFile (Join-Path $moduleRoot 'assets/kairo-drag.exe')
     }
     foreach ($file in Get-ChildItem -LiteralPath $moduleRoot -Recurse -File -Filter '*.lua') { [void][IO.File]::ReadAllText($file.FullName, $utf8) }
     return @{ Module = $moduleRoot; Loader = $loaderPath; Version = $version }
@@ -226,10 +256,273 @@ function Enter-KairoUpdate([string]$Path, [ref]$Previous) {
     }
 }
 
+function Get-KairoComponentIdentity([string]$Path) {
+    if (-not $Path) { return 'absent' }
+    Assert-KairoPlainPath $Path
+    if ([IO.File]::Exists($Path)) { return ('file:' + (Get-KairoDigest $Path)) }
+    if (-not [IO.Directory]::Exists($Path)) { return 'absent' }
+
+    # Fingerprint exact content and relative topology, without following links or logging filenames.
+    $root = [IO.Path]::GetFullPath($Path).TrimEnd([char[]]@('\','/')) + [IO.Path]::DirectorySeparatorChar
+    $dirs = New-Object 'Collections.Generic.Stack[string]'
+    $lines = New-Object 'Collections.Generic.List[string]'
+    $dirs.Push($root)
+    while ($dirs.Count) {
+        foreach ($entry in Get-ChildItem -LiteralPath ($dirs.Pop()) -Force) {
+            if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'An update component contains a linked path.' }
+            $name = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($entry.FullName.Substring($root.Length)))
+            if ($entry.PSIsContainer) {
+                $lines.Add('dir:' + $name)
+                $dirs.Push($entry.FullName)
+            } else {
+                $lines.Add('file:' + $name + ':' + (Get-KairoDigest $entry.FullName))
+            }
+        }
+    }
+    $lines.Sort([StringComparer]::Ordinal)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $digest = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($lines -join [char]10))
+        return ('tree:' + [BitConverter]::ToString($digest).Replace('-', ''))
+    } finally { $sha.Dispose() }
+}
+
+function Test-KairoRecoveryIdentity([string]$Name, [object]$Identity, [bool]$Incoming) {
+    if ($Identity -isnot [string]) { return $false }
+    if ($Name -ceq 'r6.5-system' -and $Incoming) { return ($Identity -ceq 'absent') }
+    if ($Identity -ceq 'absent') { return (-not $Incoming) }
+    $kind = if ($Name -cin @('system', 'r6.5-system')) { 'tree' } else { 'file' }
+    return ($Identity -cmatch ('^' + $kind + ':[0-9A-F]{64}$'))
+}
+
+function Write-KairoRecoveryFile([string]$Path, [byte[]]$Bytes) {
+    $writer = [IO.File]::Open($Path, 'CreateNew', 'Write', 'None')
+    try { $writer.Write($Bytes, 0, $Bytes.Length); $writer.Flush($true) }
+    finally { $writer.Dispose() }
+}
+
+function Write-KairoRecoveryReceipt([string]$Backup, [string]$Token, [object[]]$Components, [string]$ArchiveCopy = '') {
+    $entries = [ordered]@{}
+    foreach ($component in $Components) {
+        $name = [IO.Path]::GetFileName($component.Backup)
+        $old = Get-KairoComponentIdentity $component.Live
+        $new = Get-KairoComponentIdentity $component.New
+        if (-not (Test-KairoRecoveryIdentity $name $old $false) -or
+            -not (Test-KairoRecoveryIdentity $name $new $true)) { throw '[RESTORE_FAILED] Update component has an unexpected file type.' }
+        $entries[$name] = [ordered]@{ old = $old; new = $new }
+    }
+    $receipt = [ordered]@{ schema = 1; transaction = $Token; components = $entries; archive = (Get-KairoComponentIdentity $ArchiveCopy) }
+    $scratch = Join-Path $Backup '.generation.tmp'
+    $bytes = [Text.Encoding]::UTF8.GetBytes(($receipt | ConvertTo-Json -Depth 5 -Compress))
+    Write-KairoRecoveryFile $scratch $bytes
+    Move-KairoPath $scratch (Join-Path $Backup 'generation.json')
+}
+
+function Read-KairoRecoveryReceipt([string]$Backup, [string]$Token, [object]$Targets) {
+    $path = Join-Path $Backup 'generation.json'
+    Assert-KairoPlainPath $path
+    if (-not [IO.File]::Exists($path)) { throw 'Interrupted legacy update has no generation receipt; preserve the backup and staging files for repair.' }
+    try {
+        if ((Get-Item -LiteralPath $path).Length -gt 4096) { throw 'Oversized receipt.' }
+        $receipt = [IO.File]::ReadAllText($path) | ConvertFrom-Json
+        if (@($receipt.PSObject.Properties).Count -ne 4 -or
+            ($receipt.schema -isnot [int] -and $receipt.schema -isnot [long]) -or
+            $receipt.schema -ne 1 -or $receipt.transaction -isnot [string] -or $receipt.transaction -cne $Token -or
+            $receipt.archive -isnot [string] -or $receipt.archive -cnotmatch '^(absent|file:[0-9A-F]{64})$' -or
+            @($receipt.components.PSObject.Properties).Count -ne $targets.Count) { throw 'Invalid receipt.' }
+        foreach ($name in $targets.Keys) {
+            $entry = $receipt.components.PSObject.Properties[$name].Value
+            if (@($entry.PSObject.Properties).Count -ne 2 -or
+                -not (Test-KairoRecoveryIdentity $name $entry.old $false) -or
+                -not (Test-KairoRecoveryIdentity $name $entry.new $true)) { throw 'Invalid fingerprint.' }
+        }
+    } catch { throw 'Invalid interrupted-update generation receipt; preserve the backup and staging files for repair.' }
+    return $receipt
+}
+
+function Get-KairoCleanupRoots {
+    return @{
+        'payload/kairo-modules/system'='system'; 'payload/kairo-modules/r6.5-system'='system'
+        'payload/scripts/kairo.lua'='kairo.lua'; 'kairo-runtime.json'='kairo-runtime.json'
+        'failed-system'='system'; 'failed-legacy'='r6.5-system'
+        'failed-loader'='kairo.lua'; 'failed-runtime'='kairo-runtime.json'
+        'update.tar.gz'='archive'
+    }
+}
+
+function Get-KairoCleanupPath([string]$Base, [string]$Relative) {
+    $path = [IO.Path]::GetFullPath($Base)
+    Assert-KairoPlainPath $path
+    if (-not $Relative) { return $path }
+    foreach ($part in $Relative.Split('/')) {
+        if ($part -cnotmatch '^[A-Za-z0-9_. -]+$' -or $part -cin @('.', '..') -or
+            $part.EndsWith('.') -or $part.EndsWith(' ') -or
+            $part -match '^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)') {
+            throw 'An update cleanup path has an unsupported component.'
+        }
+        $path = Join-Path $path $part
+        Assert-KairoPlainPath $path
+    }
+    $prefix = [IO.Path]::GetFullPath($Base).TrimEnd([char[]]@('\','/')) + [IO.Path]::DirectorySeparatorChar
+    $full = [IO.Path]::GetFullPath($path)
+    if (-not $full.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { throw 'An update cleanup path escaped its scope.' }
+    return $full
+}
+
+function Get-KairoCleanupTreeItems([string]$Base, [string]$Relative, [bool]$Stage, [object]$Items) {
+    if ($Items.Count -gt 10000) { throw 'Too many staged artifacts for automatic cleanup.' }
+    $path = Get-KairoCleanupPath $Base $Relative
+    if ([IO.File]::Exists($path)) {
+        $Items.Add(@{stage=$Stage; path=$Relative; identity=(Get-KairoComponentIdentity $path)})
+        return
+    }
+    if (-not [IO.Directory]::Exists($path)) { return }
+    $Items.Add(@{stage=$Stage; path=$Relative; identity='dir'})
+    foreach ($entry in Get-ChildItem -LiteralPath $path -Force) {
+        Get-KairoCleanupTreeItems $Base ($Relative + '/' + $entry.Name) $Stage $Items
+    }
+}
+
+function Find-KairoCleanupPlan([string]$Backup) {
+    $path = Get-KairoCleanupPath $Backup '.cleanup.json'
+    if ([IO.File]::Exists($path)) { return $path }
+}
+
+function Get-KairoCleanupTextDigest([string]$Text) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Text))).Replace('-', '') }
+    finally { $sha.Dispose() }
+}
+
+function Write-KairoCleanupPlan([string]$Config, [string]$Backup, [string]$Token, [object]$Receipt, [string]$Generation) {
+    if (Find-KairoCleanupPlan $Backup) { return }
+    $stage = Get-KairoCleanupPath $Config ('.kairo-update.' + $Token)
+    $items = New-Object 'Collections.Generic.List[object]'
+    $roots = Get-KairoCleanupRoots
+    foreach ($relative in $roots.Keys) {
+        $path = Get-KairoCleanupPath $stage $relative
+        $identity = Get-KairoComponentIdentity $path
+        if ($identity -ceq 'absent') { continue }
+        $name = $roots[$relative]
+        $expected = if ($name -ceq 'archive') { $Receipt.archive } else { $Receipt.components.PSObject.Properties[$name].Value.new }
+        if ($identity -cne $expected) { throw 'An updater stage artifact differs from its receipt.' }
+        Get-KairoCleanupTreeItems $stage $relative $true $items
+    }
+    foreach ($name in @('system','r6.5-system','kairo.lua','kairo-runtime.json')) {
+        $relative = 'interrupted-' + $name
+        $path = Get-KairoCleanupPath $Backup $relative
+        $identity = Get-KairoComponentIdentity $path
+        if ($identity -ceq 'absent') { continue }
+        if ($identity -cne $Receipt.components.PSObject.Properties[$name].Value.new) { throw 'A quarantined artifact differs from its receipt.' }
+        Get-KairoCleanupTreeItems $Backup $relative $false $items
+    }
+    foreach ($name in @('payload/kairo-modules','payload/scripts','payload','')) {
+        $path = Get-KairoCleanupPath $stage $name
+        if ([IO.Directory]::Exists($path)) { $items.Add(@{stage=$true; path=$name; identity='dir'}) }
+    }
+    if (-not $items.Count) { return }
+    if ($items.Count -gt 10000) { throw 'Too many staged artifacts for automatic cleanup.' }
+    $json = @{schema=1; token=$Token; generation=$Generation; items=@($items.ToArray())} | ConvertTo-Json -Depth 5 -Compress
+    $bytes = [Text.Encoding]::UTF8.GetBytes((Get-KairoCleanupTextDigest $json) + [char]10 + $json)
+    if ($bytes.Length -gt 4000000) { throw 'Cleanup plan is too large.' }
+    $scratch = Get-KairoCleanupPath $Backup ('.ctp-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+    try {
+        Write-KairoRecoveryFile $scratch $bytes
+        $plan = Get-KairoCleanupPath $Backup '.cleanup.json'
+        Move-KairoPath $scratch $plan
+    } finally {
+        if ([IO.File]::Exists($scratch)) { try { [IO.File]::Delete($scratch) } catch { } }
+    }
+}
+
+function Assert-KairoCleanupGeneration([string]$Config, [object]$Receipt, [string]$generation) {
+    $targets = [ordered]@{system='kairo-modules/system'; 'r6.5-system'='kairo-modules/r6.5-system';
+        'kairo.lua'='scripts/kairo.lua'; 'kairo-runtime.json'='kairo-runtime.json'}
+    foreach ($name in $targets.Keys) {
+        $path = Get-KairoCleanupPath $Config $targets[$name]
+        $identity = $Receipt.components.PSObject.Properties[$name].Value.PSObject.Properties[$generation].Value
+        if ((Get-KairoComponentIdentity $path) -cne $identity) { throw 'Live update generation changed; cleanup was left untouched.' }
+    }
+}
+
+function Resume-KairoCleanup([string]$Config, [string]$Backup, [string]$Token, [object]$Receipt) {
+    $todo = Get-KairoCleanupPath $Backup '.cleanup.todo'
+    if (-not [IO.File]::Exists($todo)) { return }
+    if ((Get-Item -LiteralPath $todo).Length -gt 3) { throw 'Invalid update cleanup marker.' }
+    $generation = [IO.File]::ReadAllText($todo)
+    if ($generation -cnotin @('old','new')) { throw 'Invalid update cleanup marker.' }
+    Assert-KairoCleanupGeneration $Config $Receipt $generation
+    Write-KairoCleanupPlan $Config $Backup $Token $Receipt $generation
+    $plan = Find-KairoCleanupPlan $Backup
+    if (-not $plan) { [IO.File]::Delete($todo); return }
+    if ((Get-Item -LiteralPath $plan).Length -gt 4000000) { throw 'Cleanup plan is too large.' }
+    $frame = [IO.File]::ReadAllText($plan)
+    if ($frame.Length -lt 66 -or $frame[64] -cne [char]10) { throw 'Invalid update cleanup plan.' }
+    $json = $frame.Substring(65)
+    if ((Get-KairoCleanupTextDigest $json) -cne $frame.Substring(0, 64)) { throw 'Cleanup plan contents changed.' }
+    $data = $json | ConvertFrom-Json
+    if (@($data.PSObject.Properties).Count -ne 4 -or $data.schema -ne 1 -or $data.token -cne $Token -or
+        $data.generation -cne $generation -or $data.items -isnot [array] -or $data.items.Count -gt 10000) {
+        throw 'Invalid update cleanup plan.'
+    }
+    $stage = Get-KairoCleanupPath $Config ('.kairo-update.' + $Token)
+    $roots = Get-KairoCleanupRoots
+    $seen = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    $verified = @()
+    foreach ($item in $data.items) {
+        if (@($item.PSObject.Properties).Count -ne 3 -or $item.stage -isnot [bool] -or $item.path -isnot [string] -or
+            $item.identity -isnot [string] -or $item.identity -cnotmatch '^(dir|file:[0-9A-F]{64})$') {
+            throw 'Invalid update cleanup item.'
+        }
+        $name = $item.path
+        $allowed = $false
+        if ($item.stage) {
+            $base = $stage
+            if ($name -cin @('', 'payload','payload/scripts','payload/kairo-modules')) { $allowed = $item.identity -ceq 'dir' }
+            foreach ($root in $roots.Keys) {
+                if ($name -ceq $root -or
+                    ($roots[$root] -cin @('system','r6.5-system') -and $name.StartsWith($root+'/', [StringComparison]::Ordinal))) { $allowed = $true }
+            }
+        } else {
+            $base = $Backup
+            $allowed = $name -cmatch '^interrupted-(?:(?:system|r6\.5-system)(?:/.+)?|kairo\.lua|kairo-runtime\.json)$'
+        }
+        if (-not $allowed -or -not $seen.Add(([string]$item.stage) + ':' + $name)) { throw 'Unrecognized update cleanup item.' }
+        $path = Get-KairoCleanupPath $base $name
+        if ([IO.Directory]::Exists($path)) { if ($item.identity -cne 'dir') { throw 'Staged cleanup item changed type.' } }
+        elseif ([IO.File]::Exists($path) -and (Get-KairoComponentIdentity $path) -cne $item.identity) { throw 'A staged cleanup item changed bytes.' }
+        $verified += @{base=$base; name=$name; identity=$item.identity}
+    }
+
+    # File fingerprint checks and non-recursive directory removal allow a retry to skip
+    # already removed entries; anything unknown keeps its directory nonempty.
+    $ordered = @($verified | Sort-Object -Property @{Expression={($_.name.Split('/').Length)};Descending=$true}, @{Expression={($_.name.Length)};Descending=$true})
+    foreach ($item in $ordered) {
+        $path = Get-KairoCleanupPath $item.base $item.name
+        if ($item.identity -ceq 'dir') {
+            if ([IO.Directory]::Exists($path)) { [IO.Directory]::Delete($path, $false) }
+        } elseif ([IO.File]::Exists($path)) {
+            if ((Get-KairoComponentIdentity $path) -cne $item.identity) { throw 'A staged cleanup item changed bytes.' }
+            [IO.File]::Delete($path)
+        }
+    }
+    [IO.File]::Delete($plan)
+    [IO.File]::Delete($todo)
+}
+
+function Complete-KairoRecovery([string]$Config, [string]$Backup, [string]$Token, [object]$Receipt, [string]$Generation) {
+    $todo = Get-KairoCleanupPath $Backup '.cleanup.todo'
+    if (-not [IO.File]::Exists($todo)) { Write-KairoRecoveryFile $todo ([Text.Encoding]::ASCII.GetBytes($Generation)) }
+    [IO.File]::Delete((Join-Path $Backup '.pending'))
+    try { Resume-KairoCleanup $Config $Backup $Token $Receipt }
+    catch { Write-Verbose 'KAIRO will retry verified staging cleanup on a later update.' }
+}
+
 function Repair-KairoUpdate([string]$Config, [string]$Previous) {
     $root = Join-Path $Config 'kairo-update-backups'
     if (-not [IO.Directory]::Exists($root)) { return }
     $pending = @()
+    $cleanup = $null
     foreach ($dir in [IO.Directory]::EnumerateDirectories($root, 'update-*')) {
         if ([IO.Path]::GetFileName($dir) -notmatch '^update-\d+\.\d+\.\d+-([a-f0-9]{32})$') { continue }
         $id = $Matches[1]
@@ -238,37 +531,107 @@ function Repair-KairoUpdate([string]$Config, [string]$Previous) {
             [IO.Directory]::Exists((Join-Path $Config ('.kairo-update.' + $id))))) {
             Assert-KairoPlainPath $dir
             Assert-KairoPlainPath $marker
-            $pending += $dir
+            $pending += @{ directory = $dir; token = $id }
+        } elseif (-not $cleanup -and [IO.File]::Exists((Join-Path $dir '.cleanup.todo'))) {
+            $cleanup = @{ directory = $dir; token = $id }
         }
     }
-    if ($pending.Count -gt 1) { throw '[RESTORE_FAILED] Multiple interrupted backups need inspection.' }
-    if (-not $pending.Count) { return }
-    $dir = $pending[0]
+    if ($pending.Count -gt 1) { throw 'Multiple interrupted backups need inspection.' }
+    if (-not $pending.Count) {
+        if ($cleanup) {
+            try {
+                Assert-KairoPlainPath $cleanup.directory
+                $targets = [ordered]@{system='kairo-modules/system'; 'r6.5-system'='kairo-modules/r6.5-system';
+                    'kairo.lua'='scripts/kairo.lua'; 'kairo-runtime.json'='kairo-runtime.json'}
+                $receipt = Read-KairoRecoveryReceipt $cleanup.directory $cleanup.token $targets
+                Resume-KairoCleanup $Config $cleanup.directory $cleanup.token $receipt
+            } catch { Write-Verbose 'KAIRO kept deferred cleanup that could not be verified.' }
+        }
+        return
+    }
+    $dir = $pending[0].directory
     $marker = Join-Path $dir '.pending'
+    # Keep an unresolved backup visible across retries, even if only the previous lock found it.
+    if (-not [IO.File]::Exists($marker)) { Write-KairoRecoveryFile $marker ([Text.Encoding]::ASCII.GetBytes('rollback')) }
+
     $targets = [ordered]@{system='kairo-modules/system'; 'r6.5-system'='kairo-modules/r6.5-system';
         'kairo.lua'='scripts/kairo.lua'; 'kairo-runtime.json'='kairo-runtime.json'}
-    # A complete replacement may have finished just before the process exited.
-    # Never roll back a subsequent complete installation over a leftover marker.
-    if (-not ([IO.File]::Exists((Join-Path $Config 'scripts/kairo.lua')) -and
-              [IO.File]::Exists((Join-Path $Config 'kairo-modules/system/core/bootstrap.lua')) -and
-              [IO.File]::Exists((Join-Path $Config 'kairo-runtime.json')))) {
-        if (-not [IO.File]::Exists($marker)) { [IO.File]::WriteAllText($marker, 'rollback') }
-        foreach ($name in $targets.Keys) {
-            $saved = Join-Path $dir $name
-            if (-not (Test-Path -LiteralPath $saved)) { continue }
-            Assert-KairoPlainPath $saved
-            $live = Join-Path $Config $targets[$name]
-            if (Test-Path -LiteralPath $live) {
-                Move-KairoPath $live (Join-Path $dir ('interrupted-' + $name))
-            }
-            Move-KairoPath $saved $live
-        }
-        [Console]::Out.WriteLine('KAIRO restored an interrupted update.')
+    $receipt = Read-KairoRecoveryReceipt $dir $pending[0].token $targets
+
+    $states = @()
+    $allOld = $true
+    $allNew = $true
+    foreach ($name in $targets.Keys) {
+        $entry = $receipt.components.PSObject.Properties[$name].Value
+        $live = Join-Path $Config $targets[$name]
+        $current = Get-KairoComponentIdentity $live
+        $states += @{ name=$name; path=$live; current=$current; old=$entry.old; new=$entry.new }
+        $allOld = $allOld -and $current -ceq $entry.old
+        $allNew = $allNew -and $current -ceq $entry.new
     }
-    [IO.File]::Delete($marker)
+    if ($allOld -or $allNew) {
+        $generation = if ($allNew) { 'new' } else { 'old' }
+        Complete-KairoRecovery $Config $dir $pending[0].token $receipt $generation
+        return
+    }
+
+    # Verify every move up front. In particular, never overwrite later edits or assume
+    # a missing backup means the component used to be absent.
+    $uncertain = 'Interrupted update differs from both recorded generations; preserve the backup and staging files for repair.'
+    $stage = Join-Path $Config ('.kairo-update.' + $pending[0].token)
+    Assert-KairoPlainPath $stage
+    if (-not [IO.Directory]::Exists($stage)) { throw $uncertain }
+    foreach ($parent in @('payload','payload/scripts','payload/kairo-modules')) {
+        Assert-KairoPlainPath (Join-Path $stage $parent)
+    }
+    $sources = @{
+        system=@('payload/kairo-modules/system','payload/kairo-modules/r6.5-system')
+        'r6.5-system'=@()
+        'kairo.lua'=@('payload/scripts/kairo.lua')
+        'kairo-runtime.json'=@('kairo-runtime.json')
+    }
+    $failed = @{system='system'; 'r6.5-system'='legacy'; 'kairo.lua'='loader'; 'kairo-runtime.json'='runtime'}
+    $progress = $false
+    foreach ($state in $states) {
+        $staged = 0
+        foreach ($relative in $sources[$state.name]) {
+            $identity = Get-KairoComponentIdentity (Join-Path $stage $relative)
+            if ($identity -ceq 'absent') { continue }
+            if ($identity -cne $state.new -or ($state.current -ceq $state.new -and $state.current -cne $state.old)) { throw $uncertain }
+            $staged++
+        }
+        if ($staged -gt 1) { throw $uncertain }
+        $progress = $progress -or $staged -eq 1
+        foreach ($quarantine in @((Join-Path $stage ('failed-' + $failed[$state.name])),
+                                  (Join-Path $dir ('interrupted-' + $state.name)))) {
+            $identity = Get-KairoComponentIdentity $quarantine
+            if ($identity -ceq 'absent') { continue }
+            if ($identity -cne $state.new) { throw $uncertain }
+            $progress = $true
+        }
+    }
+    if (-not $progress) { throw $uncertain }
+    foreach ($state in $states) {
+        if ($state.current -ceq $state.old) { continue }
+        if ($state.current -cne 'absent' -and $state.current -cne $state.new) { throw $uncertain }
+        $state.saved = Join-Path $dir $state.name
+        $state.quarantine = Join-Path $dir ('interrupted-' + $state.name)
+        if ($state.old -cne 'absent' -and (Get-KairoComponentIdentity $state.saved) -cne $state.old) { throw $uncertain }
+        if ($state.current -cne 'absent' -and (Test-Path -LiteralPath $state.quarantine)) { throw $uncertain }
+    }
+    foreach ($state in $states) {
+        if ($state.current -ceq $state.old) { continue }
+        if ($state.current -cne 'absent') { Move-KairoPath $state.path $state.quarantine }
+        if ($state.old -cne 'absent') { Move-KairoPath $state.saved $state.path }
+    }
+    foreach ($state in $states) {
+        if ((Get-KairoComponentIdentity $state.path) -cne $state.old) { throw $uncertain }
+    }
+    Complete-KairoRecovery $Config $dir $pending[0].token $receipt 'old'
+    [Console]::Out.WriteLine('KAIRO restored an interrupted update.')
 }
 
-function Invoke-KairoUpdate([string]$Payload, [string]$TarArchive, [string]$Config, [string]$Expected, [bool]$Closed) {
+function Invoke-KairoUpdate([string]$Payload, [string]$TarArchive, [string]$Config, [string]$Expected, [bool]$Closed, [string]$Minimum = '') {
     $config = [IO.Path]::GetFullPath($Config)
     if (-not [IO.Directory]::Exists($config)) { throw 'The mpv configuration directory does not exist. Supply its actual path with -ConfigDir.' }
     if ($Closed) { Assert-KairoClosed }
@@ -281,6 +644,9 @@ function Invoke-KairoUpdate([string]$Payload, [string]$TarArchive, [string]$Conf
     $pending = $null
     $keepStage = $false
     $components = @()
+    $receiptReady = $false
+    $archiveCopy = ''
+    $backup = $null
     try {
         $lockPath = Join-Path $config '.kairo-update.lock'
         $previous = ''
@@ -316,6 +682,7 @@ function Invoke-KairoUpdate([string]$Payload, [string]$TarArchive, [string]$Conf
             Copy-Item -LiteralPath $incoming.Module -Destination (Join-Path $stagedPayload 'kairo-modules/system') -Recurse -Force
         }
         $incoming = Get-KairoPayload $stagedPayload $Expected
+        Assert-KairoVersionFloor $config $incoming.Version $Minimum
         # Compare the staged package under the update lock, before any replacements.
         $currentInfo = Join-Path $config 'kairo-modules/system/build-info.json'
         $nextInfo = Join-Path $incoming.Module 'build-info.json'
@@ -348,9 +715,11 @@ function Invoke-KairoUpdate([string]$Payload, [string]$TarArchive, [string]$Conf
             @{ Name = 'loader'; Live = (Join-Path $config 'scripts/kairo.lua'); Backup = (Join-Path $backup 'kairo.lua'); New = $incoming.Loader; Backed = $false; Installed = $false },
             @{ Name = 'runtime'; Live = $runtimePath; Backup = (Join-Path $backup 'kairo-runtime.json'); New = $runtimeStage; Backed = $false; Installed = $false }
         )
+        Write-KairoRecoveryReceipt $backup $token $components $archiveCopy
+        $receiptReady = $true
         # Publish a durable intent before the first change to live files.
         $pending = Join-Path $backup '.pending'
-        [IO.File]::WriteAllText($pending, 'rollback')
+        Write-KairoRecoveryFile $pending ([Text.Encoding]::ASCII.GetBytes('rollback'))
         foreach ($component in $components) {
             if (Test-Path -LiteralPath $component.Live) {
                 Move-KairoPath $component.Live $component.Backup
@@ -363,7 +732,13 @@ function Invoke-KairoUpdate([string]$Payload, [string]$TarArchive, [string]$Conf
                 $component.Installed = $true
             }
         }
-        [IO.File]::Delete($pending)
+        $targets = [ordered]@{system='kairo-modules/system'; 'r6.5-system'='kairo-modules/r6.5-system';
+            'kairo.lua'='scripts/kairo.lua'; 'kairo-runtime.json'='kairo-runtime.json'}
+        $receipt = Read-KairoRecoveryReceipt $backup $token $targets
+        Assert-KairoCleanupGeneration $config $receipt 'new'
+        # The verified product files are committed. Failed housekeeping must not undo them.
+        try { Complete-KairoRecovery $config $backup $token $receipt 'new' }
+        catch { Write-Verbose 'KAIRO kept the transaction marker for verified recovery on the next update.' }
         $pending = $null
         try { Optimize-KairoInstall $config '' } catch { Write-Verbose $_.Exception.Message }
         [Console]::Out.WriteLine('KAIRO ' + $incoming.Version + ' installed in ' + $config + '. Previous application files: ' + $backup)
@@ -383,13 +758,22 @@ function Invoke-KairoUpdate([string]$Payload, [string]$TarArchive, [string]$Conf
             $keepStage = $true
             throw ('[RESTORE_FAILED] ' + $failure + ' Restoration was blocked for ' + ($restoreFailures -join ', ') + '; preserve the backup and staging directory: ' + $backup + '; ' + $stage)
         }
+        if ($receiptReady -and $pending) {
+            try {
+                $targets = [ordered]@{system='kairo-modules/system'; 'r6.5-system'='kairo-modules/r6.5-system';
+                    'kairo.lua'='scripts/kairo.lua'; 'kairo-runtime.json'='kairo-runtime.json'}
+                $receipt = Read-KairoRecoveryReceipt $backup $token $targets
+                Assert-KairoCleanupGeneration $config $receipt 'old'
+                Complete-KairoRecovery $config $backup $token $receipt 'old'
+            } catch { Write-Verbose 'KAIRO preserved staging and rollback evidence.' }
+        }
         throw $failure
     } finally {
-        if ($stage -and -not $keepStage -and [IO.Directory]::Exists($stage)) {
-            try { Remove-Item -LiteralPath $stage -Recurse -Force } catch { }
-        }
-        if ($pending -and -not $keepStage) {
-            try { [IO.File]::Delete($pending) } catch { }
+        # Before any durable receipt, only this process's untouched, newly made staging can exist.
+        if ($stage -and -not $receiptReady -and -not $keepStage -and [IO.Directory]::Exists($stage)) {
+            try {
+                if ((Get-KairoComponentIdentity $stage) -like 'tree:*') { Remove-Item -LiteralPath $stage -Recurse -Force }
+            } catch { }
         }
         if ($lock) { $lock.Dispose() }
     }
@@ -397,6 +781,6 @@ function Invoke-KairoUpdate([string]$Payload, [string]$TarArchive, [string]$Conf
 
 if ($MyInvocation.InvocationName -ne '.') {
     if ($Optimize) { Optimize-KairoInstall $ConfigDir $BundledBin; exit 0 }
-    try { Invoke-KairoUpdate $PayloadRoot $Archive $ConfigDir $ExpectedVersion ([bool]$RequireClosed); exit 0 }
+    try { Invoke-KairoUpdate $PayloadRoot $Archive $ConfigDir $ExpectedVersion ([bool]$RequireClosed) $MinimumVersion; exit 0 }
     catch { [Console]::Error.WriteLine('KAIRO update failed: ' + $_.Exception.Message); exit 1 }
 }

@@ -3,6 +3,43 @@ local file=path('~~/kairo-playlists.json')
 local playlists=read(file)
 local selected,pending
 local filter='M3U playlists|*.m3u8;*.m3u'
+
+local function track_tag(value,unknown)
+    if type(value)~='string' then return end
+    value=value:gsub('%c',' '):match('^%s*(.-)%s*$')
+    if value=='' or value==unknown or value:match('^%a[%w+.-]*://')
+        or value:match('^%a:[/\\]') or value:match('^[/\\]') then return end
+    return value
+end
+
+function X.saved_playlist_track_subtitle(p)
+    if type(p)~='string' or p=='' then return '' end
+    -- Never substitute inferred folder names or "Unknown artist" from X.tags.
+    -- Read actual cached metadata only for rows that the renderer paints.
+    local library=X.library
+    local uri=p:match('^%a[%w+.-]*://')
+    local tags,overrides
+    if uri then
+        tags=library and (library.server_media or {})[p]
+    elseif library then
+        local key=X.key(absolute(p))
+        local normalized=key:gsub('/%./','/')
+        local cached,edited=library.media or {},library.overrides or {}
+        tags=cached[normalized] or (normalized~=key and cached[key])
+        overrides=edited[normalized] or (normalized~=key and edited[key])
+    end
+    local artist=track_tag(overrides and overrides.artist,'Unknown artist') or track_tag(tags and tags.artist,'Unknown artist')
+    local album=track_tag(overrides and overrides.album,'Unknown album') or track_tag(tags and tags.album,'Unknown album')
+    if artist and album then return artist..' - '..album end
+    if artist or album then return artist or album end
+    -- A URL has no local filename; only show its last path segment, never
+    -- its authority, query, or fragment.
+    local tail=uri and p:match('^%a[%w+.-]*://[^/?#]*(/[^?#]*)') or (not uri and p)
+    if not tail then return '' end
+    local filename=tail:gsub('\\','/'):gsub('/+$',''):match('([^/]+)$')
+    return filename and not filename:match('^%a:$') and (filename:gsub('%c',' ')) or ''
+end
+
 local function save(change)
     local next_lists={}
     for i,list in ipairs(playlists) do next_lists[i]=list end

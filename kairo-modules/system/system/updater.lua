@@ -104,6 +104,7 @@ local function apply_archive(archive,expected_version,callback)
     if is_win then
         args={'powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',helper,'-Archive',archive,'-ConfigDir',cfg}
         if expected_version then args[#args+1]='-ExpectedVersion';args[#args+1]=expected_version end
+        args[#args+1]='-MinimumVersion';args[#args+1]=KAIRO_VERSION
     else
         args={'bash',helper,'--archive',archive,'--config-dir',cfg}
         if expected_version then args[#args+1]='--expected-version';args[#args+1]=expected_version end
@@ -352,7 +353,7 @@ local function apply_patch(tar_path,tag,automatic)
             -- Offer the same edition on the next explicit press. Background
             -- checks must never silently launch an installer or close players.
             if u.installer and not automatic and not (res and res.blocked)
-                and reason~='RESTORE_FAILED' and reason~='UPDATE_LOCK' then
+                and reason~='RESTORE_FAILED' and reason~='UPDATE_LOCK' and reason~='OLDER_BUILD' then
                 u.is_patch=false;u.setup_fallback=true
                 u.asset_url=u.installer.url;u.asset_name=u.installer.name;u.asset_size=u.installer.size
                 X.activity_log('Update','Setup available')

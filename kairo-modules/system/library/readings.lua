@@ -18,18 +18,54 @@ syllables('なにぬねのはひふへほ','na ni nu ne no ha hi fu he ho')
 syllables('ばびぶべぼぱぴぷぺぽ','ba bi bu be bo pa pi pu pe po')
 syllables('まみむめもやゆよらりるれろ','ma mi mu me mo ya yu yo ra ri ru re ro')
 syllables('わをんゔゃゅょっ','wa wo n vu ya yu yo +')
-local function lookup(run,i,ch)
-    if not dict then
-        dict={}
-        local f=io.open(path('~~/kairo-modules/system/assets/readings.dat'),'rb')
+local loading
+local function reading_dictionary(checkpoint)
+    if dict then return dict end
+    local file=path('~~/kairo-modules/system/assets/readings.dat')
+    if not checkpoint and not loading then
+        local rows={}
+        local f=io.open(file,'rb')
         if f then
             for line in f:lines() do
-                if #line>3 then dict[line:sub(1,3)]=line:sub(4) end
+                if #line>3 then rows[line:sub(1,3)]=line:sub(4) end
             end
             f:close()
         end
+        dict=rows
+        return rows
     end
-    local bucket=dict[ch]
+
+    -- Retain bounded progress when a search is superseded. Close the bundled
+    -- dictionary before yielding, and expose it only after the last chunk.
+    while not dict do
+        local state=loading or {rows={},offset=0,tail=''}
+        loading=state
+        local f=io.open(file,'rb')
+        local chunk=f and f:seek('set',state.offset) and f:read(65536)
+        if f then f:close() end
+        if not chunk or #chunk==0 then
+            local line=state.tail
+            if #line>3 then state.rows[line:sub(1,3)]=line:sub(4) end
+            dict=state.rows;loading=nil
+        else
+            local text=state.tail..chunk
+            local first=1
+            while true do
+                local last=text:find('\n',first,true)
+                if not last then break end
+                if last-first>3 then state.rows[text:sub(first,first+2)]=text:sub(first+3,last-1) end
+                first=last+1
+            end
+            state.offset=state.offset+#chunk
+            state.tail=text:sub(first)
+            if checkpoint then checkpoint() end
+        end
+    end
+    return dict
+end
+
+local function lookup(run,i,ch,checkpoint)
+    local bucket=reading_dictionary(checkpoint)[ch]
     if not bucket then return nil end
     for j=math.min(#run,i+35),i+2,-3 do
         local _,last=bucket:find(' '..run:sub(i+3,j)..':',1,true)
@@ -37,13 +73,13 @@ local function lookup(run,i,ch)
     end
 end
 local count=0
-local function reading(run)
+local function reading(run,checkpoint)
     if cache[run] then return cache[run] end
     local i,parts=1,{}
     while i<=#run do
         local ch=run:sub(i,i+2)
         local value,nextpos
-        if not kana[ch] and ch~='ー' then value,nextpos=lookup(run,i,ch) end
+        if not kana[ch] and ch~='ー' then value,nextpos=lookup(run,i,ch,checkpoint) end
         parts[#parts+1]=value or ch
         i=nextpos or i+3
     end
@@ -70,33 +106,37 @@ end
 local function fold(s)
     return (s:gsub('ou','o'):gsub('([aeiou])%1','%1'):gsub('shi','si'):gsub('chi','ti'):gsub('tsu','tu'))
 end
-function X.reading_alias(text)
+function X.reading_alias(text,checkpoint)
     if not text:find('[\227-\233]') then return '' end
     local words={}
     for run in text:gmatch('[\227-\233][\227-\233\128-\191]*') do
-        if #run>=3 and #run%3==0 then words[#words+1]=reading(run) end
+        if #run>=3 and #run%3==0 then words[#words+1]=reading(run,checkpoint) end
     end
     local raw=table.concat(words,' '):gsub('%s+',' ')
     local simple=fold(raw)
     return simple==raw and raw or raw..' '..simple
 end
 local last_query,last_reading
-function X.reading_query(q)
+function X.reading_query(q,checkpoint)
     if last_query==q then return last_reading end
-    local s=q:gsub('[\227-\233][\227-\233\128-\191]*',function(run)
-        if run:find('[\228-\233]') or #run%3~=0 then return run end
-        return reading(run)
-    end)
-    last_query,last_reading=q,s:match('^%s*(.-)%s*$')
+    local parts,at={},1
+    for first,after in q:gmatch('()[\227-\233][\227-\233\128-\191]*()') do
+        local run=q:sub(first,after-1)
+        parts[#parts+1]=q:sub(at,first-1)
+        parts[#parts+1]=(run:find('[\228-\233]') or #run%3~=0) and run or reading(run,checkpoint)
+        at=after
+    end
+    parts[#parts+1]=q:sub(at)
+    last_query,last_reading=q,table.concat(parts):match('^%s*(.-)%s*$')
     return last_reading
 end
 
 local term_query,terms
-function X.reading_matches(text,q,record)
+function X.reading_matches(text,q,record,checkpoint)
     if not q or #q<2 or not text:find('[\227-\233]') then return false end
     local aliases=record and record.readings
     if not aliases then
-        aliases=X.reading_alias(text)
+        aliases=X.reading_alias(text,checkpoint)
         if record then record.readings=aliases end
     end
     if aliases=='' then return false end
@@ -112,6 +152,6 @@ function X.reading_matches(text,q,record)
     return true
 end
 function X.unload_readings()
-    dict=nil;cache={};count=0
+    dict=nil;loading=nil;cache={};count=0
     last_query,last_reading,term_query,terms=nil,nil,nil,nil
 end

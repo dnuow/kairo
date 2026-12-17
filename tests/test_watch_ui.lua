@@ -165,6 +165,47 @@ for _,width in ipairs({480,960}) do
         'The room preference must use the shared save, undo and apply path')
 end
 
+for _,width in ipairs({480,960}) do
+    local f=fixture(width)
+    f.room.role='host'
+    f.env.mode='watch-together'
+    f.env.mp.register_script_message=function() end
+    local record=f.env.hit
+    local hits={}
+    f.env.hits=hits
+    f.env.hit=function(id,x,y,w,h,fn)
+        record(id,x,y,w,h,fn)
+        hits[#hits+1]={id=id,x=x,y=y,w=w,h=h,fn=fn}
+    end
+    load_module('kairo-modules/system/pages/settings.lua',f.env)
+    load_module('kairo-modules/system/input/navigation.lua',f.env)
+    f.X.draw_jams()
+    local id='jam-guests-video'
+    local count=0
+    for _,target in ipairs(hits) do
+        if target.id==id then
+            count=count+1
+            assert(target.h==36 and target.w>=144,'Use the entire visible switch-and-caption target')
+        end
+    end
+    assert(count==1,'Wide room switch must register one focus target')
+    for _,direction in ipairs({1,-1}) do
+        local visited,complete={}
+        f.X.collection_focus=nil
+        for _=1,#hits+1 do
+            assert(f.X.collection_tab(direction))
+            local focused=f.X.collection_focus
+            if not focused then complete=true;break end
+            assert(not visited[focused],'Tab must not loop on duplicated room controls')
+            visited[focused]=true
+        end
+        assert(complete and visited[id] and visited['jam-end'],'Tab must reach and leave the room switch')
+    end
+    local target=f.hits[id]
+    target.fn(target.x+1,target.y+1)
+    assert(f.room.guest_videos==true,'Clicking the caption must toggle guest videos')
+end
+
 do
     local f=fixture(480)
     local writes=0

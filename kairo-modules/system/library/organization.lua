@@ -42,13 +42,24 @@ end
 function X.reveal_in_folder(p)
     X.open_folder(p,true)
 end
+-- Older mpv versions keep the command-line spelling in playlist entries.
+local function album_path_key(p)
+    if p:match('^%a[%w+.-]*://') then return X.key(p) end
+    local key=X.key(absolute(p))
+    return (key:gsub('/%./','/'))
+end
+
 function X.library_album_for_track(p)
     X.index_records()
-    local record=X.records_by_key and X.records_by_key[X.key(p)]
+    local record=X.records_by_key and X.records_by_key[album_path_key(p)]
     if not record or record.kind~='Music' then return nil end
     return {title=record.album,art_key='album:'..record.album_key,members=record.album_members}
 end
+local function present_location(p,title)
+    return (X.soulseek_cache_label and X.soulseek_cache_label(p,title)) or p
+end
 function X.library_root_actions(root)
+    local location=present_location(root)
     local function return_to_library(fn)
         return function()
             if mode=='library-actions' then X.ui_back() end
@@ -56,22 +67,25 @@ function X.library_root_actions(root)
         end
     end
     local rows={
-        {title='Browse folder',sub=root,fn=return_to_library(function() X.route('folders',root) end)},
-        {title='Open folder on disk',sub=root,fn=return_to_library(function() X.open_folder(root) end)},
-        {title='Rescan this root',sub=root,fn=return_to_library(function() X.scan(root) end)},
+        {title='Browse folder',sub=location,fn=return_to_library(function() X.route('folders',root) end)},
+        {title='Open folder on disk',sub=location,fn=return_to_library(function() X.open_folder(root) end)},
+        {title='Rescan this root',sub=location,fn=return_to_library(function() X.scan(root) end)},
     }
     if X.share_selection then
         rows[#rows+1]={title='Share folder',sub='Review media in this folder and its subfolders',fn=function() X.share_selection({root},true) end}
     end
     if X.soulseek_share_folder then
-        rows[#rows+1]={title='Share on Soulseek',sub=root,fn=function() X.soulseek_share_folder(root) end}
+        rows[#rows+1]={title='Share on Soulseek',sub=location,fn=function() X.soulseek_share_folder(root) end}
     end
     if prefs.library_read_tags~='no' then
-        rows[#rows+1]={title='Refresh metadata',sub=root,fn=return_to_library(function()
+        rows[#rows+1]={title='Refresh metadata',sub=location,fn=return_to_library(function()
             local files={}
             for _,p in ipairs(X.library.files) do if X.inside(p,root) then files[#files+1]=p end end
             X.reload_files(files,true)
         end)}
+    end
+    if location~=root and X.clipboard_write then
+        rows[#rows+1]={title='Copy folder path',sub='',fn=function() X.clipboard_write(root) end}
     end
     rows[#rows+1]={title='Remove root from index',sub='Media files are kept',
         fn=return_to_library(function() X.route('remove',root) end),value='Remove...'}
@@ -140,7 +154,7 @@ function X.context_rows(popup_mode)
     if r.folder_path and not remote and X.share_selection then
         action('Share folder','Review media in this folder and its subfolders',function() X.share_selection({r.folder_path},true) end)
         if X.soulseek_share_folder then
-            action('Share on Soulseek',r.folder_path,function() X.soulseek_share_folder(r.folder_path) end)
+            action('Share on Soulseek',present_location(r.folder_path),function() X.soulseek_share_folder(r.folder_path) end)
         end
     elseif not remote and (r.path or r.members) and X.share_selection then
         action(r.members and 'Share collection' or 'Share file','Send original media by private invite',function()
@@ -174,10 +188,14 @@ function X.context_rows(popup_mode)
     end
     local reveal_target=r.folder_path or r.path or r.source or (r.members and r.members[1])
     if not remote and reveal_target and reveal_target~='' then
+        local location=present_location(reveal_target,r.title)
         if r.folder_path then
-            action('Open folder on disk',reveal_target,function() X.open_folder(reveal_target) end)
+            action('Open folder on disk',location,function() X.open_folder(reveal_target) end)
         else
-            action('Open in folder',reveal_target,function() X.reveal_in_folder(reveal_target) end)
+            action('Open in folder',location,function() X.reveal_in_folder(reveal_target) end)
+        end
+        if location~=reveal_target and X.clipboard_write then
+            action(r.folder_path and 'Copy folder path' or 'Copy file path','',function() X.clipboard_write(reveal_target) end)
         end
     end
     action('Choose cover','Use a local JPG, PNG or supported image',function() X.choose_cover(r.art_key or X.key(r.path or r.source)) end)
@@ -206,6 +224,26 @@ function X.organization_rows()
     rows[#rows+1]={title='Reset manual organization',sub='Keep the file and return to automatic grouping',value='Reset',fn=function() X.library.overrides[key]=nil;X.save_library();X.invalidate() end}
     return rows
 end
+-- mpv 0.37 takes an options map where newer versions take a queue index.
+-- Probe once on the first insertion, without testing commands on the live queue.
+local indexed_load
+local function insert_album_track(path,at)
+    if indexed_load==nil then
+        indexed_load=false
+        for _,cmd in ipairs(mp.get_property_native('command-list') or {}) do
+            if cmd.name=='loadfile' then
+                indexed_load=cmd.args and cmd.args[3] and cmd.args[3].name=='index' or false
+                break
+            end
+        end
+    end
+    if indexed_load then return mp.commandv('loadfile',path,'insert-at',tostring(at)) end
+    if not mp.commandv('loadfile',path,'append') then return false end
+    local tail=mp.get_property_number('playlist-count',0)-1
+    if tail==at then return true end
+    return mp.commandv('playlist-move',tostring(tail),tostring(at))
+end
+
 function X.collection_queue(row,play)
     local requested=perf and play and mp.get_time()
     local members={}
@@ -235,8 +273,11 @@ function X.collection_queue(row,play)
     if album and not play and mp.get_property_native then
         local pos=mp.get_property_number('playlist-pos',-1)+1
         local list=mp.get_property_native('playlist') or {}
+        local keys={}
         local function matches(i,j)
-            return list[i] and members[j] and X.key(list[i].filename or '')==X.key(members[j].path)
+            if not (list[i] and list[i].filename and members[j]) then return false end
+            keys[i]=keys[i] or album_path_key(list[i].filename)
+            return keys[i]==album_path_key(members[j].path)
         end
         for index in ipairs(members) do
             if matches(pos,index) then
@@ -245,7 +286,7 @@ function X.collection_queue(row,play)
                 while matches(pos+last-index+1,last+1) do last=last+1 end
                 local start=pos+first-index-1
                 local function insert(i)
-                    return mp.commandv('loadfile',members[i].path,'insert-at',tostring(start+i-1))
+                    return insert_album_track(members[i].path,start+i-1)
                 end
                 for i=1,first-1 do if not insert(i) then return toast('Could not queue album') end end
                 for i=last+1,#members do if not insert(i) then return toast('Could not queue album') end end
@@ -294,10 +335,13 @@ function X.cleanup_rows()
     }
 end
 
+function X.library_popup_columns(count)
+    return count>=5 and W>=420 and 2 or 1
+end
 function X.draw_library_popup()
     local popup=X.library_popup;if not popup then return end
     local rows=popup.rows or {};if #rows==0 then X.library_popup=nil;return end
-    local cols=(#rows>=5 and W>=420) and 2 or 1
+    local cols=X.library_popup_columns(#rows)
     local grid_rows=math.ceil(#rows/cols)
     local w=math.min(cols==2 and 372 or 260,W-24)
     local pitch=cols==2 and 24 or 28

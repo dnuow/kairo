@@ -51,6 +51,107 @@ class Storage(unittest.TestCase):
             save(1, 2)
             save(2, 3)
 
+    def test_favorite_atomic_reload_and_stale_scan_writer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            file = folder / "kairo-library.json"
+            progress = folder / "kairo-progress.json"
+            media = "/fixture/needle.flac"
+            record = {"pos": 4, "duration": 90, "updated": 2}
+            progress.write_text(json.dumps({media: record}), encoding="utf-8")
+            progress_bytes = progress.read_bytes()
+            original = {"files": [media], "media": {media: {"title": "Needle", "artist": "Artist", "album": "Album"}},
+                        "progress": {media: {"pos": 2, "duration": 90, "updated": 1}}}
+            file.write_text(json.dumps(original), encoding="utf-8")
+            script = folder / "favorite.lua"
+            script.write_text("""
+utils=require('mp.utils')
+local root=os.getenv('STATE')
+local modules=os.getenv('MODULES')..'/'
+local phase=os.getenv('PHASE')
+local media='/fixture/needle.flac'
+local file=root..'/kairo-library.json'
+local calls={}
+local function run()
+    path=function(p) return (p:gsub('^~~/',root..'/')) end
+    toast=function(text) calls[#calls+1]=text end
+    prefs={};history={}
+    idle=function() return true end
+    gp=function(_,fallback) return fallback end
+    absolute=function(p) return p end
+    for _,name in ipairs({'core/storage','library/state','library/paths','library/navigation','library/catalog','pages/media_navigation'}) do
+        dofile(modules..name..'.lua')
+    end
+    X.language_text=function(_,en) return en end
+    local lib=X.library
+    local p=X.key(media)
+    assert(lib.progress[p].pos==4)
+    if phase=='stale' then
+        -- Simulate an independent index writer that legitimately loaded and
+        -- saved a newer generation while this player retains its old library.
+        local old_write=write
+        dofile(modules..'core/storage.lua')
+        local scanned=read(file)
+        scanned.scan={count=2}
+        scanned.files[2]='/fixture/scanned.flac'
+        assert(write(file,scanned))
+        write=old_write
+    end
+    local old_write=write
+    local writes=0
+    write=function(p,data)
+        assert(p==file,'Favorite must not write another state document: '..p)
+        writes=writes+1
+        return old_write(p,data)
+    end
+    X.save_progress=function() error('Favorite must not flush playback progress') end
+    X.progress_dirty=true
+    local marker={}
+    X.records=marker
+    if phase=='add' then
+        assert(not X.is_favorite(media) and X.favorite(media))
+        assert(X.is_favorite(media) and X.library.favorite_paths[p]==media)
+        local m=X.favorite_saved_metadata(media)
+        assert(m.title=='Needle' and m.artist=='Artist' and m.album=='Album')
+    elseif phase=='remove' then
+        assert(X.is_favorite(media) and X.library.favorite_paths[p]==media)
+        assert(X.favorite_saved_metadata(media).title=='Needle')
+        assert(X.favorite(media) and not X.is_favorite(media))
+        assert(not X.library.favorite_paths[p] and not X.library.favorite_metadata[p])
+    else
+        assert(not X.favorite(media) and not X.is_favorite(media))
+        assert(not X.library.favorite_paths[p] and not X.library.favorite_metadata[p])
+        assert(calls[#calls]=='Library could not be saved')
+    end
+    assert(writes==1 and X.progress_dirty and X.records==marker and X.index_rev==nil)
+end
+local ok,err=pcall(run)
+if not ok then mp.msg.error(err) end
+mp.commandv('quit',ok and 0 or 1)
+""", encoding="utf-8")
+
+            def run(phase):
+                env = dict(os.environ, STATE=folder.as_posix(), MODULES=STORAGE.parents[1].as_posix(), PHASE=phase)
+                subprocess.run([MPV, "--no-config", "--load-scripts=no", "--idle=yes", "--vo=null", "--ao=null",
+                                "--script=" + str(script)], env=env, check=True, timeout=10)
+                self.assertEqual(progress.read_bytes(), progress_bytes)
+                return json.loads(file.read_text(encoding="utf-8"))
+
+            added = run("add")
+            self.assertEqual(added["favorites"], {media: True})
+            self.assertEqual(added["favorite_paths"], {media: media})
+            self.assertEqual(added["progress"][media], record)
+            self.assertEqual(added["media"], original["media"])
+            backup = Path(str(file) + ".bak")
+            self.assertEqual(json.loads(backup.read_text(encoding="utf-8")), original)
+            removed = run("remove")
+            for key in ("favorites", "favorite_paths", "favorite_metadata"):
+                self.assertEqual(removed[key], {})
+            self.assertEqual(json.loads(backup.read_text(encoding="utf-8")), added)
+            scanned = run("stale")
+            self.assertEqual(scanned, dict(removed, scan={"count": 2}, files=[media, "/fixture/scanned.flac"]))
+            self.assertEqual(json.loads(backup.read_text(encoding="utf-8")), removed)
+
     def test_two_players_save_the_same_generation(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)

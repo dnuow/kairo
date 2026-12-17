@@ -47,6 +47,11 @@ function X.favorite_kind(p,meta)
     return (meta.kind=='music' or X.media_kind(p)=='Music') and 'Music' or 'Videos'
 end
 function X.favorite_current_active() return X.is_favorite(current_path()) end
+local function refresh_favorite_views()
+    -- Restart the active request so older favorites cannot publish after a toggle.
+    if mode=='global-search' then X.global_results=X.global_search_build(X.global_query or '') end
+    X.invalidate()
+end
 function X.favorite(p)
     if not p or p=='' then toast(label('メディアを選択してください','Select a media file first'));return false end
     if X.watch_is_transient and X.watch_is_transient(p) then
@@ -71,16 +76,16 @@ function X.favorite(p)
         end
         X.library.favorite_metadata[k]=meta
     end
-    if not X.save_library() then X.library.favorites[k]=old;X.library.favorite_paths[k]=oldp;X.library.favorite_metadata[k]=oldmeta;return false end
+    if not X.save_library(true) then X.library.favorites[k]=old;X.library.favorite_paths[k]=oldp;X.library.favorite_metadata[k]=oldmeta;return false end
     if not old and X.append_liked_song and not X.append_liked_song(p,X.library.favorite_metadata[k]) then
-        X.invalidate()
+        refresh_favorite_views()
         toast('Favorite saved, but the playlist could not be updated')
         return true
     end
     if is_url(p) then
         if old then X.online_cleanup() else X.online_display(p,nil,true) end
     end
-    X.invalidate();toast(old and label('お気に入りから削除','Removed from favorites') or label('お気に入りに追加','Added to favorites'));return true
+    refresh_favorite_views();toast(old and label('お気に入りから削除','Removed from favorites') or label('お気に入りに追加','Added to favorites'));return true
 end
 function X.favorite_paths(checkpoint)
     local paths,seen={},{}
@@ -122,12 +127,16 @@ function X.favorite_current()
     end
     X.favorite(p)
 end
+local function present_location(p,title)
+    return (X.soulseek_cache_label and X.soulseek_cache_label(p,title)) or p
+end
 function X.favorite_actions()
     local p=X.favorite_selected;if not p then return {} end
-    return {row('Play',p,function() open_path(p,false) end),row('Add to queue',p,function() open_path(p,true) end),row('Add to playlist',p,function() X.pick_playlist({p}) end),row('Remove favorite',label('ファイルは削除されません','Media files are not deleted'),function() set_mode('favorite-remove') end)}
+    local location=present_location(p)
+    return {row('Play',location,function() open_path(p,false) end),row('Add to queue',location,function() open_path(p,true) end),row('Add to playlist',location,function() X.pick_playlist({p}) end),row('Remove favorite',label('ファイルは削除されません','Media files are not deleted'),function() set_mode('favorite-remove') end)}
 end
 function X.favorite_remove_rows()
-    return {row('Cancel','',back),row('Confirm removal',X.favorite_selected or '',function() local p=X.favorite_selected;if p and X.library.favorites[favorite_key(p)] and X.favorite(p) then back();back() end end)}
+    return {row('Cancel','',back),row('Confirm removal',present_location(X.favorite_selected) or '',function() local p=X.favorite_selected;if p and X.library.favorites[favorite_key(p)] and X.favorite(p) then back();back() end end)}
 end
 
 local ext,audio_ext=X.media_extensions,X.audio_extensions
@@ -214,7 +223,10 @@ function X.file_browser_open()
     set_mode('file-browser');X.file_browser_scan(X.file_browser.dir)
 end
 function X.file_browser_go()
-    X.text_input(label('フォルダのパス','Folder path'),X.file_browser.dir or gp('working-directory',''),function(v)
+    local current=X.file_browser.dir or gp('working-directory','')
+    local managed=X.soulseek_cache_label and X.soulseek_cache_label(current)
+    local prompt=managed and label('フォルダのパスを入力','Enter folder path') or label('フォルダのパス','Folder path')
+    X.text_input(prompt,managed and '' or current,function(v)
         v=v:match('^%s*(.-)%s*$')
         v=v:match('^"(.*)"$') or v
         if v=='' then return end
@@ -230,7 +242,12 @@ function X.file_browser_rows()
     local a={}
     if b.dir then
         local par=parent(b.dir)
-        local up_row=row('..  ('..label('上の階層','Parent folder')..')',par or label('ドライブ一覧','Drives'),function() X.file_browser_scan(par) end,'..',true)
+        local parent_location=present_location(par)
+        if parent_location==par and X.soulseek_cache_label and X.soulseek_cache_label(b.dir) then
+            parent_location=nil
+            if par then parent_location=label('上の階層','Parent folder') end
+        end
+        local up_row=row('..  ('..label('上の階層','Parent folder')..')',parent_location or label('ドライブ一覧','Drives'),function() X.file_browser_scan(par) end,'..',true)
         up_row.browser_kind='up';up_row.type_label=label('親フォルダ','Parent')
         a[#a+1]=up_row
         if b.error then a[#a+1]=row('Folder unavailable',b.error) end
@@ -258,7 +275,9 @@ function X.file_browser_rows()
             local e=v
             local kind=e.folder and 'folder' or (e.audio and 'audio' or 'file')
             local tlabel=e.folder and label('フォルダ','Folder') or (e.playlist and 'Playlist' or e.ext:upper())
-            local r=row(e.name,tlabel,function()
+            local _,name
+            if X.soulseek_cache_label then _,name=X.soulseek_cache_label(e.path) end
+            local r=row(name or e.name,tlabel,function()
                 if e.folder then X.file_browser_scan(e.path) else X.browser_file=e.path;set_mode('browser-file-actions') end
             end,e.folder and '>' or '',true)
             r.browser_kind=kind;r.browser_path=e.path;r.type_label=tlabel;r.size_bytes=e.size
@@ -269,7 +288,15 @@ function X.file_browser_rows()
             local p=v
             if X.match(p) then
                 local is_drv=p:gsub('\\','/'):match('^%a:/?$')~=nil
-                local r=row(is_drv and p:gsub('[\\/]+$','') or (X.basename(p)..'  —  '..p),is_drv and label('ローカルドライブ','Drive') or label('フォルダ','Folder'),function() X.file_browser_scan(p) end,'>',true)
+                local name=X.basename(p)
+                local location=present_location(p,name)
+                if location~=p then
+                    local _,safe=X.soulseek_cache_label(p)
+                    name=safe or name
+                    if name==location then location=nil end
+                end
+                local display=location and (name..'  —  '..location) or name
+                local r=row(is_drv and p:gsub('[\\/]+$','') or display,is_drv and label('ローカルドライブ','Drive') or label('フォルダ','Folder'),function() X.file_browser_scan(p) end,'>',true)
                 r.browser_kind=is_drv and 'drive' or 'folder';r.browser_path=p;r.type_label=is_drv and label('ドライブ','Drive') or label('フォルダ','Folder')
                 a[#a+1]=r
             end
@@ -279,12 +306,17 @@ function X.file_browser_rows()
 end
 function X.browser_file_actions()
     local p=X.browser_file;if not p then return {} end
-    return {
-        row('Play',p,function() open_path(p,false) end),
-        row('Add to queue',p,function() open_path(p,true) end),
-        row('Add to playlist',p,function() X.pick_playlist({p}) end),
+    local location=present_location(p)
+    local rows={
+        row('Play',location,function() open_path(p,false) end),
+        row('Add to queue',location,function() open_path(p,true) end),
+        row('Add to playlist',location,function() X.pick_playlist({p}) end),
         row('Toggle favorite',label('ライブラリへの登録は不要','No library indexing required'),function() X.favorite(p) end,X.library.favorites[favorite_key(p)] and 'ON' or 'OFF')
     }
+    if location~=p and X.clipboard_write then
+        rows[#rows+1]=row('Copy file path','',function() X.clipboard_write(p) end)
+    end
+    return rows
 end
 
 local online_file=path('~~/kairo-online.json')

@@ -740,3 +740,103 @@ do
 end
 
 print('Native Watch: main-player loading, source clock, controls, subtitles, queue restoration and history guards passed')
+
+do
+    -- All read/play commands here are mocks. Assign native playlist-entry IDs
+    -- to mirror mpv's runtime restore identity; no fixture media actually opens.
+    local function restore_fixture(kind, mode)
+        local f=fixture()
+        if mode=='shared-path' then
+            f.props.playlist[2].filename='room-audio-fixture'
+            f.props.path=f.props.playlist[2].filename
+        end
+        if kind=='music' then
+            f.room.watch=false
+            assert(f.X.room_playback_enter(f.room,true))
+            assert(f.X.room_music_source(f.room,'room-audio-fixture'))
+            f.env.mp.command_native({name='loadfile',url='room-audio-fixture',flags='replace',options={}})
+        else f:load() end
+        local native=f.env.mp.command_native
+        local next_id=200
+        f.env.mp.command_native=function(cmd)
+            local result=native(cmd)
+            if cmd.name=='loadfile' and cmd.flags=='append' and result then
+                local index=#f.props.playlist-1
+                next_id=next_id+1
+                f.props['playlist/'..index..'/id']=next_id
+                f.props.playlist[index+1].id=next_id
+                if mode~='property' then return {playlist_entry_id=next_id} end
+            end
+            return result
+        end
+        local command=f.env.mp.commandv
+        if mode=='refused' then
+            f.env.mp.commandv=function(name,...)
+                if name=='playlist-play-index' then return false end
+                return command(name,...)
+            end
+        end
+        f.displaced=f.props.path
+        local r=f.room
+        f.room=nil
+        f.X.watch_playback_stop(r,true)
+        return f
+    end
+    for _,kind in ipairs({'music','watch'}) do
+        local failure=restore_fixture(kind)
+        local saved=failure.X.watch_saved_session()
+        assert(saved and #saved.queue==2 and saved.index==1 and saved.position==42,
+            'resume/quit may read the rebuilt native queue while the restore is pending')
+        saved.queue[1].filename='modified fixture'
+        assert(failure.props.playlist[1].filename~='modified fixture','saved queue stays detached')
+        failure.events['end-file']({reason='stop',playlist_entry_id=180})
+        assert(failure.X.watch_restoring(),'late room stop must not consume the restored entry')
+        failure.props.path=failure.displaced
+        assert(failure.X.watch_playback_loaded()==false and failure.X.watch_restoring(),
+            'late room file-loaded must not consume the pending restore')
+        failure.props.path=nil
+        failure.events['end-file']({reason='error',playlist_entry_id=202})
+        assert(not failure.X.watch_restoring() and not failure.X.watch_saved_session(),
+            'failed intended entry must release restoration state')
+        assert(#failure.props.playlist==2,'failed restore must not clear the saved playback queue')
+        failure.props.path='/fixture/new-media'
+        failure.props.pause=false;failure.props['time-pos']=0
+        assert(failure.X.watch_playback_loaded()==false and not failure.props.pause and failure.props['time-pos']==0,
+            'a different file after failure must not inherit the old seek or pause')
+
+        local wrong=restore_fixture(kind)
+        wrong.props['playlist/1/id']=300
+        wrong.props.pause=false;wrong.props['time-pos']=0
+        assert(wrong.props.path=='/media/second.mkv')
+        assert(wrong.X.watch_playback_loaded()==false and not wrong.X.watch_restoring() and
+            not wrong.props.pause and wrong.props['time-pos']==0,
+            'reopening the same path at another playlist ID must not consume the old seek')
+
+        local success=restore_fixture(kind,'property')
+        assert(success.X.watch_playback_loaded()==false and not success.X.watch_restoring() and
+            success.props.pause and success.props['time-pos']==42,
+            'the intended loaded entry still receives the exact pause and position')
+
+        local redirect=restore_fixture(kind)
+        redirect.events['end-file']({reason='redirect',playlist_entry_id=202,playlist_insert_id=301})
+        assert(redirect.X.watch_restoring(),'a known redirect must transfer the pending entry identity')
+        redirect.props['playlist/1/id']=301
+        redirect.props.path='/fixture/redirected-media'
+        assert(redirect.X.watch_playback_loaded()==false and not redirect.X.watch_restoring() and
+            redirect.props.pause and redirect.props['time-pos']==42,
+            'redirected expected entry retains the legitimate restoration')
+
+        if kind=='music' then
+            local shared=restore_fixture(kind,'shared-path')
+            assert(shared.props.path==shared.displaced)
+            assert(shared.X.watch_playback_loaded()==false and not shared.X.watch_restoring()
+                and shared.props.pause and shared.props['time-pos']==42,
+                'same URL is still a valid saved entry when its new playlist ID matches')
+        end
+
+        local refused=restore_fixture(kind,'refused')
+        assert(not refused.X.watch_restoring() and #refused.props.playlist==2,
+            'a refused playlist selection leaves the saved queue but no stale restore gate')
+    end
+    print('Music and Watch recovery: scoped restore, terminal failure, stale events, redirect, and no accidental seek passed')
+end

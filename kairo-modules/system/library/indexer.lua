@@ -650,109 +650,172 @@ function X.scan_tags(files,cap,summary,upgrade_album_order,check_changes,force)
     return true
 end
 
+local scan_discovery
 function X.scan(only_root)
     X.ensure_library()
     if X.scan_busy then toast('Indexing already in progress');return end
-    if #X.library.roots==0 then toast('Add a library folder first');return end
-    local target_roots={}
-    for _,r in ipairs(X.library.roots) do
-        if not only_root or X.key(r)==X.key(only_root) then target_roots[#target_roots+1]=r end
+    local library=X.library
+    local roots,previous_files,added=library.roots,library.files,library.added
+    if #roots==0 then toast('Add a library folder first');return end
+    local roots_snapshot,target_roots={},{}
+    local only_key=only_root and X.key(only_root)
+    for i,r in ipairs(roots) do
+        roots_snapshot[i]=r
+        if not only_key or X.key(r)==only_key then target_roots[#target_roots+1]=r end
     end
     if #target_roots==0 then toast('Root is not configured');return end
+    local job={}
+    scan_discovery=job
     X.scan_started_at=mp.get_time()
     X.scan_busy=true;X.scan_stage='files';X.scan_problem=nil;X.scan_discovered=0;X.invalidate()
     toast(only_root and 'Rescanning selected root' or 'Discovering media files')
     local cap=clamp(tonumber(prefs.library_limit) or 50000,100,100000)
     local recursive=prefs.library_recursive=='yes'
     local sep=package.config:sub(1,1)
-    local queue,qhead={},1
-    local missing={}
-    for _,r in ipairs(target_roots) do
-        local info=utils.file_info(r)
-        if info and info.is_dir then queue[#queue+1]=r else missing[#missing+1]=r end
-    end
-    local discovered,seen_disc={},{}
+    local queue,qhead,qtail={},1,0
+    local function push(dir) qtail=qtail+1;queue[qtail]=dir end
+    local missing,missing_count={},0
+    local discovered,discovered_keys,seen_disc={},{},{}
+    local files,seen,scanned_files,new_added={},{},{},{}
     local limited=false
-    local function finish_discovery()
-        local files,seen={},{}
-        local function append(p)
-            if type(p)=='string' then
-                local k=X.key(p)
-                if not seen[k] then files[#files+1]=p;seen[k]=true end
+    local function append(p,k)
+        if seen[k] then return end
+        seen[k]=true;files[#files+1]=p
+        if seen_disc[k] then scanned_files[#scanned_files+1]=p end
+        if not added[k] then new_added[#new_added+1]=k end
+    end
+    local function retained(k)
+        if only_key and k~=only_key and k:sub(1,#only_key+1)~=only_key..'/' then return true end
+        if missing_count==0 then return false end
+        -- X.key uses slash-separated keys. Check each ancestor instead of
+        -- comparing every existing track with every disconnected root.
+        repeat
+            if missing[k] then return true end
+            k=k:match('^(.+)/[^/]*$') or (k:sub(1,1)=='/' and '')
+        until not k
+        return false
+    end
+    local function cancel()
+        scan_discovery=nil
+        X.scan_finish('Library changed during scan; rescan to refresh','Library scan interrupted')
+    end
+    local function commit()
+        for i,r in ipairs(roots) do if r~=roots_snapshot[i] then cancel();return end end
+        scan_discovery=nil
+        local now=os.time()
+        -- Keep playback/favorite changes made during discovery. Only this
+        -- job's membership, scan status and new timestamps are committed here.
+        local previous_scan,inserted,old_false=library.scan,0,{}
+        for _,k in ipairs(new_added) do
+            if not added[k] then
+                if added[k]==false then old_false[k]=true end
+                added[k]=now
+                inserted=inserted+1;new_added[inserted]=k
             end
         end
-        local missing_keys={}
-        for _,m in ipairs(missing) do missing_keys[X.key(m)]=true end
-        for _,p in ipairs(X.library.files) do
-            local keep_unscanned=only_root and not X.inside(p,only_root)
-            local keep_offline=false
-            for _,m in ipairs(missing) do if X.inside(p,m) then keep_offline=true;break end end
-            if keep_unscanned or keep_offline then append(p) end
-        end
-        for _,p in ipairs(discovered) do
-            if #files>=cap then limited=true;break end
-            append(p)
-        end
-        local scanned_files={}
-        local now=os.time()
-        for _,p in ipairs(files) do
-            local k=X.key(p)
-            if seen_disc[k] then scanned_files[#scanned_files+1]=p end
-            if not X.library.added[k] then X.library.added[k]=now end
-        end
-        X.library.files=files
-        X.library.scan={updated=now,count=#files,missing=#missing,limited=limited}
-        local saved_ok=X.save_library()
-        local summary='Indexed '..#files..' media files'
-        if limited then summary=summary..' ('..X.ui_text('file limit reached')..')' end
-        if #missing>0 then summary=summary..' ('..#missing..' '..X.ui_text('unavailable paths retained')..')' end
-        if not saved_ok then
+        library.files=files
+        library.scan={updated=now,count=#files,missing=missing_count,limited=limited}
+        -- This flag saves the catalog without the separate progress write.
+        -- Never roll back a catalog which was saved but whose progress failed.
+        if not X.save_library(true) then
+            library.files,library.scan=previous_files,previous_scan
+            for i=1,inserted do
+                local k=new_added[i]
+                if old_false[k] then added[k]=false else added[k]=nil end
+            end
             X.scan_finish('Index could not be saved','Library index could not be saved');return
         end
+        X.bump_index()
+        if X.save_progress then
+            X.progress_dirty=true
+            if not X.save_progress() then
+                X.scan_finish('Playback progress could not be saved','Playback progress could not be saved');return
+            end
+        end
+        local summary='Indexed '..#files..' media files'
+        if limited then summary=summary..' ('..X.ui_text('file limit reached')..')' end
+        if missing_count>0 then summary=summary..' ('..missing_count..' '..X.ui_text('unavailable paths retained')..')' end
         if not X.scan_tags(scanned_files,cap,summary,nil,true) then
             X.scan_finish(summary,nil)
         end
     end
+    local phase,cursor,names,dir,prefix='roots',1
     local last_ui=0
     local function step()
-        local start=mp.get_time()
-        while qhead<=#queue and not limited do
-            local dir=queue[qhead];qhead=qhead+1
-            local prefix=dir:gsub('[\\/]+$','')
-            local fs=utils.readdir(dir,'files')
-            if fs then
-                for i=1,#fs do
-                    local name=fs[i]
-                    local ext=name:lower():match('%.([^%.]+)$')
-                    if ext and media_exts[ext] then
-                        local full=prefix..sep..name
-                        local k=X.key(full)
-                        if not seen_disc[k] then
-                            seen_disc[k]=true
-                            discovered[#discovered+1]=full
-                            if #discovered>=cap then limited=true;break end
+        if scan_discovery~=job or X.quitting or not X.scan_busy then return end
+        if X.library~=library or library.files~=previous_files or library.added~=added
+            or library.roots~=roots or #roots~=#roots_snapshot then cancel();return end
+        if phase=='commit' then commit();return end
+        local start,work=mp.get_time(),0
+        repeat
+            work=work+1
+            if phase=='roots' then
+                local root=target_roots[cursor]
+                if root then
+                    cursor=cursor+1
+                    local info=utils.file_info(root)
+                    if info and info.is_dir then push(root)
+                    else missing[X.key(root)]=true;missing_count=missing_count+1 end
+                else phase,cursor='directory',1 end
+            elseif phase=='directory' then
+                if qhead>qtail or limited then
+                    phase,cursor,names,queue=(not only_key and missing_count==0) and 'discovered' or 'retained',1,nil,nil
+                else
+                    dir=queue[qhead];queue[qhead]=nil;qhead=qhead+1
+                    prefix=dir:gsub('[\\/]+$','')
+                    names=utils.readdir(dir,'files') or {}
+                    phase,cursor='files',1
+                end
+            elseif phase=='children' then
+                names=utils.readdir(dir,'dirs') or {}
+                phase,cursor='dirs',1
+            else
+                -- Like the folder monitor, yield inside a flat directory,
+                -- not just between directories. Also bound the final merge.
+                local source=phase=='retained' and previous_files or phase=='discovered' and discovered or names
+                local last=math.min(#source,cursor+127)
+                for i=cursor,last do
+                    local p=source[i]
+                    if phase=='files' then
+                        if media_exts[p:lower():match('%.([^%.]+)$')] then
+                            local full=prefix..sep..p
+                            local k=X.key(full)
+                            if not seen_disc[k] then
+                                local at=#discovered+1
+                                seen_disc[k]=true;discovered[at]=full;discovered_keys[at]=k
+                                if at>=cap then limited=true;break end
+                            end
                         end
+                    elseif phase=='dirs' then
+                        if p~='.' and p~='..' then push(prefix..sep..p) end
+                    elseif phase=='retained' then
+                        if type(p)=='string' then
+                            local k=X.key(p)
+                            if retained(k) then append(p,k) end
+                        end
+                    else
+                        if #files>=cap then limited=true;break end
+                        append(p,discovered_keys[i])
                     end
                 end
-            end
-            if recursive and not limited then
-                local ds=utils.readdir(dir,'dirs')
-                if ds then
-                    for i=1,#ds do
-                        local d=ds[i]
-                        if d~='.' and d~='..' then queue[#queue+1]=prefix..sep..d end
+                work=work+math.max(0,last-cursor)
+                cursor=last+1
+                if cursor>#source or (phase=='files' and limited) or (phase=='discovered' and #files>=cap) then
+                    if phase=='files' then phase=recursive and not limited and 'children' or 'directory'
+                    elseif phase=='dirs' then phase='directory'
+                    elseif phase=='retained' then phase='discovered'
+                    else
+                        if cursor<=#source then limited=true end
+                        phase='commit'
                     end
+                    cursor,names=1,nil
                 end
             end
-            local now_t=mp.get_time()
-            if now_t-start>=.008 then
-                X.scan_discovered=#discovered
-                if now_t-last_ui>=.2 then last_ui=now_t;dirty=true end
-                mp.add_timeout(.001,step)
-                return
-            end
-        end
-        finish_discovery()
+        until phase=='commit' or work>=4096 or mp.get_time()-start>=.004
+        X.scan_discovered=#discovered
+        local now=mp.get_time()
+        if now-last_ui>=.2 then last_ui=now;dirty=true end
+        mp.add_timeout(.001,step)
     end
     mp.add_timeout(.001,step)
 end

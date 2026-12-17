@@ -1,5 +1,14 @@
 local inline_search_row={}
 X.inline_search_row=inline_search_row
+local function library_search_down(inline)
+    local q,g=X.query or '',X.library_geometry
+    if mode~='library' or inline.text~=q or not g or g.filter_query~=q or not g.filter_ready
+        or not X.cache or #X.cache==0 or X.library_index_loading() then return end
+    X.settings_search_finish()
+    inline.commit(inline.text)
+    X.browser.focus='content';sel=1;offset=0
+    return true
+end
 function X.inline_search_begin(is_global)
     if X.editing or X.dialog then return end
     if not is_global then X.inline_search_open=true end
@@ -19,14 +28,19 @@ function X.inline_search_begin(is_global)
     end,160,update,ph,function()
         if not is_global then update('');X.inline_search_open=nil end
     end)
-    if X.inline_setting then X.settings_search_anchor=nil end
+    if X.inline_setting then
+        X.settings_search_anchor=nil
+        if mode=='library' and not is_global then X.inline_setting.on_down=library_search_down end
+    end
 end
 function X.draw_inline_search_bar(id,x,y,w,h,tag_text,placeholder,is_global,icon)
     local val=is_global and (X.global_query or '') or (X.query or '')
     local active=X.inline_setting and X.inline_setting.row==inline_search_row
     local has_val=val~=''
     local hot=hover_id==(id..'-input')
-    local border=(active or has_val) and mix(C.edge,C.jade,.40) or (hot and mix(C.line,C.edge,.45) or C.line)
+    local keyboard_focused=input_mode=='keyboard' and X.collection_focus==(id..'-input')
+    local border=keyboard_focused and mix(C.edge,C.jade,.65)
+        or (active or has_val) and mix(C.edge,C.jade,.40) or (hot and mix(C.line,C.edge,.45) or C.line)
     rect(x-1,y-1,w+2,h+2,C.black,'44')
     grad(x,y,w,h,mix(C.deep,C.black,.28),mix(C.panel,C.deep,.74))
     local icon_w=26
@@ -145,7 +159,7 @@ function X.draw_global_search()
         local entry=rows[idx]
         local id='row'..idx
         local rx,ry,rw,rh=left+5,top+4+(j-1)*pitch,row_width,pitch-3
-        local active=hover_id==id or (not X.inline_setting and input_mode=='keyboard' and idx==sel)
+        local active=hover_id==id or (not X.inline_setting and not X.collection_focus and input_mode=='keyboard' and idx==sel)
         local a=tween(id,active and 1 or 0)
         local bg=mix(C.deep,C.chrome,.09+.48*a)
         if j>1 then X.divider(rx+8,ry-2,rw-16) end
@@ -573,7 +587,8 @@ function X.draw_browser()
     end
     local view_name=b.view=='remove' and 'Manage library' or b.view
     for _,entry in ipairs(X.nav) do if entry[2]==b.view then view_name=entry[1] end end
-    local label=b.folder or b.group or view_name
+    local location=b.folder and X.soulseek_cache_label and X.soulseek_cache_label(b.folder)
+    local label=location or b.folder or b.group or view_name
     if b.season then label=label..' / '..X.ui_text('Season')..' '..b.season end
     if b.album then label=label..' / '..(data[1] and data[1].album or b.album:match('\n(.*)$') or b.album) end
     local show_lib_search=(b.view~='manage' and b.view~='remove' and b.view~='root')
@@ -769,7 +784,8 @@ function X.draw_browser()
         offset=math.floor(clamp(offset,0,math.max(0,math.ceil((#data-count)/step)*step))/step)*step
         if input_mode=='keyboard' then X.scroll_selection(#data,count,step) end
     end
-    X.library_geometry={x=rx,y=content_top,w=rw+10,h=content_h}
+    X.library_geometry={x=rx,y=content_top,w=rw+10,h=content_h,
+        filter_query=X.query or '',filter_ready=not loading and data==X.cache and #data>0}
     if b.album then X.draw_album_tracks(data,rx,content_top,rw,content_h,count,album_actions)
     elseif cards then X.draw_cards(data,rx,y,rw,h,content_top)
     elseif X.coverflow_view() then
@@ -1781,6 +1797,13 @@ local function browser_icon(kind,x,y,size,ink,art,compact)
     end
 end
 
+local function browser_display_name(p,fallback)
+    if X.soulseek_cache_label then
+        local _,name=X.soulseek_cache_label(p)
+        if name then return name end
+    end
+    return fallback
+end
 function X.draw_file_browser()
     local data=X.file_browser_rows();local b=X.file_browser
     local w,h=X.page_size();local x,y=frame(w,h,'ファイルブラウザー','FILE BROWSER')
@@ -1799,7 +1822,7 @@ function X.draw_file_browser()
     local locations={};local seen={}
     local function add_loc(label,p,kind,art)
         if p and p~='' and not seen[X.key(p)] then
-            seen[X.key(p)]=true;locations[#locations+1]={label=label,path=p,kind=kind or 'folder',art=art}
+            seen[X.key(p)]=true;locations[#locations+1]={label=browser_display_name(p,label),path=p,kind=kind or 'folder',art=art}
         end
     end
     for _,p in ipairs(prefs.pinned_folders or {}) do add_loc(X.basename(p),p,'pin') end
@@ -1828,12 +1851,14 @@ function X.draw_file_browser()
     for i=b.nav_offset+1,math.min(#locations,b.nav_offset+nav_count) do
         local v=locations[i];local yy=y+82+(i-b.nav_offset-1)*nav_pitch
         local selected=b.dir and X.key(b.dir)==X.key(v.path)
-        local hot=hover_id=='fileloc'..i
+        local id='fileloc'..i
+        local hot=focused(id,false) and (input_mode~='keyboard' or X.collection_focus_key==v.path)
         X.nav_face(x+14,yy,side-10,nav_pitch-2,selected,hot and 1 or 0)
         local ink=(selected or hot) and C.pearl or mix(C.pearl,C.mute,.32)
         browser_icon(v.kind,x+28,yy+nav_pitch/2-1,18,ink,v.art)
         X.label(x+42,yy+nav_pitch/2-1,v.label,13,ink,4,'KAIRO_MEDIA_EN',{x+41,yy,x+side-2,yy+nav_pitch-2},false,true)
-        hit('fileloc'..i,x+14,yy,side-10,nav_pitch-2,function() X.file_browser_scan(v.path) end)
+        hit(id,x+14,yy,side-10,nav_pitch-2,function() X.file_browser_scan(v.path) end)
+        hits[#hits].focus_key=v.path
     end
     X.scrollbar('scroll-file-locations',x,x+side+4,y+82,h-146,#locations,nav_count,b.nav_offset,function(v) b.nav_offset=v end)
 
@@ -1849,6 +1874,17 @@ function X.draw_file_browser()
         elseif unc then base=unc;tail=dir:sub(#unc+1);crumbs[#crumbs+1]={name=unc,path=unc}
         elseif dir:sub(1,1)=='/' then base='/';tail=dir:sub(2);crumbs[#crumbs+1]={name='/',path=base} end
         for part in tail:gmatch('[^/]+') do base=base:gsub('/+$','')..'/'..part;crumbs[#crumbs+1]={name=part,path=base} end
+        local managed=X.soulseek_cache_label and X.soulseek_cache_label(b.dir)
+        if managed then
+            -- Don't reconstruct the private parent directory in breadcrumbs.
+            local visible={crumbs[1]}
+            for i=2,#crumbs do
+                local c=crumbs[i]
+                local _,safe=X.soulseek_cache_label(c.path)
+                if safe then c.name=safe;visible[#visible+1]=c end
+            end
+            crumbs=visible
+        end
         local edge=rx+rw-path_btn_w-12
         local cursor=rx+8
         local first,total_w=#crumbs,0
@@ -1858,8 +1894,8 @@ function X.draw_file_browser()
             if i<#crumbs and total_w+width+(i>1 and 30 or 0)>edge-cursor then break end
             first=i;total_w=total_w+width
         end
-        if first>1 then
-            local a=tween('file-crumb-up',hover_id=='file-crumb-up' and 1 or 0)
+        if first>1 or managed then
+            local a=tween('file-crumb-up',focused('file-crumb-up',false) and 1 or 0)
             X.hover_coat(cursor,y+54,25,24,C.chrome,C.panel,a*.45)
             polygon(cursor+12,y+66,{2,-5,0,-5,-5,0,0,5,2,5,-3,0},a>.1 and C.jade or C.pearl)
             hit('file-crumb-up',cursor,y+52,25,28,X.file_browser_back)
@@ -1870,7 +1906,9 @@ function X.draw_file_browser()
             if width>14 then
                 local id='file-crumb'..i
                 local current=i==#crumbs
-                local a=tween(id,hover_id==id and 1 or 0)
+                local key=c.path or 'file-browser-roots'
+                local hot=focused(id,false) and (input_mode~='keyboard' or X.collection_focus_key==key)
+                local a=tween(id,hot and 1 or 0)
                 local span=current and width or width-10
                 X.hover_coat(cursor,y+54,span,24,C.chrome,C.panel,a*.5)
                 local ink=current and C.jade or (a>.1 and C.pearl or C.mute)
@@ -1879,12 +1917,13 @@ function X.draw_file_browser()
                     polygon(cursor+width-5,y+66,{-2,-4,-1,-4,3,0,-1,4,-2,4,2,0},C.mute)
                 end
                 hit(id,cursor,y+52,width,28,function() X.file_browser_scan(c.path or nil) end)
+                hits[#hits].focus_key=key
                 cursor=cursor+width
             end
         end
     end
     local pbx=rx+rw-path_btn_w
-    local path_hover=tween('file-path',hover_id=='file-path' and 1 or 0)
+    local path_hover=tween('file-path',focused('file-path',false) and 1 or 0)
     X.hover_coat(pbx,y+53,path_btn_w-1,26,C.chrome,C.panel,path_hover*.55)
     local path_ink=mix(C.jade,C.pearl,path_hover)
     local path_y=y+66+(X.press_feedback('file-path')>.35 and 1 or 0)
@@ -1896,7 +1935,7 @@ function X.draw_file_browser()
         local function column(key,title,start,width,inset,right)
             local id='file-sort-'..key
             local active=(b.sort_by or 'name')==key
-            local a=tween(id,hover_id==id and 1 or 0)
+            local a=tween(id,focused(id,false) and 1 or 0)
             X.hover_coat(start+1,y+85,width-2,19,C.chrome,C.panel,a*.55)
             local ink=active and C.jade or mix(C.mute,C.pearl,a)
             local mid=y+94
@@ -1938,7 +1977,7 @@ function X.draw_file_browser()
     for j=1,count do local i=offset+j;local v=data[i];if v then
         local yy=top+(j-1)*pitch;local ch=pitch-1
         local hot=hover_id=='row'..i
-        local kb=input_mode=='keyboard' and sel==i
+        local kb=input_mode=='keyboard' and not X.collection_focus and sel==i
         local a=tween('fbrow'..i,(hot or kb) and 1 or 0)
         local drive=v.browser_kind=='drive'
         local group=j>1 and not b.dir and data[i-1].browser_kind~=v.browser_kind
@@ -1957,7 +1996,8 @@ function X.draw_file_browser()
             local center_y=math.floor(yy+ch/2+.5)
             local text_y=center_y-1
             local size=math.min(20,ch-4)
-            local title=drive and v.title or X.basename(v.browser_path)
+            local original=X.basename(v.browser_path)
+            local title=drive and v.title or browser_display_name(v.browser_path,original)
             browser_icon(drive and 'drive' or 'folder',rx+19,center_y,size,ink,location_art[title],compact_icons)
             local tx=rx+37
             local edge=rx+rw-10
@@ -1965,7 +2005,8 @@ function X.draw_file_browser()
             local path_x=rx+rw*.43
             txt(tx,text_y,title,14,ink,4,'KAIRO_MEDIA_EN',{tx,yy,wide and path_x-10 or edge,yy+ch},false,true)
             if wide and not drive then
-                txt(path_x,text_y,v.browser_path,11,muted,4,'KAIRO_MEDIA_EN',{path_x,yy,edge,yy+ch},false,true)
+                local label=X.soulseek_cache_label and X.soulseek_cache_label(v.browser_path,title)
+                txt(path_x,text_y,label and (label==title and '' or label) or v.browser_path,11,muted,4,'KAIRO_MEDIA_EN',{path_x,yy,edge,yy+ch},false,true)
             end
         else
             local fg,subfg=ink,muted
@@ -1988,7 +2029,8 @@ function X.draw_file_browser()
     end end
     X.scrollbar('scroll-list',rx,rx+rw+4,top,body_h,#data,count,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.max(offset+1,math.min(#data,offset+count))) end)
     local pinned=X.file_browser_pinned(b.dir)
-    txt(x+14,y+h-51,list_position(#data,count)..(X.query~='' and ('   ·   '..X.ui_text('Filter')..': '..X.query) or '')..(b.dir and ('   ·   '..b.dir) or ''),10,C.mute,7,'KAIRO_MEDIA_EN',{x+12,y+h-54,x+w-12,y+h-38},false,true)
+    local directory=(X.soulseek_cache_label and X.soulseek_cache_label(b.dir)) or b.dir
+    txt(x+14,y+h-51,list_position(#data,count)..(X.query~='' and ('   ·   '..X.ui_text('Filter')..': '..X.query) or '')..(directory and ('   ·   '..directory) or ''),10,C.mute,7,'KAIRO_MEDIA_EN',{x+12,y+h-54,x+w-12,y+h-38},false,true)
     X.role_soft(x+10,y+h-38,w-20,{
         {'戻る','Back',back,false,'nav'},
         {'上へ','Up',function() if not X.file_browser_back() then X.file_browser_scan(nil) end end,false,'nav'},

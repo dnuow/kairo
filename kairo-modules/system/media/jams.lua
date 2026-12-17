@@ -1249,23 +1249,46 @@ local function upcoming_track(queue)
     for _,row in ipairs(queue) do if row.place=='next' then return row.id end end
 end
 
-local function share_track_copy(r,id,next_id,paths)
-    if r.watch or not r.transport or not option.track_copies then return end
+-- Match the relay's two retained slots on every state publication. During
+-- a skip mpv can expose the new queue index before it exposes the file.
+-- In that interval the relay drops the current copy, even if the epoch
+-- changes again before its reply arrives.
+local function retain_track_copies(r,id,next_id)
     local active=r.copy_upload
     if active and active.id~=id and active.id~=next_id then discard_copy_job(r,'copy_upload') end
+    if r.copy_sent then
+        for track in pairs(r.copy_sent) do if track~=id and track~=next_id then r.copy_sent[track]=nil end end
+    end
+    if r.copy_send_retry then
+        for track in pairs(r.copy_send_retry) do if track~=id and track~=next_id then r.copy_send_retry[track]=nil end end
+    end
+end
+
+local function share_track_copy(r,id,next_id,paths)
+    if r.watch or not r.transport or not option.track_copies or r.copy_upload then return end
     r.copy_sent=r.copy_sent or {}
-    for track in pairs(r.copy_sent) do if track~=id and track~=next_id then r.copy_sent[track]=nil end end
-    if r.copy_upload then return end
+    r.copy_send_retry=r.copy_send_retry or {}
+    local function eligible(track)
+        local retry=track and r.copy_send_retry[track]
+        return track and not r.copy_sent[track] and (not retry or mp.get_time()>=retry.at)
+    end
     -- Near the end of a song, stage the next local track before a late
     -- current-track copy. Keep one uploader and the two-track memory limit.
     local duration=gn('duration',0)
     local near_end=duration>0 and duration-gn('time-pos',0)<=20
-    local chosen=near_end and next_id and not r.copy_sent[next_id] and next_id
-        or id and not r.copy_sent[id] and id or next_id
-    if not chosen or r.copy_sent[chosen] then return end
-    r.copy_sent[chosen]=true
-    local source=local_audio(paths[chosen],true)
-    if not source or chosen==id and gn('duration',0)>720 then return end
+    local chosen=near_end and eligible(next_id) and next_id
+        or eligible(id) and id or eligible(next_id) and next_id
+    if not chosen then return end
+    local function failed(permanent)
+        local previous=r.copy_send_retry[chosen]
+        local attempts=(previous and previous.attempts or 0)+1
+        r.copy_send_retry[chosen]={attempts=attempts,
+            at=(permanent or attempts>=3) and math.huge or mp.get_time()+2^(attempts-1)}
+    end
+    local source=local_audio(paths[chosen])
+    if not source or chosen==id and duration>720 then failed(true);return end
+    local file=utils.file_info(source)
+    if not file or not file.is_file then failed(file~=nil);return end
     copy_serial=copy_serial+1
     local staged={id=chosen,file=r.stem..'-send-'..chosen..'-'..copy_serial..'.mka'}
     r.copy_upload=staged
@@ -1277,10 +1300,19 @@ local function share_track_copy(r,id,next_id,paths)
         '-i',source,'-map',chosen==id and local_stream_index('audio') and '0:'..local_stream_index('audio') or '0:a:0',
         '-vn','-sn','-dn','-map_metadata','-1','-c:a','copy',
         '-f','matroska','-cues_to_front','1','-fs',tostring(MAX_MUSIC_COPY_BYTES),staged.file},function(ok)
+        if room~=r or r.copy_upload~=staged then done();return end
         local info=ok and utils.file_info(staged.file)
-        if room~=r or r.copy_upload~=staged or not info or info.size>=MAX_MUSIC_COPY_BYTES-65536 then done();return end
+        local size=info and info.size
+        if not size or size<32 then failed(false);done();return end
+        if size>=MAX_MUSIC_COPY_BYTES-65536 then failed(true);done();return end
         staged.job=request(r.url..'/track/'..chosen,'PUT',staged.file,function(code)
-            if code~=200 and room==r and r.copy_upload==staged then r.copy_sent[chosen]=nil end
+            if room==r and r.copy_upload==staged then
+                if code==200 then
+                    r.copy_sent[chosen]=true;r.copy_send_retry[chosen]=nil
+                else
+                    failed(code~=0 and code~=408 and code~=429 and (code<500 or code>=600))
+                end
+            end
             done()
         end,nil,240)
     end)
@@ -1361,7 +1393,10 @@ local function host_tick(r)
     end
     if not r.watch and status=='waiting' and p==r.path and id==r.track and gb('seeking',false) then return end
     if r.stream_item and (id~=r.stream_item or p~=r.path) then r.stream_item=nil end
-    local direct=not r.stream_item and r.allow_direct and (status=='playing' or status=='paused') and X.watch_direct_source(p,not r.watch) or nil
+    local direct,stream_source,stream_identity,stream_checked
+    if not r.stream_item and r.allow_direct and (status=='playing' or status=='paused') then
+        direct,stream_source,stream_identity,stream_checked=X.watch_direct_source(p,not r.watch,true)
+    end
     local delivery_changed=r.direct_url~=direct
     r.direct_url=direct
     local changed=id~=r.track or p~=r.path
@@ -1373,6 +1408,8 @@ local function host_tick(r)
     local source,source_identity
     if direct then
         source_identity=direct
+    elseif stream_checked then
+        source,source_identity=stream_source,stream_identity
     elseif X.watch_source_identity(p) then
         source,source_identity=X.watch_source_get(p)
     elseif p then
@@ -1445,6 +1482,9 @@ local function host_tick(r)
         original_offer=p and shared_files[X.key(p)] and shared_files[X.key(p)].original or nil,
         direct_url=direct or nil,
         subtitles=r.watch and X.jam_subtitle_snapshot and X.jam_subtitle_snapshot(r) or nil}
+    local current_id=not r.watch and r.state.track and r.state.track.id or nil
+    local next_id=not r.watch and upcoming_track(queue) or nil
+    retain_track_copies(r,current_id,next_id)
     r.polling=true
     local epoch=r.epoch
     local sent_at=mp.get_time()
@@ -1485,7 +1525,7 @@ local function host_tick(r)
                 and not r.original_only and not r.encoder and not r.encoder_error and not r.seek then begin_encoder(r,p) end
             if epoch==r.epoch and not r.watch then
                 share_cover(r,r.state.track,p)
-                if not direct then share_track_copy(r,id,upcoming_track(queue),paths) end
+                if not direct then share_track_copy(r,current_id,next_id,paths) end
             end
             if result and result.offer and not r.watch then take_offer(r,result.offer) end
             local commands=result and type(result.commands)=='table' and result.commands or {}

@@ -37,7 +37,13 @@ function X.mouse_back()
     if mode=='soulseek-sign-in' then back();return end
     if mode=='soulseek' and X.soulseek_cancel_search_edit() then return end
     if mode=='media-server-browser' and X.media_servers_back() then return end
-    if X.inline_setting then X.settings_search_finish();return end
+    local inline=X.inline_setting
+    if inline then
+        local cancel=(mode=='library' or mode=='history') and inline.row==X.inline_search_row and inline.on_cancel
+        X.settings_search_finish()
+        if cancel then cancel() end
+        return
+    end
     if X.settings_search_edit then X.settings_search_finish() end
     if perf_report then perf_report=nil;dirty=true;return end
     if mode=='music' then X.music_back();return end

@@ -36,6 +36,54 @@ local function download_root(value)
     if dir=='/' or dir:match('^%a:/$') then return dir end
     return dir:gsub('/+$','')
 end
+-- Display-only names for KAIRO's owned Soulseek storage. The setup helpers
+-- isolate each profile beneath <data>/kairo/soulseek/<profile SHA-256>.
+-- A custom slskd download folder outside that namespace remains a normal path.
+local function cache_label_path(value)
+    if type(value)~='string' or (not windows and value:find('\\',1,true)) then return end
+    local dir=download_root(value)
+    if not dir then return end
+    local unc=windows and dir:sub(1,2)=='//'
+    dir=dir:gsub('/+','/')
+    if unc then dir='/'..dir end
+    while dir:find('/./',1,true) do dir=dir:gsub('/%./','/') end
+    return (dir:gsub('/%.$',''))
+end
+local managed_label_root
+function X.soulseek_cache_label(value,title)
+    if type(value)~='string' then return end
+    local path_case=windows and value:lower() or value
+    if not path_case:find('soulseek',1,true) then return end
+    local full=cache_label_path(value)
+    if not full then return end
+    if managed_label_root==nil then
+        local data=windows and os.getenv('LOCALAPPDATA') or not windows and os.getenv('XDG_DATA_HOME')
+        if not windows and (not data or data=='') then
+            local home=os.getenv('HOME')
+            if home and home~='' then data=home..'/.local/share' end
+        end
+        local root=data and data~='' and cache_label_path(data..(windows and '/KAIRO/Soulseek' or '/kairo/soulseek'))
+        managed_label_root=root and (windows and root:lower() or root) or false
+    end
+    if not managed_label_root then return end
+    local key=windows and full:lower() or full
+    if key==managed_label_root then return 'Soulseek','Soulseek' end
+    local prefix=managed_label_root..'/'
+    if key:sub(1,#prefix)~=prefix then return end
+    local profile,relative=key:sub(#prefix+1):match('^(%x+)(.*)$')
+    if not profile or #profile~=64 or (relative~='' and relative:sub(1,1)~='/') then return end
+    if relative=='' then return 'Soulseek profile','Soulseek profile' end
+    if relative=='/downloads' then return 'Soulseek downloads','Downloads' end
+    local name=X.basename(full)
+    if #name==64 and name:match('^%x+$') then return 'Soulseek folder','Folder' end
+    local stem=X.title(name)
+    if windows and type(title)=='string' then
+        title=title:lower();stem=stem:lower()
+        if title==name:lower() then return 'Soulseek',name end
+    end
+    if title==name or title==stem then return 'Soulseek',name end
+    return 'Soulseek · '..name,name
+end
 local function batch_folder(root,relative)
     return root:gsub('/$','')..'/'..relative
 end

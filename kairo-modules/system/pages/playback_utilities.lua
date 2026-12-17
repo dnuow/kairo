@@ -13,8 +13,49 @@ function X.active_track(kind)
     local key=kind=='audio' and 'aid' or kind=='sub' and 'sid' or 'vid'
     local id=gp(key);for _,t in ipairs(mp.get_property_native('track-list') or {}) do if t.type==kind and (tostring(t.id)==id or (id=='auto' and t.selected)) then return t end end
 end
+local function standalone_audio()
+    if X.visualizer_owned or gp('lavfi-complex','')~=''
+        or (X.watch_native_guest and X.watch_native_guest()) then return false end
+    if X.jam_room then
+        local room,opening,watch_opening=X.jam_room()
+        if room or opening or watch_opening then return false end
+    end
+    return true
+end
+local function current_local_audio_path()
+    local p=gp('path','')
+    if not idle() and X.media_loaded and p~='' and not p:match('^%a[%w+.-]*://')
+        and standalone_audio() then return p end
+end
+function X.music_audio_off(p)
+    return p and X.audio_only and current_local_audio_path()==p and gp('aid')=='no'
+end
+function X.restore_music_audio(p)
+    if not X.music_audio_off(p) then return false end
+    if not mp.set_property('file-local-options/aid','auto') or gp('aid')=='no' then
+        toast('Could not restore audio track');return false
+    end
+    dirty=true
+    return true
+end
 function X.audio_track_rows()
-    local rows={{title='Disabled',sub=label('音声なし','No audio'),value=gp('aid')=='no' and 'SELECTED' or '',fn=function() if setopt('aid','no') then X.return_to_playback_panel() end;dirty=true end}}
+    if idle() then
+        local rows={}
+        if gp('aid')=='no' and standalone_audio() then
+            rows[#rows+1]={title=label('音声を有効にする','Restore audio'),raw_title=true,
+                sub=label('次の再生から音声トラックを自動選択','Automatically select audio when opening media'),fn=function()
+                    if idle() and gp('aid')=='no' and standalone_audio() then setopt('aid','auto');dirty=true end
+                end}
+        end
+        rows[#rows+1]={title=label('音声トラックなし','No audio tracks detected'),raw_title=true,sub='',fn=function() end}
+        return rows
+    end
+    local local_path=current_local_audio_path()
+    local rows={{title='Disabled',sub=label('音声なし','No audio'),value=gp('aid')=='no' and 'SELECTED' or '',fn=function()
+        if local_path and current_local_audio_path()~=local_path then return end
+        local property=local_path and 'file-local-options/aid' or 'aid'
+        if setopt(property,'no') then X.return_to_playback_panel() end;dirty=true
+    end}}
     for _,t in ipairs(mp.get_property_native('track-list') or {}) do if t.type=='audio' then local id=t.id;rows[#rows+1]={title=t.title or label('音声 '..id,'Audio '..id),raw_title=true,sub=X.track_summary(t),value=(gp('aid')==tostring(id) or (gp('aid')=='auto' and t.selected)) and 'SELECTED' or tostring(id),fn=function() if setopt('aid',id) then X.return_to_playback_panel() end;dirty=true end} end end
     if #rows==1 then rows[#rows+1]={title=label('音声トラックなし','No audio tracks detected'),raw_title=true,sub='',fn=function() end} end
     return rows
@@ -25,8 +66,15 @@ function X.media_info_rows()
     local guest,track,position,duration
     if X.watch_media then guest,track,position,duration=X.watch_media() end
     local v=mp.get_property_native('video-params') or {};local a=mp.get_property_native('audio-params') or {};local out=mp.get_property_native('audio-out-params') or {}
-    row('ファイル名','File name',guest and track and track.title or gp('filename',gp('media-title')))
-    row('場所','Location',guest and label('一緒に観るルーム','Watch Together room') or gp('path'))
+    local file=guest and track and track.title or gp('filename',gp('media-title'))
+    local p=not guest and gp('path') or nil
+    local location=X.soulseek_cache_label and X.soulseek_cache_label(p,file)
+    if not guest and X.soulseek_cache_label then
+        local _,safe=X.soulseek_cache_label(file)
+        file=safe or file
+    end
+    row('ファイル名','File name',file)
+    row('場所','Location',guest and label('一緒に観るルーム','Watch Together room') or location or p)
     row('形式','Container',gp('file-format'))
     if not guest then row('容量','File size',metric(gn('file-size') and gn('file-size')/1048576,'%.2f MiB')) end
     local media_duration=guest and duration or gn('duration')
@@ -81,7 +129,7 @@ function X.draw_media_info()
         local top=mix(C.panel,C.chrome,.52+.21*a)
         local bottom=mix(C.panel,C.chrome,.17+.21*a)
         if active then top,bottom=mix(top,C.jade,.42),mix(bottom,C.jade,.31) end
-        bevel(bx,y+51+dy,bw,28-dy,top,bottom,'satin')
+        bevel(bx,y+51+dy,bw,28-dy,top,bottom,active and 'satin' or 'compact')
         local light,base=X.layout.surface(top,bottom)
         local ink=X.legible(mix(light,base,X.layout.surface_position(.5,28)))
         X.label(bx+bw/2,y+65+dy,tab.name,12,ink,5,EN,{bx+3,y+51,bx+bw-3,y+79},false,true)

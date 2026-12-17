@@ -188,6 +188,7 @@ for _,windows in ipairs({false,true}) do
         check(args[6]==cfg..'kairo-modules/system/assets/apply-update.ps1','Windows patch uses the installed transactional helper')
         check(args[9]=='-ConfigDir' and args[10]==cfg:sub(1,-2),'Windows patch passes the active config directory separately')
         check(args[11]=='-ExpectedVersion' and args[12]=='0.6.11','Windows patch validates the advertised version')
+        check(args[13]=='-MinimumVersion' and args[14]=='0.6.10','Windows apply cannot move below the running version')
     else
         check(args[1]=='bash' and args[2]==cfg..'kairo-modules/system/assets/apply-update.sh','Linux patch invokes the installed transactional helper')
         check(args[5]=='--config-dir' and args[6]==cfg:sub(1,-2),'Linux patch passes the literal configuration path separately')
@@ -210,12 +211,28 @@ for _,windows in ipairs({false,true}) do
     f.commands[#f.commands].callback(true,{status=0})
     args=f.commands[#f.commands].spec.args
     check(args[1]==(windows and 'powershell.exe' or 'bash'),'GitHub sync uses the same transactional helper')
-    check(#args==(windows and 10 or 6),'Sync accepts the latest published patch without an invented target version')
+    check(#args==(windows and 12 or 6),'Sync does not invent a target version')
+    if windows then
+        check(args[11]=='-MinimumVersion' and args[12]=='0.6.10','Windows Sync sends its running version floor')
+    end
     f.commands[#f.commands].callback(true,{status=1})
     check(#f.timers==before and f.toasts[#f.toasts]=='Could not apply GitHub sync','Failed sync does not restart the player')
     f.env.X.github_sync();f.file_info.size=0
     command_count=#f.commands;f.commands[#f.commands].callback(true,{status=0})
     check(#f.commands==command_count and f.toasts[#f.toasts]=='GitHub sync failed','Empty sync download never reaches the helper')
+end
+
+do
+    local f=fixture(true,'full')
+    local setup=asset('KAIRO-Setup.exe')
+    setup.digest='sha256:'..string.rep('a',64)
+    f.release({asset('KAIRO-Patch.tar.gz'),setup})
+    f.env.X.update_install()
+    f.commands[#f.commands].callback(true,{status=0})
+    local before=#f.timers
+    f.commands[#f.commands].callback(true,{status=1,stderr='KAIRO update failed: [OLDER_BUILD] older local fixture'})
+    check(f.env.X.updater.is_patch and not f.env.X.updater.setup_fallback and #f.timers==before,
+        'Older-build refusal must not offer a Setup fallback or restart')
 end
 
 do

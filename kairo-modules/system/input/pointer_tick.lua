@@ -4,6 +4,7 @@ function X.playback_pointer_zone(x,y)
 end
 function X.playback_hide_blocked(captured)
     return panel_pinned or gb('pause',false) or captured or perf_report or X.playback_pointer_zone(mx,my)
+        or (mode=='panel' and input_mode=='keyboard' and X.collection_focus~=nil)
 end
 tick=function()
     if X.quitting then return end

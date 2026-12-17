@@ -28,13 +28,19 @@ end)
 mp.add_key_binding('Ctrl+k','global-search',function() if not X.editing and not X.dialog and not X.settings_search_edit then X.global_search_open() end end)
 mp.add_key_binding('Ctrl+Shift+r','reset-category',function() if mode=='settings' and not X.editing and not X.dialog then X.request_category_reset() end end)
 mp.add_key_binding('F4','setting-information',function() if mode=='settings' then local r=cats[category].rows[settings_row];if r then X.setting_info(r) end elseif mode=='setting-search' then local r=X.setting_search_rows()[sel];if r then X.setting_info(r.spec) end end end)
-mp.add_key_binding('Ctrl+Shift+f','clear-search',function() X.query='';sel=1;offset=0;X.invalidate() end)
+mp.add_key_binding('Ctrl+Shift+f','clear-search',X.clear_active_search)
 bind('menu',function() if mode=='library' then X.context_open() elseif mode=='home' then close_ui() else home() end end)
 bind('history',function() set_mode('history') end);mp.add_key_binding('Ctrl+,','settings',function() X.wake();set_mode('settings') end);bind('help',function() X.guide_open() end);bind('open',function() open_media() end);bind('url',function() X.online_prompt(false) end)
 for _,v in ipairs({'playlist','subtitles','audio'}) do local m=v;bind(m,function() set_mode(m) end) end
 bind('panel',function() input_mode='keyboard';hover_id=nil;if X.collection_tab(1) then return elseif mode=='global-search' then X.global_search_prompt() elseif mode=='online-media' then X.online_deck_focus() elseif mode=='setting-search' then X.settings_search_focus() elseif mode=='settings' then settings_focus=settings_focus=='rows' and 'categories' or 'rows';dirty=true elseif mode=='library' then X.browser.focus=X.browser.focus=='nav' and 'content' or 'nav';dirty=true elseif mode=='music' then X.music_focus_queue() elseif idle() then home() elseif mode=='panel' then set_mode('clean') else set_mode('panel');panel_pinned=true end end)
 mp.add_key_binding('Shift+TAB','collection-actions-back',function() if X.collection_tab(-1) then X.wake() end end)
+local function focus_playback_actions(step)
+    if mode=='panel' then X.wake();X.playback_focus_tab(step) end
+end
+mp.add_key_binding('Ctrl+TAB','playback-focus-next',function() focus_playback_actions(1) end)
+mp.add_key_binding('Ctrl+Shift+TAB','playback-focus-previous',function() focus_playback_actions(-1) end)
 bind('back',function()
+    if X.cancel_file_drag and X.cancel_file_drag() then return end
     if X.editing or X.dialog or (mode=='soulseek' and X.soulseek_cancel_search_edit()) then return end
     if perf_report then perf_report=nil;dirty=true else back() end
 end)
@@ -243,8 +249,8 @@ mp.add_key_binding(nil,'double-click',function()
     end
     X.toggle_fullscreen()
 end)
-mp.add_key_binding('PGUP','page-up',function() input_mode='keyboard';hover_id=nil;if mode=='font-preview' then X.font_page(-1) elseif mode=='settings' then if settings_focus=='categories' then X.settings_category(category-X.settings_capacity(true),'categories') else settings_row=math.max(1,settings_row-X.settings_capacity());rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then local count=X.list_capacity();sel=math.max(1,sel-count);X.scroll_selection(math.max(1,X.list_length()),count,X.list_step());dirty=true else mp.commandv('add','chapter','-1') end end)
-mp.add_key_binding('PGDWN','page-down',function() input_mode='keyboard';hover_id=nil;if mode=='font-preview' then X.font_page(1) elseif mode=='settings' then if settings_focus=='categories' then X.settings_category(category+X.settings_capacity(true),'categories') else settings_row=math.min(#cats[category].rows,settings_row+X.settings_capacity());rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then local count=X.list_capacity();local total=math.max(1,X.list_length());sel=math.min(total,sel+count);X.scroll_selection(total,count,X.list_step());dirty=true else mp.commandv('add','chapter','1') end end)
+mp.add_key_binding('PGUP','page-up',function() input_mode='keyboard';hover_id=nil;if mode=='font-preview' then X.font_page(-1) elseif mode=='settings' then if settings_focus=='categories' then X.settings_category(category-X.settings_capacity(true),'categories') else settings_row=math.max(1,settings_row-X.settings_capacity());rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then local count=X.list_capacity();sel=math.max(1,sel-count);X.scroll_selection(math.max(1,X.list_length()),count,X.list_step());dirty=true elseif not (X.watch_command and X.watch_command('chapter',-1)) then mp.commandv('add','chapter','-1') end end)
+mp.add_key_binding('PGDWN','page-down',function() input_mode='keyboard';hover_id=nil;if mode=='font-preview' then X.font_page(1) elseif mode=='settings' then if settings_focus=='categories' then X.settings_category(category+X.settings_capacity(true),'categories') else settings_row=math.min(#cats[category].rows,settings_row+X.settings_capacity());rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then local count=X.list_capacity();local total=math.max(1,X.list_length());sel=math.min(total,sel+count);X.scroll_selection(total,count,X.list_step());dirty=true elseif not (X.watch_command and X.watch_command('chapter',1)) then mp.commandv('add','chapter','1') end end)
 
 mp.add_key_binding("Ctrl+Shift+b","bookmarks",function() if not X.editing and not X.settings_search_edit then X.bookmark_open() end end)
 mp.add_key_binding("Ctrl+Alt+b","add-bookmark",function() if not X.editing and not X.settings_search_edit then X.bookmark_quick() end end)

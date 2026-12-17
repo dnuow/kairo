@@ -75,6 +75,9 @@ validate_payload() {
     for relative in settings/descriptions_data.lua locales/pt_help.lua assets/kairo-tray.exe assets/kairo-sound.exe assets/apply-update.ps1 assets/apply-update.sh; do
         [ -s "$incoming/$relative" ] && [ -f "$incoming/$relative" ] || fail "Missing required update file: $relative"
     done
+    if [ -f "$incoming/system/window_icon.lua" ] && grep -Fq 'kairo-drag.exe' "$incoming/system/window_icon.lua"; then
+        [ -s "$incoming/assets/kairo-drag.exe" ] && [ -f "$incoming/assets/kairo-drag.exe" ] || fail 'Missing required update file: assets/kairo-drag.exe'
+    fi
 }
 
 lock="$config/.kairo-update.lock"

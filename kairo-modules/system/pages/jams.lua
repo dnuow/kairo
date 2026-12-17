@@ -432,7 +432,7 @@ local function room_switch(id,x,y,w,j,e,on,toggle)
         return
     end
     X.label(x+w-87,y+18,tr(j,e),13,C.pearl,6,EN,{x+2,y,x+w-87,y+36})
-    X.setting_switch(id,x+w-78,y+18,68,30,on,toggle,nil,id)
+    X.setting_switch(id,x+w-78,y+18,68,30,on,toggle,nil,id,false)
     hit(id,x,y,w,36,toggle)
 end
 

@@ -497,7 +497,7 @@ local function record_to_row(rec,progress,fav,completed_pct,track_label)
         card_icon=saved and (kind=='Music' and 'music' or 'chapter') or nil,
         card_shape=saved and (kind=='Music' and 'square' or 'frame') or nil,
         title=(fav and '★  ' or '')..rec.title,
-        sub=kind=='Music' and (rec.artist..' / '..rec.album) or rec.dir,
+        sub=kind=='Music' and (rec.artist..' / '..rec.album) or (X.soulseek_cache_label and X.soulseek_cache_label(rec.dir) or rec.dir),
         progress=ratio,watched=watched,updated=tonumber(progress and progress.updated) or 0,
         sort_key=rec.sort_title,
         preview_duration=rec.duration or dur,thumb=thumbnail,
@@ -505,6 +505,9 @@ local function record_to_row(rec,progress,fav,completed_pct,track_label)
     },row_meta)
 end
 
+local function present_location(p,title)
+    return (X.soulseek_cache_label and X.soulseek_cache_label(p,title)) or p
+end
 function X.file_row(p,progress_override,kind_override,key)
     if not key then X.ensure_library();key=X.key(p) end
     local rec=X.records_by_key and X.records_by_key[key]
@@ -518,7 +521,7 @@ function X.file_row(p,progress_override,kind_override,key)
     local thumbnail
     if saved then thumbnail=X.media_server_library_thumb(p)
     else thumbnail={path=p,duration=progress.duration,library_preview=true} end
-    return {path=p,title=(X.library.favorites[key] and '★  ' or '')..tags.title,sub=kind=='Music' and tags.artist..' / '..tags.album or X.dirname(p),
+    return {path=p,title=(X.library.favorites[key] and '★  ' or '')..tags.title,sub=kind=='Music' and tags.artist..' / '..tags.album or present_location(X.dirname(p)),
         ep=ep,season=season,series=group,kind=kind,artist=tags.artist,album=tags.album,track=tags.track,year=tags.year,
         progress=ratio,watched=watched,updated=tonumber(progress.updated) or 0,added=tonumber(X.library.added[key]) or 0,
         card_shape=saved and (kind=='Music' and 'square' or 'frame') or nil,
@@ -565,6 +568,14 @@ function X.schedule_catalog_work(work,current,finish,budget)
     end
     mp.add_timeout(0,step)
 end
+local function folder_location(root)
+    local title=X.basename(root)
+    if X.soulseek_cache_label then
+        local visible,name=X.soulseek_cache_label(root,title)
+        if visible then return name or title,visible end
+    end
+    return title,root
+end
 local function make_rows(records,checkpoint)
     local b=X.browser;local rows,groups={},{}
     local function action(title,sub,fn,value) rows[#rows+1]={title=title,sub=sub,fn=fn,value=value or ''} end
@@ -610,7 +621,8 @@ local function make_rows(records,checkpoint)
         elseif b.group=='Possible duplicates' and X.health_report then
             for i,file in ipairs(X.health_report.duplicates) do
                 if checkpoint and i%64==0 then checkpoint() end
-                action(X.basename(file),file,function() X.reveal_in_folder(file) end,'Locate')
+                local title,location=folder_location(file)
+                action(title,location,function() X.reveal_in_folder(file) end,'Locate')
             end
         elseif b.group=='Folders and indexing' then
             action('Watch folders','Find new media on every launch',function() X.toggle_folder_monitor() end,X.folder_monitor and 'ON' or 'OFF')
@@ -646,7 +658,8 @@ local function make_rows(records,checkpoint)
             for _,root in ipairs(X.library.roots) do
                 local r=root;local rk=X.key(r);local prefix=rk..'/';local count=0
                 for i=1,#records do if checkpoint and i%64==0 then checkpoint() end; local k=records[i].key;if k==rk or k:sub(1,#prefix)==prefix then count=count+1 end end
-                action(X.basename(r),r,function() X.route('root',r) end,count..' files  >')
+                local title,location=folder_location(r)
+                action(title,location,function() X.route('root',r) end,count..' files  >')
                 rows[#rows].folder_path=r
             end
         elseif b.group=='Remove server items' then
@@ -672,12 +685,15 @@ local function make_rows(records,checkpoint)
     elseif b.view=='root' then
         rows=X.library_root_actions(b.folder)
     elseif b.view=='remove' then
-        action('Keep folder',b.folder,X.browser_back,'Cancel')
-        action('Remove from library',b.folder..' / '..X.ui_text('Media files will be kept'),function() X.remove_root(b.folder) end,'Confirm')
+        local target=b.folder
+        local location=present_location(target)
+        action('Keep folder',location,X.browser_back,'Cancel')
+        action('Remove from library',location..' / '..X.ui_text('Media files will be kept'),function() X.remove_root(target) end,'Confirm')
     elseif b.view=='folders' and not b.folder then
         for _,root in ipairs(X.library.roots) do
             local r=root
-            action(X.basename(r),r,function() X.route('folders',r) end,'Folder >')
+            local title,location=folder_location(r)
+            action(title,location,function() X.route('folders',r) end,'Folder >')
             rows[#rows].folder_card=true
             rows[#rows].folder_path=r
         end
@@ -766,7 +782,8 @@ local function make_rows(records,checkpoint)
                             local g=groups[fk]
                             if g then g.members[#g.members+1]=rec.path;g.count=g.count+1;if rec.added>g.added then g.added=rec.added end
                             else
-                                bucket(fk,child,sub_folder,function() X.route('folders',sub_folder) end,rec,dur,'folder:'..fk)
+                                local title,location=folder_location(sub_folder)
+                                bucket(fk,title,location,function() X.route('folders',sub_folder) end,rec,dur,'folder:'..fk)
                                 groups[fk].folder_card=true
                                 groups[fk].folder_path=sub_folder
                             end

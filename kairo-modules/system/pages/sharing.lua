@@ -53,6 +53,9 @@ local function mast(x,y,w,title,detail,stat,badge)
     if stat then label(x+w-room,y+27,room-13,stat,15,C.jade,true) end
 end
 
+local function present_location(p,title)
+    return (X.soulseek_cache_label and X.soulseek_cache_label(p,title)) or p
+end
 local function destination(rows,x,y,w,i)
     local open=rows.open
     local change=rows.folder and 'Change' or 'Choose folder'
@@ -67,7 +70,7 @@ local function destination(rows,x,y,w,i)
         button('share-open',right-103,y+3,99,28,jp('Open folder'),'Open folder',open,false,nil,nil,nil,nil,nil,'satin')
         right=right-103
     end
-    local path=rows.folder or ui('Choose before the first download')
+    local path=present_location(rows.folder) or ui('Choose before the first download')
     local max=right-x-inset-11
     if rows.space and max>265 then
         local reserve=X.text_width(rows.space,12,EN,false)+14
@@ -283,7 +286,7 @@ local function preferences_grid(rows,x,y,w,foot)
             local bw=math.min(col*.36,148,toggle and 68 or math.max(68,math.ceil(X.text_width(ui(r.value),13,EN,false))+18))
             local bx=left+col-bw-13
             local mid=top+(pitch-5)/2
-            local text=r.title=='Download folder' and rows.folder and r.sub or ui(r.sub)
+            local text=r.title=='Download folder' and rows.folder and present_location(r.sub) or ui(r.sub)
             local lines=X.wrap_readable and X.wrap_readable(text,col-bw-40,13,EN,false) or {text}
             local extra=#lines>1 and pitch>=76
             local title_y=mid-(extra and 16 or 10)
@@ -375,7 +378,7 @@ local function activity(rows,x,y,w,foot)
         end
         local mid=top+pitch/2-(r.progress and 4 or 0)
         label(x+inset,mid-10,width-aside-inset-18,r.job and r.title or ui(r.title),15,C.pearl)
-        label(x+inset,mid+9,width-aside-inset-18,(r.title=='Show in folder' or r.title=='Download folder' and rows.folder) and r.sub or ui(r.sub),12,mix(C.mute,C.pearl,.20))
+        label(x+inset,mid+9,width-aside-inset-18,(r.title=='Show in folder' or r.title=='Download folder' and rows.folder) and present_location(r.sub) or ui(r.sub),12,mix(C.mute,C.pearl,.20))
         if r.progress then
             X.recent_progress(x+inset,top+pitch-14,width-inset-14,clamp(r.progress,0,1))
         end

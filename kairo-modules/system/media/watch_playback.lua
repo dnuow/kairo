@@ -37,7 +37,7 @@ function X.watch_saved_session()
     local saved=active and active.snapshot or restoring
     if not saved then return end
     local queue={}
-    for i,entry in ipairs(saved.queue) do
+    for i,entry in ipairs(saved.queue or mp.get_property_native('playlist') or {}) do
         queue[i]={filename=entry.filename,title=entry.title}
     end
     -- Recovery callers receive a detached view of the user's original session.
@@ -375,6 +375,7 @@ function X.room_playback_enter(r,music)
         end
         if active.url and gp('path')==active.url then mp.commandv('stop') end
     else
+        restoring=nil
         update_current();save_history()
         snapshot={queue={},index=gn('playlist-pos',-1),position=gn('time-pos',0),idle=idle(),mode=mode,values={}}
         for _,entry in ipairs(mp.get_property_native('playlist') or {}) do
@@ -600,6 +601,17 @@ function X.watch_playback_start()
     return false
 end
 
+local function restore_playlist_id(index)
+    if index>=0 then return mp.get_property_number('playlist/'..index..'/id') end
+end
+
+local function restore_path_equal(left,right)
+    if left==right then return left~=nil end
+    if type(left)~='string' or type(right)~='string' or package.config:sub(1,1)~='\\'
+        or left:find('://',1,true) or right:find('://',1,true) then return false end
+    return left:gsub('\\','/'):lower()==right:gsub('\\','/'):lower()
+end
+
 function X.watch_playback_loaded()
     local s=active
     if s and s.music then
@@ -620,7 +632,17 @@ function X.watch_playback_loaded()
         return true
     end
     if restoring then
-        local restore=restoring;restoring=nil
+        local restore=restoring
+        local file=gp('path')
+        if not file then return false end
+        local entry=restore_playlist_id(gn('playlist-pos',-1))
+        local same_path=restore_path_equal(file,restore.file)
+        local matches
+        if entry and restore.entry then matches=entry==restore.entry else matches=same_path end
+        if (restore_path_equal(file,restore.displaced) or X.watch_is_transient(file))
+            and not (same_path and matches) then return false end
+        restoring=nil
+        if not matches then return false end
         for key,value in pairs(restore.values) do if value~=nil then mp.set_property_native(key,value) end end
         mp.set_property_bool('pause',true)
         if restore.position>0 and gb('seekable',true) then mp.commandv('seek',tostring(restore.position),'absolute','exact') end
@@ -642,19 +664,29 @@ function X.watch_playback_stop(r,restore)
     for key,value in pairs(s.snapshot.values) do if value~=nil then mp.set_property_native(key,value) end end
     if restore==false then return end
     local old=s.snapshot
-    restoring=old
+    local wanted=not old.idle and #old.queue>0 and old.index>=0 and math.min(old.index+1,#old.queue)
+    -- mpv takes ownership of the queue below. Keep only the selected load
+    -- identity and resume data, not another full Lua copy during decoding.
+    restoring=wanted and {file=old.queue[wanted].filename,displaced=s.url,index=wanted-1,
+        position=old.position,idle=false,values=old.values} or nil
     mp.set_property('idle','yes');mp.set_property_bool('pause',true)
     mp.commandv('stop');mp.commandv('playlist-clear')
-    for _,entry in ipairs(old.queue) do
+    local selected,added=nil,0
+    for i,entry in ipairs(old.queue) do
         local options={pause='yes'}
         if entry.title then options['force-media-title']=entry.title end
-        mp.command_native({name='loadfile',url=entry.filename,flags='append',options=options})
+        local result=mp.command_native({name='loadfile',url=entry.filename,flags='append',options=options})
+        if result then
+            if i==wanted then
+                selected=added
+                restoring.index=added
+                restoring.entry=type(result)=='table' and result.playlist_entry_id or restore_playlist_id(added)
+            end
+            added=added+1
+        end
     end
-    if not old.idle and #old.queue>0 and old.index>=0 then
-        mp.commandv('playlist-play-index',tostring(math.min(old.index,#old.queue-1)))
-    else
-        restoring=nil;set_mode(old.mode=='music' and 'music' or 'home',true)
-    end
+    if selected~=nil and mp.commandv('playlist-play-index',tostring(selected)) then return end
+    restoring=nil;set_mode(old.mode=='music' and 'music' or 'home',true)
 end
 
 function X.watch_playback_feedback(r)
@@ -727,7 +759,17 @@ mp.register_event('playback-restart',function()
 end)
 mp.register_event('end-file',function(event)
     local s=active
-    if not s then return end
+    if not s then
+        local restore=restoring
+        if restore and restore.entry and event.playlist_entry_id==restore.entry then
+            -- A playlist redirect has a known replacement identity; another
+            -- terminal event must not leave stale seek/settings behind.
+            local redirected=event.reason=='redirect' and tonumber(event.playlist_insert_id)
+            if redirected and redirected>0 then restore.entry=redirected;restore.file=nil
+            else restoring=nil end
+        end
+        return
+    end
     if s.music then
         if X.jam_native_ended then X.jam_native_ended(s.room,event) end
         return

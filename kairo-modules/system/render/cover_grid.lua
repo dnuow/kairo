@@ -725,3 +725,60 @@ function X.upload_cover_grid(list,wanted,sw,sh)
     X.shown[slot]=key;wanted[slot]=key
     return true
 end
+
+-- Slot 63 is used for the Library grid, never the normal Music cover/icons.
+-- Borrow it only while Music is the visible ASS scene and no owner holds it.
+local queue_plane,queue_plane_bytes,queue_plane_key,queue_plane_visible=nil,0,nil,false
+function X.queue_meter_image_clear()
+    local visible=queue_plane_visible
+    if visible and not X.shown[63] and not X.icon_shown[63] then
+        pcall(mp.commandv,'overlay-remove','63')
+    end
+    queue_plane,queue_plane_bytes,queue_plane_key,queue_plane_visible=nil,0,nil,false
+    return visible
+end
+function X.queue_meter_image(q,a,b,c)
+    if mode~='music' or X.canvas_live or X.shown[63] or X.icon_shown[63]
+        or #X.thumbs>1 or X.popup_image_bounds or X.osd_image_bounds then return false end
+    local sw,sh=X.osd_w,X.osd_h
+    if not sw or not sh or sw<=0 or sh<=0 or W<=0 or H<=0 then return false end
+    local sx,sy=sw/W,sh/H
+    local left=math.floor((q.x+9)*sx+.5)
+    local right=math.floor((q.x+19)*sx+.5)
+    local top=math.floor((q.y-7)*sy)
+    local bottom=math.ceil((q.y+7)*sy)
+    local w,h=right-left,bottom-top
+    if left<0 or top<0 or right>sw or bottom>sh or w<=0 or h<=0 or w>64 or h>64 then return false end
+    local key=string.format('%d:%d:%d:%d:%s:%d:%d:%d',left,top,w,h,q.ink,
+        math.floor(a*sy*32+.5),math.floor(b*sy*32+.5),math.floor(c*sy*32+.5))
+    if queue_plane_visible and key==queue_plane_key then return true end
+    local color=rgb(q.ink)
+    local blue,green,red=tonumber(color:sub(1,2),16),tonumber(color:sub(3,4),16),tonumber(color:sub(5,6),16)
+    if not blue or not green or not red then return false end
+    local size=w*h*4
+    if size>queue_plane_bytes then queue_plane=ffi.new('uint8_t[?]',size);queue_plane_bytes=size end
+    ffi.fill(queue_plane,size)
+    for bar=1,3 do
+        local px=q.x+5+bar*4
+        local x1=math.floor(px*sx+.5)-left
+        local x2=math.floor((px+2)*sx+.5)-left
+        local height=bar==1 and a or bar==2 and b or c
+        local y1,y2=(q.y-height/2)*sy-top,(q.y+height/2)*sy-top
+        for y=math.max(0,math.floor(y1)),math.min(h-1,math.ceil(y2)-1) do
+            local alpha=math.floor(255*clamp(math.min(y+1,y2)-math.max(y,y1),0,1)+.5)
+            local bb,gg,rr=math.floor(blue*alpha/255+.5),math.floor(green*alpha/255+.5),math.floor(red*alpha/255+.5)
+            for x=math.max(0,x1),math.min(w-1,x2-1) do
+                local p=(y*w+x)*4
+                queue_plane[p],queue_plane[p+1],queue_plane[p+2],queue_plane[p+3]=bb,gg,rr,alpha
+            end
+        end
+    end
+    local address=tonumber(ffi.cast('uintptr_t',queue_plane))
+    if not address or address<=0 or address>=2^53 then return false end
+    -- libmpv copies this bounded local plane synchronously, just like the cover grid.
+    local ok,shown=pcall(mp.commandv,'overlay-add','63',tostring(left),tostring(top),string.format('&%.0f',address),
+        '0','bgra',tostring(w),tostring(h),tostring(w*4))
+    if not ok or not shown then return false end
+    queue_plane_key,queue_plane_visible=key,true
+    return true
+end

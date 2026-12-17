@@ -12,6 +12,7 @@ if use_ffi then
             size_t peak_rss,rss,peak_paged,paged,peak_nonpaged,nonpaged,pagefile,peak_pagefile,private_bytes;
         } kairo_process_memory;
         int __stdcall K32GetProcessMemoryInfo(void*,kairo_process_memory*,unsigned long);
+        unsigned int __stdcall GetDriveTypeA(const char *lpRootPathName);
         int SetProcessWorkingSetSize(void *hProcess, size_t dwMinimumWorkingSetSize, size_t dwMaximumWorkingSetSize);
     ]])
     local ok,lib=pcall(ffi.load,'kernel32')
@@ -42,10 +43,10 @@ function X.process_memory_report()
         end
     end
 end
-local function collect_idle_memory()
-    -- No menu input does not mean the decoder or room is idle. Reclaim Lua
-    -- caches incrementally and leave the active player resident.
-    if not idle() or X.jam_room and X.jam_room() then
+local function collect_idle_memory(tray_audio)
+    -- No input does not mean the decoder or room is idle, except the explicitly
+    -- guarded one-shot path for already-parked local audio below.
+    if (not idle() and not tray_audio) or X.jam_room and X.jam_room() then
         collectgarbage('step',160)
         return
     end
@@ -105,6 +106,8 @@ function X.ui_interval(now)
             else interval=clamp(step,interval,.10) end
         end
     end
+    local meter=X.queue_meter_interval and X.queue_meter_interval(now)
+    if meter then interval=math.min(interval,meter) end
     if X.osd_event and X.osd_event.expires>now then interval=math.min(interval,math.max(.01,X.osd_event.expires-now)) end
     if notice and notice_until>now then interval=math.min(interval,math.max(.01,notice_until-now)) end
     return interval
@@ -138,6 +141,7 @@ function X.timeline_position(now)
     return clamp(math.max(pos,a.pos+elapsed*math.max(0,gn('speed',1))),0,dur)
 end
 function X.timeline_frame(now,sw)
+    if X.queue_meter_tick then X.queue_meter_tick(now) end
     if (mode~='panel' and mode~='music') or idle() or gb('pause',false) or X.drag then X.timeline_visual=nil;return end
     local g=X.seek_geometry
     if not g then return end
@@ -274,12 +278,42 @@ function X.trim_memory(deep)
     else collectgarbage('step',160) end
 end
 
+local last_tray_audio_trim=nil
+local function can_trim_tray_audio(session,now)
+    if not session or not session.hidden_at or now-session.hidden_at<5
+        or (last_tray_audio_trim and now-last_tray_audio_trim<30)
+        or not use_ffi or not kernel32 or idle() or not X.media_loaded
+        or X.loading_media or X.buffering or X.recording or gb('seeking',true)
+        or gb('paused-for-cache',true) or gb('demuxer-via-network',true)
+        or not X.audio_file() then return false end
+    if X.jam_room then
+        local room,opening,watch_opening=X.jam_room()
+        if room or opening or watch_opening then return false end
+    end
+    -- Treat unknown drives, mapped network paths, UNC and URL inputs as active streams.
+    local drive=gp('path',''):match('^([A-Za-z]:)[/\\]')
+    if not drive then return false end
+    local ok,kind=pcall(function() return kernel32.GetDriveTypeA(drive..'\\') end)
+    return ok and kind==3 -- DRIVE_FIXED
+end
+
 local function trim_tick()
     local now=mp.get_time()
     if X.quitting or X.exit_scene or X.resize_until or active_animation or X.thumb_job or X.scan_busy or perf then
         clean_since=nil;trim_done=false;idle_ws_done=false;return
     end
     if mode=='clean' or X.tray_hidden then
+        local session=X.tray_hidden and X.tray_session
+        if can_trim_tray_audio(session,now) then
+            -- One reclamation for this actual hide, never once per song or tick.
+            session.hidden_at=nil
+            last_tray_audio_trim=now
+            X.music_queue_cache=nil
+            X.playlist_view=nil
+            if X.release_playlist_rows then X.release_playlist_rows() end
+            collect_idle_memory(true)
+            trim_done=true
+        end
         if not clean_since then clean_since=now;return end
         if trim_done or now-clean_since<4 then return end
         X.trim_memory(true)

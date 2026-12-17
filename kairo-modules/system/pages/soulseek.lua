@@ -256,7 +256,7 @@ local function draw_search_field(x,y,w,h)
     local active=X.inline_setting and X.inline_setting.row==search_row
     local value=S.draft or S.query
     local focus=tween(id,(active or focused(id,false)) and 1 or 0)
-    bevel(x,y,w,h,mix(C.deep,C.jade,.12*focus),mix(C.panel,C.jade,.16*focus),'inset')
+    bevel(x,y,w,h,mix(C.deep,C.jade,.12*focus),mix(C.panel,C.jade,.16*focus),'search_inset')
     local clear_w=(value~='' or S.query~='') and 29 or 0
     local text_w=w-clear_w
     if not X.inline_field(search_row,x+3,y+2,text_w-5,h-4,true) then
@@ -386,7 +386,7 @@ local function draw_connection(left,top,width,bottom)
         local dy=math.max(line_y+4,y+61)
         local tr=editable and ax-9 or rx+rw
         X.label(rx,dy,X.ui_text('Download location'),10,C.jade,7,EN,{rx,dy,tr,dy+13},false,true)
-        local location=c.dir or X.ui_text('Unknown')
+        local location=(X.soulseek_cache_label and X.soulseek_cache_label(c.dir)) or c.dir or X.ui_text('Unknown')
         X.label(rx,dy+16,location,11,C.pearl,7,EN,{rx,dy+14,tr,dy+31},false,true)
         if editable and not S.changing_folder then
             button('soulseek-action-download-folder',ax,dy,bw,30,'保存先を変更','Change folder…',
@@ -398,7 +398,7 @@ local function draw_connection(left,top,width,bottom)
         local sy=dy+48
         X.divider(rx,sy-8,rw)
         local external=c.has_shares and 'Shared folders managed by slskd' or 'No folder shared'
-        local shared=c.share or X.ui_text(external)
+        local shared=(X.soulseek_cache_label and X.soulseek_cache_label(c.share)) or c.share or X.ui_text(external)
         X.label(rx,sy,X.ui_text('Shared folder'),10,C.jade,7,EN,{rx,sy,tr,sy+13},false,true)
         X.label(rx,sy+16,shared,11,C.pearl,7,EN,{rx,sy+14,tr,sy+31},false,true)
         if editable and not S.changing_share then
@@ -706,7 +706,8 @@ local function draw_share_confirmation()
     local status=remove and 'Files will stay on your computer.'
         or 'Soulseek peers can browse and download files in this folder and its subfolders.'
     local replacing=not remove and S.config and S.config.share and S.config.share~=selected
-    local folder=X.wrap_readable(value,width-32,15,'KAIRO_MEDIA_EN',false)
+    local location=(X.soulseek_cache_label and X.soulseek_cache_label(value)) or value
+    local folder=X.wrap_readable(location,width-32,15,'KAIRO_MEDIA_EN',false)
     local note=X.wrap_readable(X.ui_text(status),width-12,13,EN,false)
     local warning=replacing and X.wrap_readable(X.ui_text('This replaces any folder already shared by KAIRO on Soulseek.'),width-12,13,EN,false) or {}
     local fixed=171+18*(#note+#warning)
@@ -898,7 +899,8 @@ function X.draw_soulseek()
             end
         elseif S.folder then
             heading=S.folder.title
-            actions[#actions+1]={'表示 · '..X.ui_text(view_mode()),'View · '..X.ui_text(view_mode()),cycle_view,false,'mode','soulseek-action-view'}
+            local view=X.ui_text(view_mode())
+            actions[#actions+1]={view,view,cycle_view,false,'mode','soulseek-action-view'}
             status=S.queueing and 'Sending download request…' or S.folder.status
             if not S.queueing and not S.folder.loading and S.folder.group then
                 actions[#actions+1]={'再読込','Refresh',function() X.soulseek_open_folder(S.folder.group) end}
@@ -933,8 +935,27 @@ function X.draw_soulseek()
                     edge=edge-176
                     local function step(id,delta,bx,jp,en)
                         local target=S.visible_results[pos+delta]
-                        if target and not S.queueing then
-                            button('soulseek-action-'..id,bx,top+3,84,24,jp,en,function()
+                        local action='soulseek-action-'..id
+                        local enabled=target and not S.queueing
+                        local amount=tween(action,enabled and focused(action,false) and 1 or 0)
+                        local sink=0
+                        if enabled then
+                            if amount>.01 then X.hover_coat(bx+7,top+5,70,20,C.chrome,C.panel,amount*.48) end
+                            sink=X.press_feedback(action)
+                        end
+                        local caption=X.language_text(jp,en)
+                        local tw=math.min(56,X.text_width(caption,12,EN,false))
+                        local mid=top+15+sink
+                        local ink=enabled and mix(C.pearl,C.lcd,amount) or C.mute
+                        local arrow=enabled and mix(C.pearl,C.jade,.20+amount*.45) or mix(C.mute,C.deep,.32)
+                        local d=delta
+                        -- ASS centers the font line box slightly above the visible glyphs.
+                        local arrow_y=mid+clamp(X.text_height(12,EN)*.10,1,2)
+                        polygon(bx+42+d*(tw/2+2),arrow_y,{-2*d,-4,-d,-4,3*d,0,-d,4,-2*d,4,d,0},arrow)
+                        local left,right=bx+(d<0 and 15 or 3),bx+(d<0 and 81 or 69)
+                        X.label(bx+42-d*6,mid,caption,12,ink,5,EN,{left,top+3,right,top+27},false,true)
+                        if enabled then
+                            hit(action,bx,top+3,84,24,function()
                                 local parent=X.ui_stack[#X.ui_stack]
                                 if parent and parent.mode==search_page then
                                     parent.sel=pos+delta
@@ -943,12 +964,10 @@ function X.draw_soulseek()
                                 sel=1;offset=0;X.collection_focus=nil
                                 X.soulseek_open_folder(target)
                             end)
-                        else
-                            disabled_control(bx,top+3,84,24,X.language_text(jp,en),12)
                         end
                     end
-                    step('previous',-1,edge+10,'‹ 前へ','‹ '..X.ui_text('Previous'))
-                    step('next',1,edge+98,'次へ ›',X.ui_text('Next')..' ›')
+                    step('previous',-1,edge+10,'前へ',X.ui_text('Previous'))
+                    step('next',1,edge+98,'次へ',X.ui_text('Next'))
                 end
             end
             X.label(left+8,top+line/2,X.ui_text(status),12,C.mute,4,EN,{left+8,top,edge,top+line},false,true)

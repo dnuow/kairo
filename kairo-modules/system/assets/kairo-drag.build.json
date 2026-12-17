@@ -1,0 +1,61 @@
+{
+  "arguments": {
+    "compile": [
+      "cc",
+      "-target",
+      "x86_64-windows-gnu",
+      "-c",
+      "-Os",
+      "-ffreestanding",
+      "-fno-stack-protector",
+      "-funwind-tables",
+      "-fasynchronous-unwind-tables",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "kairo-modules/system/assets/drag.c"
+    ],
+    "link": [
+      "build-exe",
+      "-target",
+      "x86_64-windows-gnu",
+      "-O",
+      "ReleaseSmall",
+      "-fentry=entry",
+      "--subsystem",
+      "windows",
+      "--stack",
+      "1048576",
+      "--image-base",
+      "0x140000000",
+      "-fsingle-threaded",
+      "-fno-compiler-rt",
+      "-fstrip",
+      "<drag.obj>",
+      "<version.rc>",
+      "-lkernel32",
+      "-luser32",
+      "-lshell32",
+      "-lole32"
+    ]
+  },
+  "compiler": "Zig 0.13.0",
+  "imports": [
+    "KERNEL32.dll",
+    "SHELL32.dll",
+    "USER32.dll",
+    "ole32.dll"
+  ],
+  "normalization": "PE COFF timestamp set to zero",
+  "output": "kairo-modules/system/assets/kairo-drag.exe",
+  "output_bytes": 6656,
+  "output_sha256": "42df82a0a9c0f77d3317578c674b33f64524ff4ed796efca87e49ef865d8513c",
+  "source_sha256": {
+    "VERSION": "a66780da23103beaf12432b418508966b31a2a3a787f9468a5b6cdaa8667c1ef",
+    "kairo-modules/system/assets/drag.c": "b17b95a546d7b7b7e5e500930b689784a6506e699c2ea4121b52c9e0fc8c48f4",
+    "tools/build_drag.py": "b3b430f6fc796b119c80b6e45a659b700c0c56c98aa46485cd7727ecd1e85baa",
+    "tools/build_tray.py": "4fb3dd53e3fdffc4cd2537340e85ffeb2f22929748ffd495b0b42cab5e48005f"
+  },
+  "target": "x86_64-windows-gnu",
+  "version": "0.8.0"
+}

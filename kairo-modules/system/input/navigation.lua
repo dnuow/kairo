@@ -4,6 +4,7 @@ function X.cancel_drag()
     dirty=true
 end
 function X.clear_images()
+    if X.clear_queue_meter then X.clear_queue_meter() end
     if X.menu_gpu_reset then X.menu_gpu_reset() end
     for _,images in ipairs({X.shown,X.icon_shown}) do
         for id in pairs(images) do mp.commandv('overlay-remove',tostring(id));images[id]=nil end
@@ -89,6 +90,7 @@ set_mode=function(m,restoring,forward)
     if m==mode and X.mode_initialized and not restoring then dirty=true;return end
     X.mode_initialized=true
     if m~=mode then
+        if mode=='music' and X.clear_queue_meter then X.clear_queue_meter() end
         if X.clear_blends then X.clear_blends() end
         if X.media_servers_leave then X.media_servers_leave(m) end
         if mode=='soulseek-sign-in' then X.soulseek.sign_in=nil end
@@ -122,14 +124,14 @@ set_mode=function(m,restoring,forward)
     if m~='panel' and m~='music' then X.control_geometry=nil;X.seek_geometry=nil end
     if mode=='library' and m~='library' then X.browser.saved=X.snapshot();X.library_viewed_at=mp.get_time() end
     if mode~=m then previous=mode;if not (mode=='library' and m=='series') and not (mode=='series' and m=='library') then X.query='' end end
+    if mode=='home' and m~='home' then X.home_last_sel=sel end
     local keep_home_sel=(m=='home' and X.home_last_sel) or nil
-    X.collection_focus=nil
+    X.collection_focus=nil;X.collection_focus_key=nil
     if mode=='music' and X.music_entry_layer then X.music_entry_layer(0) end
     X.open_pending=m~=mode and m~='clean' and m~='music' and X.motion_ms()>0
     X.music_fade_start=nil
     X.music_entering=m=='music' and mode~='music' and X.motion_ms()>0
     mode=m;if X.watch_keybindings then X.watch_keybindings() end;if X.update_library_right_binding then X.update_library_right_binding() end;X.invalidate();sel=keep_home_sel or 1;offset=0;opened=mp.get_time();last_input=opened;anim={};hits={};hover_id=nil;dirty=true
-    if previous=='home' then X.home_last_sel=sel end
     if m=='clean' then collectgarbage('step',160) end
     if m=='settings' and not X.settings_tab_initialized then
         X.settings_tab_initialized=true
@@ -151,35 +153,97 @@ set_mode=function(m,restoring,forward)
 end
 local collection_modes={home=true,profiles=true,shaders=true,playlist=true,['saved-playlists']=true,bookmarks=true,['online-media']=true,jams=true,['watch-together']=true,['watch-queue']=true,['watch-audio']=true,['watch-subtitles']=true,['watch-secondary']=true,['jam-switch']=true,['activity-log']=true,
     soulseek=true,['soulseek-folder']=true,['soulseek-downloads']=true,['soulseek-transfer']=true,
-    ['soulseek-cancel-download']=true,['soulseek-share']=true,['soulseek-connection']=true,['soulseek-sign-out']=true}
+    ['soulseek-cancel-download']=true,['soulseek-share']=true,['soulseek-connection']=true,['soulseek-sign-out']=true,
+    ['file-browser']=true}
+local function same_collection_target(target)
+    return target.id==X.collection_focus
+        and (target.focus_key==nil or target.focus_key==X.collection_focus_key)
+end
 function X.collection_tab(step)
     if mode=='soulseek-sign-in' then X.soulseek_sign_in_tab(step);return true end
     if mode=='media-server-edit' then X.media_server_editor_tab(step);return true end
     local sharing=mode:match('^sharing')
-    if not collection_modes[mode] and not sharing and not mode:match('^media%-server')
+    if mode~='global-search' and not collection_modes[mode] and not sharing and not mode:match('^media%-server')
         and not (mode=='library' and X.browser.view=='servers') then return false end
     if X.editing or X.dialog or X.inline_setting then return true end
     local actions={}
     for _,target in ipairs(hits) do
         local id=target.id
+        local recent=mode=='home' and (id=='library' or id:match('^recent%-tab%-') or id:match('^recent%d+$'))
+        local file=mode=='file-browser'
+        local file_control=file and (id=='file-path' or id:match('^fileloc%d+$')
+            or id:match('^file%-crumb') or id:match('^file%-sort%-'))
+        local visible=(recent or file) and target.fn and target.x and target.y
+            and (target.w or 0)>0 and (target.h or 0)>0
+            and target.x<W and target.y<H and target.x+target.w>0 and target.y+target.h>0
+        if (recent or file_control) and visible then actions[#actions+1]=target end
         local online_action=mode=='online-media' and id:match('^online%-')
             and (not id:match('^online%-item%-') or id=='online-item-q-'..sel or id=='online-item-remove-'..sel)
+        local global_header=mode=='global-search' and (id=='global-search-input' or id=='global-library' or id=='global-back')
+            and target.fn and target.w>0 and target.h>0
         local folder_action=sharing and (id=='share-open' or id=='share-destination')
-        if folder_action or id:match('^media%-action%-') or id==('media-row-edit-'..sel) or id==('media-row-queue-'..sel)
+        if global_header or folder_action or id:match('^media%-action%-') or id==('media-row-edit-'..sel) or id==('media-row-queue-'..sel)
             or online_action or id:match('^soft%d+$') or id:match('^pl%-') or id:match('^saved%-action%d+$')
             or id:match('^bm%-') or id:match('^soulseek%-action%-') or id==('soulseek-row-action'..sel)
             or id=='bmren'..sel or id=='bmdel'..sel or (mode=='jams' or mode=='watch-together') and id:match('^jam%-') then
-            actions[#actions+1]=target
+            -- At the drive list there is no folder to pin.
+            if not file or (visible and (id~='soft4' or X.file_browser and X.file_browser.dir)) then
+                actions[#actions+1]=target
+            end
         end
     end
     table.sort(actions,function(a,b) return a.y==b.y and a.x<b.x or a.y<b.y end)
     local index=0
-    for i,target in ipairs(actions) do if target.id==X.collection_focus then index=i;break end end
+    for i,target in ipairs(actions) do if same_collection_target(target) then index=i;break end end
     local target=actions[(index+step)%(#actions+1)]
     X.collection_focus=target and target.id or nil
+    X.collection_focus_key=target and target.focus_key or nil
     input_mode='keyboard';hover_id=nil;dirty=true
     return true
 end
+local dock_actions={
+    ['panel-watch-together']=true,['panel-playlist']=true,['panel-bookmarks']=true,
+    ['panel-settings']=true,['panel-top-menu']=true,['transport-prev']=true,
+    ['transport-rew']=true,['transport-play']=true,['transport-ff']=true,['transport-next']=true,
+    ['panel-audio']=true,['panel-subtitles']=true,['panel-chapters']=true,
+    ['panel-fullscreen']=true,['panel-info']=true,['panel-bookmark-add']=true,
+    ['panel-favorite']=true,['panel-close']=true,
+}
+
+local function dock_hits_valid()
+    if mode~='panel' or X.editing or X.dialog or X.inline_setting or X.settings_search_edit
+        or X.dropdown or X.library_popup or X.resize_until or perf_report then return false end
+    local guest=X.watch_media and X.watch_media()
+    return (guest and true or false)==X.panel_hit_guest
+end
+
+function X.playback_focus_tab(step)
+    if not dock_hits_valid() then return end
+    local actions={}
+    for _,target in ipairs(hits) do
+        if dock_actions[target.id] and target.fn then actions[#actions+1]=target end
+    end
+    if #actions==0 then return end
+    table.sort(actions,function(a,b)
+        return a.y==b.y and a.x<b.x or a.y<b.y
+    end)
+    local index=step<0 and 1 or 0
+    for i,target in ipairs(actions) do if target.id==X.collection_focus then index=i;break end end
+    X.collection_focus=actions[(index+step-1)%#actions+1].id
+    input_mode='keyboard';hover_id=nil;dirty=true
+end
+
+local function activate_dock_focus()
+    -- Do not invoke a hit that is being replaced by a resize or state change.
+    if dirty or not dock_hits_valid() then return end
+    for _,target in ipairs(hits) do
+        if target.id==X.collection_focus and dock_actions[target.id] and target.fn then
+            X.sound();target.fn();return
+        end
+    end
+    X.collection_focus=nil;dirty=true
+end
+
 activate=function()
     if X.dropdown then
         local items=X.dropdown.items or {}
@@ -195,10 +259,13 @@ activate=function()
         if r and r.fn then r.fn() end
         return
     end
+    if mode=='panel' and X.collection_focus then
+        activate_dock_focus();return
+    end
     X.sound()
     if X.collection_focus then
-        for _,target in ipairs(hits) do if target.id==X.collection_focus then target.fn();return end end
-        X.collection_focus=nil
+        for _,target in ipairs(hits) do if same_collection_target(target) then target.fn();return end end
+        X.collection_focus=nil;X.collection_focus_key=nil
         return
     end
     if mode=='music' and X.music_queue_focus then X.music_queue_activate()
@@ -242,13 +309,17 @@ function move(dir)
         return
     end
     if X.library_popup then
-        local rows=X.library_popup.rows or {}
-        if #rows>0 and (dir=='up' or dir=='down') then
-            X.library_popup.sel=clamp((X.library_popup.sel or 1)+(dir=='up' and -1 or 1),1,#rows)
-            dirty=true
-        else
-            X.library_popup=nil;X.dropdown=nil;X.history_remove_mode=nil;X.playlist_remove_mode=nil;X.music_cover_zoom=nil;X.inline_search_open=nil;dirty=true
-        end
+        local popup=X.library_popup
+        local count=#(popup.rows or {})
+        if count==0 then X.library_popup=nil;dirty=true;return end
+        local cols=X.library_popup_columns(count)
+        local i=clamp(popup.sel or 1,1,count)
+        local col=(i-1)%cols
+        if dir=='up' and i>cols then i=i-cols
+        elseif dir=='down' and math.floor((i-1)/cols)<math.floor((count-1)/cols) then i=math.min(i+cols,count)
+        elseif dir=='left' and col>0 then i=i-1
+        elseif dir=='right' and col+1<cols and i<count then i=i+1 end
+        popup.sel=i;dirty=true
         return
     end
     if mode=='sharing-settings' and X.sharing_grid and not X.collection_focus then
@@ -265,7 +336,7 @@ function move(dir)
         and (dir=='left' or dir=='right') then
         X.collection_tab(dir=='left' and -1 or 1);return
     end
-    if X.collection_focus then
+    if X.collection_focus and mode~='panel' then
         if dir=='left' or dir=='right' then X.collection_tab(dir=='left' and -1 or 1);return end
         X.collection_focus=nil
     end
@@ -334,7 +405,7 @@ function move(dir)
         local delta=({left=-count,right=count,up=-1,down=1})[dir]
         sel=clamp(sel+delta,1,total)
         X.scroll_selection(total,count,X.list_step())
-    elseif mode=='music' and X.music_geometry().tabs_y and X.music_pane=='lyrics' and (dir=='up' or dir=='down') then
+    elseif mode=='music' and (dir=='up' or dir=='down') and X.music_lyrics_focused() then
         X.music_lyric_scroll(dir=='up' and -1 or 1)
     elseif mode=='music' and X.music_queue_focus and (dir=='up' or dir=='down') then X.music_queue_key(dir=='up' and -1 or 1)
     elseif mode=='music' and X.jam_music_media() then

@@ -4,45 +4,47 @@ KAIRO is a Windows and Linux media player built around [mpv](https://mpv.io/). F
 
 [Download KAIRO](https://github.com/dnuow/kairo/releases/latest) · [Installation](#download-and-install) · [Update an existing installation](#update-an-existing-installation)
 
+In 0.8.0, the Music queue shows artist and album on separate lines when there is room, large queues are easier to search, and saved playlists show track details when tags are available. Online Media adds paged results, and Soulseek gives its managed folders shorter labels. See the [0.8.0 release notes](docs/releases/0.8.0.md).
+
 ## Playback
 
-![Nisemonogatari playing in KAIRO with the Obsidian theme](docs/screenshots/playback.png)
+![Nisemonogatari playing in KAIRO](docs/screenshots/playback.png)
 
 Press `F2` to open the main menu over what’s playing. Pick up a recent episode, change a video profile or queue an album. Press `F2` again to return to playback.
 
 ## Explore the interface
 
-The gallery shows the current source build. You can find the theme named beside each view under **Settings → Appearance → Color theme**.
+The gallery shows KAIRO on Windows.
 
 ### Browse and listen
 
-| Main menu · Indigo | Library · Emerald |
+| Main menu | Library |
 | :---: | :---: |
 | ![English and Japanese menu with recent episodes](docs/screenshots/home.png) | ![Nisemonogatari episode previews](docs/screenshots/library.png) |
-| **Music System · Teal** | **Album tracks · Copper** |
+| **Music System** | **Album tracks** |
 | ![Fishmans playing ナイトクルージング with lyrics and queue](docs/screenshots/music.png) | ![Luv(sic) Hexalogy by Nujabes feat. Shing02](docs/screenshots/album.png) |
-| **File browser · Amber** | **Play queue · Graphite** |
+| **File browser** | **Play queue** |
 | ![Fishmans albums in the Japanese file browser](docs/screenshots/file-browser.png) | ![Six queued episodes with thumbnails](docs/screenshots/queue-add-url.png) |
-| **Video profiles · Sakura** | **10-band equalizer · Glacier** |
+| **Video profiles** | **10-band equalizer** |
 | ![Video profile comparison controls](docs/screenshots/profiles.png) | ![Warm EQ preset and gain controls in Portuguese](docs/screenshots/equalizer.png) |
 
 ### Find media and share playback
 
-| Online Media · Amethyst | Global Search · Burgundy |
+| Online Media | Global Search |
 | :---: | :---: |
 | ![Bad Apple!! in recent streams](docs/screenshots/online-media.png) | ![Searching for preview settings](docs/screenshots/search.png) |
-| **Media servers · Silver** | **Server library · Cobalt** |
+| **Media servers** | **Server library** |
 | ![Saved server connections](docs/screenshots/media-servers.png) | ![Browsing episodes over WebDAV](docs/screenshots/server-library.png) |
-| **Music Jams · Sepia** | **Watch Together · Rosewood** |
+| **Music Jams** | **Watch Together** |
 | ![Start or join a Jam](docs/screenshots/jams-lobby.png) | ![Start or join a video room](docs/screenshots/watch-together.png) |
-| **Library settings · Olive** | **Appearance preview · Pearl** |
-| ![Library views and sorting](docs/screenshots/settings.png) | ![Previewing the Pearl palette](docs/screenshots/appearance-preview.png) |
+| **Library settings** | **Appearance preview** |
+| ![Library views and sorting](docs/screenshots/settings.png) | ![Live preview showing interface colors](docs/screenshots/appearance-preview.png) |
 
 ### How much of the video do you want to see?
 
 Choose **Hanging panel** to keep an eye on the video while you browse. For a large library, **Full window** gives the covers more room. You’ll find both under **Settings → Interface → App presentation**.
 
-![Full-window Matrix in Marine](docs/screenshots/matrix-full.png)
+![Full-window Matrix showing recent media and shortcuts](docs/screenshots/matrix-full.png)
 
 Video keeps playing behind the menus by default. Turn on **Pause video in menus** if you’d rather pick up where you left off. KAIRO resumes when you close the last menu, provided you’ve left the same video paused. Music keeps playing either way.
 
@@ -207,7 +209,7 @@ Enable **Settings → Integrations → Discord Rich Presence** on Windows to sho
 
 On Windows, **Settings > Integrations** has separate controls for **Upload local music covers**, **Upload local video thumbnails**, and **Discord public artwork** (online image lookups). Both local-upload settings default to **Follow RPC**: they work when Discord RPC and the corresponding music or video activity are enabled. Each has an **Off** choice for keeping text activity without that type of local upload. RPC itself still defaults off.
 
-**Discord fallback uploads to tmpfiles.org** is on by default. If Litterbox fails, KAIRO can send a resized JPEG to a second public service for up to 24 hours. Existing music and video upload controls still apply.
+If Rich Presence and the corresponding cover or thumbnail upload are enabled, KAIRO can send a resized JPEG to tmpfiles.org when Litterbox fails. The fallback defaults to on when no choice is saved; existing settings are kept. Anyone with the link can view the image for up to 24 hours. To turn the fallback off, go to **Settings → Integrations → Discord fallback uploads to tmpfiles.org**.
 
 Music uses the cover KAIRO displays, including media server artwork and shared Jam covers for guests. Music Jams can share a resized server cover. Last.fm can use the server’s artist, title and duration when stream tags are incomplete. Videos use a video thumbnail. These are encoded as small JPEG images and uploaded through the existing Litterbox service with a requested 24-hour lifetime. The media file itself is not uploaded. Identical artwork across tracks reuses its uploaded URL within the current player session, without confusing different covers that share an album name. While a local image is being prepared, KAIRO keeps its neutral icon instead of briefly substituting a different catalog cover.
 

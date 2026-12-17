@@ -7,7 +7,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$files = foreach ($name in 'kairo-jams-peer.exe','kairo-tray.exe','kairo-sound.exe') {
+$files = foreach ($name in 'kairo-jams-peer.exe','kairo-tray.exe','kairo-sound.exe','kairo-drag.exe') {
     Join-Path $Assets $name
 }
 if ($Packages) {

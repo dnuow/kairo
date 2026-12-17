@@ -27,11 +27,13 @@ function X.invalidate()
     X.row_job=nil;X.cache=nil;dirty=true
     if X.wake then X.wake() end
 end
-function X.save_library(tags_only)
-    if not tags_only then X.bump_index() end
+-- Favorites and other callers that handle their own view updates can use the
+-- same atomic library save without invalidating records or saving progress.
+function X.save_library(skip_index_refresh)
+    if not skip_index_refresh then X.bump_index() end
     if not write(path('~~/kairo-library.json'),X.library) then toast('Library could not be saved');return false end
     X.playback_tags_dirty=false
-    if not tags_only and X.save_progress then X.progress_dirty=true;return X.save_progress() end
+    if not skip_index_refresh and X.save_progress then X.progress_dirty=true;return X.save_progress() end
     return true
 end
 function X.path_slashes(p)

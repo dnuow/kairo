@@ -207,9 +207,17 @@ function X.draw_online_deck()
     local picker=X.dropdown
     if picker then picker.x,picker.y,picker.w,picker.h=qual_x,by,qual_w,bh end
     local qa=tween('online-qual-btn',(picker or focused('online-qual-btn',false)) and 1 or 0)
-    local face=mix(C.panel,C.chrome,.22+qa*.34)
-    local fg3=X.legible(face)
-    bevel(qual_x,by,qual_w,bh,face,mix(face,C.deep,.24),'compact')
+    -- Match the popup shell, not the highlight of its selected row.
+    local inset_x,inset_y,inset_w,inset_h=qual_x+1,by+1,qual_w-2,bh-2
+    local face=mix(C.chrome,C.panel,.65)
+    local fg3=X.legible(mix(face,C.deep,.42))
+    local rim=mix(C.line,C.edge,.28*qa)
+    rect(qual_x,by,qual_w,bh,C.black)
+    grad(inset_x,inset_y,inset_w,inset_h,face,C.deep,16)
+    X.panel_light(inset_x,inset_y,inset_w,8)
+    rect(inset_x,inset_y+1,1,inset_h-1,mix(C.edge,C.jade,.24*qa))
+    rect(inset_x+inset_w-1,inset_y+1,1,inset_h-1,rim)
+    rect(inset_x,inset_y+inset_h-1,inset_w,1,rim)
     X.label(qual_x+16,by+bh/2,qual_lbl,13,fg3,4,EN,{qual_x+7,by,qual_x+qual_w-22,by+bh},false,true)
     X.choice_arrow(qual_x+qual_w-11,by+bh/2,fg3,picker)
     hit('online-qual-btn',qual_x,by,qual_w,bh,function() X.online_quality_menu(qual_x,by,qual_w,bh) end)
@@ -225,11 +233,14 @@ function X.draw_online_deck()
     local items=X.online_rows()
     local ly=py+ph+5
     local lh=h-62-(ly-y)
-    -- A single inset holds the heading and stream rows.
+    -- Give the stream list the same short heading band as Queue and Lyrics.
     local surface=mix(C.panel,C.deep,.50)
     stream_rim(px,ly,pw,lh,C.line,.065)
-    X.finished_gradient(px+1,ly+1,pw-2,28,mix(C.panel,C.deep,.17),surface,10)
-    rect(px+1,ly+29,pw-2,lh-30,surface)
+    rect(px+1,ly+1,pw-2,lh-2,surface)
+    grad(px+2,ly+2,pw-4,23,mix(C.chrome,C.pearl,.055),mix(C.panel,C.deep,.23))
+    local shade=.44*X.bevel_shadow_strength()
+    if shade>0 then X.finished_gradient(px+2,ly+25,pw-4,5,mix(surface,C.black,shade),surface,5) end
+    rect(px+2,ly+25,pw-4,1,mix(surface,C.line,.30))
     local clear_label=X.language_text('全消去','Clear all')
     local clw=math.max(56,math.ceil(X.text_width(clear_label,10,EN))+37)
     local clx=px+pw-clw-34
@@ -1097,9 +1108,10 @@ function X.draw_saved_tracks_deck()
     local side_w=two_col and math.min(250,math.floor(w*.285)) or (w-24)
     local side_h=two_col and body_h or 118
     local sx,sy=x+12,top_y
+    local well=mix(C.panel,C.deep,.42)
     rect(sx,sy,side_w,side_h,C.line)
-    rect(sx+1,sy+1,side_w-2,side_h-2,mix(C.panel,C.deep,.42))
-    grad(sx+1,sy+1,side_w-2,math.min(36,side_h-2),mix(C.chrome,C.panel,.16),mix(C.panel,C.deep,.42))
+    rect(sx+1,sy+1,side_w-2,side_h-2,well)
+    X.finished_gradient(sx+1,sy+1,side_w-2,math.min(36,side_h-2),mix(well,C.chrome,.27),well)
     local util_actions=X.playlist_deck_actions and X.playlist_deck_actions() or {}
     if two_col then
         local art_s=math.min(156,side_w-36,math.max(82,side_h-210))
@@ -1252,7 +1264,7 @@ function X.draw_saved_tracks_deck()
         end
         local right=rx+4+track_w-64
         X.label(tx,by+ch*.35,v.title,13,fg,4,'KAIRO_MEDIA_EN',{tx,by+2,right,by+ch*.58},sel_here,true)
-        X.label(tx,by+ch*.70,X.basename(v.sub or ''),9,subfg,4,'KAIRO_MEDIA_EN',{tx,by+ch*.52,right,by+ch-2},false,true)
+        X.label(tx,by+ch*.70,X.saved_playlist_track_subtitle(v.sub),9,subfg,4,'KAIRO_MEDIA_EN',{tx,by+ch*.52,right,by+ch-2},false,true)
         hit('pltr'..idx,rx+30,by,right-rx-26,ch,function() sel=data_idx;v.fn() end,data_idx)
         hits[#hits].export_path=v.sub
         hits[#hits].focus_bounds=focus

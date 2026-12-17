@@ -13,11 +13,13 @@ end
 -- Each pair shades one continuous rim, outside in. Positive values
 -- lift toward the theme's pearl, negative values recess toward black.
 local frame_rim={-.24,.10}
+local inset_rims={{-.26,.13},{-.10,.05}}
 local profiles={
     raised={depth=2, rims={{.18,.09},{.08,-.10}}},
     satin={depth=1, rims={{.16,.07}}},
     compact={depth=0, rims={{.13,.065}}},
-    inset={depth=0, pressed=true, rims={{-.26,.13},{-.10,.05}}},
+    inset={depth=0, pressed=true, rims=inset_rims},
+    search_inset={depth=0, pressed=true, rims=inset_rims, light_top=true},
     compact_inset={depth=0, pressed=true, rims={{-.22,.10}}},
     framed={depth=0, rims={frame_rim,{.16,-.08}}},
     framed_toggle={depth=0, rims={frame_rim,{-.18,.055}}},
@@ -46,19 +48,27 @@ local function bevel_render_local(w,h,top,bottom,depth,profile,corner_shade)
         if bw<=2 or bh<=2 then return end
         local hi=mix(top,C.pearl,clamp(hi_strength*strength*X.layout.finish().rim,0,.78))
         local lo=mix(bottom,C.black,clamp(lo_strength*strength,0,.85))
+        local top_rim
         if profile then
             local k=strength*X.layout.finish().rim
             local function shade(base,v)
                 return mix(base,v<0 and C.black or C.pearl,clamp(math.abs(v)*k,0,.78))
             end
             hi,lo=shade(gtop,hi_strength),shade(bottom,lo_strength)
+            -- Match the lower rim strength without replacing the gradient or side shading.
+            if profile.light_top then top_rim=shade(gtop,lo_strength) end
         end
+        -- Keep the lower rim as-is; give the upper side a short, soft handoff from the top.
+        local side_hi=top_rim and mix(hi,top_rim,.62) or hi
         local n=math.min(segs,math.max(2,math.floor(bh)))
         for i=0,n-1 do
             local y1=math.floor(by+bh*i/n+.5)
             local y2=math.min(by+bh,math.floor(by+bh*(i+1)/n+.5)+(i<n-1 and 1 or 0))
             local t=i/(n-1)
-            local c=mix(hi,lo,t)
+            local c=mix(side_hi,lo,t)
+            if top_rim and t<.24 then
+                c=mix(c,top_rim,.48*(1-t/.24)^2)
+            end
             if corner_shade and t>.65 then
                 c=mix(c,C.black,corner_shade*((t-.65)/.35)^2)
             end
@@ -68,7 +78,7 @@ local function bevel_render_local(w,h,top,bottom,depth,profile,corner_shade)
                     rgb(c),bx,y1,bx+1,y1,bx+1,y2,bx,y2,bx+bw-1,y1,bx+bw,y1,bx+bw,y2,bx+bw-1,y2))
             end
         end
-        lrect(bx,by,bw,1,hi)
+        lrect(bx,by,bw,1,top_rim or hi)
         if not profile and inset==0 and bh>=18 then lrect(bx+2,by+1,bw-4,1,C.pearl,X.layout.finish().glint) end
         -- Fade the side shading into the bottom rim without darkening its center.
         local fade=corner_shade and math.min(4,math.floor(bw/2)) or 0

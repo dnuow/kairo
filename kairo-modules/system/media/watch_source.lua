@@ -101,10 +101,16 @@ function X.watch_source_title(url,value)
     return url:match('^https?://([^/?#]+)') or 'Online video'
 end
 
-local function selected(kind)
+local function selected_tracks()
+    local video,audio
     for _,track in ipairs(mp.get_property_native('track-list') or {}) do
-        if track.type==kind and track.selected and not track.image and not track.albumart then return track end
+        if track.selected and not track.image and not track.albumart then
+            if track.type=='video' and not video then video=track
+            elseif track.type=='audio' and not audio then audio=track end
+            if video and audio then break end
+        end
     end
+    return video,audio
 end
 
 local function options(name)
@@ -460,7 +466,7 @@ local function source_record(p)
     local stream=gp('stream-open-filename','')
     if #stream>MAX_JSON then return end
     local id=mp.get_property_number('playlist/'..gn('playlist-pos',-1)..'/id')
-    local video,audio=selected('video'),selected('audio')
+    local video,audio=selected_tracks()
     local selection=tostring(video and video.id)..'/'..tostring(audio and audio.id)
         ..'/'..tostring(video and video.title)..'/'..tostring(audio and audio.title)
         ..'/'..tostring(audio and audio['external-filename'])
@@ -484,8 +490,7 @@ local function source_record(p)
     return current
 end
 
-function X.watch_source_get(p)
-    local record=source_record(p)
+local function source_result(record)
     if record and record.source then
         record.source.can_seek,record.source.live=X.watch_source_capabilities()
         return record.source,record
@@ -493,11 +498,13 @@ function X.watch_source_get(p)
     return nil,record
 end
 
+function X.watch_source_get(p)
+    return source_result(source_record(p))
+end
+
 -- Use the extractor's webpage URL. The resolved stream URL and any request
 -- credentials stay on the host, even for sites with separate audio and video.
-function X.watch_direct_source(p,audio)
-    if not X.watch_direct_url(p) then return end
-    local record=source_record(p)
+local function direct_source(record,audio)
     local info=record and record.info
     local track=record and (audio and record.audio or not audio and record.video)
     if not info or record.server or not track or track.external or info.has_drm or info.entries
@@ -506,6 +513,21 @@ function X.watch_direct_source(p,audio)
     if type(extractor)~='string' or extractor=='' or extractor:lower()=='generic' then return end
     if not X.watch_source_capabilities() then return end
     return X.watch_direct_url(info.webpage_url)
+end
+
+function X.watch_direct_source(p,audio,with_fallback)
+    local allowed=X.watch_direct_url(p)
+    if not allowed and not with_fallback then return end
+    local record=source_record(p)
+    if not record and not allowed then return end
+    local direct,site
+    if allowed then direct,site=direct_source(record,audio) end
+    if not with_fallback then return direct,site end
+    if direct then return direct end
+    -- One stack-local source decision: the host fallback uses the same
+    -- just-read playback/source snapshot, even when no stream is usable.
+    local source,identity=source_result(record)
+    return nil,source,identity,true
 end
 
 function X.watch_resolver_path()

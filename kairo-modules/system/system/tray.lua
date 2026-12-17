@@ -67,22 +67,39 @@ if windows and mp.get_property_native then
     end
 end
 
-local function poll(s)
+-- Suspend only the UI. Playback, the room clock and tray commands stay live.
+local function suspend_ui()
+    X.cancel_drag()
+    X.pointer_sample=nil;hover_id=nil
+    if X.suspend_card_hover then X.suspend_card_hover() end
+    X.abort_thumbnail()
+    X.clear_images()
+    X.reset_osd_overlay()
+    X.exit_scene=nil;hits={};anim={};active_animation=false
+    X.timeline_anchor=nil;X.timeline_visual=nil
+    X.trim_memory(true)
+end
+local function poll(s,finishing)
     local f=io.open(s.mail,'rb');if not f then return end
     f:seek('set',s.offset);local commands=f:read(128) or '';f:close();s.offset=s.offset+#commands
     for i=1,#commands do
         local c=commands:sub(i,i)
-        if c=='h' and not X.tray_hidden then
-            X.tray_hidden=true;X.abort_thumbnail();X.clear_images();overlay.data='';overlay:update();last_payload=nil
-            X.exit_scene=nil;hits={};anim={}
-            if X.trim_memory then X.trim_memory(true) else X.cache=nil;X.cover_cache={};X.cover_results={};X.clear_surface_cache();X.clear_measure_cache();layers={};collectgarbage('collect') end
+        if c=='h' and not finishing and not X.tray_hidden then
+            s.native_paint_deadline=nil
+            X.tray_hidden=true
+            s.hidden_at=mp.get_time()
+            if not X.window_minimized then suspend_ui()
+            elseif X.canvas_live and X.menu_gpu_reset then X.menu_gpu_reset() end
         elseif c=='p' then X.transport_command('cycle pause')
-        elseif c=='b' then mp.commandv('playlist-prev','weak')
-        elseif c=='n' then mp.commandv('playlist-next','weak')
+        elseif c=='b' or c=='n' then
+            -- The native menu can stay open across a room-role change.
+            if not (X.watch_command and X.watch_command(c=='b' and 'prev' or 'next')) then
+                mp.commandv(c=='b' and 'playlist-prev' or 'playlist-next','weak')
+            end
         elseif c=='q' then X.quitting=true;mp.commandv('quit-watch-later') end
     end
 end
-function X.tray_start()
+function X.tray_start(from_native_minimize)
     if X.tray_session then return true end
     if not windows or not utils.getpid or not utils.file_info(executable) then toast('Windows tray helper is unavailable');return false end
     local pid=tostring(utils.getpid());local mail=path('~~/kairo-tray-'..pid..'-'..tostring(math.floor(mp.get_time()*1000))..'.cmds')
@@ -102,7 +119,8 @@ function X.tray_start()
     for _,label in ipairs(labels) do args[#args+1]=label end
     s.id=mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=false,capture_stderr=false},function(ok,result)
         if X.tray_session~=s then return end
-        s.timer:kill();poll(s);os.remove(mail);X.tray_session=nil
+        s.native_paint_deadline=nil
+        s.timer:kill();poll(s,true);os.remove(mail);X.tray_session=nil
         local failed=not ok or not result or result.status~=0
         X.tray_hidden=false
         if X.quitting then return end
@@ -112,6 +130,10 @@ function X.tray_start()
         end
         dirty=true;X.wake()
     end)
+    if from_native_minimize==true and s.id and X.tray_session==s then
+        -- Wait only for this helper to acknowledge hide, at most three polls.
+        s.native_paint_deadline=mp.get_time()+.75
+    end
     return true
 end
 function X.tray_bindings()
@@ -120,6 +142,17 @@ function X.tray_bindings()
     else mp.remove_key_binding('kairo-close-to-tray') end
 end
 if windows then
-    mp.observe_property('window-minimized','bool',function(_,v) if v and prefs.minimize_to_tray=='yes' and not X.quitting then X.tray_start() end end)
+    mp.observe_property('window-minimized','bool',function(_,v)
+        if X.quitting or v==nil or v==(X.window_minimized or false) then return end
+        X.window_minimized=v
+        if v then
+            local native_was_visible=not X.tray_hidden and X.canvas_live~=nil
+            if not X.tray_hidden then suspend_ui() end
+            if prefs.minimize_to_tray=='yes' then X.tray_start(native_was_visible) end
+        elseif not X.tray_session or X.tray_session.native_paint_deadline then
+            if X.tray_session then X.tray_session.native_paint_deadline=nil end
+            dirty=true;X.wake()
+        end
+    end)
     X.tray_bindings()
 end

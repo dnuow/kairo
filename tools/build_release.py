@@ -60,6 +60,25 @@ def build_info(version: str) -> bytes:
 
 def validate_helpers() -> None:
     """Refuse to package native helpers from a different set of source inputs."""
+    drag = f"{MODULE_ROOT}/assets/kairo-drag"
+    record = json.loads(read_file(drag + ".build.json"))
+    source = f"{MODULE_ROOT}/assets/drag.c"
+    source_inputs = {source, "VERSION", "tools/build_drag.py", "tools/build_tray.py"}
+    sha = record.get("source_sha256", {})
+    if not isinstance(sha, dict) or set(sha) != source_inputs:
+        raise ValueError("Incomplete file drag build record")
+    for name in source_inputs:
+        if sha256(read_file(name)) != sha[name]:
+            raise ValueError(f"Rebuild file drag worker: {name} changed")
+    data = read_file(drag + ".exe")
+    version = read_file("VERSION").decode("ascii").strip()
+    if (record.get("output") != drag + ".exe" or record.get("output_bytes") != len(data)
+            or record.get("output_sha256") != sha256(data) or not data
+            or record.get("compiler") != "Zig 0.13.0" or record.get("version") != version
+            or record.get("target") != "x86_64-windows-gnu"
+            or set(record.get("imports", [])) != {"KERNEL32.dll", "SHELL32.dll", "USER32.dll", "ole32.dll"}):
+        raise ValueError("File drag worker differs from its versioned build record")
+
     inputs = {".github/workflows/build-jams-peer.yml", "tools/build_jams_peer.py",
               "tools/kairo_jams_peer.py", "tools/kairo_jam_relay.py", "tools/kairo_transfers.py",
               "tools/kairo_media_servers.py", "tools/kairo_media_proxy.py",
@@ -102,6 +121,7 @@ def validate() -> tuple[str, dict[str, bytes]]:
         f"{MODULE_ROOT}/locales/pt_help.lua",
         f"{MODULE_ROOT}/assets/kairo-tray.exe",
         f"{MODULE_ROOT}/assets/kairo-sound.exe",
+        f"{MODULE_ROOT}/assets/kairo-drag.exe",
         f"{MODULE_ROOT}/assets/kairo-cover-reader.lua",
         f"{MODULE_ROOT}/assets/apply-update.ps1",
         f"{MODULE_ROOT}/assets/apply-update.sh",

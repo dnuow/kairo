@@ -318,13 +318,15 @@ local function release_clip(job)
         c.expiry=mp.add_timeout(60,function() discard_clip(c) end)
     end
 end
-local function stop_hover()
+local function stop_hover(cancel_active)
     local job=hover
     if not job then return end
     hover=nil
     if job.timer then job.timer:kill() end
+    if cancel_active and job.clip and job.clip.request then discard_clip(job.clip) end
     release_clip(job)
 end
+function X.suspend_card_hover() stop_hover(true) end
 local function clear_hover_cache()
     stop_hover()
     while #clips>0 do discard_clip(clips[#clips]) end
@@ -332,7 +334,7 @@ end
 if mp.register_event then mp.register_event('shutdown',clear_hover_cache) end
 local function hover_enabled()
     return input_mode=='mouse' and prefs.thumbnails=='yes'
-        and not (X.quitting or X.tray_hidden or X.loading_media or X.buffering or X.resize_until
+        and not (X.quitting or X.tray_hidden or X.window_minimized or X.loading_media or X.buffering or X.resize_until
             or X.track_drag or X.music_queue_drag or X.scroll_drag or X.export_drag or X.drag or X.library_popup or X.dropdown
             or X.popup_image_bounds or X.dialog or X.editing
             or (X.settings_search_edit and not (X.inline_setting and X.inline_setting.row==X.inline_search_row
