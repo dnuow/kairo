@@ -1588,7 +1588,6 @@ do
     end
 end
 
-X.rebuild_translation_caps()
 
 function X.pt_text(value)
     if type(value)~='string' or value=='' then return value end

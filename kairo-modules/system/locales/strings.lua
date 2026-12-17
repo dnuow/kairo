@@ -482,8 +482,7 @@ X.translations={
     ["yes"]="はい",
 }
 for e,j in pairs({['Discovering media files']='メディアファイルを検索中',['Reading music tags']='音楽タグを読込中',['Files are being discovered. Please wait.']='ファイルを検索しています。',['Media will appear before music tag reading finishes.']='音楽タグの読込完了前にメディアが表示されます。',['File scan failed']='ファイル検索に失敗しました',['Music tag scan failed']='音楽タグの読込に失敗しました',['Music tag scan could not be started']='音楽タグの読込を開始できませんでした',['Library index could not be saved']='ライブラリ索引を保存できませんでした',['Files indexed; music tags could not be read']='ファイル検索済み、音楽タグを読込できませんでした',['Files indexed; index could not be saved']='ファイル検索済み、索引を保存できませんでした',['Check the library roots and rescan.']='ライブラリのフォルダを確認して再検索してください。',['No media matches the current view']='現在の表示条件に一致するメディアはありません'}) do X.translations[e]=j end
-X.translation_caps={}
-for e,j in pairs(X.translations) do X.translation_caps[e:upper()]={e,j} end
+
 function X.language_text(japanese,english)
     if japanese==english or prefs.language=='English only' then return english end
     if prefs.language=='Japanese only' then return japanese end
@@ -573,11 +572,11 @@ end
 
 
 
-for e,j in pairs({["Playback OSD"]="画面表示",["OSD duration (ms)"]="表示時間 (ms)",["OSD position"]="表示位置",["OSD opacity (%)"]="不透明度 (%)",["Top center"]="上中央",["Top right"]="右上",["Bottom center"]="下中央",["Center"]="中央",["Media information"]="メディア情報",["Audio track"]="音声トラック",["Synchronization"]="同期調整"}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+for e,j in pairs({["Playback OSD"]="画面表示",["OSD duration (ms)"]="表示時間 (ms)",["OSD position"]="表示位置",["OSD opacity (%)"]="不透明度 (%)",["Top center"]="上中央",["Top right"]="右上",["Bottom center"]="下中央",["Center"]="中央",["Media information"]="メディア情報",["Audio track"]="音声トラック",["Synchronization"]="同期調整"}) do X.translations[e]=j end
 
-for e,j in pairs({['Online media']='オンラインメディア',['Favorites']='お気に入り',['Parent folder']='親フォルダ',['Drives']='ドライブ',['Folder unavailable']='フォルダを開けません',['Scanning drives']='ドライブを検索中',['Toggle favorite']='お気に入り登録・解除',['Confirm removal']='解除を確定',['Up to 1080p']='1080p 以下',['Up to 720p']='720p 以下',['Global search']='全体検索',['Clear search']='検索解除',['Browse drives and folders without indexing.']='索引登録せずにドライブとフォルダを閲覧します。',['Open streams and supported video sites.']='配信 URL と対応動画サイトを再生します。',['Open the dedicated music interface.']='音楽専用画面を開きます。',['Read the integrated user guide.']='操作ガイドを読みます。',['Manage favorite media.']='お気に入りを管理します。'}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+for e,j in pairs({['Online media']='オンラインメディア',['Favorites']='お気に入り',['Parent folder']='親フォルダ',['Drives']='ドライブ',['Folder unavailable']='フォルダを開けません',['Scanning drives']='ドライブを検索中',['Toggle favorite']='お気に入り登録・解除',['Confirm removal']='解除を確定',['Up to 1080p']='1080p 以下',['Up to 720p']='720p 以下',['Global search']='全体検索',['Clear search']='検索解除',['Browse drives and folders without indexing.']='索引登録せずにドライブとフォルダを閲覧します。',['Open streams and supported video sites.']='配信 URL と対応動画サイトを再生します。',['Open the dedicated music interface.']='音楽専用画面を開きます。',['Read the integrated user guide.']='操作ガイドを読みます。',['Manage favorite media.']='お気に入りを管理します。'}) do X.translations[e]=j end
 
-for e,j in pairs({["Web"]="ウェブ",["Open URL"]="URL を開く",["Queue URL"]="URL を再生一覧に追加",["OPEN URL"]="URL を開く",["QUEUE URL"]="URL を追加",["Paste a URL"]="URL を貼り付け",["Video site or direct media URL"]="動画サイトまたはメディアの URL",["Enter a valid HTTP or HTTPS URL"]="有効な HTTP または HTTPS の URL を入力してください",["Could not open URL"]="URL を開けません",["Could not open media"]="メディアを開けません",["Online preferences could not be saved"]="オンライン設定を保存できません",["Added to queue"]="再生一覧に追加しました",["Play"]="再生",["Add to queue"]="再生一覧に追加",["Remove favorite"]="お気に入りから削除",["Media files are not deleted"]="メディアファイルは削除されません",["Folder path"]="フォルダーのパス",["No library indexing required"]="ライブラリへの登録は不要です",["Folder unavailable or access denied"]="フォルダーを開けないかアクセスが拒否されました",["Search media and settings"]="メディアと設定を検索",["Clear global results"]="全体検索の結果を消去",["Read detailed guide"]="詳しいガイドを読む",["Getting started"]="基本操作",["Playback controls"]="再生操作",["Library and files"]="ライブラリとファイル",["Settings and appearance"]="設定と外観",["Purpose"]="目的",["Practical use"]="使い方",["Current / Default"]="現在値 / 初期値",["Available values"]="選択可能な値",["Scope"]="適用範囲",["Current value"]="現在値",["Default value"]="初期値",["Allowed values"]="有効な値",["Action"]="操作",["Active shortcut"]="現在のショートカット",["Default shortcut"]="初期ショートカット",["Clipboard unavailable"]="クリップボードを利用できません",["Clear"]="消去",["Cancel"]="取消",["Back"]="戻る",["Close"]="閉じる",["No items available"]="項目がありません",["No matching settings"]="一致する設定がありません",["Type to search settings"]="設定名を入力して検索",["No media loaded"]="再生中のメディアがありません",["SELECTED"]="選択中",["History"]="履歴",["Setting"]="設定",["Automatic"]="自動",["Best quality"]="最高画質",["Audio only"]="音声のみ",["Media file"]="メディアファイル",["Folder"]="フォルダー",["Browse folder"]="フォルダーを開く",["Used for subsequent URL playback"]="次回の URL 再生に適用",["Media files are not changed"]="メディアファイルは変更しません",["Motion style"]="動作スタイル",["Fluid"]="滑らか",["Classic"]="標準",["Instant"]="即時",["Color presets"]="配色プリセット",["Density"]="表示密度",["Comfortable"]="標準",["Compact"]="高密度",["UI sound volume (%)"]="操作音量 (%)"}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+for e,j in pairs({["Web"]="ウェブ",["Open URL"]="URL を開く",["Queue URL"]="URL を再生一覧に追加",["OPEN URL"]="URL を開く",["QUEUE URL"]="URL を追加",["Paste a URL"]="URL を貼り付け",["Video site or direct media URL"]="動画サイトまたはメディアの URL",["Enter a valid HTTP or HTTPS URL"]="有効な HTTP または HTTPS の URL を入力してください",["Could not open URL"]="URL を開けません",["Could not open media"]="メディアを開けません",["Online preferences could not be saved"]="オンライン設定を保存できません",["Added to queue"]="再生一覧に追加しました",["Play"]="再生",["Add to queue"]="再生一覧に追加",["Remove favorite"]="お気に入りから削除",["Media files are not deleted"]="メディアファイルは削除されません",["Folder path"]="フォルダーのパス",["No library indexing required"]="ライブラリへの登録は不要です",["Folder unavailable or access denied"]="フォルダーを開けないかアクセスが拒否されました",["Search media and settings"]="メディアと設定を検索",["Clear global results"]="全体検索の結果を消去",["Read detailed guide"]="詳しいガイドを読む",["Getting started"]="基本操作",["Playback controls"]="再生操作",["Library and files"]="ライブラリとファイル",["Settings and appearance"]="設定と外観",["Purpose"]="目的",["Practical use"]="使い方",["Current / Default"]="現在値 / 初期値",["Available values"]="選択可能な値",["Scope"]="適用範囲",["Current value"]="現在値",["Default value"]="初期値",["Allowed values"]="有効な値",["Action"]="操作",["Active shortcut"]="現在のショートカット",["Default shortcut"]="初期ショートカット",["Clipboard unavailable"]="クリップボードを利用できません",["Clear"]="消去",["Cancel"]="取消",["Back"]="戻る",["Close"]="閉じる",["No items available"]="項目がありません",["No matching settings"]="一致する設定がありません",["Type to search settings"]="設定名を入力して検索",["No media loaded"]="再生中のメディアがありません",["SELECTED"]="選択中",["History"]="履歴",["Setting"]="設定",["Automatic"]="自動",["Best quality"]="最高画質",["Audio only"]="音声のみ",["Media file"]="メディアファイル",["Folder"]="フォルダー",["Browse folder"]="フォルダーを開く",["Used for subsequent URL playback"]="次回の URL 再生に適用",["Media files are not changed"]="メディアファイルは変更しません",["Motion style"]="動作スタイル",["Fluid"]="滑らか",["Classic"]="標準",["Instant"]="即時",["Color presets"]="配色プリセット",["Density"]="表示密度",["Comfortable"]="標準",["Compact"]="高密度",["UI sound volume (%)"]="操作音量 (%)"}) do X.translations[e]=j end
 
 for e,j in pairs({
     ["Search"]="検索",
@@ -629,28 +628,28 @@ for e,j in pairs({
     ["Reset color"]="色を初期化",
     ["Add quick bookmark"]="ブックマークを追加",
     ["Bookmark saved / "]="ブックマークを保存しました / "
-}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+}) do X.translations[e]=j end
 
-for e,j in pairs({["Input dialog could not be opened"]="入力画面を開けませんでした",["Another dialog is already open"]="別のダイアログを開いています",["INDEXING..."]="登録中…",["Tab: switch pane"]="Tab：表示領域を切り替え",["No media in this view"]="この表示条件のメディアはありません",["Try another view, clear search or rescan"]="表示条件の変更、検索解除、または再検索を行ってください",["Add a folder or clear search"]="フォルダーを追加するか検索を解除してください",["No recent media"]="最近再生した項目はありません",["RECENT MEDIA"]="最近再生した項目",["View history"]="履歴を表示",["Open media"]="ファイルを開く",["Bookmark markers"]="ブックマークのマーカー",["Bookmark name"]="ブックマーク名",["Music player"]="音楽プレーヤー",["Music and processing"]="音楽・映像処理",["Go to folder"]="フォルダーへ移動",["Toggle current favorite"]="再生中のメディアを登録・解除",["Clear URL history"]="URL 履歴を消去",["Clear only saved URL history"]="保存した URL 履歴のみ消去"}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+for e,j in pairs({["Input dialog could not be opened"]="入力画面を開けませんでした",["Another dialog is already open"]="別のダイアログを開いています",["INDEXING..."]="登録中…",["Tab: switch pane"]="Tab：表示領域を切り替え",["No media in this view"]="この表示条件のメディアはありません",["Try another view, clear search or rescan"]="表示条件の変更、検索解除、または再検索を行ってください",["Add a folder or clear search"]="フォルダーを追加するか検索を解除してください",["No recent media"]="最近再生した項目はありません",["RECENT MEDIA"]="最近再生した項目",["View history"]="履歴を表示",["Open media"]="ファイルを開く",["Bookmark markers"]="ブックマークのマーカー",["Bookmark name"]="ブックマーク名",["Music player"]="音楽プレーヤー",["Music and processing"]="音楽・映像処理",["Go to folder"]="フォルダーへ移動",["Toggle current favorite"]="再生中のメディアを登録・解除",["Clear URL history"]="URL 履歴を消去",["Clear only saved URL history"]="保存した URL 履歴のみ消去"}) do X.translations[e]=j end
 
-for e,j in pairs({["Discord Rich Presence"]="Discord 連携",["Configure Discord"]="Discord アプリ設定",["Discord application ID"]="Discord アプリケーション ID",["Invalid application ID"]="アプリケーション ID が無効です",["Discord configured"]="Discord を設定しました",["Could not save integration settings"]="連携設定を保存できませんでした",["Could not open authorization"]="認証画面を開けませんでした",["Not configured"]="未設定",["Disabled"]="無効",["Ready"]="準備完了",["Sending"]="送信中",["Request failed"]="送信に失敗しました",["Connected"]="接続済み",["Connection unavailable"]="接続できません",["Repeat off"]="リピートなし",["Repeat 1"]="1曲リピート",["Repeat all"]="全曲リピート",["Shuffle"]="シャッフル",["Lyrics"]="歌詞",["No local lyrics"]="歌詞ファイルがありません",["Queue is empty"]="再生一覧は空です",["Choose a track"]="楽曲を選択",["Favorite"]="お気に入り",["Details"]="楽曲情報"}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+for e,j in pairs({["Discord Rich Presence"]="Discord 連携",["Configure Discord"]="Discord アプリ設定",["Discord application ID"]="Discord アプリケーション ID",["Invalid application ID"]="アプリケーション ID が無効です",["Discord configured"]="Discord を設定しました",["Could not save integration settings"]="連携設定を保存できませんでした",["Could not open authorization"]="認証画面を開けませんでした",["Not configured"]="未設定",["Disabled"]="無効",["Ready"]="準備完了",["Sending"]="送信中",["Request failed"]="送信に失敗しました",["Connected"]="接続済み",["Connection unavailable"]="接続できません",["Repeat off"]="リピートなし",["Repeat 1"]="1曲リピート",["Repeat all"]="全曲リピート",["Shuffle"]="シャッフル",["Lyrics"]="歌詞",["No local lyrics"]="歌詞ファイルがありません",["Queue is empty"]="再生一覧は空です",["Choose a track"]="楽曲を選択",["Favorite"]="お気に入り",["Details"]="楽曲情報"}) do X.translations[e]=j end
 
-for e,j in pairs({["Integrations"]="外部サービス",["Discord music activity"]="音楽の表示",["Discord video activity"]="動画の表示",["Music presence details"]="音楽の詳細",["Music presence state"]="音楽の状態",["Video presence details"]="動画の詳細",["Video presence state"]="動画の状態",["Discord public artwork"]="公開画像の使用",["Music fallback artwork"]="音楽の代替画像",["Video fallback artwork"]="動画の代替画像",["No lyrics available"]="歌詞がありません"}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+for e,j in pairs({["Integrations"]="外部サービス",["Discord music activity"]="音楽の表示",["Discord video activity"]="動画の表示",["Music presence details"]="音楽の詳細",["Music presence state"]="音楽の状態",["Video presence details"]="動画の詳細",["Video presence state"]="動画の状態",["Discord public artwork"]="公開画像の使用",["Music fallback artwork"]="音楽の代替画像",["Video fallback artwork"]="動画の代替画像",["No lyrics available"]="歌詞がありません"}) do X.translations[e]=j end
 
-for e,j in pairs({["Discord status"]="Discord 接続状態",["Application identity unavailable"]="アプリ登録が未設定です",["Authorizing in browser"]="ブラウザーで認証中",["Not connected"]="未接続",["Authorization failed"]="認証できませんでした",["Streaming quality"]="配信画質",["yt-dlp status"]="yt-dlp 状態"}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+for e,j in pairs({["Discord status"]="Discord 接続状態",["Application identity unavailable"]="アプリ登録が未設定です",["Authorizing in browser"]="ブラウザーで認証中",["Not connected"]="未接続",["Authorization failed"]="認証できませんでした",["Streaming quality"]="配信画質",["yt-dlp status"]="yt-dlp 状態"}) do X.translations[e]=j end
 
-for e,j in pairs({["Waiting for playback"]="再生待機中",["Connecting"]="接続中",["Connected - waiting for activity"]="接続済み・アクティビティ待機中",["Connected - idle"]="接続済み・待機中",["Activity accepted"]="アクティビティ送信済み",["Worker stopped"]="連携処理が停止しました"}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+for e,j in pairs({["Waiting for playback"]="再生待機中",["Connecting"]="接続中",["Connected - waiting for activity"]="接続済み・アクティビティ待機中",["Connected - idle"]="接続済み・待機中",["Activity accepted"]="アクティビティ送信済み",["Worker stopped"]="連携処理が停止しました"}) do X.translations[e]=j end
 
-for e,j in pairs({["Upload local music covers"]="ローカルのアルバム画像を送信",["Upload local video thumbnails"]="ローカル動画の画像を送信",["Discord artwork status"]="Discord 画像の状態",["Artwork disabled"]="画像は無効です",["Waiting for artwork"]="画像を準備中",["Uploading artwork"]="画像を送信中",["Artwork ready"]="画像の準備完了",["Artwork upload failed"]="画像を送信できませんでした",["Waiting for Discord"]="Discord の接続待ち",["No local artwork"]="ローカル画像がありません",["No local media"]="ローカルメディアではありません"}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+for e,j in pairs({["Upload local music covers"]="ローカルのアルバム画像を送信",["Upload local video thumbnails"]="ローカル動画の画像を送信",["Discord artwork status"]="Discord 画像の状態",["Artwork disabled"]="画像は無効です",["Waiting for artwork"]="画像を準備中",["Uploading artwork"]="画像を送信中",["Artwork ready"]="画像の準備完了",["Artwork upload failed"]="画像を送信できませんでした",["Waiting for Discord"]="Discord の接続待ち",["No local artwork"]="ローカル画像がありません",["No local media"]="ローカルメディアではありません"}) do X.translations[e]=j end
 
 X.translations['Add current favorite']='現在のメディアを登録'
 X.translations['Remove current favorite']='現在のメディアを登録解除'
 X.translations['Unfavorite']='お気に入りから削除'
 X.translations['TEXT ENTRY']='入力'
 
-for e,j in pairs({["Interface refresh rate"]="画面更新頻度",["On-demand"]="オンデマンド",["Adaptive"]="自動追従",["Fullscreen visualizer"]="全画面ビジュアライザー",["Return with right click or Esc"]="右クリックまたは Esc で戻ります",["Play music and enable a visualizer first"]="音楽を再生し、ビジュアライザーを有効にしてください"}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+for e,j in pairs({["Interface refresh rate"]="画面更新頻度",["On-demand"]="オンデマンド",["Adaptive"]="自動追従",["Fullscreen visualizer"]="全画面ビジュアライザー",["Return with right click or Esc"]="右クリックまたは Esc で戻ります",["Play music and enable a visualizer first"]="音楽を再生し、ビジュアライザーを有効にしてください"}) do X.translations[e]=j end
 
-for e,j in pairs({['Preview size']='プレビューサイズ',['Choose how many cards, covers or rows fit in the Library. The density picker shows the capacity of the current layout.']='ライブラリのカード、カバー、行の表示件数を選びます。選択欄には現在のレイアウトに収まる件数が表示されます。'}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+for e,j in pairs({['Preview size']='プレビューサイズ',['Choose how many cards, covers or rows fit in the Library. The density picker shows the capacity of the current layout.']='ライブラリのカード、カバー、行の表示件数を選びます。選択欄には現在のレイアウトに収まる件数が表示されます。'}) do X.translations[e]=j end
 
 for e,j in pairs({
     ['Reset all settings']='全設定初期化',
@@ -672,7 +671,7 @@ for e,j in pairs({
     ['Vulkan (copy-back)']='Vulkan (コピー方式)',
     ['Intel QuickSync']='Intel QuickSync',
     ['Software (CPU)']='ソフトウェア (CPU)'
-}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+}) do X.translations[e]=j end
 
 -- Labels shared by menu rows, search results and notifications.
 for e,j in pairs({
@@ -960,7 +959,7 @@ for e,j in pairs({
     ["yt-dlp update failed"]="yt-dlp の更新に失敗しました",
     ["yt-dlp updated"]="yt-dlp を更新しました",
     ["⋯: actions"]="⋯: メニュー",
-}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+}) do X.translations[e]=j end
 
 
 for key,value in pairs({
@@ -979,7 +978,6 @@ for key,value in pairs({
     ['Move down']='下に移動',
 }) do
     X.translations[key]=value
-    X.translation_caps[key:upper()]={key,value}
 end
 
 for key,value in pairs({
@@ -1007,7 +1005,6 @@ for key,value in pairs({
     ['Font, scale, position and language preferences']='フォント、サイズ、位置、言語の設定',
 }) do
     X.translations[key]=value
-    X.translation_caps[key:upper()]={key,value}
 end
 
 for e,v in pairs({
@@ -1172,20 +1169,9 @@ for e,j in pairs({
 
 -- Exact uppercase entries win; otherwise choose a stable canonical spelling.
 -- pairs() order must not decide how a case-insensitive label is translated.
-function X.rebuild_translation_caps()
-    X.translation_caps={}
-    local keys={}
-    for e in pairs(X.translations) do keys[#keys+1]=e end
-    table.sort(keys)
-    for _,e in ipairs(keys) do
-        local caps=e:upper()
-        if not X.translation_caps[caps] or e==caps then X.translation_caps[caps]={e,X.translations[e]} end
-    end
-end
-X.rebuild_translation_caps()
 
 for e,j in pairs({['Media options']='メディア操作',['Open containing folder']='保存先フォルダーを開く'}) do
-    X.translations[e]=j;X.translation_caps[e:upper()]={e,j}
+    X.translations[e]=j
 end
 
 for e,j in pairs({
@@ -1361,7 +1347,7 @@ for e,j in pairs({
     ["Configuration folder"]="設定フォルダー",
     ["slskd setup"]="設定ガイド",
     ["Search…"]="検索",
-}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+}) do X.translations[e]=j end
 
 for e,j in pairs({
     ['Media servers']='メディアサーバー',
@@ -1436,7 +1422,7 @@ for e,j in pairs({
     ['Media server request failed. Check the server address and connection.']='メディアサーバーへのリクエストに失敗しました。アドレスと接続を確認してください。',
     ['Media server helper returned an invalid response.']='メディアサーバー機能から無効な応答が返されました。',
     ['Media server request failed.']='メディアサーバーへのリクエストに失敗しました。',
-}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+}) do X.translations[e]=j end
 
 for e,j in pairs({
     ['Search this folder']='このフォルダーを検索',
@@ -1447,7 +1433,7 @@ for e,j in pairs({
     ['This playlist only']='このプレイリストのみ',
     ['matches on this page']='件（このページ）',
     ['No matching media on this page. Try another page or folder.']='このページに一致するメディアはありません。他のページやフォルダーをお試しください。',
-}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+}) do X.translations[e]=j end
 
 for e,j in pairs({
     ["Playback speed"]="再生速度",
@@ -1458,7 +1444,7 @@ for e,j in pairs({
     ["Reset delay"]="遅延をリセット",
     ["Subtitles at top"]="字幕を上に表示",
     ["Subtitles at bottom"]="字幕を下に表示",
-}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+}) do X.translations[e]=j end
 
 for e,j in pairs({
     ['Watch Together quality']='共有画質',
@@ -1474,7 +1460,7 @@ for e,j in pairs({
     ['Use the normal playback controls']='通常の再生バーで操作できます',
     ['Previous video']='前の動画',
     ['Next video']='次の動画',
-}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+}) do X.translations[e]=j end
 
 for e,j in pairs({
     ['Server connection required']='サーバーへの接続が必要',
@@ -1494,31 +1480,29 @@ for e,j in pairs({
     ['Shader render passes are active']='シェーダー処理が実行されています',
     ['Selected shaders are not executing for this frame']='このフレームでは選択したシェーダーは実行されていません',
     ['Shader chain is loaded; render-pass status is unavailable']='シェーダーは読み込み済みですが実行状態は取得できません',
-}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+}) do X.translations[e]=j end
 
 for e,j in pairs({
     ['Bookmarks are unavailable for shared video']='共有動画ではしおりを保存できません',
     ['Favorites are unavailable for shared video']='共有動画はお気に入りに保存できません',
-}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+}) do X.translations[e]=j end
 
 for e,j in pairs({
     ['High']='高',
     ['Low']='低',
     ['Changes apply to the whole room']='変更はルーム全員に適用されます',
-}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+}) do X.translations[e]=j end
 
 X.translations['Waiting for guest…']='ゲストの準備待ち…'
-X.translation_caps[('Waiting for guest…'):upper()]={'Waiting for guest…','ゲストの準備待ち…'}
 
 for e,j in pairs({
     ['Upscaling and restoration passes are active']='拡大と復元の処理が実行されています',
     ['Upscaling passes are active']='拡大処理が実行されています',
     ['Restoration active; no enlargement needed']='復元処理中・拡大は不要です',
     ['Restoration active; neural upscaling is not running']='復元処理中・ニューラル拡大処理は実行されていません',
-}) do X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+}) do X.translations[e]=j end
 
 X.translations['ArtCNN requires the gpu-next video output.']='ArtCNN には gpu-next 映像出力が必要です。'
-X.translation_caps[('ArtCNN requires the gpu-next video output.'):upper()]={'ArtCNN requires the gpu-next video output.','ArtCNN には gpu-next 映像出力が必要です。'}
 
 X.translations['Already downloading']='ダウンロード中です'
 
@@ -1630,7 +1614,7 @@ for e,t in pairs({
     ['Decline']='辞退',
     ['FILE NAME']='ファイル名',
     ['SELECTION']='選択',
-}) do X.translations[e]=t;X.translation_caps[e:upper()]={e,t} end
+}) do X.translations[e]=t end
 
 -- Additional interface and status messages.
 for e,t in pairs({
@@ -1991,7 +1975,7 @@ for e,t in pairs({
     ["YouTube verification failed. Check yt-dlp and Deno"]="YouTube の認証に失敗しました。yt-dlp と Deno を確認してください",
     ["Your queue from before Sync is available."]="同期前のキューを復元できます",
     ["kbps ceiling"]="kbps 上限",
-}) do X.translations[e]=t;X.translation_caps[e:upper()]={e,t} end
+}) do X.translations[e]=t end
 
 -- Additional interface and status messages.
 for e,t in pairs({
@@ -2151,7 +2135,7 @@ for e,t in pairs({
     ["Updated in Library"]="ライブラリを更新しました",
     ["On this PC, try http://127.0.0.1:8096. For another device, use its network address."]="このPCでは http://127.0.0.1:8096 を、別の端末ではそのネットワークアドレスを使用してください。",
     ["Check Jellyfin on this PC and its port. For another device, use its network address."]="このPCのJellyfinとポートを確認してください。別の端末ではそのネットワークアドレスを使用してください。",
-}) do X.translations[e]=t;X.translation_caps[e:upper()]={e,t} end
+}) do X.translations[e]=t end
 
 for e,j in pairs({
     ["Video profiles"]="映像プロファイル",
@@ -2214,7 +2198,6 @@ for e,j in pairs({
     ["Ctrl+B: Toggle before / after during playback"]="Ctrl+B: 再生中に元映像と処理後を切替",
 }) do
     X.translations[e]=j
-    X.translation_caps[e:upper()]={e,j}
 end
 
 for e,j in pairs({
@@ -2228,5 +2211,18 @@ for e,j in pairs({
     ['Shared originals and Soulseek']='元ファイルの共有とSoulseek',['No matches']='一致する項目がありません',
     ['Frequency']='周波数',['Gain']='ゲイン',['No supported subtitles']='対応する字幕がありません',
 }) do
-    if not X.translations[e] then X.translations[e]=j;X.translation_caps[e:upper()]={e,j} end
+    if not X.translations[e] then X.translations[e]=j end
 end
+
+-- Index the finished catalog once. Exact capitals win, otherwise keep
+-- the same first spelling as a sorted traversal without sorting every key.
+function X.rebuild_translation_caps()
+    local index={}
+    for e,j in pairs(X.translations) do
+        local caps=e:upper()
+        local prior=index[caps]
+        if not prior or e==caps or (prior[1]~=caps and e<prior[1]) then index[caps]={e,j} end
+    end
+    X.translation_caps=index
+end
+X.rebuild_translation_caps()

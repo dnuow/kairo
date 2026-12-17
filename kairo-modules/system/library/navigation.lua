@@ -53,7 +53,7 @@ function X.migrate_path_keys(lib)
     for key,value in pairs(moved) do lib.artwork[key]=value end
     lib.path_key_revision=1
 end
-X.migrate_path_keys(X.library)
+if rawget(X,"library") then X.migrate_path_keys(X.library) end
 function X.inside(p,root)
     local a,b=X.key(p),X.key(root)
     return a==b or a:sub(1,#b+1)==b..'/'

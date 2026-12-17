@@ -337,10 +337,53 @@ local function load_module(name)
     if not chunk then error('KAIRO module '..name..': '..tostring(problem), 0) end
     return chunk
 end
-for _, name in ipairs(modules) do
-    local chunk = load_module(name)
-    local ok, failure = pcall(chunk)
-    chunk = nil
+-- Only pure view modules can wait. Keep command bindings, list registrations
+-- and mpv event hooks synchronous, including during update migrations.
+local views = {
+    ['pages/decks'] = {
+        'deck_heading','online_rows','online_deck_focus','draw_online_deck',
+        'draw_playlist_deck','favorites_rows','draw_favorites_deck','draw_bookmarks_deck',
+        'draw_history_deck','draw_playlist_cover','draw_saved_playlists_deck','track_drag_update',
+        'draw_saved_tracks_deck',
+    },
+    ['pages/music'] = {
+        'music_back','music_geometry','music_tags','normalize_lyrics',
+        'parse_lrc','music_lyrics','music_queue_data','select_music_pane',
+        'music_focus_queue','music_queue_key','music_queue_activate','music_queue_action',
+        'music_queue_drag_update','music_queue_drop','music_queue_edit','music_queue_confirm_clear',
+        'music_queue_clear_rows','draw_music_queue_clear','music_queue_scroll','music_queue_search_begin',
+        'music_lyric_set','music_lyric_scroll','music_lyric_follow','music_queue_pitch',
+        'music_queue_window','music_media_options','draw_music_art','draw_music',
+        'visualizer_open','visualizer_select','visualizer_move','draw_visualizers',
+    },
+    ['pages/equalizer'] = {'eq_pointer','draw_equalizer'},
+    ['pages/profiles'] = {'profile_open','profile_move','profile_activate','draw_profiles'},
+    ['pages/sharing'] = {'sharing_room_icon','share_destination','draw_shared_files'},
+    ['pages/appearance_music_details'] = {'draw_theme_preview','music_details_rows','draw_music_details'},
+    ['pages/library_cards'] = {'focus_ring','mark_badge','library_offline','draw_album_tracks',
+        'card_shape','card_image','draw_cards','draw_coverflow'},
+}
+local function initialize(name)
+    local ok, failure = pcall(load_module(name))
     if not ok then error('KAIRO module '..name..': '..tostring(failure), 0) end
+end
+local function defer_view(name, exports)
+    local loaded = false
+    local api = context.X
+    for _, key in ipairs(exports) do
+        local function first_call(...)
+            if not loaded then
+                initialize(name)
+                loaded = true
+            end
+            local fn = api[key]
+            if fn == first_call then error(name..' did not define '..key, 0) end
+            return fn(...)
+        end
+        api[key] = first_call
+    end
+end
+for _, name in ipairs(modules) do
+    if views[name] then defer_view(name, views[name]) else initialize(name) end
 end
 return context

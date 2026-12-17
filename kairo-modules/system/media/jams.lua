@@ -824,11 +824,13 @@ local function upload_next(r)
         return tag..tostring(math.max(1,tonumber(value)))
     end)
     if list==e.sent_list then return end
+    local priming=false
     if not e.sent_list and e.job then
         local _,segments=list:gsub('s%d%d%d%d%d%d%d%d%.ts[\r\n]','')
         if segments<(r.watch and 1 or 3) then return end
-        -- Guests can decode the first uploaded video segment while the
-        -- room clock still waits for the normal playback reserve.
+        -- Transfer the first segment early, but only advertise a playable
+        -- window after the second segment arrives or the encoder finishes.
+        priming=r.watch and segments==1
     end
     local durations={}
     if r.watch then
@@ -885,6 +887,7 @@ local function upload_next(r)
             end
             return
         end
+        if priming then return end
         local manifest=utils.join_path(e.dir,e.stem..'upload.m3u8')
         local f=io.open(manifest,'wb')
         if not f then return end

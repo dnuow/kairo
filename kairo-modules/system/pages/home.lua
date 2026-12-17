@@ -357,8 +357,7 @@ local function draw_home_matrix()
         polygon(card_x+card_w-15,cy,{-2,-5,-1,-5,4,0,-1,5,-2,5,3,0},ink)
         hit('library',card_x,by,card_w,31,function() set_mode('history') end)
     end
-    local info=sel
-    if input_mode=='mouse' then info=tonumber((hover_id or ''):match('^tile(%d+)$')) or sel end
+    local info=tonumber((hover_id or ''):match('^tile(%d+)$'))
     local u=X.updater
     local show_upd=u and (u.state=='available' or u.state=='downloading' or u.state=='installing' or u.state=='updated')
     local info_right=show_upd and (x+w-200) or (x+left)

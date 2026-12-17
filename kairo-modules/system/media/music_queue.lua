@@ -43,6 +43,18 @@ mp.observe_property('playlist','none',function()
 end)
 
 local dj_track,dj_job,requested
+-- Keep eight recent suggestions, including unplayed ones removed with Clear.
+local rotation={}
+local dj_rng
+local function dj_noise()
+    -- Use a private stream so restarts do not replay Lua's default seed.
+    if not dj_rng then
+        dj_rng=(os.time()+math.floor(mp.get_time()*1000000)+mp.get_property_number('pid',0)*7919)%2147483646+1
+    end
+    dj_rng=dj_rng*48271%2147483647
+    -- Gumbel-max samples by affinity in one pass, without sorting the library.
+    return -2*math.log(-math.log(dj_rng/2147483647))
+end
 local function dj_context()
     if prefs.music_auto_dj~='yes' or X.quitting or not X.media_loaded or not X.audio_only
         or (gb('pause',false) and not requested) or X.jam_guest_media and X.jam_guest_media()
@@ -188,9 +200,7 @@ local function dj_rank(source,seed,recent)
             if albums[a..'\n'..b] then score=score-3 end
         end
         if recent[id] then score=score-45 end
-        -- Bounded jitter keeps a handful of close matches competitive even
-        -- against thousands of unrelated tracks. Exact ties remain uniform.
-        return score+7*math.random()
+        return score+dj_noise()-(rotation[id] or 0)
     end
 end
 
@@ -216,9 +226,9 @@ local function continue_music()
         if history[i].path then recent[X.key(history[i].path)]=true end
     end
     local rank=dj_rank(source,seed,recent)
-    local function current(revision)
+    local function current(valid)
         if dj_job~=job then return false end
-        if dj_context()==track and (not revision or X.records_rev==revision) then return true end
+        if dj_context()==track and (not valid or valid()) then return true end
         dj_job=nil
         return false
     end
@@ -228,51 +238,51 @@ local function continue_music()
     end
     local function append(path,title)
         if dj_context()~=track or not mp.commandv('loadfile',path,'append') then return false end
+        for id,penalty in pairs(rotation) do
+            rotation[id]=penalty>16 and penalty-16 or nil
+        end
+        rotation[X.key(path)]=128
         X.music_queue_cache=nil
         toast(X.language_text('自動選曲','Auto DJ queued')..' · '..(title or X.title(path)))
         return true
     end
     local function from_local()
         if #X.library.files==0 then finish();return end
-        X.index_records(function(records)
-            if not current() then return end
-            local revision=X.records_rev
-            X.schedule_catalog_work(function(checkpoint)
-                -- Keep one best candidate per block. Check files in descending
-                -- order and revisit a block only if its winner has gone missing.
-                local function best(first)
-                    local winner
-                    for i=first,math.min(first+63,#records) do
-                        local row=records[i]
-                        if row.kind=='Music' and not row.server and not excluded[row.key] then
-                            local score=rank(row,row.key)
-                            if not winner or score>winner.score then winner={first=first,row=row,score=score} end
-                        end
+        local count,candidate,valid=X.dj_candidates()
+        X.schedule_catalog_work(function(checkpoint)
+            -- Keep one best candidate per block. Check files in descending
+            -- order and revisit a block only if its winner has gone missing.
+            local function best(first)
+                local winner
+                for i=first,math.min(first+63,count) do
+                    local row=candidate(i)
+                    if row and row.kind=='Music' and not row.server and not excluded[row.key] then
+                        local score=rank(row,row.key)
+                        if not winner or score>winner.score then winner={first=first,path=row.path,title=row.title,key=row.key,score=score} end
                     end
-                    return winner
                 end
-                local blocks={}
-                for i=1,#records,64 do
-                    blocks[#blocks+1]=best(i)
-                    checkpoint()
-                end
-                while #blocks>0 do
-                    local n=1
-                    for i=2,#blocks do if blocks[i].score>blocks[n].score then n=i end end
-                    local winner=blocks[n]
-                    local row=winner.row
-                    local file=utils.file_info(row.path)
-                    if not current(revision) then return end
-                    if file and file.is_file and append(row.path,row.title) then return end
-                    excluded[row.key]=true
-                    blocks[n]=blocks[#blocks];blocks[#blocks]=nil
-                    blocks[#blocks+1]=best(winner.first)
-                    checkpoint()
-                end
-            end,function() return current(revision) end,function()
-                if dj_job==job then finish() end
-            end,.002)
-        end)
+                return winner
+            end
+            local blocks={}
+            for i=1,count,64 do
+                blocks[#blocks+1]=best(i)
+                checkpoint()
+            end
+            while #blocks>0 do
+                local n=1
+                for i=2,#blocks do if blocks[i].score>blocks[n].score then n=i end end
+                local winner=blocks[n]
+                local file=utils.file_info(winner.path)
+                if not current(valid) then return end
+                if file and file.is_file and append(winner.path,winner.title) then return end
+                excluded[winner.key]=true
+                blocks[n]=blocks[#blocks];blocks[#blocks]=nil
+                blocks[#blocks+1]=best(winner.first)
+                checkpoint()
+            end
+        end,function() return current(valid) end,function()
+            if dj_job==job then finish() end
+        end,.002)
     end
     if not server then from_local();return end
     X.media_server_dj(source,recent,excluded,current,function(uri,title)

@@ -674,7 +674,15 @@ function X.media_server_set_sync(source,enabled,folder)
     end
     repaint()
 end
-if X.library and X.library.server_sync and mp.add_timeout then schedule_sync() end
+if mp.add_timeout then
+    if rawget(X,'library') then
+        if X.library.server_sync then schedule_sync() end
+    elseif getmetatable(X) then
+        mp.add_timeout(0,function()
+            if not X.quitting and X.library and X.library.server_sync then schedule_sync() end
+        end)
+    end
+end
 
 function X.media_server_import_library(source,container)
     if not source or not source.id then return end

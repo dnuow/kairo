@@ -1,6 +1,8 @@
 X.nav={{'All media','all'},{'Series','series'},{'Movies','movies'},{'Music','music'},{'Favorites','favorites'},{'Folders','folders'},{'Media servers','servers'},{'Continue','progress'},{'Artists','artists'},{'Albums','albums'},{'Recently added','added'},{'Search','search'},{'Manage library','manage'}}
 X.nav_offset=0
-for _,key in ipairs({'added','overrides','artwork','media'}) do if type(X.library[key])~='table' then X.library[key]={} end end
+if rawget(X,'library') then
+    for _,key in ipairs({'added','overrides','artwork','media'}) do if type(X.library[key])~='table' then X.library[key]={} end end
+end
 function X.ensure_library()
     for _,key in ipairs({'roots','files','favorites','progress','added','overrides','artwork','media'}) do if type(X.library[key])~='table' then X.library[key]={} end end
 end
@@ -330,6 +332,34 @@ function X.release_search_projection() search_projection=nil end
 
 local function indexed(files,rev)
     return X.records and X.records_rev==rev and X.records_count==#files and X.records_source==files
+end
+
+-- Auto DJ only needs local songs. Reuse the browser index when available,
+-- otherwise borrow one scratch row for scoring without retaining album groups.
+function X.dj_candidates()
+    local files,rev=X.library.files,X.index_rev or 0
+    local count=#files
+    local records=X.records
+    local function valid()
+        return X.library.files==files and #files==count and (X.index_rev or 0)==rev
+    end
+    if records and indexed(X.catalog_files(),rev) then
+        return #records,function(i) return records[i] end,valid
+    end
+    local previous,row,seen={},{},{}
+    return count,function(i)
+        local path=files[i]
+        if type(path)~='string' or (X.library.server_media and X.library.server_media[path]) then return end
+        local key=X.key(path)
+        if seen[key] and seen[key]~=i then return end
+        seen[key]=i
+        local title,kind,_,artist,album,_,_,_,_,_,o,m=record_fields(path,key,previous)
+        if kind~='Music' then return end
+        row.path,row.key,row.kind=path,key,kind
+        row.title,row.artist,row.album=title,artist,album
+        row.year=(o and o.year) or (m and m.year) or ''
+        return row
+    end,valid
 end
 
 function X.visit_search_records(visit,checkpoint)
