@@ -153,6 +153,11 @@ X.updater={
     page_url='https://github.com/'..repo..'/releases/latest',err=nil
 }
 
+function X.update_primary_busy()
+    local state=X.updater.state
+    return state=='downloading' or state=='installing'
+end
+
 local prog_timer=nil
 local sync_busy=false
 local next_auto_check=0
@@ -432,7 +437,7 @@ function X.update_install(automatic)
     automatic=automatic==true
     if sync_busy then return end
     if u.state=='updated' then relaunch_kairo();return end
-    if u.state=='downloading' or u.state=='installing' then return end
+    if X.update_primary_busy() then return end
     if not automatic and confirm_room('update') then return end
     if not automatic and update_blocked() then toast(blocked_message);return end
     local digest=u.patch_digest
@@ -567,13 +572,14 @@ function X.draw_update_confirm()
         rect(x+20,py+19,pw,6,C.deep);rect(x+20,py+19,pw,1,C.line)
         rect(x+20,py+19,math.floor(pw*clamp(pct,0,1)),6,C.jade)
     end
-    local primary_j=u.state=='updated' and '再起動' or (u.state=='downloading' or u.state=='installing') and '処理中' or '今すぐ更新'
-    local primary_e=u.state=='updated' and 'Restart now' or (u.state=='downloading' or u.state=='installing') and 'Updating…' or 'Update now'
+    local busy=X.update_primary_busy()
+    local primary_j=u.state=='updated' and '再起動' or busy and '処理中' or '今すぐ更新'
+    local primary_e=u.state=='updated' and 'Restart now' or busy and 'Updating…' or 'Update now'
     if u.setup_fallback and u.state=='available' then primary_j,primary_e='セットアップを開く','Open Setup' end
     soft(x+8,y+h-43,w-16,{
         {'閉じる','Later',back,sel==1},
         {'GitHub','Open on GitHub',open_release_page,sel==2},
-        {primary_j,primary_e,X.update_install,sel==3}
+        {primary_j,primary_e,X.update_install,sel==3,disabled=busy}
     })
 end
 

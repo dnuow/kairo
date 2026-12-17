@@ -262,6 +262,8 @@ activate=function()
     if mode=='panel' and X.collection_focus then
         activate_dock_focus();return
     end
+    -- A confirming key press must not acknowledge or re-trigger an in-progress update.
+    if mode=='update-confirm' and sel==3 and X.update_primary_busy() then return end
     X.sound()
     if X.collection_focus then
         for _,target in ipairs(hits) do if same_collection_target(target) then target.fn();return end end
@@ -386,7 +388,9 @@ function move(dir)
     elseif mode=='confirm' or mode=='online-clear' then sel=3-sel
     elseif mode=='sync-confirm' and (dir=='left' or dir=='right') then sel=dir=='left' and 1 or 2
     elseif mode=='sync-resume' then sel=clamp(sel+((dir=='left' or dir=='up') and -1 or 1),1,3)
-    elseif mode=='update-confirm' then sel=clamp((sel or 3)+(dir=='left' and -1 or dir=='right' and 1 or 0),1,3)
+    elseif mode=='update-confirm' then
+        local last=X.update_primary_busy() and 2 or 3
+        sel=clamp((sel or last)+(dir=='left' and -1 or dir=='right' and 1 or 0),1,last)
     elseif mode=='saved-options' then
         if dir=='left' and sel%2==0 then sel=sel-1
         elseif dir=='right' and sel%2==1 then sel=sel+1
