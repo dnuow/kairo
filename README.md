@@ -4,7 +4,7 @@ KAIRO is a Windows and Linux media player built around [mpv](https://mpv.io/). F
 
 [Download KAIRO](https://github.com/dnuow/kairo/releases/latest) · [Installation](#download-and-install) · [Update an existing installation](#update-an-existing-installation)
 
-In 0.8.0, the Music queue shows artist and album on separate lines when there is room, large queues are easier to search, and saved playlists show track details when tags are available. Online Media adds paged results, and Soulseek gives its managed folders shorter labels. See the [0.8.0 release notes](docs/releases/0.8.0.md).
+In 0.8.0, the Music queue shows artist and album on separate lines when there is room, large queues are easier to search, and saved playlists show track details when tags are available. Online Media refreshes its Quality control and Recent Streams list, and Soulseek gives its managed folders shorter labels. See the [0.8.0 release notes](docs/releases/0.8.0.md).
 
 ## Playback
 

@@ -320,6 +320,68 @@ class PowerShellHelpers(HelperCases, Fixture):
     windows = True
     commit_moves = 7
 
+    def test_interrupted_commit_recovers_before_invalid_download(self):
+        # Create a real generation receipt before changing the synthetic live files.
+        token = "b" * 32
+        saved = self.config / "kairo-update-backups" / ("update-" + VERSION + "-" + token)
+        saved.mkdir(parents=True)
+        staged = self.config / (".kairo-update." + token)
+        write_files(staged / "payload", fixture_payload())
+        write_files(staged, {"kairo-runtime.json": json.dumps({"version": VERSION}).encode()})
+        helper = ROOT / MODULE / "assets/apply-update.ps1"
+        receipt_writer = self.root / "write-receipt.ps1"
+        receipt_writer.write_text(r'''param($Helper, $Config, $Backup, $Stage, $Token)
+$ErrorActionPreference = 'Stop'
+. $Helper -PayloadRoot $Config -ConfigDir $Config
+$parts = @(
+    @{Live=(Join-Path $Config 'kairo-modules/system'); Backup=(Join-Path $Backup 'system'); New=(Join-Path $Stage 'payload/kairo-modules/system')},
+    @{Live=(Join-Path $Config 'kairo-modules/r6.5-system'); Backup=(Join-Path $Backup 'r6.5-system'); New=''},
+    @{Live=(Join-Path $Config 'scripts/kairo.lua'); Backup=(Join-Path $Backup 'kairo.lua'); New=(Join-Path $Stage 'payload/scripts/kairo.lua')},
+    @{Live=(Join-Path $Config 'kairo-runtime.json'); Backup=(Join-Path $Backup 'kairo-runtime.json'); New=(Join-Path $Stage 'kairo-runtime.json')}
+)
+Write-KairoRecoveryReceipt $Backup $Token $parts
+Write-KairoRecoveryFile (Join-Path $Backup '.pending') ([Text.Encoding]::ASCII.GetBytes('rollback'))
+''', encoding="utf-8")
+        subprocess.run([PS, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(receipt_writer),
+                        str(helper), str(self.config), str(saved), str(staged), token],
+                       check=True, capture_output=True, text=True, timeout=20)
+        (self.config / MODULE).rename(saved / "system")
+        (self.config / "scripts/kairo.lua").rename(saved / "kairo.lua")
+        (staged / "payload" / MODULE).rename(self.config / MODULE)
+        self.archive.write_bytes(b"bad archive")
+        result = self.run_helper()
+        self.assertIn("restored an interrupted update", result.stdout)
+        self.assert_rejected(result)
+        self.assertTrue((saved / "generation.json").is_file())
+        self.assertFalse((saved / ".pending").exists())
+        self.assertFalse((saved / ".cleanup.todo").exists())
+        self.assertFalse((saved / "interrupted-system").exists())
+
+    def test_interrupted_legacy_without_receipt_preserves_unknown_files(self):
+        token = "c" * 32
+        saved = self.config / "kairo-update-backups" / ("update-" + VERSION + "-" + token)
+        saved.mkdir(parents=True)
+        write_files(saved, {".pending": b"rollback"})
+        (self.config / MODULE).rename(saved / "system")
+        (self.config / "scripts/kairo.lua").rename(saved / "kairo.lua")
+        write_files(self.config, {MODULE + "core/bootstrap.lua": b"unknown partial install"})
+        staged = self.config / (".kairo-update." + token)
+        write_files(staged, {"payload/unverified.bin": b"unknown staging bytes"})
+        self.archive.write_bytes(b"bad archive")
+
+        def evidence_files():
+            return {p.relative_to(self.config).as_posix(): p.read_bytes()
+                    for base in (saved, staged) for p in base.rglob("*") if p.is_file()}
+
+        before, evidence = self.live_files(), evidence_files()
+        result = self.run_helper()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("[RESTORE_FAILED]", result.stderr)
+        self.assertIn("no generation receipt", result.stderr)
+        self.assertEqual(self.live_files(), before)
+        self.assertEqual(evidence_files(), evidence)
+        self.assertFalse((self.config / ".kairo-update.lock").exists())
+
     @unittest.skipUnless(os.name == "nt", "Windows file sharing semantics")
     def test_process_death_releases_lock(self):
         script = self.root / "interruption.ps1"

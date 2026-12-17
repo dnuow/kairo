@@ -448,14 +448,14 @@ function Assert-KairoCleanupGeneration([string]$Config, [object]$Receipt, [strin
 function Resume-KairoCleanup([string]$Config, [string]$Backup, [string]$Token, [object]$Receipt) {
     $todo = Get-KairoCleanupPath $Backup '.cleanup.todo'
     if (-not [IO.File]::Exists($todo)) { return }
-    if ((Get-Item -LiteralPath $todo).Length -gt 3) { throw 'Invalid update cleanup marker.' }
+    if ((Get-Item -LiteralPath $todo -Force).Length -gt 3) { throw 'Invalid update cleanup marker.' }
     $generation = [IO.File]::ReadAllText($todo)
     if ($generation -cnotin @('old','new')) { throw 'Invalid update cleanup marker.' }
     Assert-KairoCleanupGeneration $Config $Receipt $generation
     Write-KairoCleanupPlan $Config $Backup $Token $Receipt $generation
     $plan = Find-KairoCleanupPlan $Backup
     if (-not $plan) { [IO.File]::Delete($todo); return }
-    if ((Get-Item -LiteralPath $plan).Length -gt 4000000) { throw 'Cleanup plan is too large.' }
+    if ((Get-Item -LiteralPath $plan -Force).Length -gt 4000000) { throw 'Cleanup plan is too large.' }
     $frame = [IO.File]::ReadAllText($plan)
     if ($frame.Length -lt 66 -or $frame[64] -cne [char]10) { throw 'Invalid update cleanup plan.' }
     $json = $frame.Substring(65)
