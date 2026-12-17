@@ -25,9 +25,30 @@ function X.bookmark_add(name,p,t)
     name=tostring(name or ''):gsub('[\r\n]',' ');if #name>240 then return false end
     a[#a+1]={name=name~='' and name or clock(t),time=t};table.sort(a,function(l,r)return l.time<r.time end);return save(p,a)
 end
+function X.bookmark_edit_time(p,index,b,done)
+    local label=X.language_text('時刻','Timestamp')
+    local initial=clock(b.time)
+    X.text_input(label..' ('..(b.time>=3600 and 'H:MM:SS' or 'MM:SS')..')',initial,function(value)
+        local text=value:match('^%s*(.-)%s*$')
+        local h,m,sec=text:match('^(%d+):(%d%d?):(%d%d?)$')
+        if not h then m,sec=text:match('^(%d+):(%d%d?)$') end
+        local t=tonumber(text:match('^%d+%.?%d*$') or '')
+        if m and tonumber(sec)<60 and (not h or tonumber(m)<60) then
+            t=(tonumber(h) or 0)*3600+tonumber(m)*60+tonumber(sec)
+        end
+        local limit=p==media() and gn('duration',0) or 0
+        if not t or t>=math.huge or limit>0 and t>limit then toast('Invalid timestamp');return end
+        if text==initial then if done then done() end;return end
+        local name=b.name==initial and clock(t) or b.name
+        if X.bookmark_modify(p,index,name,t) and done then done() end
+    end,false)
+end
 function X.bookmark_prompt()
     local p=media();if not p then unavailable();return end
-    local t=gn('time-pos',0);X.text_input('Bookmark name',clock(t),function(n) if X.bookmark_add(n,p,t) then toast('Bookmark saved') end end)
+    local t=gn('time-pos',0)
+    X.text_input(X.language_text('しおりの名前','Bookmark name')..' · '..clock(t),'',function(n)
+        if X.bookmark_add(n,p,t) then toast('Bookmark saved') end
+    end)
 end
 function X.bookmark_quick()
     local p=media();if not p then unavailable();return false end
@@ -71,8 +92,8 @@ end
 function X.bookmark_actions()
     local s=X.bookmark_selected;if not s then return {} end;local b=s.item
     return {{title=X.language_text('再生','Jump to bookmark'),sub=clock(b.time),fn=function() if media()==s.path then mp.commandv('seek',tostring(b.time),'absolute','exact');close_ui() else X.return_library=false;update_current();save_history();pending={path=s.path,pos=b.time};X.start_selection(mp.commandv('loadfile',s.path,'replace')) end end},
-    {title=X.language_text('名前変更','Rename'),sub=b.name,fn=function() X.text_input('Bookmark name',b.name,function(n) if n~='' and #n<=240 and X.bookmark_modify(s.path,s.index,n:gsub('[\r\n]',' ')) then back() end end) end},
-    {title=X.language_text('位置変更','Edit timestamp (seconds)'),sub=tostring(b.time),fn=function() X.text_input('Seconds',tostring(b.time),function(n) local t=tonumber(n);if t and t>=0 and t<=(media()==s.path and gn('duration',math.huge) or math.huge) and X.bookmark_modify(s.path,s.index,nil,t) then back() else toast('Invalid timestamp') end end,false) end},
+    {title=X.language_text('名前変更','Rename'),sub=b.name,fn=function() X.text_input('Bookmark name',b.name==clock(b.time) and '' or b.name,function(n) if n~='' and #n<=240 and X.bookmark_modify(s.path,s.index,n:gsub('[\r\n]',' ')) then back() end end) end},
+    {title=X.language_text('時刻変更','Edit timestamp'),sub=clock(b.time),fn=function() X.bookmark_edit_time(s.path,s.index,b,back) end},
     {title=X.language_text('削除','Delete bookmark'),sub=b.name,fn=function() set_mode('bookmark-delete') end}}
 end
 function X.bookmark_delete_rows()

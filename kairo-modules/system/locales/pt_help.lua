@@ -1,6 +1,8 @@
 -- Loaded only when Portuguese setting details or the guide are opened.
 -- Keys are source text, independent of menu/shortcut order.
 return {
+    ["Blend the end of one local song into the next."]="Mistura o final de uma música local com o início da próxima.",
+    ["Set 0 to turn off. Works with local music and Auto DJ. Streams, rooms and repeat mode use normal playback."]="Use 0 para desativar. Funciona com músicas locais e o DJ automático. Transmissões, salas e repetição usam a reprodução normal.",
     ["Choose when scrollbars appear in lists and menus."]="Escolha quando mostrar as barras de rolagem nas listas e nos menus.",
     ["Auto-hide shows a slim handle while scrolling or pointing at the edge. Hidden keeps wheel and keyboard navigation available."]="A barra aparece ao rolar ou apontar para a borda. Com as barras ocultas, você ainda pode usar a roda do mouse e o teclado.",
     ["Hide finished items on the main menu. View history still shows them."]="Oculta os itens concluídos no menu principal. Eles continuam no histórico.",

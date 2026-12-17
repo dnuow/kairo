@@ -1,7 +1,12 @@
 name: Verify staged release installers
+run-name: Installer checks · ${{ inputs.check_id || github.ref_name }}
 on:
   workflow_dispatch:
     inputs:
+      check_id:
+        description: Identifier from the publishing run
+        required: false
+        type: string
       checksums:
         description: SHA-256 of the staged SHA256SUMS.txt
         required: true
@@ -33,6 +38,7 @@ jobs:
           fetch-depth: 1
       - name: Obtain external player for UI Only
         if: matrix.installer == 'KAIRO-Setup-UI-Only.exe'
+        timeout-minutes: 5
         run: choco install mpvio -y --no-progress
       - name: Remove system Vulkan loaders from this disposable VM
         if: matrix.installer != 'KAIRO-Setup-UI-Only.exe'
@@ -66,6 +72,7 @@ jobs:
             $tag = "v$version-candidate-$($env:GITHUB_SHA.Substring(0,12))"
             if ($env:CANDIDATE_TAG -cne $tag -or $env:INSTALLED_SOURCE -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid refresh identity' }
           }
+          Write-Host "Downloading $env:PACKAGE and verifying staged files"
           gh release download $tag --repo $env:GITHUB_REPOSITORY --dir $temp --pattern 'SHA256SUMS.txt' --pattern $env:PACKAGE --pattern 'KAIRO-Patch.tar.gz'
           if ($LASTEXITCODE) { throw 'Download failed for the staged packages' }
           $sums = Join-Path $temp 'SHA256SUMS.txt'
@@ -84,7 +91,12 @@ jobs:
             return
           }
           $installArgs = '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES /TASKS="keepconf"'
-          $result = Start-Process $exe -ArgumentList $installArgs -Wait -PassThru
+          Write-Host "Fresh installation of $env:PACKAGE"
+          $result = Start-Process $exe -ArgumentList $installArgs -PassThru
+          if (!$result.WaitForExit(180000)) {
+            $result.Kill($true)
+            throw "Fresh installation of $env:PACKAGE timed out after 180 seconds"
+          }
           if ($result.ExitCode) { throw "Fresh setup failed ($($result.ExitCode))" }
           $cfg = Join-Path $env:APPDATA 'mpv'
           & "$cfg/kairo-modules/system/assets/kairo-jams-peer.exe" --help | Out-Null
@@ -138,6 +150,7 @@ jobs:
               mp.commandv('quit',0)
           end)
           '@ | Set-Content $smoke -Encoding utf8NoBOM
+          Write-Host "Checking installed player startup"
           $result = Start-Process $mpv -ArgumentList "--config-dir=`"$cfg`" --load-scripts=no --script=`"$smoke`" --log-file=`"$log`" --idle=yes --vo=null --ao=null --force-window=no" -PassThru
           if (-not $result.WaitForExit(45000) -or $result.ExitCode -ne 0 -or -not (Select-String -Path $log -SimpleMatch 'KAIRO fresh launch verified')) { throw 'Startup smoke failed' }
           Add-Content "$cfg/mpv.conf" '# existing user configuration'
@@ -147,7 +160,12 @@ jobs:
             if (-not (Test-Path $p)) { '{"test":"preserve"}' | Set-Content $p }
             $saved[$name] = (Get-FileHash $p).Hash
           }
-          $result = Start-Process $exe -ArgumentList $installArgs -Wait -PassThru
+          Write-Host "Reinstallation of $env:PACKAGE"
+          $result = Start-Process $exe -ArgumentList $installArgs -PassThru
+          if (!$result.WaitForExit(180000)) {
+            $result.Kill($true)
+            throw "Reinstallation of $env:PACKAGE timed out after 180 seconds"
+          }
           if ($result.ExitCode) { throw 'Reinstallation failed' }
           foreach ($name in $saved.Keys) {
             if ((Get-FileHash (Join-Path $cfg $name)).Hash -ne $saved[$name]) { throw "Changed user file $name" }

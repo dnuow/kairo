@@ -416,6 +416,13 @@ function X.draw_playlist_deck()
         local tx=x+48
         local right=x+w-(removing and 64 or (is_cur and playing and 62 or 26))
         tx=X.media_row_preview(v,tx,by,ch,right)
+        if not v.detail then
+            local detail=X.queue_details(v)
+            if v.duration and v.duration>0 then
+                detail=detail..(detail~='' and ' · ' or '')..clock(v.duration)
+            end
+            if detail~='' then v.sub=detail end
+        end
         X.row_text(tx,by,v,fg,subfg,right,by+ch,true)
         if X.playlist_remove_mode and v.playlist_index~=nil then
             local rx_del=x+w-54;local ry_del=by+math.floor((ch-20)/2);local bw_del=34
@@ -695,7 +702,7 @@ function X.draw_bookmarks_deck()
     local cur_dur=cur_p~='' and gn('duration',0) or 0
     for j=1,count do local idx=offset+j;local it=items[idx];if it then
         local by=y+top+(j-1)*rh;local ch=rh-5
-        local hot=hover_id=='bmrow'..idx or focused('bmren'..idx,false) or focused('bmdel'..idx,false)
+        local hot=hover_id=='bmrow'..idx or hover_id=='bmstamp'..idx or focused('bmren'..idx,false) or focused('bmdel'..idx,false)
         local sel_here=input_mode=='keyboard' and sel==idx
         local a=tween('bmrow'..idx,(hot or sel_here) and 1 or 0)
         local fg,subfg=stream_card(x+14,by,w-28,ch,a)
@@ -720,11 +727,12 @@ function X.draw_bookmarks_deck()
             X.thumb(art,tx,ty,tw,th)
             tx=tx+tw+10
         end
-        local stamp_bg=mix(C.deep,C.panel,.22)
-        rect(right_lim+3,by+ch/2-10,stamp_end-right_lim+2,20,C.line)
-        rect(right_lim+4,by+ch/2-9,stamp_end-right_lim,18,stamp_bg)
-        X.label(stamp_end-4,by+ch/2,stamp,11,X.legible(stamp_bg),6,NUM,{right_lim+5,by,stamp_end,by+ch},false,true)
-        -- Quick bookmarks already show their time next to Edit.
+        local stamp_fg,press=X.micro_key_face('bmstamp'..idx,right_lim+3,by+ch/2-11,stamp_end-right_lim+2,22,false,'framed')
+        X.label((right_lim+stamp_end)/2+4,by+ch/2+press,stamp,11,stamp_fg,5,NUM,{right_lim+5,by,stamp_end+3,by+ch},false,true)
+        hit('bmstamp'..idx,right_lim+3,by+ch/2-11,stamp_end-right_lim+2,22,function()
+            X.bookmark_edit_time(it.path,it.index,it)
+        end)
+        -- The timestamp button already identifies unnamed bookmarks.
         local bottom=by+ch-((it.is_cur and cur_dur>0) and 9 or 2)
         local mid=(by+2+bottom)/2
         if it.name==stamp and title and title~='' then
@@ -742,10 +750,10 @@ function X.draw_bookmarks_deck()
         end
         local del_x=x+w-42;local ren_x=del_x-56;local btn_y=by+math.floor((ch-22)/2)
         local rfg,dy=X.micro_key_face('bmren'..idx,ren_x,btn_y,50,22,false,'satin')
-        txt(ren_x+25,btn_y+11+dy,X.language_text('名前','Edit'),11,rfg,5,EN,nil,false,true)
+        txt(ren_x+25,btn_y+11+dy,X.language_text('名前','Name'),11,rfg,5,EN,nil,false,true)
         local first_hit=X.blend_targets and #hits+1
         hit('bmren'..idx,ren_x,btn_y,50,22,function()
-            X.text_input('Bookmark name',it.name,function(n) if n~='' and #n<=240 then X.bookmark_modify(it.path,it.index,n:gsub('[\r\n]',' ')) end end)
+            X.text_input('Bookmark name',it.name==stamp and '' or it.name,function(n) if n~='' and #n<=240 then X.bookmark_modify(it.path,it.index,n:gsub('[\r\n]',' ')) end end)
         end)
         local dfg,sink=X.micro_key_face('bmdel'..idx,del_x,btn_y,24,22,false,'satin')
         X.icon_button_label('trash',del_x,btn_y+sink,24,22,'×',dfg,true)
@@ -754,7 +762,7 @@ function X.draw_bookmarks_deck()
             X.bookmark_selected={path=it.path,index=it.index,item=it}
             set_mode('bookmark-delete')
         end)
-        hit('bmrow'..idx,x+12,by,ren_x-x-16,ch,function()
+        hit('bmrow'..idx,x+12,by,right_lim-x-9,ch,function()
             sel=idx;it.fn()
         end,idx)
         hits[#hits].export_path=it.path
@@ -806,8 +814,8 @@ function X.draw_history_deck()
     local rx_r=x+w-12
     if counts.All>0 then
         rx_r=rx_r-clw
-        local chot=hover_id=='hist-clear';local cfg=X.key_face(rx_r,controls_y,clw,bar_h,tween('hist-clear',chot and .88 or .14))
-        X.label(rx_r+clw/2,controls_y+bar_h/2,clear_label,11,cfg,5,EN,{rx_r+4,controls_y,rx_r+clw-4,controls_y+bar_h},false,true)
+        local cfg,dy=X.micro_key_face('hist-clear',rx_r,controls_y,clw,bar_h,false,'framed')
+        X.label(rx_r+clw/2,controls_y+bar_h/2+dy,clear_label,11,cfg,5,EN,{rx_r+4,controls_y,rx_r+clw-4,controls_y+bar_h},false,true)
         hit('hist-clear',rx_r,controls_y,clw,bar_h,function() X.history_remove_mode=nil;X.history_clear_origin='history';set_mode('confirm') end)
         rx_r=rx_r-6-rmw
         local rhot=hover_id=='hist-rm';local rfg=X.selector_face('hist-rm',rx_r,controls_y,rmw,bar_h,rm_on,rhot)
@@ -882,6 +890,7 @@ function X.draw_history_deck()
         X.label(edge,(split+bar_y-3)/2,time_str,9,fg,6,NUM,{edge-time_w,split,edge+2,bar_y-3})
         local pw=edge-ix
         if pw>4 then
+            bevel(ix-1,bar_y-1,pw+2,5,C.line,C.panel,'compact_inset')
             rect(ix,bar_y,pw,3,mix(C.deep,C.black,.5))
             if entry.progress>0 then rect(ix,bar_y,clamp(math.floor(pw*entry.progress+.5),2,pw),3,C.jade) end
         end
@@ -1112,7 +1121,7 @@ function X.draw_saved_tracks_deck()
             if act then
                 local by_i=btn_y+(bi-1)*(btn_h+btn_gap)
                 local bhot=focused('pl-act-'..bi,false)
-                local bfg,sink=X.action_key_face('pl-act-'..bi,sx+12,by_i,side_w-24,btn_h,bhot,bi==1)
+                local bfg,sink=X.action_key_face('pl-act-'..bi,sx+12,by_i,side_w-24,btn_h,bhot,false,'satin')
                 X.icon_button_label(act_icons[bi],sx+16,by_i+sink,side_w-30,btn_h,X.ui_text(act.title),bfg,false)
                 hit('pl-act-'..bi,sx+12,by_i,side_w-24,btn_h,act.fn)
             end
@@ -1139,7 +1148,7 @@ function X.draw_saved_tracks_deck()
             local act=data[bi]
             if act then
                 local bx_i=sx+10+(bi-1)*(bw+6);local by_i=sy+side_h-34
-                local bfg,_,sink=X.button_face('pl-act-'..bi,bx_i,by_i,bw,26,false,nil,bi==1 and .22 or nil)
+                local bfg,sink=X.action_key_face('pl-act-'..bi,bx_i,by_i,bw,26,false,false,'satin')
                 X.label(bx_i+bw/2,by_i+13+sink,X.ui_text(act.title),11,bfg,5,EN,{bx_i+4,by_i,bx_i+bw-4,by_i+26},false,true)
                 hit('pl-act-'..bi,bx_i,by_i,bw,26,act.fn)
             end

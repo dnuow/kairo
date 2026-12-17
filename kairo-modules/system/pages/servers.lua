@@ -487,9 +487,16 @@ local function draw_rows(rows,left,top,width,height,empty)
         local hot=focused(id,selected) or focused('media-row-edit-'..index,false)
             or focused('media-row-queue-'..index,false) or focused('media-action-item-'..index,false)
         local a=tween(id,hot and 1 or selected and .42 or 0)
-        if j>1 then X.divider(rx+6,ry-2,rw-12) end
-        X.hover_coat(rx,ry,rw,rh,C.chrome,C.panel,a*.54)
         local bg=mix(base,C.chrome,a*.36)
+        if entry.edit then
+            local top=mix(bg,C.chrome,.22)
+            local bottom=mix(bg,C.deep,.35)
+            bevel(rx,ry,rw,rh,top,bottom,'compact')
+            bg=mix(top,bottom,.5)
+        else
+            if j>1 then X.divider(rx+6,ry-2,rw-12) end
+            X.hover_coat(rx,ry,rw,rh,C.chrome,C.panel,a*.54)
+        end
         local fg=X.legible(bg)
         local muted=mix(fg,bg,.24)
         local action=entry.edit or entry.queue

@@ -477,7 +477,7 @@ function get_list(first,last)
             if X.query=='' or X.match(title..' '..(v.filename or '')) then
                 local n=i-1
                 a[#a+1]={title=title,sub=v.playing and X.language_text('再生中','Now playing') or '',
-                    value=string.format('%02d',i),playlist_index=n,export_path=v.filename,
+                    value=string.format('%02d',i),playlist_index=n,export_path=v.filename,duration=v.duration,
                     fn=function() X.start_selection(mp.commandv('playlist-play-index',tostring(n)));close_ui() end}
             end
         end
@@ -675,7 +675,7 @@ function X.draw_browser()
                 X.collection_queue({art_key=b.album and 'album:'..b.album or nil,members=paths},play)
             end
             local function action(id,bx,by,bw,bh,label,play)
-                local ink,sink=X.action_key_face(id,bx,by,bw,bh,false,play,'satin')
+                local ink,sink=X.action_key_face(id,bx,by,bw,bh,false,false,'satin')
                 local mid=by+math.floor(bh/2)+sink
                 local font=bh>24 and 13 or 11
                 local width=X.text_width(label,font,EN)
@@ -786,7 +786,7 @@ function X.draw_browser()
             local managing=b.view=='manage' or b.view=='remove' or b.view=='root'
             if managing then
                 X.shadow(rx,by,rw,ch,.45)
-                X.row_surface(rx,by,rw,ch,C.panel,C.deep)
+                bevel(rx,by,rw,ch,mix(C.panel,C.chrome,.16),C.deep,'compact')
             else
                 rect(rx,by,rw,ch,i%2==0 and C.deep or mix(C.deep,C.panel,.46))
             end
@@ -795,7 +795,7 @@ function X.draw_browser()
                 -- The second line sits on the darker end of the gradient.
                 -- Keep both stops light enough for the same foreground.
                 mid=mix(C.lcd,C.jade,.52)
-                X.row_surface(rx,by,rw,ch,C.lcd,mid)
+                bevel(rx,by,rw,ch,C.lcd,mid,'compact')
             elseif a>.01 and not managing then
                 X.hover_coat(rx,by,rw,ch,mix(C.chrome,C.jade,.16),mix(C.panel,C.jade,.22),a*.86,C.jade)
             elseif managing then mid=C.panel end

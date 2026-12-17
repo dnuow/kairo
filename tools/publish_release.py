@@ -279,25 +279,38 @@ def smoke(args: argparse.Namespace) -> None:
     state = load_state(args.state)
     endpoint = f"actions/workflows/{WORKFLOW}/runs?event=workflow_dispatch&per_page=100"
     before = {run["id"] for run in api(endpoint)["workflow_runs"]}
-    inputs = {"checksums": state["checksums"]}
+    check_id = f"{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}-{state['checksums'][:12]}"
+    inputs = {"checksums": state["checksums"], "check_id": check_id}
+    print(f"Dispatching installer checks {check_id}", flush=True)
     if previous := state.get("previous"):
         inputs.update(candidate=state["tag"], installed_source=previous["source"])
     api(f"actions/workflows/{WORKFLOW}/dispatches", method="POST",
         data={"ref": state["branch"], "inputs": inputs})
     deadline = time.monotonic() + 30 * 60
     selected = None
+    next_report = 0.0
+    discovery_deadline = time.monotonic() + 180
     while time.monotonic() < deadline:
         if selected is None:
             candidates = [run for run in api(endpoint)["workflow_runs"]
                           if run["id"] not in before and run["head_sha"] == state["source"]
-                          and run["head_branch"] == state["branch"]]
+                          and run["head_branch"] == state["branch"]
+                          and run["display_title"] == f"Installer checks · {check_id}"]
             if len(candidates) > 1:
                 raise RuntimeError("Multiple matching installer checks appeared; refusing ambiguous approval")
+            if not candidates and time.monotonic() >= discovery_deadline:
+                raise TimeoutError(f"No matching installer run for {check_id} after 3 minutes")
             if candidates:
                 selected = candidates[0]["id"]
                 print(f"Waiting for installer checks: https://github.com/{REPOSITORY}/actions/runs/{selected}", flush=True)
         if selected is not None:
             run = api(f"actions/runs/{selected}")
+            if time.monotonic() >= next_report or run["status"] == "completed":
+                for job in api(f"actions/runs/{selected}/jobs")["jobs"]:
+                    step = next((s["name"] for s in job.get("steps", [])
+                                 if s["status"] == "in_progress" or s.get("conclusion") == "failure"), "")
+                    print(f"{job['name']} | {job['conclusion'] or job['status']} {step}", flush=True)
+                next_report = time.monotonic() + 60
             if run["status"] == "completed":
                 if run["conclusion"] != "success":
                     raise RuntimeError(f"Installer checks concluded {run['conclusion']}; release remains a draft")

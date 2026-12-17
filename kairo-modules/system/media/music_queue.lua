@@ -42,6 +42,32 @@ mp.observe_property('playlist','none',function()
     end
 end)
 
+-- Resolve metadata only for painted rows. Both queue snapshots expire on
+-- library revision changes, so offscreen tracks need no extra lookups.
+function X.queue_details(v)
+    if v.detail~=nil then return v.detail end
+    local path=v.filename or v.export_path
+    local m=path and X.media_server_metadata and X.media_server_metadata(path)
+    local override
+    if path and not m and not path:find('://',1,true) then
+        local key=X.key(absolute(path))
+        m=X.library.media[key]
+        override=X.library.overrides[key]
+    end
+    local parts={}
+    v.duration=tonumber(v.duration)
+    if m or override then
+        for _,key in ipairs({'artist','album'}) do
+            local text=override and override[key]
+            if not text or text=='' then text=m and m[key] end
+            if type(text)=='string' and text~='' and text~=v.title and text~=parts[1] then parts[#parts+1]=text end
+        end
+        v.duration=v.duration or tonumber(m and m.duration)
+    end
+    v.detail=table.concat(parts,' · ')
+    return v.detail
+end
+
 local dj_track,dj_job,requested
 -- Keep eight recent suggestions, including unplayed ones removed with Clear.
 local rotation={}
@@ -53,7 +79,7 @@ local function dj_noise()
     end
     dj_rng=dj_rng*48271%2147483647
     -- Gumbel-max samples by affinity in one pass, without sorting the library.
-    return -2*math.log(-math.log(dj_rng/2147483647))
+    return -1.15*math.log(-math.log(dj_rng/2147483647))
 end
 local function dj_context()
     if prefs.music_auto_dj~='yes' or X.quitting or not X.media_loaded or not X.audio_only
@@ -94,27 +120,57 @@ local function clean(value)
     if type(value)~='string' then return '' end
     return (value:lower():gsub('^%s+',''):gsub('%s+$',''))
 end
+local function term(token)
+    local s=clean(token)
+    if s=='' or s=='unknown' or s=='other' then return end
+    return (s:gsub('[%s%-_]+',''))
+end
 local function terms(value)
-    local set={}
+    local set,n={},0
     if type(value)=='string' then
         for token in value:gmatch('[^;,|]+') do
-            local key=clean(token)
-            if key~='' and key~='unknown' and key~='other' then set[key]=true end
+            local key=term(token)
+            if key and not set[key] then set[key]=true;n=n+1 end
         end
     end
-    return set
+    return set,n
 end
-local function overlap(set,value)
-    if not next(set) or type(value)~='string' then return 0 end
-    local count=0
+-- Dice similarity rewards shared tags without favouring long lists.
+-- Reuse the scratch set for the entire scan.
+local function similarity(set,n,value,other,seen)
+    if n==0 or type(value)~='string' then return 0,0 end
+    local hits,count,cross=0,0,0
     for token in value:gmatch('[^;,|]+') do
-        if set[clean(token)] then count=count+1 end
+        local key=term(token)
+        if key and not seen[key] then
+            seen[key]=true;count=count+1
+            if set[key] then hits=hits+1 elseif other and other[key] then cross=cross+1 end
+        end
     end
-    return count
+    for k in pairs(seen) do seen[k]=nil end
+    return 2*hits/(n+count),cross
+end
+-- Albums often share one tag string. Cache only the common values during
+-- this pick, never whole tracks or a permanent second copy of the index.
+local function affinity(set,n,other)
+    local scores,cross,seen,count={},{},{},0
+    return function(value)
+        if n==0 or type(value)~='string' then return 0,0 end
+        if scores[value] then return scores[value],cross[value] end
+        local score,matches=similarity(set,n,value,other,seen)
+        if count<512 then
+            scores[value],cross[value]=score,matches
+            count=count+1
+        end
+        return score,matches
+    end
 end
 local notes={c=0,d=2,e=4,f=5,g=7,a=9,b=11}
 local function pitch(value)
-    local note,accidental,mode=clean(value):match('^([a-g])([#b]?)%s*(%a*)$')
+    local text=clean(value):gsub('♯','#'):gsub('♭','b')
+    local wheel=text:match('^(%d%d?)[ab]$')
+    if wheel and tonumber(wheel)>=1 and tonumber(wheel)<=12 then return (tonumber(wheel)-8)*7%12 end
+    local note,accidental,mode=text:match('^([a-g])([#b]?)%s*(%a*)$')
     if not note then return end
     local minor=mode=='m' or mode=='minor' or mode=='min'
     if not minor and mode~='' and mode~='major' and mode~='maj' then return end
@@ -125,22 +181,44 @@ local function year(m,row)
     return tonumber(tostring(m.originaldate or row.year or m.year or ''):match('^([12]%d%d%d)'))
 end
 local function tempo(value)
-    local n=tonumber(value)
+    local n=tonumber(value) or tonumber(tostring(value):lower():match("^%s*([%d.]+)%s*bpm%s*$") or "")
     if n and n>=30 and n<=320 then return n end
 end
 
 -- Build the reference once per handoff. No file reads or tag probes per score.
 local function dj_rank(source,seed,recent)
     local media=X.library.media or {}
-    local meta=media[X.key(source)] or {}
+    local meta=media[X.key(source)] or (X.media_server_metadata and X.media_server_metadata(source)) or {}
     local live={}
     for k,v in pairs(mp.get_property_native('metadata') or {}) do
         if type(k)=='string' then live[k:lower()]=v end
     end
-    local genre=terms(meta.genre or live.genre)
-    local style=terms(meta.style or live.style)
-    local mood=terms(meta.mood or live.mood)
-    local bpm=tempo(meta.bpm or live.bpm)
+    local genre,genre_n=terms(meta.genre or live.genre)
+    local style,style_n=terms(meta.style or live.style)
+    local mood,mood_n=terms(meta.mood or live.mood)
+    local bpm=tempo(meta.bpm) or tempo(live.bpm or live.tbpm)
+    -- Some scanners assign the same tempo to thousands of recordings.
+    -- Estimate this bias from a bounded sample, without touching the files.
+    local files=X.library.files or {}
+    local histogram,sampled={},0
+    if bpm and #files>=100 then
+        for i=1,#files,math.ceil(#files/256) do
+            local tag=media[X.key(files[i])]
+            local n=tag and tempo(tag.bpm)
+            if n then
+                n=math.floor(n+.5)
+                sampled=sampled+1;histogram[n]=(histogram[n] or 0)+1
+            end
+        end
+    end
+    local function tempo_weight(speed)
+        local hits=histogram[math.floor(speed+.5)] or 0
+        return sampled<50 and 1 or math.min(1,.04*sampled/math.max(1,hits))
+    end
+    local confidence=bpm and tempo_weight(bpm)
+    local style_score=affinity(style,style_n,genre)
+    local genre_score=affinity(genre,genre_n,style)
+    local mood_score=affinity(mood,mood_n)
     local key=pitch(meta.musical_key or live.initialkey or live.key)
     local uncertain=clean(meta.key_confidence or live.key_confidence)=='low'
     local date=year(meta,seed)
@@ -163,30 +241,32 @@ local function dj_rank(source,seed,recent)
         local m=media[id] or row
         local a,b=clean(row.artist),clean(row.album)
         local same=a~='' and a~='unknown artist' and a~='various artists' and a==artist
-        local score=0
-        local styles=overlap(style,m.style)
-        local genres=overlap(genre,m.genre)
-        if styles>0 then score=score+8+math.min(styles-1,2)*2 end
-        if genres>0 then score=score+5+math.min(genres-1,3)*2 end
-        if styles==0 and genres==0 and (overlap(style,m.genre)>0 or overlap(genre,m.style)>0) then score=score+4 end
-        if overlap(mood,m.mood)>0 then score=score+4 end
+        local styles,sg=style_score(m.style)
+        local genres,gs=genre_score(m.genre)
+        local moods=mood_score(m.mood)
+        local linked=styles>0 or genres>0 or sg+gs>0
+        local score=14*styles+7*genres+4*moods
+        if styles==0 and genres==0 and sg+gs>0 then score=score+6 end
+        if not linked and style_n+genre_n>0 and (m.style or m.genre) then score=score-6 end
         local speed=bpm and tempo(m.bpm)
         if speed then
-            local ratio=speed/bpm
-            local diff=math.min(math.abs(ratio-1),math.abs(ratio*2-1)+.035,math.abs(ratio/2-1)+.035)
-            score=score+math.max(-1,5-24*diff)
+            local ratio=math.max(speed,bpm)/math.min(speed,bpm)
+            local diff=math.min(ratio-1,math.abs(ratio*.5-1)+.045)
+            score=score+math.max(-4,8-55*diff)*math.min(confidence,tempo_weight(speed))
         end
         local tone=key and pitch(m.musical_key)
         if tone then
             local delta=(tone-key)%12
-            local harmony=delta==0 and 3 or (delta==5 or delta==7) and 2 or 0
-            score=score+harmony*((uncertain or clean(m.key_confidence)=='low') and .3 or 1)
+            local harmony=delta==0 and 4 or (delta==5 or delta==7) and 3 or delta==6 and -2 or 0
+            score=score+harmony*((uncertain or clean(m.key_confidence)=='low') and .25 or 1)
         end
+        local duration=tonumber(m.duration)
+        if duration and duration>0 and duration<45 then score=score-9 end
         local era=date and year(m,row)
         if era then score=score+math.max(0,3-math.abs(date-era)/4) end
         if same then
-            score=score+(sparse and 10 or 5)
-            if b~='' and b==album then score=score-3 end
+            score=score+(sparse and 10 or -3)
+            if b~='' and b==album then score=score-(sparse and 3 or 6) end
             if title~='' and title==clean(row.title) then score=score-35 end
         elseif owner~='' and owner~='various artists' and owner==clean(m.albumartist) then
             score=score+(sparse and 7 or 3)
@@ -199,7 +279,7 @@ local function dj_rank(source,seed,recent)
             score=score-math.min(9,artists[a]*3)
             if albums[a..'\n'..b] then score=score-3 end
         end
-        if recent[id] then score=score-45 end
+        if recent[id] then score=score-75 end
         return score+dj_noise()-(rotation[id] or 0)
     end
 end
@@ -216,10 +296,11 @@ local function continue_music()
     if not server and #X.library.files==0 then return end
     local job={}
     dj_job=job
+    if not server then source=absolute(source) end
     local seed=X.tags(source)
     local excluded={[X.key(source)]=true}
     for _,row in ipairs(mp.get_property_native('playlist') or {}) do
-        if row.filename then excluded[X.key(row.filename)]=true end
+        if row.filename then excluded[X.key(absolute(row.filename))]=true end
     end
     local recent={}
     for i=1,math.min(#history,20) do
@@ -311,6 +392,92 @@ mp.register_event('file-loaded',function()
     end
 end)
 mp.add_periodic_timer(2,continue_music)
+
+-- Move the playlist cursor at the start of the blend. The incoming song
+-- stays mpv's main input, so its clock, EQ, volume and pause remain native.
+-- Decode only the outgoing tail, in the same filter graph and audio device.
+if mp.add_hook then
+    local timer,pending_mix,mixing
+    local function stop_timer()
+        if timer then timer:kill();timer=nil end
+    end
+    local function unmix()
+        if not mixing then return end
+        mixing=nil
+        for _,f in ipairs(mp.get_property_native('af') or {}) do
+            if f.label=='kairo-crossfade' then mp.commandv('af','remove','@kairo-crossfade');break end
+        end
+    end
+    local function seconds()
+        local n=tonumber(prefs.music_crossfade) or 0
+        if n<=0 or X.quitting or gp('loop-file','no')~='no' or gp('loop-playlist','no')~='no'
+            or gp('ab-loop-a','no')~='no' or gp('audio-spdif','')~='' then return 0 end
+        if X.jam_room then
+            local room,opening=X.jam_room()
+            if room or opening then return 0 end
+        end
+        return math.min(10,n)
+    end
+    local function local_song(p)
+        if not p or p=='' or p:find('://',1,true) or p:find('[%c]') or not X.library_audio_extension(p) then return end
+        local file=absolute(p)
+        if file:match('^%a:[/\\]') then file=file:gsub('\\','/')
+        elseif not file:match('^/[^/]') then return end
+        local info=utils.file_info(file)
+        if info and info.is_file then return file end
+    end
+    local function schedule()
+        stop_timer()
+        if not X.audio_only or not X.media_loaded or pending_mix or X.quitting then return end
+        local fade=seconds()
+        if fade==0 or gb('pause',false) then return end
+        local duration,pos=gn('duration',0),gn('time-pos',0)
+        if duration<fade*2+1 then return end
+        local left=duration-pos
+        if left>fade+.04 then
+            timer=mp.add_timeout(math.min(10,(left-fade)/math.max(.1,gn('speed',1))),schedule)
+            return
+        end
+        local i=gn('playlist-pos',-1)
+        if left<.4 or i<0 or i+1>=gn('playlist-count',0) or not gb('seekable',false) then return end
+        if gp('aid')=='no' then return end
+        local file=local_song(gp('path'))
+        local next_file=local_song(gp('playlist/'..(i+1)..'/filename'))
+        if not file or not next_file then return end
+        local id=mp.get_property_number('playlist/'..(i+1)..'/id')
+        if not id then return end
+        pending_mix={file=file,id=id,start=pos,fade=left}
+        local handoff=pending_mix
+        mp.add_timeout(5,function() if pending_mix==handoff then pending_mix=nil end end)
+        if not mp.commandv('playlist-next','weak') then pending_mix=nil end
+    end
+    mp.add_hook('on_preloaded',75,function()
+        local m=pending_mix
+        pending_mix=nil
+        if not m or seconds()==0 then return end
+        local i=gn('playlist-pos',-1)
+        if i<0 or mp.get_property_number('playlist/'..i..'/id')~=m.id then return end
+        -- Escape the option value first, then quote for the filter graph.
+        local file=m.file:gsub("([\\':])","\\%1"):gsub("'","'\\''")
+        local duration=string.format('%.3f',m.fade)
+        local start=string.format('%.3f',m.start)
+        local graph="amovie=filename='"..file.."':sp="..start..",atrim=start="..start..
+            ",asetpts=PTS-STARTPTS,afade=t=out:d="..duration.."[tail];[in]afade=t=in:d="..duration..
+            "[song];[song][tail]amix=inputs=2:duration=first:normalize=0[out]"
+        local filters=mp.get_property_native('af') or {}
+        table.insert(filters,1,{name='lavfi',label='kairo-crossfade',params={graph=graph}})
+        mixing=mp.set_property_native('af',filters)
+    end)
+    mp.register_event('end-file',function() stop_timer();unmix() end)
+    mp.register_event('seek',function() stop_timer();unmix() end)
+    mp.register_event('playback-restart',schedule)
+    mp.observe_property('pause','bool',schedule)
+    mp.observe_property('speed','number',schedule)
+    function X.crossfade_changed()
+        if seconds()==0 then pending_mix=nil;unmix() end
+        schedule()
+    end
+end
 
 -- A single, explicit recovery offer for a queue captured by the updater.
 local sync_queue_path=path('~~/kairo-sync-queue.json')

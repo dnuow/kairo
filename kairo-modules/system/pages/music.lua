@@ -331,11 +331,22 @@ local function draw_queue_grip(id,left,y,height,muted,dragging,begin)
     hit(id,left,y,25,height,begin)
 end
 
-local function draw_queue_insertion(g)
-    local insertion=X.music_queue_drag and X.music_queue_drag.index
-    if insertion and insertion>=g.offset+1 and insertion<=g.offset+g.count+1 then
-        rect(g.x+5,g.top+(insertion-g.offset-1)*g.pitch-2,g.w-23,2,C.lcd)
+-- Preserve mpv's insertion-before index for the drop. The preview uses
+-- final row positions so the lifted song can animate across its neighbours.
+local function queue_lift(rows,off,visible)
+    local d=X.music_queue_drag
+    if visible==0 or not d or not d.index or not d.from or not rows[d.from] or rows[d.from].id~=d.id then return end
+    local target=d.index>d.from and d.index-1 or d.index
+    if target~=d.target then
+        d.origin=d.position or d.from
+        d.target=target
+        d.started=mp.get_time()
     end
+    local duration=math.min(.12,X.motion_ms()*.00065)
+    local t=duration>0 and clamp((mp.get_time()-d.started)/duration,0,1) or 1
+    d.position=target+(d.origin-target)*(1-t)^3
+    if t<1 then active_animation=true end
+    return d,clamp(d.position-off,1,visible)
 end
 
 function X.music_queue_drag_update(x,y,scroll)
@@ -352,7 +363,8 @@ function X.music_queue_drag_update(x,y,scroll)
         off=clamp(off+direction,0,math.max(0,g.total-g.count))
         X.music_queue_offset=off
     end
-    drag.index=clamp(off+math.floor((y-g.top)/g.pitch+.5)+1,off+1,math.min(g.total+1,off+g.count+1))
+    local target=clamp(off+math.floor((y-g.top)/g.pitch)+1,off+1,math.min(g.total,off+g.count))
+    drag.index=target+(drag.from and target>drag.from and 1 or 0)
     if drag.room then
         local state=drag.room.state
         local before=state.queue[drag.index]
@@ -366,6 +378,12 @@ function X.music_queue_drop(x,y)
     local drag=X.music_queue_drag
     X.music_queue_drag=nil
     if drag and drag.index then
+        if drag.from and drag.index~=drag.from and drag.index~=drag.from+1 then
+            X.music_queue_drop_id=drag.id
+            mp.add_timeout(.65,function()
+                if X.music_queue_drop_id==drag.id then X.music_queue_drop_id=nil;dirty=true;X.wake() end
+            end)
+        end
         if drag.room then
             local rows=drag.room.state.queue
             local before=rows[drag.index]
@@ -915,8 +933,8 @@ function X.draw_music()
             if cw>0 then
                 local bx,by_c,bw,bh=sx0+sw0-cw-3,sy0+3,cw,sh0-6
                 local chot=hover_id=='music-queue-clear'
-                local cfg=X.key_face(bx,by_c,bw,bh,tween('music-queue-clear',chot and .85 or .14))
-                txt(bx+bw/2,by_c+bh/2,'×',11,chot and C.amber or cfg,5,EN,nil,false,true)
+                local cfg,dy=X.micro_key_face('music-queue-clear',bx,by_c,bw,bh,false,'framed')
+                txt(bx+bw/2,by_c+bh/2+dy,'×',11,chot and C.amber or cfg,5,EN,nil,false,true)
                 hit('music-queue-clear',bx,by_c,bw,bh,function() X.settings_search_finish();X.query='';X.music_queue_searching=nil;X.music_queue_offset=0;dirty=true end)
             end
             q_top=sy0+sh0+5
@@ -948,9 +966,16 @@ function X.draw_music()
         local digits=last and math.max(2,#tostring(last.display_index)) or 2
         local title_pad=math.max(29,math.ceil(X.text_width(string.rep('8',digits),10,NUM,false))+13)
         local left,edge=g.qx+4,g.qx+g.qw-4-X.layout.scroll_gutter(#rows,cap,9)
-        for i=off+1,off+visible do
-            local v=rows[i]
-            local y=q_top+(i-off-1)*rowh
+        local lift,slot=queue_lift(rows,off,visible)
+        local function draw_song(i,moving)
+            local source=i
+            if moving then source=lift.from
+            elseif lift then
+                if i>=lift.from and i<lift.target then source=i+1
+                elseif i>lift.target and i<=lift.from then source=i-1 end
+            end
+            local v=rows[source]
+            local y=q_top+((moving and slot or i-off)-1)*rowh
             local active=guest and v.current or local_playing and v.display_index==index+1
             local id='music-track'..i
             local action_id=id..'-remove'
@@ -962,14 +987,19 @@ function X.draw_music()
             local height=rowh-3
             local track_x=left+(reorder and 25 or 0)
             local dragging=X.music_queue_drag and X.music_queue_drag.id==v.id
-            local intensity=hot and .84 or dragging and .63 or active and .44 or 0
+            local intensity=dragging and .63 or not lift and hot and .84 or active and .44 or 0
             if not X.music_queue_drag and (not guest or interactive and not active and v.place~='unavailable') then
                 -- Keep drag grip, title and row hover in sync.
                 intensity=tween(id,intensity,hot and 6 or 9)
             end
-            local base=active and mix(C.panel,C.jade,.27) or C.panel
+            local landed=X.music_queue_drop_id==v.id and not lift
+            local base=(active or landed) and mix(C.panel,C.jade,.27) or C.panel
             local face=mix(base,C.chrome,intensity*.63)
-            if active or intensity>.01 then
+            if moving then
+                local top,bottom=mix(C.chrome,C.jade,.52),mix(C.panel,C.jade,.36)
+                bevel(left,y,edge-left,height,top,bottom,'raised')
+                face=mix(top,bottom,.42)
+            elseif active or landed or intensity>.01 then
                 X.row_surface(left,y,edge-left,height,face,mix(face,C.deep,.23))
             elseif i>off+1 then X.divider(left+4,y-2,edge-left-8) end
             local ink=X.legible(face)
@@ -985,7 +1015,7 @@ function X.draw_music()
                 draw_queue_grip(id..'-drag',left,y,height,muted,dragging,function()
                     if guest and guest.editing then return end
                     X.music_queue_focus=true;X.music_queue_selected=i
-                    X.music_queue_drag={id=v.id,room=guest,revision=guest and guest.state.revision}
+                    X.music_queue_drag={id=v.id,from=i,room=guest,revision=guest and guest.state.revision}
                 end)
             end
             if active then
@@ -1003,13 +1033,26 @@ function X.draw_music()
             else
                 X.label(track_x+7,y+height/2,string.format('%02d',v.display_index),10,muted,4,NUM,{track_x+7,y,track_x+title_pad-2,y+height},false,true)
             end
+            local detail=X.queue_details(v)
             local duration=right-track_x>=160 and tonumber(v.duration)
             local stamp=duration and clock(duration)
             local endpad=stamp and math.max(43,12+X.text_width(stamp,10,NUM,false)) or 6
             if right-track_x-title_pad-endpad<60 then stamp=nil;endpad=6 end
             local dim=guest and (v.place=='past' or v.place=='unavailable') and not hot
-            X.label(track_x+title_pad,y+height/2,v.title,music_size(13,17),dim and mix(ink,C.deep,.26) or ink,4,'KAIRO_MEDIA',
-                {track_x+title_pad,y,right-endpad,y+height},active,true)
+            local tx,limit=track_x+title_pad,right-endpad
+            local font=music_size(13,17)
+            local title_ink=dim and mix(ink,C.deep,.26) or ink
+            local stacked=detail~='' and height>=X.text_height(font,EN)+X.text_height(10,EN)+3
+            if stacked then
+                local split=y+height*.55
+                X.label(tx,y+height*.29,v.title,font,title_ink,4,'KAIRO_MEDIA',{tx,y,limit,split},active,true)
+                X.label(tx,y+height*.76,detail,10,muted,4,'KAIRO_MEDIA',{tx,split,limit,y+height},false,true)
+            else
+                local width=limit-tx
+                local extra=detail~='' and width>=180 and math.min(width*.37,X.text_width(detail,10,EN)+6) or 0
+                X.label(tx,y+height/2,v.title,font,title_ink,4,'KAIRO_MEDIA',{tx,y,limit-extra,y+height},active,true)
+                if extra>0 then X.label(limit,y+height/2,detail,10,muted,6,'KAIRO_MEDIA',{limit-extra+5,y,limit,y+height},false,true) end
+            end
             if stamp then txt(right-7,y+height/2,stamp,10,muted,6,NUM) end
             if not guest or interactive and not active and v.place~='unavailable' then
                 hit(id,track_x,y,right-track_x,height,function()
@@ -1019,7 +1062,10 @@ function X.draw_music()
                 if not guest then hits[#hits].export_path=v.filename end
             end
         end
-        draw_queue_insertion(X.music_queue_geometry)
+        for i=off+1,off+visible do
+            if not lift or i~=lift.target then draw_song(i,false) end
+        end
+        if lift and visible>0 then draw_song(lift.target,true) end
         if cap>0 then X.scrollbar('scroll-music-queue',g.qx,g.qx+g.qw-6,q_top,q_body_h,#rows,cap,off,function(v) X.music_queue_offset=v end) end
         if #rows==0 then
             local message=searching and X.language_text('検索中…','Searching…') or q_active and X.language_text('一致する楽曲がありません','No matching tracks')
