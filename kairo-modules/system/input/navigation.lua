@@ -163,32 +163,43 @@ function X.collection_tab(step)
     if mode=='soulseek-sign-in' then X.soulseek_sign_in_tab(step);return true end
     if mode=='media-server-edit' then X.media_server_editor_tab(step);return true end
     local sharing=mode:match('^sharing')
-    if mode~='global-search' and not collection_modes[mode] and not sharing and not mode:match('^media%-server')
+    local saved_tracks=mode=='saved-tracks'
+    if mode~='global-search' and not saved_tracks and not collection_modes[mode] and not sharing and not mode:match('^media%-server')
         and not (mode=='library' and X.browser.view=='servers') then return false end
-    if X.editing or X.dialog or X.inline_setting then return true end
+    if X.editing or X.dialog or X.inline_setting
+        or (saved_tracks and (X.dropdown or X.track_drag)) then return true end
     local actions={}
     for _,target in ipairs(hits) do
         local id=target.id
-        local recent=mode=='home' and (id=='library' or id:match('^recent%-tab%-') or id:match('^recent%d+$'))
-        local file=mode=='file-browser'
-        local file_control=file and (id=='file-path' or id=='file-filter-input' or id=='file-filter-clear'
-            or id:match('^fileloc%d+$') or id:match('^file%-crumb') or id:match('^file%-sort%-'))
-        local visible=(recent or file) and target.fn and target.x and target.y
-            and (target.w or 0)>0 and (target.h or 0)>0
-            and target.x<W and target.y<H and target.x+target.w>0 and target.y+target.h>0
-        if (recent or file_control) and visible then actions[#actions+1]=target end
-        local online_action=mode=='online-media' and id:match('^online%-')
-            and (not id:match('^online%-item%-') or id=='online-item-q-'..sel or id=='online-item-remove-'..sel)
-        local global_header=mode=='global-search' and (id=='global-search-input' or id=='global-library' or id=='global-back')
-            and target.fn and target.w>0 and target.h>0
-        local folder_action=sharing and (id=='share-open' or id=='share-destination')
-        if global_header or folder_action or id:match('^media%-action%-') or id==('media-row-edit-'..sel) or id==('media-row-queue-'..sel)
-            or online_action or id:match('^soft%d+$') or id:match('^pl%-') or id:match('^saved%-action%d+$')
-            or id:match('^bm%-') or id:match('^soulseek%-action%-') or id==('soulseek-row-action'..sel)
-            or id=='bmren'..sel or id=='bmdel'..sel or (mode=='jams' or mode=='watch-together') and id:match('^jam%-') then
-            -- At the drive list there is no folder to pin.
-            if not file or (visible and (id~='soft4' or X.file_browser and X.file_browser.dir)) then
+        if saved_tracks then
+            -- Keep the immediate actions on each track out of the Tab order.
+            local control=id:match('^pl%-act%-%d+$') or id:match('^pl%-util%-%d+$') or id:match('^soft%d+$')
+            if control and target.fn and target.x and target.y and (target.w or 0)>0 and (target.h or 0)>0
+                and target.x<W and target.y<H and target.x+target.w>0 and target.y+target.h>0 then
                 actions[#actions+1]=target
+            end
+        else
+            local recent=mode=='home' and (id=='library' or id:match('^recent%-tab%-') or id:match('^recent%d+$'))
+            local file=mode=='file-browser'
+            local file_control=file and (id=='file-path' or id=='file-filter-input' or id=='file-filter-clear'
+                or id:match('^fileloc%d+$') or id:match('^file%-crumb') or id:match('^file%-sort%-'))
+            local visible=(recent or file) and target.fn and target.x and target.y
+                and (target.w or 0)>0 and (target.h or 0)>0
+                and target.x<W and target.y<H and target.x+target.w>0 and target.y+target.h>0
+            if (recent or file_control) and visible then actions[#actions+1]=target end
+            local online_action=mode=='online-media' and id:match('^online%-')
+                and (not id:match('^online%-item%-') or id=='online-item-q-'..sel or id=='online-item-remove-'..sel)
+            local global_header=mode=='global-search' and (id=='global-search-input' or id=='global-library' or id=='global-back')
+                and target.fn and target.w>0 and target.h>0
+            local folder_action=sharing and (id=='share-open' or id=='share-destination')
+            if global_header or folder_action or id:match('^media%-action%-') or id==('media-row-edit-'..sel) or id==('media-row-queue-'..sel)
+                or online_action or id:match('^soft%d+$') or id:match('^pl%-') or id:match('^saved%-action%d+$')
+                or id:match('^bm%-') or id:match('^soulseek%-action%-') or id==('soulseek-row-action'..sel)
+                or id=='bmren'..sel or id=='bmdel'..sel or (mode=='jams' or mode=='watch-together') and id:match('^jam%-') then
+                -- At the drive list there is no folder to pin.
+                if not file or (visible and (id~='soft4' or X.file_browser and X.file_browser.dir)) then
+                    actions[#actions+1]=target
+                end
             end
         end
     end
