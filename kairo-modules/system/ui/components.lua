@@ -138,6 +138,33 @@ local function button_labels(x,y,w,h,j,e,fg,subfg,press_sink,opacity,icon_name)
         local size=math.min(17,h-8)
         local group_width=size+6+width
         local icon_y=y+h/2+press_sink
+        local room_caption_dy=0
+        if (mode=='watch-together' or mode=='jams') and not q and not X.portrait_layout
+            and ((icon_name=='music' and e=='Switch to Jam')
+                or (icon_name=='chapter' and e=='Watch Together')
+                or (icon_name=='history' and e=='Connection details')
+                or (icon_name=='copy' and e=='Copy invite'))
+            and (X.osd_w or W)>=W*1.2 and prefs.language=='English only'
+            and (prefs.font_ui or 'Zen Kaku Gothic New')=='Zen Kaku Gothic New'
+            and (prefs.font_weight or 'Original')=='Original'
+            and (prefs.icon_style or 'Universal')=='Universal'
+            and (prefs.icon_color or 'Original')=='Original' and (prefs.material or 'Metallic')=='Metallic'
+            and (tonumber(prefs.text_scale) or 100)==100 and (tonumber(prefs.ui_scale) or 100)==100 then
+            local room=X.jam_room and X.jam_room()
+            if room and room.role=='host' and (room.watch==true)==(mode=='watch-together') then
+                local scale=(X.osd_w or W)/W
+                -- The clapper's dark upper half adds more silhouette than visible ink.
+                if icon_name=='chapter' then
+                    if scale>=1.35 and scale<1.85 then
+                        icon_y=icon_y+.375
+                        room_caption_dy=.5
+                    end
+                else
+                    icon_y=icon_y+.625
+                    room_caption_dy=icon_name=='copy' and scale<2.35 and 1.25 or 1
+                end
+            end
+        end
         local library_dy=icon_name=='refresh' and e=='Reload page' and .625
             or icon_name=='filter' and e=='Filter' and 1 or 0
         if library_dy~=0 and mode=='library'
@@ -183,7 +210,7 @@ local function button_labels(x,y,w,h,j,e,fg,subfg,press_sink,opacity,icon_name)
         if group_width<=w-2*pad_x and X.ui_icon(icon_name,text_x-group_width/2+size/2,
             icon_y,size,fg=='000000',fg) then
             text_x=text_x+(size+6)/2
-            py=py-online_caption_dy-collection_caption_dy
+            py=py-online_caption_dy-collection_caption_dy-room_caption_dy
         end
     end
     X.label(text_x,py,p,psize,fg,5,f,clip,false,false,outline,true,nil,dark_etch)

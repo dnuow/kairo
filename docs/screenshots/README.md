@@ -1,8 +1,8 @@
 # Gallery captures
 
-Capture the native KAIRO window with its installed fonts and the icon artwork from the source revision being captured. For refreshed README images, capture the entire Windows window including its title bar and minimize, maximize, and close buttons. Use a separate mpv configuration with copies of preferences, catalog, history and cache. Keep custom palette overrides in that copy. Disable automatic updates, Discord, Last.fm and tray actions there. Select the **interface language** for each shot.
+Capture the native KAIRO window with its installed fonts and the icon artwork from the source revision being captured. Capture the complete player view. Keep the Windows title bar and controls when capturing the full window; if a native client capture excludes the title bar, do not add imitation controls. Use a separate mpv configuration with copies of preferences, catalog, history and cache. Keep custom palette overrides in that copy. Disable automatic updates, Discord, Last.fm and tray actions there. Select the **interface language** for each shot.
 
-| Image | Language | State | Window pixels |
+| Image | Language | State | Capture pixels |
 | --- | --- | --- | --- |
 | Playback | English only | *Nisemonogatari*, “Tsukihi Phoenix, Part 4” at 16:36 with remaining time and both playback bars | 1544 × 899 |
 | Matrix | EN / JP | Hanging panel over *Nisemonogatari*, “Karen Bee, Part 1” at 07:12 with three recent episodes | 1544 × 899 |
@@ -10,18 +10,18 @@ Capture the native KAIRO window with its installed fonts and the icon artwork fr
 | Video profiles | English only | Profile chooser | 1544 × 899 |
 | Equalizer | Português | Warm preset | 1544 × 899 |
 | Settings | English only | Library settings with Default view selected | 1544 × 899 |
-| Online media | English only | Bad Apple!! with its cached thumbnail and the Media servers, Soulseek, Watch Together and Jams shortcuts | 1544 × 899 |
+| Online media | English only | Bad Apple!! with its cached thumbnail, Best quality and the Media servers, Soulseek, Watch Together and Jams shortcuts (native client, no title bar) | 1920 × 1027 |
 | Media servers | English only | Library sidebar with saved example connections, Edit, Discover and Add server | 1544 × 899 |
 | Server library | English only | Eight *Nisemonogatari* episodes over WebDAV with Add to Library and landscape previews | 1544 × 899 |
 | Music | JP / EN | Fishmans playing ナイトクルージング from 空中キャンプ with lyrics, album art and queue controls | 1544 × 899 |
-| Jams | English only | Hanging host panel with one guest listening to Fishmans and Interactive on | 1544 × 899 |
+| Jams | English only | Host panel streaming Fishmans’ ナイトクルージング, with one connected guest and Interactive on | 1528 × 860 |
 | Media Sharing | English only | Send and receive cards with the destination controls | 1544 × 899 |
 | Review original files | English only | Eight Fishmans FLAC files selected before sharing | 1544 × 899 |
 | Jams lobby | English only | Start Jam and Join Jam cards | 1544 × 899 |
 | Watch Together | English only | Start watching and Join room cards with a video loaded on the host | 1544 × 899 |
-| Watch Together room | English only | One guest connected, “Karen Bee, Part 1” paused by the host at High quality | 1544 × 899 |
-| Watch Together guest | English only | “Karen Bee, Part 1” at 03:31 in the guest player with host-controlled playback | 1544 × 899 |
-| Music Jam guest | English only | Fishmans with album art and the eight-track shared queue | 1544 × 899 |
+| Watch Together room | English only | Host paused on *Nisemonogatari*’s “Karen Bee, Part 1”, one guest ready, High quality and Guest videos off | 1528 × 860 |
+| Watch Together guest | English only | *Nisemonogatari*’s “Karen Bee, Part 1” paused at 17:56 on Mayoi Hachikuji, in the guest player with host-controlled playback | 1528 × 860 |
+| Music Jam guest | English only | Fishmans’ ナイトクルージング from 空中キャンプ, with album art and the eight-track shared queue | 1528 × 860 |
 | Appearance preview | English only | Music icon, clock and palette in the live preview | 1544 × 899 |
 | Queue URLs | English only | Six episodes with thumbnails and Add URL | 1544 × 899 |
 | File browser | Japanese only | Music folders filtered to Fishmans | 1544 × 899 |
@@ -31,7 +31,7 @@ Capture the native KAIRO window with its installed fonts and the icon artwork fr
 
 The 1544 × 899 images come from the installed Windows player in an isolated profile. The Library uses episode titles from the local files. The server view uses a loopback WebDAV server with video stills as sidecar previews. The saved server list uses example addresses.
 
-For Jams and Watch Together, connect two local players through a local relay. Use the same host and guest session for each pair of screenshots. The music session uses Fishmans’ ナイトクルージング. Pause “Karen Bee, Part 1” on the host at 03:31 for the video session.
+The four 0.8.1 room screenshots are unmodified 1528 × 860 captures of the native Windows player client in an isolated profile, without Windows title bars. They show specific room states for the gallery, not the results of a network test. For future captures, keep room setup isolated and leave invite links, addresses and account details out of the frame.
 
 Use a different palette for each gallery view. The original per-file presets are recorded in the Markdown source.
 

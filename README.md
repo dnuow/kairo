@@ -4,6 +4,10 @@ KAIRO is a Windows and Linux media player built around [mpv](https://mpv.io/). F
 
 [Download KAIRO](https://github.com/dnuow/kairo/releases/latest) · [Installation](#download-and-install) · [Update an existing installation](#update-an-existing-installation)
 
+## Recent releases
+
+0.8.1 adds a File Browser folder filter, keeps keyboard focus inside Favorites and Saved Tracks, and makes Windows tray controls respect Music Jam permissions. See the [0.8.1 release notes](docs/releases/0.8.1.md).
+
 In 0.8.0, the Music queue shows artist and album on separate lines when there is room, large queues are easier to search, and saved playlists show track details when tags are available. Online Media refreshes its Quality control and Recent Streams list, and Soulseek gives its managed folders shorter labels. See the [0.8.0 release notes](docs/releases/0.8.0.md).
 
 ## Playback
@@ -191,11 +195,11 @@ For video, open **Playback source**. Guests can stay on the stream, play the ori
 
 | Hosting a Jam | Hosting Watch Together |
 | :---: | :---: |
-| ![Music Jam host](docs/screenshots/jams.png) | ![Watch room](docs/screenshots/watch-room.png) |
+| ![Hosting a Music Jam with Fishmans and one guest](docs/screenshots/jams.png) | ![Watch Together host paused on Karen Bee, Part 1](docs/screenshots/watch-room.png) |
 
 | Listening as a guest | Watching as a guest |
 | :---: | :---: |
-| ![Music jam guest](docs/screenshots/music-jam-guest.png) | ![Watch guest](docs/screenshots/watch-guest.png) |
+| ![Fishmans album art and an eight-track shared queue in a Music Jam](docs/screenshots/music-jam-guest.png) | ![Mayoi Hachikuji on screen in a paused Watch Together guest player](docs/screenshots/watch-guest.png) |
 
 Jams uses Iroh to connect the players directly when possible. If a download stops moving, open **Activity log** to check the route and see when the transfer stalled or resumed. A relayed connection goes through a shared server with a rate limit. Even on a direct route, the sender’s upload speed matters. Hosting requires FFmpeg. [Read the Jams guide](docs/jams.md).
 
