@@ -45,7 +45,14 @@ class WatchRecovery(unittest.TestCase):
                     self.assertEqual(api(url + "/state")["status"], "paused")
                     if hold_seconds:
                         time.sleep(hold_seconds)
-                        self.assertTrue(read_json(guest / "subtitle-state-1")["pause"])
+                        # Windows can briefly remove the old snapshot before
+                        # renaming the next one into place. Wait only for a read.
+                        def held_snapshot():
+                            sample = read_json(guest / "subtitle-state-1")
+                            return (sample,) if sample is not None else None
+
+                        held, = wait_until(held_snapshot, "readable held-frame after rejoin", 1)
+                        self.assertIs(held.get("pause"), True, "Rejoined guest did not remain paused")
                         self.assertEqual(len(list(guest.glob("video-info-1-*"))), before + 1)
                     (host / "resume").touch()
                     state, first = wait_for_watch_playback(guest, url, "rejoined guest follows resumed host")
