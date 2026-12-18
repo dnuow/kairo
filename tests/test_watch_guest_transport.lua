@@ -45,6 +45,7 @@ local env=setmetatable({
 }, {__index=_G})
 X.jam_room=function() return room end
 X.jam_guest_media=function() return room and room.role=='guest' and room or nil end
+X.jam_music_media=function() return room and not room.watch and X.jam_guest_media() or nil end
 X.jam_control=function(action) room_controls[#room_controls+1]=action end
 for _,name in ipairs({'media/watch_playback','input/navigation','input/bindings','system/tray'}) do load_module(name,env) end
 local function pages()
@@ -71,15 +72,15 @@ assert(commands[5]=='cycle pause')
 tray('h')
 assert(X.tray_hidden and X.tray_session)
 
--- Host and deployed Jam branches retain their existing routing.
+-- Host transport remains local; Jam guest tray actions reach the room handler.
 room={watch=true,role='host',url='fixture://host',state={status='waiting'}}
 local n=#commands;pages();tray('bn')
 assert(#commands==n+4 and commands[n+1]=='add chapter -1' and commands[n+4]=='playlist-next weak')
 room={watch=false,role='guest',url='fixture://jam',state={status='waiting'}}
 assert(X.room_playback_enter(room,true) and X.room_music_guest())
 n=#commands;pages();tray('bnp')
-assert(#commands==n+4 and commands[n+1]=='add chapter -1' and commands[n+4]=='playlist-next weak')
-assert(room_controls[1]=='toggle' and #room_controls==1)
+assert(#commands==n+2 and commands[n+1]=='add chapter -1' and commands[n+2]=='add chapter 1')
+assert(table.concat(room_controls,',')=='previous,next,toggle')
 X.watch_playback_stop(room,false)
 
 mail='bn' -- queued before Watch switches into guest mode
@@ -102,7 +103,7 @@ if not arg or arg[1]~='keyboard-only' then
     poll()
     no_transport_since(before,denied,2,'tray')
     tray('p')
-    assert(room_controls[2]=='toggle' and #commands==before,'Tray pause keeps its approved room handler')
+    assert(room_controls[4]=='toggle' and #commands==before,'Tray pause keeps its approved room handler')
 end
 
 local before,denied=#commands,#notices

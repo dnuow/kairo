@@ -529,10 +529,11 @@ function X.draw_favorites_deck()
     local tx=x+12
     for _,tab in ipairs(tab_items) do
         local key,lbl,tw=tab.key,tab.label,tab.width
-        local act=X.fav_filter==key;local hot=hover_id=='fav-tab-'..key
-        local fg=X.selector_face('fav-tab-'..key,tx,bar_y,tw,bar_h,act,hot)
+        local id='fav-tab-'..key
+        local act=X.fav_filter==key;local hot=hover_id==id or (input_mode=='keyboard' and X.collection_focus==id)
+        local fg=X.selector_face(id,tx,bar_y,tw,bar_h,act,hot)
         X.label(tx+tw/2,bar_y+bar_h/2,lbl,12,fg,5,EN,{tx+4,bar_y,tx+tw-4,bar_y+bar_h},false,true)
-        hit('fav-tab-'..key,tx,bar_y,tw,bar_h,function() X.fav_filter=key;sel=1;offset=0;dirty=true end)
+        hit(id,tx,bar_y,tw,bar_h,function() X.fav_filter=key;sel=1;offset=0;dirty=true end)
         tx=tx+tw+6
     end
     local controls_y=bar_y+(wrapped and bar_h+6 or 0)
@@ -545,7 +546,7 @@ function X.draw_favorites_deck()
             local target=name
             local id='fav-view-'..name
             local bx=vx+2+(i-1)*vw
-            local hot=tween(id,hover_id==id and 1 or 0)
+            local hot=tween(id,(hover_id==id or (input_mode=='keyboard' and X.collection_focus==id)) and 1 or 0)
             local sink=X.press_feedback(id)>.35 and 1 or 0
             local fg=X.legible(rail)
             if compact==(i==2) then

@@ -148,8 +148,43 @@ local function button_labels(x,y,w,h,j,e,fg,subfg,press_sink,opacity,icon_name)
             and (tonumber(prefs.text_scale) or 100)==100 and (tonumber(prefs.ui_scale) or 100)==100 then
             icon_y=icon_y+library_dy
         end
+        local online_caption_dy=0
+        if mode=='online-media' and not q and not X.portrait_layout
+            and (X.osd_w or W)>=W*1.2 and (tonumber(prefs.ui_scale) or 100)==100
+            and (icon_name=='soulseek' and e=='Soulseek'
+                or (prefs.language=='English only' or prefs.language=='Português')
+                    and (icon_name=='server' and e=='Media servers' or icon_name=='jams' and e=='Jams'))
+            and (prefs.font_ui or 'Zen Kaku Gothic New')=='Zen Kaku Gothic New'
+            and (prefs.font_weight or 'Original')=='Original'
+            and (prefs.icon_style or 'Universal')=='Universal'
+            and (prefs.icon_color or 'Original')=='Original' then
+            local scale=tonumber(prefs.text_scale) or 100
+            icon_y=icon_y+.625
+            online_caption_dy=scale>=120 and 1.5 or scale>=100 and .875 or .625
+        end
+        local collection_caption_dy=0
+        if not q and not X.portrait_layout and (X.osd_w or W)>=W*1.2
+            and (mode=='playlist' and icon_name=='link' and e=='Add URL'
+                or mode=='favorites' and icon_name=='playlist' and e=='Create liked playlist')
+            and (prefs.language=='English only' or prefs.language=='Português')
+            and (prefs.font_ui or 'Zen Kaku Gothic New')=='Zen Kaku Gothic New'
+            and (prefs.font_weight or 'Original')=='Original'
+            and (prefs.icon_style or 'Universal')=='Universal'
+            and (prefs.icon_color or 'Original')=='Original'
+            and (tonumber(prefs.ui_scale) or 100)==100 then
+            local scale=tonumber(prefs.text_scale) or 100
+            if mode=='playlist' then
+                collection_caption_dy=scale>=120 and 1.125 or .625
+            else
+                icon_y=icon_y+.625
+                collection_caption_dy=scale>=120 and 1.5 or scale>=100 and .875 or .625
+            end
+        end
         if group_width<=w-2*pad_x and X.ui_icon(icon_name,text_x-group_width/2+size/2,
-            icon_y,size,fg=='000000',fg) then text_x=text_x+(size+6)/2 end
+            icon_y,size,fg=='000000',fg) then
+            text_x=text_x+(size+6)/2
+            py=py-online_caption_dy-collection_caption_dy
+        end
     end
     X.label(text_x,py,p,psize,fg,5,f,clip,false,false,outline,true,nil,dark_etch)
     if q then

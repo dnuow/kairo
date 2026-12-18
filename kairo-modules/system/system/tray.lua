@@ -93,7 +93,10 @@ local function poll(s,finishing)
         elseif c=='p' then X.transport_command('cycle pause')
         elseif c=='b' or c=='n' then
             -- The native menu can stay open across a room-role change.
-            if not (X.watch_command and X.watch_command(c=='b' and 'prev' or 'next')) then
+            if X.jam_music_media and X.jam_music_media() then
+                -- The room owns guest transport, even when it denies the action.
+                X.jam_control(c=='b' and 'previous' or 'next')
+            elseif not (X.watch_command and X.watch_command(c=='b' and 'prev' or 'next')) then
                 mp.commandv(c=='b' and 'playlist-prev' or 'playlist-next','weak')
             end
         elseif c=='q' then X.quitting=true;mp.commandv('quit-watch-later') end

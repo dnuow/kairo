@@ -204,7 +204,8 @@ function X.settings_search_focus(inline)
         if rows[sel] then rows[sel].fn() end
     end)
     local function search_tab(step)
-        local field=mode=='file-browser' and 'file-filter-input' or 'global-search-input'
+        local field=mode=='file-browser' and 'file-filter-input'
+            or mode=='favorites' and 'fav-search-input' or 'global-search-input'
         X.settings_search_finish()
         inline.commit(inline.text)
         if X.collection_tab then
@@ -213,7 +214,8 @@ function X.settings_search_focus(inline)
         end
     end
     local function filter_toolbar()
-        return inline and (mode=='global-search' or (mode=='file-browser' and inline.row==X.inline_search_row))
+        return inline and (mode=='global-search'
+            or ((mode=='file-browser' or mode=='favorites') and inline.row==X.inline_search_row))
     end
     bind('TAB','tab',function()
         if filter_toolbar() then search_tab(1);return end

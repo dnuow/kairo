@@ -99,6 +99,9 @@ function X.draw_inline_search_bar(id,x,y,w,h,tag_text,placeholder,is_global,icon
             local chot=hover_id==clear_id
             local cfg=X.key_face(bx,by_c,bw,bh,tween(clear_id,chot and .85 or .14))
             txt(bx+bw/2,by_c+bh/2,'×',11,cfg,5,EN,nil,false,true)
+            if id=='fav-search' and input_mode=='keyboard' and X.collection_focus==clear_id and X.focus_ring then
+                X.focus_ring(bx+1,by_c+1,bw-2,bh-2)
+            end
         end
         hit(clear_id,bx,by_c,bw,bh,function()
             if is_global then

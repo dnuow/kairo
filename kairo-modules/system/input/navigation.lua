@@ -164,16 +164,20 @@ function X.collection_tab(step)
     if mode=='media-server-edit' then X.media_server_editor_tab(step);return true end
     local sharing=mode:match('^sharing')
     local saved_tracks=mode=='saved-tracks'
-    if mode~='global-search' and not saved_tracks and not collection_modes[mode] and not sharing and not mode:match('^media%-server')
+    local favorites=mode=='favorites'
+    if mode~='global-search' and not saved_tracks and not favorites and not collection_modes[mode] and not sharing and not mode:match('^media%-server')
         and not (mode=='library' and X.browser.view=='servers') then return false end
     if X.editing or X.dialog or X.inline_setting
-        or (saved_tracks and (X.dropdown or X.track_drag)) then return true end
+        or (saved_tracks and (X.dropdown or X.track_drag)) or (favorites and X.dropdown) then return true end
     local actions={}
     for _,target in ipairs(hits) do
         local id=target.id
-        if saved_tracks then
-            -- Keep the immediate actions on each track out of the Tab order.
-            local control=id:match('^pl%-act%-%d+$') or id:match('^pl%-util%-%d+$') or id:match('^soft%d+$')
+        if saved_tracks or favorites then
+            -- Keep per-row actions out of the toolbar Tab order.
+            local control=id:match('^soft%d+$')
+                or (saved_tracks and (id:match('^pl%-act%-%d+$') or id:match('^pl%-util%-%d+$')))
+                or (favorites and (id:match('^fav%-tab%-') or id:match('^fav%-view%-')
+                    or id=='fav-search-input' or id=='fav-search-clear' or id=='fav-queue-all' or id=='fav-play-all'))
             if control and target.fn and target.x and target.y and (target.w or 0)>0 and (target.h or 0)>0
                 and target.x<W and target.y<H and target.x+target.w>0 and target.y+target.h>0 then
                 actions[#actions+1]=target
