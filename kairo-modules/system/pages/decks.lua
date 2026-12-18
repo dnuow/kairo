@@ -362,7 +362,10 @@ function X.draw_playlist_deck()
         end
         local sx=hero_x+hero_w-save_w-10
         local ink,dy=X.micro_key_face('pl-save',sx,hero_y+10,save_w,29,false,'satin')
-        X.icon_button_label('playlist',sx,hero_y+10+dy,save_w,29,X.language_text('プレイリストに保存','Save as playlist'),ink,false,save_w<134)
+        local save_label=X.language_text('プレイリストに保存','Save as playlist')
+        local save_icon_dy=save_label=='Save as playlist' and (prefs.font_ui or 'Zen Kaku Gothic New')=='Zen Kaku Gothic New'
+            and (prefs.font_weight or 'Original')=='Original' and (X.osd_w or W)>=W*1.08 and 1 or nil
+        X.icon_button_label('playlist',sx,hero_y+10+dy,save_w,29,save_label,ink,false,save_w<134,save_icon_dy)
         hit('pl-save',sx,hero_y+10,save_w,29,X.save_queue_as_playlist)
         local bar_y=y+106;local bar_h=30
         local lf=gp('loop-file','no');local lp=gp('loop-playlist','no')
@@ -568,7 +571,9 @@ function X.draw_favorites_deck()
     if #filtered>0 then
         rx_r=rx_r-qw
         local qfg,sink=X.action_key_face('fav-queue-all',rx_r,controls_y,qw,bar_h,false,false,'satin')
-        X.icon_button_label('queue',rx_r,controls_y+sink,qw,bar_h,queue_label,qfg,false)
+        local icon_dy=(prefs.font_ui or 'Zen Kaku Gothic New')=='Zen Kaku Gothic New'
+            and (prefs.font_weight or 'Original')=='Original' and ((X.osd_w or W)>=W and 1.5 or 1) or nil
+        X.icon_button_label('queue',rx_r,controls_y+sink,qw,bar_h,queue_label,qfg,false,nil,icon_dy)
         hit('fav-queue-all',rx_r,controls_y,qw,bar_h,function()
             local paths={}
             for i,it in ipairs(filtered) do paths[i]=it.path end
@@ -1144,7 +1149,9 @@ function X.draw_saved_tracks_deck()
                 local by_i=btn_y+(bi-1)*(btn_h+btn_gap)
                 local bhot=focused('pl-act-'..bi,false)
                 local bfg,sink=X.action_key_face('pl-act-'..bi,sx+12,by_i,side_w-24,btn_h,bhot,false,'satin')
-                X.icon_button_label(act_icons[bi],sx+16,by_i+sink,side_w-30,btn_h,X.ui_text(act.title),bfg,false)
+                local icon_dy=bi==2 and (prefs.font_ui or 'Zen Kaku Gothic New')=='Zen Kaku Gothic New'
+                    and (prefs.font_weight or 'Original')=='Original' and ((X.osd_w or W)>=W and 1.5 or 1) or nil
+                X.icon_button_label(act_icons[bi],sx+16,by_i+sink,side_w-30,btn_h,X.ui_text(act.title),bfg,false,nil,icon_dy)
                 hit('pl-act-'..bi,sx+12,by_i,side_w-24,btn_h,act.fn)
             end
         end
