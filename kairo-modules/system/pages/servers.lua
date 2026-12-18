@@ -41,7 +41,7 @@ local function protocol(kind)
 end
 local function address(source)
     local url=tostring(source.url or ''):gsub('[%c]','')
-    local prefix,authority,suffix=url:match('^(https?://)([^/]*)(.*)$')
+    local prefix,authority,suffix=url:match('^(https?://)([^/?#]*)(.*)$')
     if not prefix then return '' end
     authority=authority:gsub('^.*@','')
     suffix=suffix:gsub('[?#].*$','')

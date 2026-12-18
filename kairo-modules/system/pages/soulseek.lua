@@ -917,7 +917,7 @@ function X.draw_soulseek()
                 else X.soulseek_download(S.folder,pending) end
             end
             if S.folder.complete then
-                status=status or S.folder.username..'  ·  '..tracks(#S.folder.files)..'  ·  '..(S.folder.remote or '')
+                status=status or S.folder.username..'  ·  '..tracks(#S.folder.files)
                 actions[#actions+1]={'フォルダーをダウンロード','Download folder',remaining,false,'primary'}
             elseif not S.folder.loading and #S.folder.files>0 then
                 actions[#actions+1]={'一致した曲を保存','Save matches',remaining}
