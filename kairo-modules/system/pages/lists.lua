@@ -45,7 +45,7 @@ function X.inline_search_begin(is_global)
         elseif mode=='file-browser' and not is_global then X.inline_setting.on_down=file_browser_search_down end
     end
 end
-function X.draw_inline_search_bar(id,x,y,w,h,tag_text,placeholder,is_global,icon)
+function X.draw_inline_search_bar(id,x,y,w,h,tag_text,placeholder,is_global,icon,draw_face)
     local val=is_global and (X.global_query or '') or (X.query or '')
     local active=X.inline_setting and X.inline_setting.row==inline_search_row
     local has_val=val~=''
@@ -53,8 +53,11 @@ function X.draw_inline_search_bar(id,x,y,w,h,tag_text,placeholder,is_global,icon
     local keyboard_focused=input_mode=='keyboard' and X.collection_focus==(id..'-input')
     local border=keyboard_focused and mix(C.edge,C.jade,.65)
         or (active or has_val) and mix(C.edge,C.jade,.40) or (hot and mix(C.line,C.edge,.45) or C.line)
-    rect(x-1,y-1,w+2,h+2,C.black,'44')
-    grad(x,y,w,h,mix(C.deep,C.black,.28),mix(C.panel,C.deep,.74))
+    if draw_face then draw_face(x,y,w,h,border)
+    else
+        rect(x-1,y-1,w+2,h+2,C.black,'44')
+        grad(x,y,w,h,mix(C.deep,C.black,.28),mix(C.panel,C.deep,.74))
+    end
     local icon_w=26
     X.action_glyph(icon or 'search',x+14,y+h/2,12,(active or has_val) and C.pearl or C.mute)
     local clear_w=has_val and 22 or 0
@@ -63,10 +66,14 @@ function X.draw_inline_search_bar(id,x,y,w,h,tag_text,placeholder,is_global,icon
     if not X.inline_field(inline_search_row,fx,y+1,fw,h-2,true) then
         X.label(fx+4,y+h/2,has_val and val or placeholder,X.text_field_size(h-2),has_val and C.pearl or C.mute,4,EN,{fx+2,y,fx+fw-4,y+h},false,true)
     end
-    rect(x,y,w,1,border)
-    rect(x,y+h-1,w,1,active and C.jade or border)
-    rect(x,y,1,h,border)
-    rect(x+w-1,y,1,h,border)
+    if draw_face then
+        if active then rect(x+1,y+h-1,w-2,1,C.jade) end
+    else
+        rect(x,y,w,1,border)
+        rect(x,y+h-1,w,1,active and C.jade or border)
+        rect(x,y,1,h,border)
+        rect(x+w-1,y,1,h,border)
+    end
     hit(id..'-input',x,y,w-clear_w-(has_val and 3 or 0),h,function(px)
         if X.inline_setting and X.inline_setting.row==inline_search_row then
             X.text_field_click(X.inline_setting.geometry,px)
@@ -77,7 +84,7 @@ function X.draw_inline_search_bar(id,x,y,w,h,tag_text,placeholder,is_global,icon
     if clear_w>0 then
         local bx,by_c,bw,bh=x+w-clear_w-3,y+3,clear_w,h-6
         local clear_id=id..'-clear'
-        if id=='file-filter' then
+        if id=='file-filter' or draw_face then
             -- Keep this inline, like the Queue search clear. No resting key face.
             local keyboard_clear=input_mode=='keyboard' and X.collection_focus==clear_id
             local hot=tween(clear_id,focused(clear_id,false) and 1 or 0)

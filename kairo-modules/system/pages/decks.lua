@@ -62,11 +62,11 @@ local function deck_row(x,y,w,h,a,active,first)
     return fg,fg=='000000' and mix(C.ink,'000000',.25) or mix(C.mute,C.pearl,.22)
 end
 
-local function filter_tab_layout(tabs,counts,width,reserve)
+local function filter_tab_layout(tabs,counts,width,reserve,size)
     local entries,total={},0
     for _,tab in ipairs(tabs) do
         local text=X.language_text(tab[2],tab[3])..'  '..tostring(counts[tab[1]])
-        local tw=math.max(72,math.ceil(X.text_width(text,12,EN,false))+22)
+        local tw=math.max(72,math.ceil(X.text_width(text,size or 12,EN,false))+22)
         entries[#entries+1]={key=tab[1],label=text,width=tw};total=total+tw
     end
     local gaps=math.max(0,#entries-1)*6
@@ -800,38 +800,71 @@ function X.draw_bookmarks_deck()
     X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',back,false,'nav'},action})
 end
 
+-- Keep the toolbar's four corners square and all its faces on one baseline.
+local function history_toolbar_face(x,y,w,h,top,bottom,rim)
+    top,bottom=X.layout.surface(top,bottom)
+    rect(x,y,w,h,rim)
+    X.finished_gradient(x+1,y+1,w-2,h-2,top,bottom)
+    return X.legible(mix(top,bottom,X.layout.surface_position(.5,h)))
+end
+
+local function history_toolbar_field(x,y,w,h,rim)
+    -- The filter remains recessed, but shares the tabs' rim and corners.
+    history_toolbar_face(x,y,w,h,mix(C.deep,C.black,.22),mix(C.deep,C.panel,.40),rim)
+end
+
+local function history_toolbar_action(id,x,y,w,h,caption,size,selected,quiet,fn)
+    local hot=tween(id,focused(id,false) and 1 or 0)
+    local pressed=X.press_feedback(id)>.35
+    local rest_top=mix(C.panel,C.chrome,quiet and .29 or .52)
+    local rest_bottom=mix(C.deep,C.panel,quiet and .57 or .73)
+    if selected or pressed then
+        rest_top=mix(rest_top,C.jade,selected and .30 or .12)
+        rest_bottom=mix(rest_bottom,C.jade,selected and .32 or .14)
+    end
+    local rim=mix(C.line,selected and C.jade or C.edge,selected and .42+.24*hot or .20+.46*hot)
+    local fg=history_toolbar_face(x,y,w,h,mix(rest_top,C.lcd,.22*hot),mix(rest_bottom,C.chrome,.24*hot),rim)
+    X.label(x+w/2,y+h/2,caption,size,fg,5,EN,{x+4,y,x+w-4,y+h},false,true)
+    hit(id,x,y,w,h,fn)
+end
+
 function X.draw_history_deck()
     local w,h=X.page_size()
     local x,y=frame(w,h,'再生履歴','RECENT MEDIA')
     X.recent_filter=X.recent_filter or 'All'
     local filtered,counts=X.recent_entries(X.recent_filter,X.query)
     local bar_y=y+52;local bar_h=28
+    local caption_size=X.text_field_size(bar_h-2)
     local tabs={{'All','すべて','All'},{'Music','音楽','Music'},{'Videos','動画','Videos'},{'Online','オンライン','Online'}}
     local clear_label=X.language_text('消去','Clear')
+    local remove_label=X.language_text('削除','Remove')
+    local done_label=X.language_text('完了','Done')
     local rm_on=X.history_remove_mode==true
-    local remove_label=rm_on and X.language_text('完了','Done') or X.language_text('削除','Remove')
-    local clw=math.max(58,math.ceil(X.text_width(clear_label,11,EN,false))+20)
-    local rmw=math.max(68,math.ceil(X.text_width(remove_label,11,EN,false))+20)
-    local tab_items,wrapped=filter_tab_layout(tabs,counts,w-24,clw+rmw+134)
+    local clear_w=math.max(58,math.ceil(X.text_width(clear_label,caption_size,EN,false))+20)
+    local remove_w=math.max(68,math.ceil(math.max(X.text_width(remove_label,caption_size,EN,false),
+        X.text_width(done_label,caption_size,EN,false)))+20)
+    local actions_w=counts.All>0 and clear_w+remove_w+14 or 0
+    local tab_items,wrapped=filter_tab_layout(tabs,counts,w-24,actions_w+114,caption_size)
+    local rail_x=x+12
     local rail_w=4
     for _,tab in ipairs(tab_items) do rail_w=rail_w+tab.width end
-    local rail=mix(C.deep,C.panel,.24)
-    bevel(x+12,bar_y,rail_w,bar_h,C.deep,rail,'inset')
-    local tx=x+14
+    local rail_top,rail_bottom=mix(C.deep,C.black,.19),mix(C.deep,C.panel,.34)
+    local rail_fg=history_toolbar_face(rail_x,bar_y,rail_w,bar_h,rail_top,rail_bottom,C.line)
+    local tx=rail_x+2
     for _,tab in ipairs(tab_items) do
         local key,lbl,tw=tab.key,tab.label,tab.width
         local id='hist-tab-'..key
-        local hot=tween(id,hover_id==id and 1 or 0)
-        local fg=X.legible(rail)
+        local hot=tween(id,focused(id,false) and 1 or 0)
+        local fg=rail_fg
         if X.recent_filter==key then
-            local top=mix(C.chrome,C.lcd,.42+.14*hot)
-            local base=mix(C.panel,C.jade,.36+.12*hot)
-            bevel(tx,bar_y+2,tw,bar_h-4,top,base,'compact')
-            fg=X.legible(mix(top,base,.5))
+            local top=mix(C.chrome,C.lcd,.35+.14*hot)
+            local bottom=mix(C.panel,C.jade,.31+.12*hot)
+            fg=history_toolbar_face(tx,bar_y,tw,bar_h,top,bottom,mix(C.line,C.edge,.46+.38*hot))
         elseif hot>.01 then
-            X.hover_coat(tx,bar_y+2,tw,bar_h-4,C.chrome,C.panel,hot*.55)
+            fg=history_toolbar_face(tx,bar_y,tw,bar_h,mix(rail_top,C.chrome,.37*hot),
+                mix(rail_bottom,C.chrome,.32*hot),mix(C.line,C.edge,.54*hot))
         end
-        X.label(tx+tw/2,bar_y+bar_h/2,lbl,12,fg,5,EN,{tx+4,bar_y,tx+tw-4,bar_y+bar_h},false,true)
+        X.label(tx+tw/2,bar_y+bar_h/2,lbl,caption_size,fg,5,EN,{tx+4,bar_y,tx+tw-4,bar_y+bar_h},false,true)
         hit(id,tx,bar_y,tw,bar_h,function() X.recent_filter=key;sel=1;offset=0;dirty=true end)
         tx=tx+tw
     end
@@ -839,20 +872,18 @@ function X.draw_history_deck()
     local controls_left=wrapped and x+12 or tx+10
     local rx_r=x+w-12
     if counts.All>0 then
-        rx_r=rx_r-clw
-        local cfg,dy=X.micro_key_face('hist-clear',rx_r,controls_y,clw,bar_h,false,'framed')
-        X.label(rx_r+clw/2,controls_y+bar_h/2+dy,clear_label,11,cfg,5,EN,{rx_r+4,controls_y,rx_r+clw-4,controls_y+bar_h},false,true)
-        hit('hist-clear',rx_r,controls_y,clw,bar_h,function() X.history_remove_mode=nil;X.history_clear_origin='history';set_mode('confirm') end)
-        rx_r=rx_r-6-rmw
-        local rhot=hover_id=='hist-rm';local rfg=X.selector_face('hist-rm',rx_r,controls_y,rmw,bar_h,rm_on,rhot)
-        X.label(rx_r+rmw/2,controls_y+bar_h/2,remove_label,11,rfg,5,EN,{rx_r+4,controls_y,rx_r+rmw-4,controls_y+bar_h},false,true)
-        hit('hist-rm',rx_r,controls_y,rmw,bar_h,function() X.history_remove_mode=not X.history_remove_mode;dirty=true end)
+        rx_r=rx_r-clear_w
+        history_toolbar_action('hist-clear',rx_r,controls_y,clear_w,bar_h,clear_label,caption_size,false,true,
+            function() X.history_remove_mode=nil;X.history_clear_origin='history';set_mode('confirm') end)
+        rx_r=rx_r-6-remove_w
+        history_toolbar_action('hist-rm',rx_r,controls_y,remove_w,bar_h,rm_on and done_label or remove_label,caption_size,rm_on,false,
+            function() X.history_remove_mode=not X.history_remove_mode;dirty=true end)
         rx_r=rx_r-8
     end
     local sw=math.min(184,math.max(0,rx_r-controls_left))
     if sw>=80 then
         rx_r=rx_r-sw
-        X.draw_inline_search_bar('hist-search',rx_r,controls_y,sw,bar_h,'',X.language_text('絞り込み…','Filter…'),false,'filter')
+        X.draw_inline_search_bar('hist-search',rx_r,controls_y,sw,bar_h,'',X.language_text('絞り込み…','Filter…'),false,'filter',history_toolbar_field)
     end
     local top=88+(wrapped and bar_h+6 or 0)
     local available=h-64-top
