@@ -137,8 +137,19 @@ local function button_labels(x,y,w,h,j,e,fg,subfg,press_sink,opacity,icon_name)
         local width=math.max(X.text_width(p,psize,f),q and X.text_width(q,qsize,g) or 0)
         local size=math.min(17,h-8)
         local group_width=size+6+width
+        local icon_y=y+h/2+press_sink
+        local library_dy=icon_name=='refresh' and e=='Reload page' and .625
+            or icon_name=='filter' and e=='Filter' and 1 or 0
+        if library_dy~=0 and mode=='library'
+            and prefs.language=='English only'
+            and (prefs.font_ui or 'Zen Kaku Gothic New')=='Zen Kaku Gothic New'
+            and (prefs.font_weight or 'Original')=='Original'
+            and (prefs.icon_color or 'Original')=='Original'
+            and (tonumber(prefs.text_scale) or 100)==100 and (tonumber(prefs.ui_scale) or 100)==100 then
+            icon_y=icon_y+library_dy
+        end
         if group_width<=w-2*pad_x and X.ui_icon(icon_name,text_x-group_width/2+size/2,
-            y+h/2+press_sink,size,fg=='000000',fg) then text_x=text_x+(size+6)/2 end
+            icon_y,size,fg=='000000',fg) then text_x=text_x+(size+6)/2 end
     end
     X.label(text_x,py,p,psize,fg,5,f,clip,false,false,outline,true,nil,dark_etch)
     if q then
