@@ -283,8 +283,18 @@ local function display(x,y,w,h,track,status,room,guest_count)
     local ink=X.readable_ink and X.readable_ink(C.jade,bg) or C.jade
     local status_y=y+22
     if status=='paused' then
-        rect(x+16,status_y-5,2,10,ink)
-        rect(x+21,status_y-5,2,10,ink)
+        local scale=tonumber(prefs.text_scale) or 100
+        local dual=prefs.language=='EN / JP' or prefs.language=='JP / EN'
+        if watch and role=='host' and (X.osd_h or H)>=H*1.4 and (scale==80 or scale==100 and not dual) then
+            -- Plain rectangles snap to whole layout units, which can raise the bars by two pixels here.
+            local glyph_y=math.floor(status_y-5+shift+.5)-math.min(.5,H/X.osd_h)
+            local bars='{\\an7\\pos(%d,%.3f)\\bord0\\shad0\\1c&H%s&\\1a&H00&\\p1}m 0 0 l 2 0 2 10 0 10{\\p0}'
+            add(string.format(bars,math.floor(x+16+.5),glyph_y,rgb(ink)))
+            add(string.format(bars,math.floor(x+21+.5),glyph_y,rgb(ink)))
+        else
+            rect(x+16,status_y-5,2,10,ink)
+            rect(x+21,status_y-5,2,10,ink)
+        end
     elseif X.status_dot then
         X.status_dot(x+19,status_y+shift,bg,status=='playing' and role=='host',status=='playing' and C.lcd or led)
     end
