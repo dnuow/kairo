@@ -273,7 +273,7 @@ local function nearest_inlay(hue)
     return best
 end
 local last_color,last_mode,tone
-local function metal_icon(name,x,y,size,foreground,unlit,style)
+local function metal_icon(name,x,y,size,foreground,unlit,style,dimmed)
     local inward=name=='windowed'
     if inward then name='fullscreen' end
     local tile=original_tiles[name]
@@ -299,7 +299,9 @@ local function metal_icon(name,x,y,size,foreground,unlit,style)
     end
     local dark=X.legible(foreground)=='000000' and 0 or 1
     local preferred_opacity=tonumber(prefs.icon_opacity) or 100
-    local opacity=clamp(math.floor(preferred_opacity/10+.5)*10,50,100)
+    local opacity_floor=dimmed and 30 or 50
+    if dimmed then preferred_opacity=preferred_opacity*.65 end
+    local opacity=clamp(math.floor(preferred_opacity/10+.5)*10,opacity_floor,100)
     local hue=unlit and 12 or tone
     if name=='soulseek' then return prefiltered_icon(soulseek_art,dark,x,y,size,opacity) end
     if sharing then
@@ -308,7 +310,7 @@ local function metal_icon(name,x,y,size,foreground,unlit,style)
         if name=='drive' then return false end
         local fallback={transfers='queue',link='online',server='online',['send-media']='browser',
             ['receive-media']='online',jams='music',['watch-together']='chapter'}
-        return metal_icon(fallback[name],x,y,size,foreground,unlit,'control')
+        return metal_icon(fallback[name],x,y,size,foreground,unlit,'control',dimmed)
     end
     if nav then
         -- Retain the themed artwork above 88 px too.
@@ -329,7 +331,7 @@ local function metal_icon(name,x,y,size,foreground,unlit,style)
         if name=='stop' then tile=original_tiles.close end
     end
     if not tile then return false end
-    if unlit then opacity=clamp(math.floor(preferred_opacity*.70/10+.5)*10,50,100) end
+    if unlit then opacity=clamp(math.floor(preferred_opacity*.70/10+.5)*10,opacity_floor,100) end
     local file=icon_path('~~/kairo-modules/system/assets/utility-icons-v1.bgra')
     if X.icon_files[file]==nil then
         local info=utils.file_info(file)
@@ -359,11 +361,11 @@ function icon(x,y,k,c,bg,size)
     else r(-14,-10,28,20); r(-11,-7,22,14,bg) end
 end
 local aliases={subtitle='sub',chapters='chapter'}
-function X.ui_icon(name,x,y,size,active,foreground,unlit)
+function X.ui_icon(name,x,y,size,active,foreground,unlit,dimmed)
     local key=name:gsub('^transport%-','')
     key=aliases[key] or key
     if key=='repeat_one' then key='repeat-one' end
-    return metal_icon(key,x,y,size,foreground or (active and C.ink or C.pearl),unlit,'control')
+    return metal_icon(key,x,y,size,foreground or (active and C.ink or C.pearl),unlit,'control',dimmed)
 end
 function X.control_icon_size(w,h,name)
     return math.min(25,math.min(w,h)*(name=='transport-stop' and .55 or .62))

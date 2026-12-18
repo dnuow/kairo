@@ -17,8 +17,14 @@ end
 function X.music_shuffle()
     local playlist=mp.get_property_native('playlist') or {}
     local active=shuffle_matches(playlist)
-    if #playlist<2 then return end
-    if not mp.commandv(active and 'playlist-unshuffle' or 'playlist-shuffle') then return end
+    if #playlist<2 then
+        toast(X.language_text('シャッフルするには2件以上必要です','Add at least two items to shuffle'))
+        return
+    end
+    if not mp.commandv(active and 'playlist-unshuffle' or 'playlist-shuffle') then
+        toast(X.language_text('シャッフルできませんでした','Could not shuffle the queue'))
+        return
+    end
     if active then
         shuffled_ids=nil
         toast(X.language_text('再生一覧の順序を復元しました','Queue order restored'))

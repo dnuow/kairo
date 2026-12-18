@@ -713,12 +713,13 @@ local function music_button(id,x,y,w,h,j,e,fn,selected,icon_name)
     end
     button(id,x,y,w,h,j,e,fn,selected,nil,nil,nil,nil,icon_name)
 end
-local function icon_button(id,x,y,w,h,k,j,e,fn,selected)
-    local fg,_,sink=X.button_face(id,x,y,w,h,false,nil,nil,nil,fn and .32 or 0)
+local function icon_button(id,x,y,w,h,k,j,e,fn,selected,unavailable)
+    local face_id=unavailable and (id..'-disabled') or id
+    local fg,_,sink=X.button_face(face_id,x,y,w,h,false,nil,nil,nil,fn and .32 or 0)
     if not fn then fg=C.mute end
     local cx,cy=x+w/2,y+h/2+sink
-    local unlit=(k=='repeat' or k=='shuffle') and not selected and not focused(id,false)
-    if not X.ui_icon(k,cx,cy,X.control_icon_size(w,h,k),fg=='000000',fg,unlit) then
+    local unlit=unavailable or (k=='repeat' or k=='shuffle') and not selected and not focused(id,false)
+    if not X.ui_icon(k,cx,cy,X.control_icon_size(w,h,k),fg=='000000',fg,unlit,unavailable) then
         X.label(cx,cy,X.language_text(j,e),10,fg,5,EN,{x,y,x+w,y+h})
     end
     if fn then hit(id,x,y,w,h,fn) end
@@ -1455,18 +1456,25 @@ function X.draw_music()
             end
         end
     end
-    icon_button('music-prev',transport_left,cy,size,size,'transport-prev','前へ','Prev',function() transport_track(-1) end)
-    icon_button('music-play',transport_left+transport_step,cy,size,size,loaded and not paused and 'transport-pause' or 'transport-play','再生','Play',function()
-        if loaded then X.transport_command('cycle pause') else transport_track(0) end
-    end)
-    icon_button('music-stop',transport_left+2*transport_step,cy,size,size,'transport-stop','停止','Stop',function()
-        if not idle() then X.close_media('music') end
-    end)
-    icon_button('music-next',transport_left+3*transport_step,cy,size,size,'transport-next','次へ','Next',function() transport_track(1) end)
+    local count=gn('playlist-count',0)
+    local can_play=loaded or count>0
+    local can_stop=not idle()
+    icon_button('music-prev',transport_left,cy,size,size,'transport-prev','前へ','Prev',
+        can_play and function() transport_track(-1) end or nil,nil,not can_play)
+    icon_button('music-play',transport_left+transport_step,cy,size,size,loaded and not paused and 'transport-pause' or 'transport-play','再生','Play',
+        can_play and function()
+            if loaded then X.transport_command('cycle pause') else transport_track(0) end
+        end or nil,nil,not can_play)
+    icon_button('music-stop',transport_left+2*transport_step,cy,size,size,'transport-stop','停止','Stop',
+        can_stop and function() if not idle() then X.close_media('music') end end or nil,nil,not can_stop)
+    icon_button('music-next',transport_left+3*transport_step,cy,size,size,'transport-next','次へ','Next',
+        can_play and function() transport_track(1) end or nil,nil,not can_play)
     local repeatlabel=gp('loop-file','no')=='inf' and 'Repeat 1' or gp('loop-playlist','no')=='inf' and 'Repeat all' or 'Repeat off'
     icon_button('music-repeat',p,cy,size,size,repeatlabel=='Repeat 1' and 'repeat-one' or 'repeat',repeatlabel=='Repeat 1' and '1曲リピート' or repeatlabel=='Repeat all' and '全曲リピート' or 'リピートなし',repeatlabel,X.music_repeat,repeatlabel~='Repeat off')
-    local shuffle=X.music_shuffle_active()
-    icon_button('music-shuffle',p+size+gap,cy,size,size,'shuffle','シャッフル','Shuffle',X.music_shuffle,shuffle)
+    local can_shuffle=count>1
+    local shuffle=can_shuffle and X.music_shuffle_active()
+    icon_button('music-shuffle',p+size+gap,cy,size,size,'shuffle','シャッフル','Shuffle',
+        can_shuffle and X.music_shuffle or nil,shuffle,not can_shuffle)
     local favorite=X.favorite_current_active()
     icon_button('music-favorite',p+2*(size+gap),cy,size,size,favorite and 'favorite-on' or 'favorite-off',favorite and '登録解除' or 'お気に入り',favorite and 'Unfavorite' or 'Favorite',X.favorite_current,favorite)
     icon_button('music-bookmark',p+3*(size+gap),cy,size,size,'bookmark-add','クイック追加','Quick bookmark',X.bookmark_quick)
