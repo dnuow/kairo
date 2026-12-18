@@ -238,10 +238,12 @@ function X.draw_online_deck()
     local surface=mix(C.panel,C.deep,.50)
     stream_rim(px,ly,pw,lh,C.line,.065)
     rect(px+1,ly+1,pw-2,lh-2,surface)
-    grad(px+2,ly+2,pw-4,23,mix(C.chrome,C.pearl,.055),mix(C.panel,C.deep,.23))
+    -- Seat all three heading layers against the same one-pixel outer rim.
+    local band_x,band_w=px+1,pw-2
+    grad(band_x,ly+1,band_w,24,mix(C.chrome,C.pearl,.055),mix(C.panel,C.deep,.23))
     local shade=.44*X.bevel_shadow_strength()
-    if shade>0 then X.finished_gradient(px+2,ly+25,pw-4,5,mix(surface,C.black,shade),surface,5) end
-    rect(px+2,ly+25,pw-4,1,mix(surface,C.line,.30))
+    if shade>0 then X.finished_gradient(band_x,ly+25,band_w,5,mix(surface,C.black,shade),surface,5) end
+    rect(band_x,ly+25,band_w,1,mix(surface,C.line,.30))
     local clear_label=X.language_text('全消去','Clear all')
     local clw=math.max(56,math.ceil(X.text_width(clear_label,10,EN))+37)
     local clx=px+pw-clw-34
