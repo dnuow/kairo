@@ -703,6 +703,9 @@ local function begin_encoder(r,p,resume)
     local primary=source and (web_music and source.audio or source.video or source.audio)
     local split_audio=source and source.audio and (source.audio.url~=primary.url
         or source.audio.headers~=primary.headers or source.audio.cookies~=primary.cookies)
+    -- Prime three local segments after a seek, then return to the room rate.
+    -- Keep live and split network inputs paced after decoding as before.
+    local burst=r.watch and not network and not resume and r.seek_epoch==r.epoch and r.seek_epoch~=nil
     local function add_input(value)
         args[#args+1]='-protocol_whitelist';args[#args+1]=network and 'http,https,tcp,tls,crypto,httpproxy' or 'file'
         if network then
@@ -712,9 +715,9 @@ local function begin_encoder(r,p,resume)
             if value.headers~='' then args[#args+1]='-headers';args[#args+1]=value.headers end
             if value.cookies~='' then args[#args+1]='-cookies';args[#args+1]=value.cookies end
         end
-        if not r.watch then
+        if not r.watch or burst then
             args[#args+1]='-readrate';args[#args+1]=speed
-            if not network then args[#args+1]='-readrate_initial_burst';args[#args+1]='2' end
+            if not network then args[#args+1]='-readrate_initial_burst';args[#args+1]=burst and '2.25' or '2' end
         end
         if not source or source.can_seek then
             args[#args+1]='-ss';args[#args+1]=string.format('%.3f',input_start)
@@ -733,7 +736,7 @@ local function begin_encoder(r,p,resume)
     if r.watch and gp('aid')=='no' then audio_map=nil end
     if r.watch and audio_map then
         args[#args+1]='-map';args[#args+1]=audio_map
-        args[#args+1]='-af';args[#args+1]='arealtime=speed='..speed
+        if not burst then args[#args+1]='-af';args[#args+1]='arealtime=speed='..speed end
     end
     local fps=gn('container-fps',0)
     if fps<=0 then fps=gn('estimated-vf-fps',30) end
@@ -751,7 +754,7 @@ local function begin_encoder(r,p,resume)
     end
     if r.watch then
         e.codec=r.video_codec
-        for _,v in ipairs({'-map',video_map,'-vf',filters..',realtime=speed='..speed}) do args[#args+1]=v end
+        for _,v in ipairs({'-map',video_map,'-vf',burst and filters or filters..',realtime=speed='..speed}) do args[#args+1]=v end
         video_options(args,e.codec,plan)
         for _,v in ipairs({'-fps_mode','passthrough','-force_key_frames','expr:gte(t,n_forced*'..e.segment_seconds..')',
             '-g',tostring(gop)}) do args[#args+1]=v end
@@ -778,6 +781,11 @@ local function begin_encoder(r,p,resume)
         e.job=nil
         if room~=r or r.encoder~=e then cleanup_spool(e)
         elseif e.frozen then return
+        elseif not ok and burst and (result and result.stderr or ''):find('readrate_initial_burst',1,true) then
+            -- Older FFmpeg builds lack the burst option. Retry this epoch normally.
+            r.seek_epoch=nil
+            stop_encoder(r)
+            r.next_poll=0
         elseif not ok and hardware_failure(e,result) then
             fallback_encoder(r,e,'FFmpeg exit '..tostring(result and result.status or 'unknown'))
         -- A readiness hold must not hide an early network EOF.
@@ -1484,6 +1492,7 @@ local function host_tick(r)
     local reset=transition or changed or delivery_changed or r.seek or source~=r.source or source_identity~=r.source_identity or speed~=r.playback_speed
     if reset then
         r.track,r.path,r.seek,r.source=id,p,false,source
+        r.seek_epoch=r.watch and r.seek_ready_at and r.epoch+1 or nil
         r.seek_ready_at=nil;r.source_identity=source_identity;r.playback_speed=speed
         stop_encoder(r)
         r.encoder_error=false;r.epoch=r.epoch+1
