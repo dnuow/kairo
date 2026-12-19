@@ -42,6 +42,10 @@ SENSITIVE_QUERY = re.compile(r"(?:token|api.?key|password|passwd|secret|signatur
 FORBIDDEN_HEADERS = {"host", "connection", "content-length", "transfer-encoding", "proxy-authorization", "proxy-connection", "upgrade", "range", "accept-encoding"}
 
 
+AUTH_HTTP_STATUSES = (401, 403)
+AUTH_ERROR = "The server rejected this sign-in or request headers."
+
+
 class MediaError(Exception):
     def __init__(self, message, status=None):
         super().__init__(message)
@@ -277,8 +281,8 @@ def request_url(url, method="GET", headers=None, body=None, maximum=MAX_BODY):
                 raise MediaError("The server response is too large. Browse a smaller folder.")
             return raw, response.headers, response.geturl()
     except HTTPError as exc:
-        if exc.code in (401, 403):
-            raise MediaError("The server rejected this sign-in or request headers.", exc.code) from None
+        if exc.code in AUTH_HTTP_STATUSES:
+            raise MediaError(AUTH_ERROR, exc.code) from None
         if exc.code == 404:
             raise MediaError("The server or media item was not found. Check the address and refresh.", 404) from None
         raise MediaError("The server could not complete the request (HTTP %d)." % exc.code, exc.code) from None
@@ -1531,6 +1535,8 @@ def handle_request(request):
             store.update(update_session)
         return {"ok": True, **result}
     except MediaError as exc:
+        if exc.status in AUTH_HTTP_STATUSES:
+            return {"ok": False, "error": AUTH_ERROR, "http_status": exc.status}
         return {"ok": False, "error": str(exc)}
     except (OSError, ValueError, TypeError, KeyError, OverflowError, AttributeError, http.client.HTTPException):
         return {"ok": False, "error": "The media-server request could not be completed. Check the connection and try again."}

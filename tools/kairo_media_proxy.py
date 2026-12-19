@@ -21,9 +21,9 @@ from urllib.parse import urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 if __package__:
-    from .kairo_media_servers import Client, MediaError, handle_request, http_url, media_opener, origin
+    from .kairo_media_servers import AUTH_ERROR, AUTH_HTTP_STATUSES, Client, MediaError, handle_request, http_url, media_opener, origin
 else:
-    from kairo_media_servers import Client, MediaError, handle_request, http_url, media_opener, origin
+    from kairo_media_servers import AUTH_ERROR, AUTH_HTTP_STATUSES, Client, MediaError, handle_request, http_url, media_opener, origin
 
 
 MAX_MANIFEST = 8 * 1024 * 1024
@@ -171,6 +171,10 @@ class MediaProxy:
 
     def refresh(self):
         result = self.resolver()
+        if isinstance(result, dict) and result.get("ok") is False:
+            status = result.get("http_status")
+            if type(status) is int and status in AUTH_HTTP_STATUSES:
+                raise ProxyError(status)
         if not isinstance(result, dict) or result.get("ok") is not True:
             raise ProxyError()
         target = http_url(result.get("url"))
@@ -780,7 +784,9 @@ def serve_proxy(request, owner_watch):
                        and os.getppid() == parent_pid and state_matches(state, ready_bytes)):
                     pass
         return {"ok": True, "stopped": True}
-    except (ProxyError, MediaError, OSError, ValueError, TypeError):
+    except (ProxyError, MediaError, OSError, ValueError, TypeError) as exc:
+        if isinstance(exc, (ProxyError, MediaError)) and exc.status in AUTH_HTTP_STATUSES:
+            return {"ok": False, "error": AUTH_ERROR}
         return {"ok": False, "error": SAFE_ERROR}
     finally:
         for name, handler in previous_signals.items():

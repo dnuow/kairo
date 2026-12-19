@@ -582,3 +582,12 @@ class MediaProxyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class ResolverStatus(unittest.TestCase):
+    def test_only_authentication_status_is_forwarded(self):
+        for status in (401, 403, 404, '401', None):
+            with self.subTest(status=status), self.assertRaises(ProxyError) as error:
+                MediaProxy.refresh(type('Resolver', (), {
+                    'resolver': staticmethod(lambda: {'ok': False, 'http_status': status})
+                })())
+            self.assertEqual(error.exception.status, status if status in (401,403) else 502)
