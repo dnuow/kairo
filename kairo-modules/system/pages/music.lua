@@ -835,6 +835,12 @@ function X.music_media_options(p,title,ready)
         local entry=X.tag_editor_action(p,function() return absolute(gp('path',''))==p end)
         if entry then rows[#rows+1]=entry end
     end
+    if absolute(gp('path',''))==p then
+        rows[#rows+1]={title='Media information',sub='Codec, tracks and rendering',fn=function()
+            back()
+            set_mode('media-info')
+        end}
+    end
     rows[#rows+1]={title='Open containing folder',sub='',fn=function() X.reveal_in_folder(p) end}
     X.music_option_rows=rows
     X.music_option_title=title

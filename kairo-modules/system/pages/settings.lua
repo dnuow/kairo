@@ -26,7 +26,7 @@ function X.clipboard_read(done)
     if package.config:sub(1,1)=='\\' then
         X.ps('Get-Clipboard -Raw',function(ok,value) done(ok and value or '') end)
     else
-        mp.command_native_async({name='subprocess',args={'sh','-c','if command -v wl-paste >/dev/null 2>&1; then wl-paste -n; elif command -v xclip >/dev/null 2>&1; then xclip -o -selection clipboard; else exit 1; fi'},playback_only=false,capture_stdout=true},function(ok,res)
+        mp.command_native_async({name='subprocess',args={'sh','-c','if command -v wl-paste >/dev/null 2>&1; then wl-paste -n; elif command -v xclip >/dev/null 2>&1; then xclip -o -selection clipboard; elif command -v xsel >/dev/null 2>&1; then xsel --clipboard --output; elif command -v pbpaste >/dev/null 2>&1; then pbpaste; else exit 1; fi'},playback_only=false,capture_stdout=true},function(ok,res)
             done(ok and res and res.status==0 and res.stdout or '')
         end)
     end
