@@ -19,7 +19,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
-from test_jams import MPV, api, make_tone, player, wait_until
+from test_jams import MPV, api, make_tone, player, send_seek, wait_until
 from tools.kairo_jam_relay import Handler, MAX_VIDEO_SEGMENT, Relay
 
 FFMPEG = shutil.which("ffmpeg")
@@ -360,7 +360,7 @@ class WebWatch(unittest.TestCase):
         if seek:
             loads = len(list(guest.glob("video-info-1-*")))
             duration = api(url + "/state")["track"]["duration"] / 1000
-            (host / "seek-to").write_text(str(duration / 2))
+            send_seek(host, duration / 2)
             wait_until(lambda: api(url + "/state")["epoch"] != epoch
                        and len(list(guest.glob("video-info-1-*"))) > loads,
                        "seek loaded a new stream in the same guest player", 25)

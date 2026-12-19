@@ -1277,6 +1277,13 @@ end)
                     helper_processes.wait_and_release()
 
 
+def send_seek(host, seconds):
+    # The Lua driver polls this file. Publish only a complete number.
+    pending = host / "seek-to.tmp"
+    pending.write_text(str(seconds), encoding="ascii")
+    pending.replace(host / "seek-to")
+
+
 def wait_until(predicate, label, timeout=20):
     end = time.monotonic()+timeout
     while time.monotonic()<end:
@@ -1613,7 +1620,7 @@ end)
                     row = wait_until(lambda: next((row for row in api(url + "/state")["queue"]
                                                   if row["title"] == "Guest song"), None), "guest M4A queued", 30)
                     # Advance by reaching the preceding track's end.
-                    (host / "seek-to").write_text("49")
+                    send_seek(host, 49)
 
                     def playing_offer():
                         state = api(url + "/state")
@@ -1957,7 +1964,7 @@ end)
                 self.assertEqual(api(url+"/state")["epoch"], epoch)
                 seeking_at=time.monotonic()
                 previous_loads=len(list(guest.glob('video-info-1-*')))
-                (host/"seek-to").write_text("20")
+                send_seek(host, 20)
                 def sought():
                     state, probe=api(url+"/state"), decoded()
                     return (state["epoch"] != epoch and len(list(guest.glob('video-info-1-*')))>previous_loads
