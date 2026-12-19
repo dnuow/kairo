@@ -724,7 +724,22 @@ local function icon_button(id,x,y,w,h,k,j,e,fn,selected,unavailable)
     end
     if fn then hit(id,x,y,w,h,fn) end
 end
-local function music_slider(x,y,w,h,value,thumb,seek)
+local function match_music_thumb(reference,x,y,w,h)
+    if not reference or reference.w~=w or reference.h~=h then return false end
+    local sx,sy=(X.osd_w or W)/W,(X.osd_h or H)/H
+    -- Reuse the seek face at the same raster phase, translating by whole
+    -- physical pixels rather than rounding a second independent bevel.
+    local dx=math.floor((x-reference.x)*sx+.5)/sx
+    local dy=math.floor((y-reference.y)*sy+.5)/sy
+    local function position(px,py)
+        return string.format('\\pos(%.8f,%.8f)',tonumber(px)+dx,tonumber(py)+dy)
+    end
+    for i=reference.first,reference.last do
+        add((layers[i]:gsub('\\pos%((%-?%d+),(%-?%d+)%)',position)))
+    end
+    return true
+end
+local function music_slider(x,y,w,h,value,thumb,seek,reference)
     if w<12 then return end
     local knob=math.min(12,math.floor(w*.25))
     local at=math.floor((w-knob)*clamp(value,0,1)+.5)
@@ -736,6 +751,8 @@ local function music_slider(x,y,w,h,value,thumb,seek)
         -- The face rounds to layout units. Extend its backing by one physical pixel.
         local dx,dy=W/(X.osd_w or W),H/(X.osd_h or H)
         local l,t=math.floor(x+at+.5),math.floor(y+shift-.5)
+        if match_music_thumb(reference,l,t,knob,h) then return knob end
+        local first=seek and #layers+1
         local r,b=l+knob,t+h+2
         local function unit(v) return math.floor(v*64+.5) end
         l,t,r,b=unit(l-dx),unit(t-dy),unit(r+dx),unit(b+dy)
@@ -745,6 +762,9 @@ local function music_slider(x,y,w,h,value,thumb,seek)
         if kw>4 then
             grad(kx+1,y,kw-2,h,mix(C.chrome,C.lcd,.52),mix(C.chrome,C.jade,.22))
             grad(kx+2,y+1,kw-4,h-2,mix(C.lcd,C.pearl,.48),mix(C.chrome,C.jade,.46))
+        end
+        if first and #layers>=first then
+            return knob,{first=first,last=#layers,x=math.floor(x+at+.5),y=math.floor(y+shift-.5),w=knob,h=h}
         end
     end
     return knob
@@ -1414,7 +1434,7 @@ function X.draw_music()
     end
     local bottom=H-g.dock;rect(0,bottom,W,g.dock,C.deep);grad(0,bottom,W,30,C.panel,C.deep)
     local sx,sw=p+72,W-p*2-144;local sy=bottom+15;local shown=X.drag and X.seek_preview or pos
-    local seek_knob=music_slider(sx,sy,sw,9,dur>0 and clamp(shown/dur,0,1) or 0,seekable,true)
+    local seek_knob,seek_thumb=music_slider(sx,sy,sw,9,dur>0 and clamp(shown/dur,0,1) or 0,seekable,true)
     X.seek_geometry=seekable and {x=sx,w=sw,y=sy,knob=seek_knob,duration=dur,jam=guest,second=math.floor(shown)} or nil
     if seekable then hit('seek',sx,sy-5,sw,19,function(px) X.seek_at(px,true) end) end
     local by=bottom+g.dock-27;local cy=bottom+34;local size=math.min(36,(W-40)/12);local center=W/2;local gap=5
@@ -1486,7 +1506,7 @@ function X.draw_music()
     local function slider(id,y,label,property,value,min,max)
         local color=id=='volume-control' and (muted or audio_off) and C.amber or C.pearl
         X.label(vx,y,label,10,color,7,NUM,{vx,y,railx-2,y+step},false,true)
-        music_slider(railx,y+2,railw,9,(value-min)/(max-min),true)
+        music_slider(railx,y+2,railw,9,(value-min)/(max-min),true,false,seek_thumb)
         X.control_geometry[id]={x=railx,w=railw,min=min,max=max,property=property,y=y,h=step};hit(id,railx,y,railw,step,function(px) X.control_set(id,px) end)
     end
     local volume_y=guest and cy+math.floor((size-step)/2) or cy+1

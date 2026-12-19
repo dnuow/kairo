@@ -84,6 +84,10 @@ end
 
 function X.presence_format(template,meta)
     local values={title=meta.title or '',artist=meta.artist or '',album=meta.album or '',type=meta.type or '',status=meta.status or '',duration=meta.duration or '',codec=meta.codec or ''}
+    if template=='{artist} · {album}' then
+        if not tostring(values.artist):find('%S') then template='{album}'
+        elseif not tostring(values.album):find('%S') then template='{artist}' end
+    end
     return (tostring(template or ''):gsub('{([%a_]+)}',function(k) return values[k]~=nil and values[k] or '{'..k..'}' end):gsub('%s+/%s*$',''):gsub('^%s*/%s+',''):gsub('^%s+',''):gsub('%s+$',''))
 end
 

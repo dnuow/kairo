@@ -248,6 +248,85 @@ for _,seed in ipairs({{}, {discord_upload_music='no',discord_upload_video='no'},
     check(env.prefs.discord_enabled=='no','RPC itself remains off by default')
 end
 
+-- Fresh values and the Settings reset fallback match; explicitly stored templates
+-- survive load/save/reopen, including an intentional blank and the old artist-only default.
+do
+    local mem=dofile('tests/in_memory_storage.lua')
+    local format='{artist} · {album}'
+    local function open(backing)
+        local f=fixture();local env=f.env;local X=env.X
+        local session=backing:session()
+        env.hp='/test/history.json';env.pp='/test/kairo-preferences.json'
+        env.read=session.read;env.write=session.write
+        load_module('core/preferences',env)
+        env.release_option_defaults={}
+        X.font_options=function() return {} end;X.font_roles={};X.profile_defs={}
+        load_module('settings/schema',env)
+        return env
+    end
+    local fresh=mem.new()
+    local env=open(fresh)
+    check(env.prefs.discord_music_state==format and env.release_ui_defaults.discord_music_state==format,
+        'fresh music presence has the visible artist and album default')
+    check(env.prefs.discord_enabled=='no' and env.prefs.discord_video_state=='Watching video',
+        'fresh preference still does not enable Discord or alter video formatting')
+    check(env.X.setting_specs.discord_music_state.default==format,'Settings reset restores the same music format')
+    local fallback=fixture().env
+    fallback.stored={};fallback.theme_names={};fallback.release_ui_defaults={};fallback.release_option_defaults={}
+    fallback.X.font_options=function() return {} end;fallback.X.font_roles={};fallback.X.profile_defs={}
+    load_module('settings/schema',fallback)
+    check(fallback.X.setting_specs.discord_music_state.default==format,'schema fallback also uses the middle dot')
+    check(env.save_prefs(),'default save succeeds')
+    local raw=fresh.files[env.pp]
+    check(type(raw)=='string' and raw:find(format,1,true) and open(fresh).prefs.discord_music_state==format,
+        'serialization and reopen preserve the exact middle dot')
+    for _,preset in ipairs({'{artist}','{artist} / {album}','{album} — {artist}',''}) do
+        local saved=mem.new({[env.pp]={ui={discord_music_state=preset},options={}}})
+        local prior=open(saved)
+        check(prior.prefs.discord_music_state==preset,'load preserves explicit format')
+        check(prior.save_prefs() and open(saved).prefs.discord_music_state==preset,'save and reopen preserve explicit format')
+    end
+end
+
+-- Use the real playback tick and payload, substituting only the cover-selection
+-- result and the fixture's transport so no Discord session or media is involved.
+do
+    local f=fixture()
+    local env,X=f.env,f.env.X
+    local gp,gn,gb,idle=env.gp,env.gn,env.gb,env.idle
+    env.hp='/fixture/history';env.pp='/fixture/preferences'
+    env.read=function() return {} end
+    load_module('core/preferences',env)
+    env.gp,env.gn,env.gb,env.idle=gp,gn,gb,idle
+    local prefs=env.prefs
+    prefs.discord_enabled='yes'
+    local mode=prefs.discord_music_state
+    local image='neutral-art'
+    X.presence_artwork=function() return image end
+    local function payload(artist,album,template,expected,tooltip)
+        f.meta={title='Example song',artist=artist,album=album}
+        prefs.discord_music_state=template
+        X.discord_signature=nil
+        f.discord_tick(f.now)
+        local activity=X.discord_activity
+        check(activity.type==2 and activity.details=='Example song','Discord Listening and song title preserved')
+        check(activity.state==expected,'unexpected visible state: '..activity.state)
+        check((activity.assets and activity.assets.large_image)==image,'presence keeps selected artwork')
+        check((activity.assets and activity.assets.large_text)==tooltip,'album tooltip remains deduplicated')
+    end
+    payload('Example artist','Example album',mode,'Example artist · Example album')
+    image=nil
+    payload('Example artist','Example album',mode,'Example artist · Example album')
+    image='neutral-art'
+    payload('Example artist','',mode,'Example artist')
+    payload(' ','Example album',mode,'Example album')
+    payload('','',mode,'Listening')
+    payload('Example artist','Example album','{artist}','Example artist','Example album')
+    payload('Example artist','Example album','{artist} / {album}','Example artist','Example album')
+    payload('Example artist','Example album','{album} — {artist}','Example album — Example artist')
+    payload('Example artist','Example album','','Listening','Example album')
+end
+
 -- Preferences imports can change ordinary settings but must not replace the
 -- local sharing policy. Exercise validation and the actual confirmation action.
 for _,case in ipairs({{current='Off',incoming='Follow RPC'},{current='Follow RPC',incoming='Off'}}) do
