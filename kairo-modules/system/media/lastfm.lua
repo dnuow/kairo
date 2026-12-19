@@ -350,10 +350,14 @@ local function send_scrobble(tr)
     local name=string.format('%s%d-%s-%d-%d.json',account_prefix(),tr.started_epoch,pid,serial,math.random(100000,999999))
     local file=utils.join_path(outbox,name)
     local item={artist=tr.artist,track=tr.title,album=tr.album,duration=tr.duration,timestamp=tr.started_epoch}
+    -- Some mpv versions return a second (error) value. file:write treats
+    -- every argument as data, including nil on a successful encoding.
+    local payload=utils.format_json(item)
+    if not payload then return false end
     local tmp=file..'.new'
     local f=io.open(tmp,'wb')
     if not f then return false end
-    local written=f:write(utils.format_json(item))
+    local written=f:write(payload)
     local closed=f:close()
     if not written or not closed or not os.rename(tmp,file) then os.remove(tmp);return false end
     if retry_delay==5 then retry_at=0 end

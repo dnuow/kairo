@@ -137,10 +137,12 @@ if not X.album_reader and mp.register_script_message and mp.get_script_name and 
         local rows=X.album_pending
         if not rows or #rows==0 then return end
         X.album_pending={}
+        local payload=utils.format_json(rows)
+        if not payload then fallback();return end
         serial=serial+1
         flight={id=tostring(serial),rows=rows,cache=X.cover_results}
         timer=mp.add_timeout(5,fallback)
-        mp.commandv('script-message-to',reader,'album-read',mp.get_script_name(),flight.id,utils.format_json(rows))
+        mp.commandv('script-message-to',reader,'album-read',mp.get_script_name(),flight.id,payload)
     end
     mp.register_script_message('album-reader-started',function(name)
         if not started or reader or failed or not name:match('^kairo_cover_reader%d*$') then return end

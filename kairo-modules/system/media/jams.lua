@@ -951,6 +951,49 @@ local function set_cover(r,id)
     return r.cover
 end
 
+-- Older FFmpeg releases reject the disposition selector. Probe only on
+-- those builds and only share a stream explicitly marked as attached art.
+local probe_cover_with
+local function render_cover(r,cover,source,embedded,args,output,done)
+    local owner,field=cover or r,cover and 'job' or 'offer_job'
+    local function current()
+        return room==r and (not cover or r.cover==cover)
+    end
+    args[#args+1]='-i';args[#args+1]=source
+    args[#args+1]='-map'
+    local map=#args+1
+    args[map]=embedded and '0:v:disp:attached_pic' or '0:v:0'
+    for _,arg in ipairs(output) do args[#args+1]=arg end
+    local function probe()
+        local executable=win and 'ffprobe.exe' or 'ffprobe'
+        local dir=args[1]:match('^(.*[/\\])')
+        if dir and utils.file_info(dir..executable) then executable=dir..executable end
+        owner[field]=start_job({executable,'-v','error','-protocol_whitelist','file','-select_streams','v',
+            '-show_entries','stream=index:stream_disposition=attached_pic','-of','json','-i',source},function(ok,body)
+            if not current() then return end
+            local info=ok and utils.parse_json(body)
+            for _,stream in ipairs(info and info.streams or {}) do
+                if stream.disposition and stream.disposition.attached_pic==1 and type(stream.index)=='number' then
+                    args[map]='0:'..stream.index
+                    owner[field]=start_job(args,done)
+                    return
+                end
+            end
+            done(false)
+        end)
+    end
+    if embedded and probe_cover_with==args[1] then probe();return end
+    owner[field]=start_job(args,function(ok,_,result)
+        if not ok and embedded and current()
+            and (result and result.stderr or ''):find('Invalid stream specifier: v:disp:attached_pic',1,true) then
+            probe_cover_with=args[1]
+            probe()
+            return
+        end
+        done(ok)
+    end)
+end
+
 local function share_cover(r,track,p)
     local cover=set_cover(r,track and track.id)
     if not cover or cover.sent or cover.failed or cover.job or mp.get_time()<(cover.retry_at or 0)
@@ -1010,10 +1053,8 @@ local function share_cover(r,track,p)
     if raw then
         for _,v in ipairs({'-f','rawvideo','-pix_fmt','bgra','-s',raw}) do args[#args+1]=v end
     end
-    for _,v in ipairs({'-i',source,
-        '-map',embedded and '0:v:disp:attached_pic' or '0:v:0','-frames:v','1','-an','-sn','-vf',filter,
-        '-pix_fmt','bgra','-threads','1','-f','rawvideo',cover.path}) do args[#args+1]=v end
-    cover.job=start_job(args,function(ok)
+    render_cover(r,cover,source,embedded,args,{'-frames:v','1','-an','-sn','-vf',filter,
+        '-pix_fmt','bgra','-threads','1','-f','rawvideo',cover.path},function(ok)
         cover.job=nil
         if room~=r or r.cover~=cover then remove_temporary_file(cover.path);return end
         if not ok or not X.thumb_ok(cover.path,COVER_EDGE,COVER_EDGE) then
@@ -1180,20 +1221,20 @@ function X.jam_offer_track(file,play)
             end,r.listener_id,240)
         end)
     end
-    local function extract_cover(file,map,callback)
-        r.offer_job=start_job({ffmpeg(),'-nostdin','-hide_banner','-loglevel','error','-y',
-            '-protocol_whitelist','file','-i',file,'-map',map,'-frames:v','1',
-            '-vf','scale=320:320:force_original_aspect_ratio=decrease','-update','1',cover},function(ok)
+    local function extract_cover(file,embedded,callback)
+        render_cover(r,nil,file,embedded,{ffmpeg(),'-nostdin','-hide_banner','-loglevel','error','-y',
+            '-protocol_whitelist','file'},{'-frames:v','1','-vf','scale=320:320:force_original_aspect_ratio=decrease',
+            '-update','1',cover},function(ok)
             if room~=r then return end
             callback(ok and utils.file_info(cover)~=nil)
         end)
     end
     local function prepare_audio()
         if room~=r or r.watch then done(false);return end
-        extract_cover(source,'0:v:disp:attached_pic',function(embedded)
-        local sidecar=not embedded and X.cover_source({path=source,named_only=true})
-        if sidecar then extract_cover(sidecar,'0:v:0',package_audio)
-        else package_audio(embedded) end
+        extract_cover(source,true,function(embedded)
+            local sidecar=not embedded and X.cover_source({path=source,named_only=true})
+            if sidecar then extract_cover(sidecar,false,package_audio)
+            else package_audio(embedded) end
         end)
     end
     if X.prepare_jam_original then

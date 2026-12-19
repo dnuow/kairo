@@ -22,7 +22,9 @@ local applied_background
 function X.apply_theme_background()
     local b=rgb(X.visualizer_uses_deep_background and valid(C.deep) and C.deep or X.theme_background())
     local target='#'..b:sub(5,6)..b:sub(3,4)..b:sub(1,2)
-    if applied_background~=target and mp.set_property('background-color',target) then
+    if applied_background==target then return end
+    -- mpv 0.37 used "background" for the color. Newer versions use it for a mode.
+    if mp.set_property('background-color',target) or mp.set_property('background',target) then
         applied_background=target
     end
 end

@@ -522,7 +522,8 @@ local function step()
     index=index+1
     if index>#sizes*2 then
         local file=assert(io.open(path('~~/transport-result.json'),'wb'))
-        file:write(utils.format_json({requests=index-1}));file:close()
+        local payload=assert(utils.format_json({requests=index-1}))
+        assert(file:write(payload));assert(file:close())
         mp.commandv('quit','0');return
     end
     local save=index%2==1

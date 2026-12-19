@@ -15,6 +15,7 @@ mp.register_script_message('album-read',function(sender,id,data)
         local meta=utils.file_info(cover or item.path)
         result[i]={cover or false,meta or false}
     end
-    mp.commandv('script-message-to',sender,'album-ready',id,utils.format_json(result))
+    local payload=utils.format_json(result)
+    mp.commandv('script-message-to',sender,'album-ready',id,payload or '[]')
 end)
 mp.commandv('script-message','album-reader-started',mp.get_script_name())
