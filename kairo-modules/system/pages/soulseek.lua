@@ -120,10 +120,8 @@ local transfer_labels={
     retry={'Retry download','Retry unsuccessful tracks'},
 }
 
-local function open_transfer_menu(job,file)
+local function transfer_choices(job,file)
     local remote=file and file.remote
-    local anchor=transfer_anchors[remote or false]
-    if not anchor then return end
     local items={}
     local function option(label,fn)
         items[#items+1]={label=X.ui_text(label),fn=function() X.dropdown=nil;dirty=true;fn() end}
@@ -147,6 +145,13 @@ local function open_transfer_menu(job,file)
             else X.soulseek_show_download_folder() end
         end)
     end
+    return items
+end
+local function open_transfer_menu(job,file)
+    local remote=file and file.remote
+    local anchor=transfer_anchors[remote or false]
+    if not anchor then return end
+    local items=transfer_choices(job,file)
     if #items==0 then return end
     X.dropdown={row={transfer_menu=true,remote=remote},x=anchor.x,y=anchor.y,w=anchor.w,h=anchor.h,
         items=items,sel=1,offset=0,vis=#items}
@@ -503,6 +508,34 @@ local function row_controls(x,y,width,total,key,count,maximum,auto)
     -- Auto is a reset action, not a second selected preset.
     segment('soulseek-action-auto',x+width-auto_w-2,y+2,auto_w,24,X.ui_text('Auto'),false,not auto,function() change(nil) end,13)
 end
+local function row_context(index,item,row,transfer)
+    local page=mode
+    local function current()
+        if mode~=page or page==transfer_page and transfer~=S.transfer then return false end
+        local live=(X.soulseek_items() or {})[index]
+        if page==transfer_page then return live and live.remote==item.remote end
+        return live==item
+    end
+    if not current() then return {} end
+    local actions={}
+    local function add(title,fn)
+        actions[#actions+1]={title=title,enabled=current,fn=function()
+            if current() then sel=index;fn() end
+        end}
+    end
+    if page~=transfer_page and row.fn then add(row.key,row.fn) end
+    if page==downloads_page or page==transfer_page then
+        local job=row.job or transfer
+        for _,option in ipairs(transfer_choices(job,page==transfer_page and item or nil)) do
+            add(option.label,option.fn)
+        end
+        if row.job and X.soulseek_removable(job) then
+            add('Remove from list',function() if X.soulseek_removable(job) then remove_entry(job) end end)
+        end
+    end
+    return actions
+end
+
 local function draw_rows(rows,left,top,width,body,count,pitch)
     local backdrop=pane(left,top,width,body)
     local view=(mode==search_page or mode==folder_page) and view_mode() or 'List'
@@ -634,6 +667,10 @@ local function draw_rows(rows,left,top,width,body,count,pitch)
             sel=i
             if (mode==search_page or mode==downloads_page) and v.fn then v.fn() end
         end,i)
+        if X.context_attach then
+            local item,transfer=rows[i],S.transfer
+            X.context_attach(hits[#hits],function() return row_context(i,item,v,transfer) end)
+        end
         if first_hit then X.row_focus_bounds(first_hit,rx,ry,rw,rh) end
     end
     if body>28 then

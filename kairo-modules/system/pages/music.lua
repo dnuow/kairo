@@ -615,6 +615,7 @@ function X.music_queue_scroll(delta)
     X.music_queue_offset=clamp((X.music_queue_offset or 0)+delta,0,math.max(0,g.total-g.count));dirty=true
 end
 local queue_search_row={}
+X.music_queue_search_row=queue_search_row
 local function close_queue_search()
     X.settings_search_finish()
     X.query='';X.music_queue_searching=nil;X.music_queue_offset=0;dirty=true
@@ -1074,6 +1075,7 @@ function X.draw_music()
         if hover_id=='music-cover' then rect(ax+inset-1,ay+inset-1,cover_size+2,1,C.jade);rect(ax+inset-1,ay+inset+cover_size,cover_size+2,1,C.jade);rect(ax+inset-1,ay+inset-1,1,cover_size+2,C.jade);rect(ax+inset+cover_size,ay+inset-1,1,cover_size+2,C.jade) end
         hit('music-cover',ax+inset,ay+inset,cover_size,cover_size,function() X.music_cover_zoom=not X.music_cover_zoom;dirty=true end)
         hits[#hits].export_path=file
+        if file and X.context_attach then X.context_attach(hits[#hits],function() return X.context_playback(file) end) end
     end
     if not cover then
         -- Use the bundled navigation atlas even on installs without the old 128px bank.
@@ -1086,9 +1088,10 @@ function X.draw_music()
     X.label(tx,label_y+13,guest and X.jam_status_text(guest) or loaded and (paused and X.language_text('一時停止','PAUSED') or X.language_text('再生中','NOW PLAYING')) or X.language_text('音楽','MUSIC'),11,C.jade,4,EN,clip)
     X.label(tx,label_y+23,title,music_size(math.min(25,math.max(14,tw/12)),26),C.pearl,7,'KAIRO_MEDIA',clip,false,true)
     X.label(tx,label_y+52,artist,music_size(14,18),C.pearl,7,'KAIRO_MEDIA',clip,false,true)
-    if file and X.arm_file_drag then
-        hit('music-title',tx,label_y+21,tw,28,function() end)
+    if file and (X.arm_file_drag or X.context_attach) then
+        hit('music-title',tx,label_y+21,tw,47,function() end)
         hits[#hits].export_path=file
+        if X.context_attach then X.context_attach(hits[#hits],function() return X.context_playback(file) end) end
     end
     if guest and album~='' then
         X.label(tx,ay+72,album,music_size(12,16),mix(C.mute,C.pearl,.45),7,'KAIRO_MEDIA',clip,false,true)

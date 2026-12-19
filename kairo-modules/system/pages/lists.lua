@@ -224,6 +224,9 @@ function X.draw_global_search()
         X.label(rx+rw-12,mid,badge,12,muted,6,EN,{right,ry,rx+rw-6,ry+rh},false,true)
         hit(id,rx,ry,rw,rh,function() X.settings_search_finish();sel=idx;entry.fn() end,idx)
         hits[#hits].export_path=entry.export_path
+        if X.context_attach and entry.export_path and entry.export_path~='' then
+            X.context_attach(hits[#hits],function() return X.context_search(entry,idx) end)
+        end
     end
     X.scrollbar('global-results-scroll',left,left+width-8,top+4,available-8,#rows,count,offset,function(v)
         offset=v;sel=clamp(sel,v+1,math.min(#rows,v+count))

@@ -243,6 +243,7 @@ function X.update_library_right_binding()
     end
 end
 mp.add_key_binding('MBTN_RIGHT','right-context',X.mouse_context)
+mp.add_key_binding('Alt+MBTN_RIGHT','right-actions',function() X.mouse_context(true) end)
 mp.add_key_binding(nil,'right-back',X.mouse_context)
 mp.add_key_binding(nil,'double-click',function()
     if mode~='clean' and mode~='panel' then return end

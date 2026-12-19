@@ -345,7 +345,8 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
         end,i)
         layers=base
         if first_hit then X.row_focus_bounds(first_hit,cx,cy,cw,ch) end
-        if not options then hits[#hits].library_row=v end
+        if not options then hits[#hits].library_row=v
+        elseif X.context_attach and v.context then X.context_attach(hits[#hits],v.context) end
     end end
     if captions and #captions>0 then
         X.plane_split=#layers

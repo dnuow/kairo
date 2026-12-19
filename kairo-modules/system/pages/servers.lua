@@ -388,7 +388,7 @@ local function draw_search(left,top,width,height)
     end,'search')
 end
 
-local function item_actions(source,item,container,x,y)
+local function item_choices(source,item,container)
     local choices={}
     local function add(label,fn,selected)
         choices[#choices+1]={label=tr(label),selected=selected,fn=function() X.dropdown=nil;fn() end}
@@ -405,9 +405,16 @@ local function item_actions(source,item,container,x,y)
             add('Add to Library',function() X.media_server_library_add(source,{item}) end)
         end
         add('Add to queue',function() X.media_server_play(source,item,true) end)
+        choices[#choices].queue=true
         add('Download',function() X.media_server_download(source,item) end)
         add('Server download location',X.media_server_download_location)
     end
+    return choices
+end
+
+local function item_actions(source,item,container,x,y)
+    local choices=item_choices(source,item,container)
+    if not choices then return end
     X.dropdown={row=media_item_picker,x=x,y=y,w=156,h=0,items=choices,sel=1,offset=0,vis=#choices}
     dirty=true
 end
@@ -478,6 +485,21 @@ function X.media_server_rows(first,last)
                 card_icon=({audio='music',video='chapter',playlist='playlist'})[item.kind] or 'file',
                 thumb=X.media_server_art(S.source.id,item,scope),
                 actions=not S.loading and function(x,y) if source==S.source and not S.loading then item_actions(source,item,container,x,y) end end or nil,
+                context=function()
+                    local function current()
+                        return mode=='media-server-browser' and source==S.source and not S.loading and S.items[i]==item
+                    end
+                    if not current() then return {} end
+                    local function playable() return current() and (container or not X.context_room_busy()) end
+                    local out={{title=container and 'Open' or 'Play',enabled=playable,
+                        fn=function() if playable() then X.media_server_enter(item) end end}}
+                    for _,choice in ipairs(item_choices(source,item,container) or {}) do
+                        local allowed=choice.queue and playable or current
+                        out[#out+1]={title=choice.label,enabled=allowed,
+                            fn=function() if allowed() then choice.fn() end end}
+                    end
+                    return out
+                end,
                 key=container and 'Open' or 'Play',
                 queue=not container and not S.loading and function() X.media_server_play(S.source,item,true) end or nil,
                 fn=function() X.media_server_enter(item) end}

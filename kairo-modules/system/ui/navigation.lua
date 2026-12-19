@@ -197,24 +197,49 @@ function X.context_browser_item(row)
     return out
 end
 
-local function context_playback()
+local function file_actions(rows,path,current)
+    if local_context_path(path) then
+        rows[#rows+1]={title='Open in folder',enabled=current,
+            fn=function() if current() then X.reveal_in_folder(path) end end}
+    elseif X.web_drag_actions then
+        for _,action in ipairs(X.web_drag_actions(path,current)) do rows[#rows+1]=action end
+    end
+    return rows
+end
+
+function X.context_search(entry,index)
+    local path=entry.export_path
+    local function current() return mode=='global-search' and X.global_results and X.global_results[index]==entry end
+    local function available() return current() and not X.context_room_busy() end
+    local actions={{title=entry.value=='Bookmark' and 'Open' or 'Play',enabled=available,
+        fn=function() if available() then X.settings_search_finish();sel=index;entry.fn() end end}}
+    if entry.value~='Queue' and local_context_path(path) then
+        actions[#actions+1]={title='Add to queue',enabled=available,
+            fn=function() if available() then X.queue_library_track(path) end end}
+    end
+    return file_actions(actions,path,current)
+end
+
+function X.context_playback(expected)
     local path=gp('path')
-    if idle() or not X.media_loaded or type(path)~='string' or path=='' then return {} end
+    if expected and expected~=path or idle() or not X.media_loaded or type(path)~='string' or path=='' then return {} end
     local function current() return X.media_loaded and not idle() and gp('path')==path end
     local function local_control() return current() and not X.context_room_busy() end
-    return {
+    return file_actions({
         {title=gb('pause',false) and 'Resume' or 'Pause',enabled=local_control,
             fn=function() if local_control() then X.transport_command('cycle pause') end end},
         {title='Media information',enabled=current,fn=function() if current() then set_mode('media-info') end end},
         {title='Add bookmark',enabled=local_control,fn=function() if local_control() then X.bookmark_quick() end end},
-    }
+    },path,current)
 end
 
-function X.mouse_context()
+function X.mouse_context(force_menu)
     if X.context_close() then return true end
     if X.library_popup then X.library_popup=nil;dirty=true;X.wake();return true end
     if X.dropdown then X.dropdown=nil;dirty=true;X.wake();return true end
-    if X.editing or X.dialog or X.inline_setting or X.settings_search_edit or perf_report
+    local field=X.settings_search_edit and X.inline_setting and X.inline_setting.row
+    local searching=field and (field==X.inline_search_row or field==X.music_queue_search_row)
+    if X.editing or X.dialog or ((X.inline_setting or X.settings_search_edit) and not searching) or perf_report
         or X.drag or X.export_drag or X.track_drag or X.music_queue_drag or X.scroll_drag
         or X.control_drag or X.eq_drag or X.palette_drag then return false end
     local mouse=mp.get_property_native('mouse-pos')
@@ -226,20 +251,33 @@ function X.mouse_context()
     local target=X.pointer_target(x,y)
     if mode=='library' and target and target.library_row then
         local row=target.library_row
-        if row.path or row.members or row.folder_path then X.context_open(row,x,y);return true end
+        if row.path or row.members or row.folder_path then
+            if searching then X.settings_search_finish() end
+            X.context_open(row,x,y);return true
+        end
     end
     -- Only the opt-in legacy mode navigates back. Library item actions and
     -- open popups keep their own behavior; modal and stale-frame guards above
     -- apply to both modes.
-    if prefs.right_click_back=='yes' then X.mouse_back();return true end
+    if prefs.right_click_back=='yes' and force_menu~=true then
+        if searching then return false end
+        X.mouse_back();return true
+    end
+    if mode=='series' and target and target.library_row then
+        local row=target.library_row
+        if (row.path or row.members or row.folder_path) and not X.context_room_busy() then
+            X.context=row
+            return open_pointer_menu(x,y,X.context_rows(true))
+        end
+    end
     if target and target.context_provider and target.context_page==mode then
         local ok,rows=pcall(target.context_provider)
-        if ok then open_pointer_menu(x,y,rows) end
+        if ok and open_pointer_menu(x,y,rows) and searching then X.settings_search_finish() end
         return true
     end
     -- The visible video canvas is a media target, but menu whitespace is not.
     if not target and (mode=='clean' or mode=='panel') and not X.music_visualizer_full then
-        return open_pointer_menu(x,y,context_playback())
+        return open_pointer_menu(x,y,X.context_playback())
     end
     return false
 end
