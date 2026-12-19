@@ -381,9 +381,20 @@ local function inspect_room_modes(r)
                     assert(control.x>=0 and control.y>=0 and control.x+control.w<=c.W
                         and control.y+control.h<=c.H,language..': guest Music control is outside the viewport: '..control.id)
                     if not r.state.interactive then
-                        assert(not control.id:match('^jam%-music%-row%-') and not control.id:match('^music%-track')
+                        -- Rows may offer Copy title. Mutation controls must stay unavailable.
+                        local track=control.id:match('^music%-track')
+                        assert(not control.id:match('^jam%-music%-row%-')
+                            and (not track or (control.id:match('^music%-track%d+$') and control.context_provider))
                             and control.id~='jam-music-add' and control.id~='jam-music-seek',
                             'Read-only guests must not expose shared queue mutations or seeking')
+                    end
+                end
+                if not r.state.interactive then
+                    for _,item in ipairs(r.state.queue) do
+                        local actions=X.jam_guest_context_actions(r,item.id)
+                        for i=1,4 do
+                            assert(actions[i] and actions[i].enabled()==false and actions[i].fn()==false,'guest queue mutation')
+                        end
                     end
                 end
                 local details=X.music_details_rows()

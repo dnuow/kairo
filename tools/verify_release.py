@@ -1,5 +1,6 @@
 """Verify the Sync payload, build identity and source inventory."""
 import argparse
+import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import tarfile
 PATCH = "KAIRO-Patch.tar.gz"
 PREFIX = "kairo-modules/r6.5-system/"
 ROOT = "kairo-modules/system/"
+PROBE = ROOT + "assets/kairo-tag-deps/ffprobe.exe"
 INFO = ROOT + "build-info.json"
 
 
@@ -42,6 +44,9 @@ def verify(directory, repo, snapshot_only=False):
                         or info["revision"] != build["source_revision"]
                         or info["modified"] is not build["dirty_qa_build"]):
                     raise ValueError("Wrong build identity")
+            elif not snapshot_only and rel == PROBE:
+                if gzip.decompress((repo / "tools/tags/ffprobe.exe.gz").read_bytes()) != data:
+                    raise ValueError("Incorrect FFprobe payload")
             elif not snapshot_only and (repo / rel).read_bytes() != data:
                 raise ValueError(f"Source differs at {rel}")
             if rel == ROOT + "assets/kairo-jams-peer" and not member.mode & 0o111:
@@ -53,6 +58,8 @@ def verify(directory, repo, snapshot_only=False):
     if not snapshot_only:
         sources = {f.relative_to(repo).as_posix() for f in (repo / ROOT).rglob("*")
                    if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc"}
+        if (repo / "tools/tags/ffprobe.exe.gz").is_file():
+            sources.add(PROBE)
         if sources | {INFO, "scripts/kairo.lua"} != set(payload):
             raise ValueError("Worktree inventory differs from patch")
     return {"version": version, "build": build, "archives": {PATCH: {"files": len(seen),

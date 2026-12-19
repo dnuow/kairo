@@ -34,7 +34,11 @@ function X.jellyfin_address(value)
     if scheme~='http' and scheme~='https' then return value end
     local path=tail:match('^[^?#]*')
     local prefix=path:match('^(.-)/web/index%.html$') or path:match('^(.-)/web/?$')
-    if prefix then tail=prefix..'/' end
+    if prefix then
+        -- Strip the browser route and fragment, not an explicitly configured
+        -- query for the same host/prefix. The helper still owns and redacts it.
+        tail=prefix..'/'..(tail:match('^(.-)#') or tail):sub(#path+1)
+    end
     return scheme..'://'..host..tail,loopback
 end
 
@@ -109,7 +113,8 @@ function X.media_server_request(request,callback)
         if type(data)~='table' then report('returned invalid data','error');callback(nil,'Media server helper returned an invalid response.');return end
         if data.ok~=true then
             local error_text=type(data.error)=='string' and data.error:lower() or ''
-            local code=error_text:match('http%s*(%d%d%d)')
+            local status=data.http_status
+            local code=(status==401 or status==403) and tostring(status) or error_text:match('http%s*(%d%d%d)')
             local cause=(code=='401' or code=='403' or error_text:find('sign[%- ]in')) and 'denied. Check sign-in and access'
                 or error_text:find('dns lookup') and 'DNS lookup failed. Check hostname'
                 or error_text:find('certificate') and 'TLS certificate rejected. Check hostname and trust'

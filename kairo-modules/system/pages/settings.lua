@@ -857,7 +857,20 @@ draw_settings=function()
             txt(right-4,cy,displayval(r),11,r.system_only and C.jade or C.mute,6,r.system_only and EN or NUM,{cx,by,right,by+sh-pad},false,true)
         end
         local label_w=stacked and rw or (r.system_only and rw or math.max(1,cx-rx))
-        hit('setting'..i,rx,by,label_w,sh-4,function() select();if r.read_only then return end;if r.step or X.inline_setting and X.inline_setting.row==r then return end;if filtering and r.action then results[i].fn() end;X.setting_select(r) end,i)
+        local target=hit('setting'..i,rx,by,label_w,sh-4,function() select();if r.read_only then return end;if r.step or X.inline_setting and X.inline_setting.row==r then return end;if filtering and r.action then results[i].fn() end;X.setting_select(r) end,i)
+        if X.context_attach and not r.system_only then X.context_attach(target,function()
+            local choices={{title='Information',fn=function() X.setting_info(r) end}}
+            -- Only reversible appearance/ergonomics preferences. General history/cache/credentials
+            -- and per-category resets keep their existing specialised actions and confirmation.
+            local safe={color_theme=true,bevel_strength=true,icon_size=true,text_scale=true,
+                motion_style=true,clock_24h=true}
+            if not r.read_only and not r.action and safe[r.k] and r.default~=nil then
+                local function changed() return tostring(X.setting_value(r))~=tostring(r.default) end
+                choices[2]={title='Restore default',enabled=changed,
+                    fn=function() if changed() and change(r,0,true) then toast('Setting restored') end end}
+            end
+            return choices
+        end) end
         if first_hit then X.row_focus_bounds(first_hit,rx,by,rw,sh-pad) end
     end end
     X.scrollbar('scroll-settings',rx,rx+rw+4,ry,h-154,#rows,count,offset,function(value) offset=value;if filtering then sel=clamp(sel,offset+1,math.max(offset+1,math.min(#rows,offset+count))) else settings_row=clamp(settings_row,offset+1,math.min(#rows,offset+count));X.settings_store() end end)

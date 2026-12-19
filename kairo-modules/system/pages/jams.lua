@@ -109,6 +109,88 @@ function X.jam_rows()
     return {}
 end
 
+local function remote_action(j,e,enabled,run)
+    local function available() return not not enabled() end
+    return {title=tr(j,e),enabled=available,fn=function()
+        if not available() then return false end
+        run()
+        return true
+    end}
+end
+
+local function queue_item(room,id)
+    for i,item in ipairs(room.state and room.state.queue or {}) do
+        if item.id==id then return item,i,room.state.queue end
+    end
+end
+
+local function copy_title_action(resolve)
+    local function title()
+        local row=resolve()
+        local value=row and row.title
+        if type(value)~='string' or #value>512 or value:find('%c') then return end
+        value=value:match('^%s*(.-)%s*$')
+        if value=='' or value:find('://',1,true) or value:find('\\',1,true) or value:find('/',1,true)
+            or value:match('^%a:') then return end
+        return value
+    end
+    return remote_action('タイトルをコピー','Copy track title',function() return title()~=nil end,
+        function() X.clipboard_write(title(),function(ok)
+            if ok then toast(tr('タイトルをコピーしました','Title copied')) end
+        end) end)
+end
+
+local function watch_row_context(room,id)
+    local revision=room.state.revision
+    local function resolve()
+        if mode=='watch-queue' and X.watch_media()==room and room.state and room.state.revision==revision then
+            return queue_item(room,id)
+        end
+    end
+    return function()
+        if not resolve() then return {} end
+        return {
+            copy_title_action(resolve),
+            remote_action('ルームを開く','Open room',function() return resolve()~=nil end,
+                function() X.jam_open(true) end),
+        }
+    end
+end
+
+function X.jam_guest_context_actions(room,id)
+    if not id then return {} end
+    local revision=room.state and room.state.revision
+    local function resolve()
+        if revision~=nil and mode=='music' and X.jam_music_media()==room and room.role=='guest'
+            and room.state and room.state.revision==revision then return queue_item(room,id) end
+    end
+    if not resolve() then return {} end
+    local function editable(row)
+        return row and row.place~='unavailable' and room.state.interactive and not room.offline and not room.editing
+    end
+    local function move_allowed(delta)
+        local row,i,queue=resolve()
+        local other=i and queue[i+delta]
+        return editable(row) and X.query=='' and row.place=='next' and other and other.place=='next'
+    end
+    local function command(j,e,enabled,op)
+        return remote_action(j,e,enabled,function() X.music_queue_action(id,op) end)
+    end
+    return {
+        command('ジャムで再生','Play in Jam',function()
+            local row=resolve()
+            return editable(row) and row.place~='current' and X.jam_can_control(room)
+        end,'play'),
+        command('上に移動','Move up',function() return move_allowed(-1) end,'up'),
+        command('下に移動','Move down',function() return move_allowed(1) end,'down'),
+        command('共有キューから削除','Remove from shared queue',function()
+            local row=resolve()
+            return editable(row) and row.place~='current'
+        end,'remove'),
+        copy_title_action(resolve),
+    }
+end
+
 function X.watch_queue_rows()
     local room=X.watch_media and X.watch_media()
     local rows={}
@@ -116,7 +198,8 @@ function X.watch_queue_rows()
         local place=places[item.place]
         rows[#rows+1]={title=item.title,raw_title=true,
             sub=place and tr(place[1],place[2]) or '',
-            value=item.place=='current' and 'SELECTED' or '',fn=function() end}
+            value=item.place=='current' and 'SELECTED' or '',fn=function() end,
+            context=item.id and watch_row_context(room,item.id) or nil}
     end
     return rows
 end
@@ -531,6 +614,43 @@ function X.draw_shared_site_prompt()
     row_button(make_row('サイトを許可','Allow site',rows[1].fn),1,x+16+leave+gap,y+154,inner-leave-gap,36,.30)
 end
 
+function X.room_overview_context_actions(room,page)
+    local function current()
+        if mode~=page then return false end
+        local live,opening=view_room()
+        return live==room and not opening
+    end
+    if not current() then return {} end
+    local items={}
+    local function add(j,e,allowed,run)
+        items[#items+1]=remote_action(j,e,function() return current() and (not allowed or allowed()) end,run)
+    end
+    local function direct() return room.direct_url or room.state and room.state.direct_url end
+    add('接続情報','Connection details',nil,function() set_mode('activity-log') end)
+    if room.watch then
+        if direct() and room.link_failed then
+            add('再試行','Retry link',function() return direct() and room.link_failed end,
+                function() X.watch_retry_link(room) end)
+        elseif direct() or room.state and room.state.track then
+            add('動画に戻る','Return to video',function()
+                return not room.link_failed and (direct() or room.state and room.state.track)
+            end,X.jam_show_video)
+        end
+    elseif room.native_music then
+        add('音声を再接続','Reconnect audio',function() return room.native_music end,X.jam_reconnect_audio)
+    elseif room.role=='guest' then
+        add('音楽プレーヤー','Music player',function() return room.role=='guest' end,function() set_mode('music') end)
+    end
+    local invite=room.invite
+    if room.role=='host' and type(invite)=='string' and invite~='' then
+        add('招待をコピー','Copy invite',function()
+            return room.role=='host' and room.invite==invite
+                and not (room.watch and room.guest_videos and room.video_invite)
+        end,function() copy_invite(invite) end)
+    end
+    return items
+end
+
 function X.draw_jams()
     local r,opening,watch=view_room()
     local rows=X.jam_rows()
@@ -568,6 +688,11 @@ function X.draw_jams()
         end
         if r.native_music then tool('jam-reconnect','音声を再接続','Reconnect audio',X.jam_reconnect_audio,'music') end
         tool('jam-diagnostics','接続情報','Connection details',function() set_mode('activity-log') end,'history')
+        local target=hits[#hits]
+        if X.context_attach and target and target.id=='jam-diagnostics' then
+            local page=mode
+            X.context_attach(target,function() return X.room_overview_context_actions(r,page) end)
+        end
         top=top+40
     end
     sel=clamp(sel,1,math.max(1,#rows))

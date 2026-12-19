@@ -30,6 +30,7 @@ release_ui_defaults={
     -- Interface and appearance
     language='English only', matrix_presentation='Hanging panel', pause_video_in_menus='no',
     panel_height=18, panel_mode='Overlay', panel_opacity=90, auto_panel='yes', auto_hide='yes',
+    right_click_back='no',
     hide=2000, ui_refresh='Adaptive', menu_gpu='no', idle_saving='yes', ui_clock='yes', clock_seconds='no',
     clock_24h='yes', timer_visible='yes', timer_style='Classic', material='Metallic', motion=120,
     motion_style='Fluid', density='Compact', scrollbars='Auto-hide', color_theme='Obsidian', gradient_quality='Smooth',
@@ -42,7 +43,7 @@ release_ui_defaults={
     lrclib_enabled='no', lastfm_enabled='no', lastfm_session='', lastfm_user='', discord_enabled='no',
     discord_music='yes', discord_video='yes', discord_artwork='yes',
     discord_music_cover_upload='Follow RPC', discord_video_thumbnail_upload='Follow RPC',
-    discord_music_details='{title}', discord_music_state='{artist}', discord_video_details='{title}',
+    discord_music_details='{title}', discord_music_state='{artist} · {album}', discord_video_details='{title}',
     discord_video_state='Watching video', discord_music_image='', discord_video_image='',
     minimize_to_tray='no', close_to_tray='no', auto_update_check='yes', auto_update_install='yes',
 }
@@ -60,6 +61,7 @@ if type(prefs.pinned_folders)~='table' then prefs.pinned_folders={} end
 if not ({['Extra Dense']=true,Dense=true,Compact=true,Small=true,Medium=true,Large=true,['Extra Large']=true})[prefs.library_preview_size] then prefs.library_preview_size='Small' end
 if prefs.matrix_presentation~='Full window' then prefs.matrix_presentation='Hanging panel' end
 if prefs.pause_video_in_menus~='yes' then prefs.pause_video_in_menus='no' end
+if prefs.right_click_back~='yes' then prefs.right_click_back='no' end
 prefs.home_layout=nil
 prefs.playback_dock_revision=1
 prefs.timer_opacity_mode=nil;prefs.timer_opacity=nil

@@ -229,6 +229,21 @@ local function build_rows()
                 else set_mode('saved-tracks') end
             end,'collection')
             rows[#rows].playlist=list
+            if not picking then rows[#rows].context=function()
+                local function current() return mode=='saved-playlists' and playlists[i]==list end
+                local function playable() return current() and #list.items>0 and not X.context_room_busy() end
+                if not current() then return {} end
+                return {
+                    {title='Open playlist',enabled=current,fn=function()
+                        if current() then selected=i;set_mode('saved-tracks') end
+                    end},
+                    {title='Play all',enabled=playable,fn=function() if playable() then load_tracks(list.items,true) end end},
+                    {title='Add to queue',enabled=playable,fn=function() if playable() then load_tracks(list.items,false) end end},
+                    {title='Playlist options',enabled=current,fn=function() if current() then
+                        selected=i;set_mode('saved-tracks');set_mode('saved-options')
+                    end end},
+                }
+            end end
         end
     else
         local list=playlists[selected];if not list then return rows end
@@ -248,6 +263,28 @@ local function build_rows()
                     table.remove(items,i)
                     if to then table.insert(items,to,v) end
                     if update(list.name,items) then sel=3+(to or math.min(i,#items));return true end
+                end
+                row.context=function()
+                    local function current()
+                        return mode=='saved-tracks' and playlists[selected]==list and list.items[i]==v and not X.track_drag
+                    end
+                    local function playback() return current() and not X.context_room_busy() end
+                    local function move(title,to)
+                        local function available()
+                            return current() and (to==nil or (to>=1 and to<=#list.items))
+                        end
+                        return {title=title,enabled=available,fn=function() if available() then row.move(to) end end}
+                    end
+                    if not current() then return {} end
+                    local actions = {
+                        {title='Play',enabled=playback,fn=function() if playback() then row.fn() end end},
+                        {title='Add to queue',enabled=playback,fn=function() if playback() then row.enqueue() end end},
+                        move('Move up',i-1),move('Move down',i+1),move('Remove from playlist'),
+                    }
+                    if X.web_drag_actions then
+                        for _,action in ipairs(X.web_drag_actions(v.path,current)) do actions[#actions+1]=action end
+                    end
+                    return actions
                 end
             end
         elseif mode=='saved-options' then

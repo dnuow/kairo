@@ -165,6 +165,7 @@ function X.remember_tags()
     p=absolute(p)
     local raw=mp.get_property_native('metadata') or {};local tags={}
     for k,v in pairs(raw) do tags[tostring(k):lower()]=v end
+    if X.tag_editor_merge_tags then X.tag_editor_merge_tags(p,tags) end
     local artist=tags.artist or tags.album_artist or tags.albumartist
     if type(artist)=='table' then artist=table.concat(artist,', ') end
     local key=X.key(p)

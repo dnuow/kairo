@@ -47,7 +47,7 @@ function X.music_details_rows()
         end
         rows[#rows+1]={title=label,sub=value or '—',fn=function() end}
     end
-    local title=gp('media-title','')
+    local title=(X.tag_editor_live_title and X.tag_editor_live_title()) or gp('media-title','')
     field('Title',tags.title,not title:find('://',1,true) and title,not file:find('://',1,true) and gp('filename/no-ext',''))
     field('Artist',tags.artist,tags.album_artist,tags.albumartist)
     field('Album',tags.album)
@@ -97,6 +97,9 @@ function X.draw_music_details()
     local size=math.floor(stacked and math.min(width*.68,height*.42,212) or math.min(width*.36,height))
     local ax=stacked and math.floor(x+(w-size)/2) or left
     local ay=stacked and top or top+math.floor((height-size)/2)
+    -- Leave a one-unit gutter around the native bitmap for fractional scaling.
+    rect(ax-2,ay-2,size+4,1,C.edge);rect(ax-2,ay+size+1,size+4,1,C.edge)
+    rect(ax-2,ay-1,1,size+2,C.edge);rect(ax+size+1,ay-1,1,size+2,C.edge)
     rect(ax,ay,size,size,C.deep)
     if not X.draw_music_art(guest,not guest and gp('path') or nil,ax,ay,size) then
         icon(ax+size/2,ay+size/2,'music',C.chrome,C.deep,math.min(80,size*.48))

@@ -47,9 +47,9 @@
   "normalization": "PE COFF timestamp set to zero",
   "output": "kairo-modules/system/assets/kairo-sound.exe",
   "output_bytes": 4096,
-  "output_sha256": "b9d1d9ff5e5a41c3ffe4b9386738c4133ca281b0d44989fa1f85fed2a8333805",
+  "output_sha256": "f24bb2b5661257c61bce1b08b8fa66dbcf268c92e180a4a97c38f6b28da32671",
   "source_sha256": {
-    "VERSION": "910c4d9611201a96af6fa2be688c9ce937a67a0f571586e3d2a4df47b07a8121",
+    "VERSION": "ceb9b2c03afb769df3b1e518520c4e1798e9a3313a1c5ffffcb054fef5d6d6fb",
     "kairo-modules/system/assets/sound.c": "190ef67a7be98990400a969df3a3df1856cbe0cc79a1b7185bc1ee67ebdcf08a",
     "tools/build_tray.py": "4fb3dd53e3fdffc4cd2537340e85ffeb2f22929748ffd495b0b42cab5e48005f"
   },

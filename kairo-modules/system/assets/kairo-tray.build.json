@@ -47,9 +47,9 @@
   "normalization": "PE COFF timestamp set to zero",
   "output": "kairo-modules/system/assets/kairo-tray.exe",
   "output_bytes": 7168,
-  "output_sha256": "ae5a2d4aa7e3b91851ec2e3fd550819b528033e6b5500472766d8d2562a56e19",
+  "output_sha256": "9311cf054669fb9daa68565d580fb97cfabfa09e6628e5ef8c87001362a0c0b2",
   "source_sha256": {
-    "VERSION": "910c4d9611201a96af6fa2be688c9ce937a67a0f571586e3d2a4df47b07a8121",
+    "VERSION": "ceb9b2c03afb769df3b1e518520c4e1798e9a3313a1c5ffffcb054fef5d6d6fb",
     "kairo-modules/system/assets/tray.c": "b81000d831b0ec738df5253cd0a3727eb8b1484c827ca904efbb1e63e1838586",
     "kairo-modules/system/assets/tray_labels.h": "941ad358f52fb1ac1ecdd40113f11b14a99c2a7f8b0e016c753290c1880cf6b3",
     "tools/build_tray.py": "4fb3dd53e3fdffc4cd2537340e85ffeb2f22929748ffd495b0b42cab5e48005f"

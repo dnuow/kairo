@@ -1,4 +1,8 @@
-function hit(id,x,y,w,h,fn,index) hits[#hits+1]={id=id,x=x,y=y+shift,w=w,h=h,fn=fn,index=index} end
+function hit(id,x,y,w,h,fn,index)
+    local target={id=id,x=x,y=y+shift,w=w,h=h,fn=fn,index=index}
+    hits[#hits+1]=target
+    return target
+end
 -- Group only the targets registered while painting this row. Fluid transitions
 -- deduplicate the shared rectangle by identity. Click and press bounds stay local.
 function X.row_focus_bounds(first,x,y,w,h)

@@ -137,6 +137,10 @@ function X.context_rows(popup_mode)
         action('Mark unwatched','Reset saved library progress',function()
             X.library.progress[X.key(r.path)]={pos=0,duration=0,completed=false,updated=os.time()};X.progress_dirty=true;X.save_progress();X.invalidate()
         end)
+        if not remote and X.tag_editor_action then
+            local entry=X.tag_editor_action(r.path,function() return X.context==r end)
+            if entry then action(entry.title,entry.sub,entry.fn) end
+        end
         action('Edit organization','Title, media type, series, season, episode, artist and album',function() set_mode('metadata-edit') end)
     else
         local is_album=r.art_key and r.art_key:match('^album:')

@@ -28,13 +28,13 @@ local function fake(opts)
             return n
         end}
     local ffi={cdef=function()end,new=function()return {} end,cast=function(_,obj)return obj end,C=kern,
-        load=function(name)assert(name=='user32');return gui end}
+        load=function(name)if name=='kernel32' then return {GetModuleFileNameW=function()return 0 end} end;assert(name=='user32');return gui end}
     local mp={get_property_native=function(name)assert(name=='window-id');return 57 end,get_time=function()return 15 end,
         commandv=function(name,button)assert(name=='keyup' and button=='MBTN_LEFT');calls.keyup=calls.keyup+1 end,
         register_event=function(_,cb)calls.shutdown=cb end,
         add_timeout=function(t,cb)
             local timer={delay=t,cb=cb,kill=function(x)x.dead=true end}
-            calls.timers[#calls.timers+1]=timer
+            if t==12 then calls.cleanup=timer else calls.timers[#calls.timers+1]=timer end
             return timer
         end,
         command_native_async=function(options,cb)
@@ -50,7 +50,7 @@ local function fake(opts)
         abort_async_command=function(h)assert(h==35);calls.aborted=calls.aborted+1 end}
     local X={library={server_media={['C:\\server-indexed.mp3']=true}},watch_is_transient=function(p)return p=='C:\\watch-temp.mp3' end,wake=function()calls.woke=true end,
        library_album_for_track=function()return opts.rec end}
-    local env=setmetatable({X=X,ffi=ffi,mp=mp,mode='music',gp=function()return 'C:\\live queue.mp3' end,path=function(p)return p end,wake=function()end,
+    local env=setmetatable({require=function(n)if n=="bit" then return {} end return require(n) end,X=X,ffi=ffi,mp=mp,mode='music',gp=function()return 'C:\\live queue.mp3' end,path=function(p)return p end,wake=function()end,
        toast=function(s)table.insert(calls.notes,s) end,absolute=function(p)return p end,to_wide=function(p)return p end,
        utils={file_info=function(p)
             assert(p=='~~/kairo-modules/system/assets/kairo-drag.exe')

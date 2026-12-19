@@ -1,0 +1,8 @@
+KAIRO Windows tag editor
+TagLibSharp 2.3.0, Copyright (c) 2006-2007 Brian Nickel and contributors; 2009-2020 other contributors.
+Unmodified separate DLL; LGPL-2.1-only; license text beside the DLL. NuGet: https://www.nuget.org/packages/TagLibSharp/2.3.0
+Corresponding source (TaglibSharp-2.3.0.0): https://github.com/mono/taglib-sharp/releases/tag/TaglibSharp-2.3.0.0
+FFprobe is the unmodified Gyan 9.1 Essentials Windows build distributed alongside the editor.
+FFprobe GPL-3.0-or-later, copyright FFmpeg developers. Exact distribution, checksums and source reference: https://github.com/GyanD/codexffmpeg/releases/tag/9.1
+FFmpeg source commitment FFmpeg/FFmpeg@74e4393595: https://github.com/FFmpeg/FFmpeg/tree/74e4393595
+The editor verifies the bundled executable before use. No PATH search or network request is required.

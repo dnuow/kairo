@@ -254,6 +254,44 @@ function X.playlist_remove(index)
     toast(X.language_text('再生一覧から削除しました','Removed from queue'))
     dirty=true
 end
+-- Playlist indexes change after move/remove. Bind to the native mpv identity
+-- instead of a painted index or path (duplicate tracks are valid).
+function X.context_video_queue(row)
+    local id,path=row and row.playlist_id,row and row.export_path
+    if id==nil or X.context_room_busy() then return {} end
+    local function state()
+        if mode~='playlist' or X.playlist_remove_mode or X.context_room_busy() then return end
+        local list=mp.get_property_native('playlist') or {}
+        for i,entry in ipairs(list) do
+            if entry.id==id and entry.filename==path then return i,#list,entry.current==true or entry.playing==true end
+        end
+    end
+    local function command(key)
+        local i,total,current=state()
+        if key=='play' then return i~=nil end
+        if key=='remove' then return i~=nil and not current end
+        return i~=nil and (X.query or '')=='' and (key=='up' and i>1 or key=='down' and i<total)
+    end
+    local function action(title,key)
+        return {title=title,enabled=function() return command(key) end,fn=function()
+            if not command(key) then return end
+            local i=state()
+            if key=='play' then
+                if X.start_selection(mp.commandv('playlist-play-index',tostring(i-1))) then close_ui() end
+            elseif key=='remove' then X.playlist_remove(i-1)
+            else mp.commandv('playlist-move',tostring(i-1),tostring(key=='up' and i-2 or i+1)) end
+            X.playlist_view=nil;dirty=true
+        end}
+    end
+    if not state() then return {} end
+    local out={action('Play','play'),action('Move up','up'),action('Move down','down'),action('Remove from queue','remove')}
+    if X.web_drag_actions then
+        for _,entry in ipairs(X.web_drag_actions(path,function() return state()~=nil end)) do
+            out[#out+1]=entry
+        end
+    end
+    return out
+end
 function X.playlist_clear()
     X.playlist_remove_mode=nil
     local count=mp.get_property_number('playlist-count',0) or 0
@@ -486,6 +524,7 @@ function get_list(first,last)
     if mode=='saved-playlists' or mode=='playlist-picker' or mode=='saved-tracks' or mode=='saved-delete' or mode=='saved-options' then return X.saved_playlist_rows() end
     if mode=='music-queue-clear' then return X.music_queue_clear_rows() end
     local a={}; if mode=='language-priority' then return X.language_priority_rows() elseif mode=='language-priority-input' then return {} elseif mode=='file-browser' then return X.file_browser_rows() elseif mode=='browser-file-actions' then return X.browser_file_actions() elseif mode=='favorites' then return X.favorites_rows() elseif mode=='favorite-actions' then return X.favorite_actions() elseif mode=='favorite-remove' then return X.favorite_remove_rows() elseif mode=='online-media' then return X.online_rows() elseif mode=='online-format' then return X.online_formats() elseif mode=='online-clear' then return X.online_clear_rows() elseif mode=='global-search' then return X.global_search_rows() elseif mode=='guide' then return X.guide_rows() elseif mode=='guide-detail' then return X.guide_detail_rows() elseif mode=='category-reset' then return X.category_reset_rows() elseif mode=='setting-search' then return X.setting_search_rows() elseif mode=='setting-values' then return X.setting_value_rows() elseif mode=='library-actions' then return X.context_rows()
+    elseif mode=='tag-editor' then return X.tag_editor_rows()
     elseif mode=='metadata-edit' then return X.organization_rows()
     elseif mode=='cleanup' then return X.cleanup_rows()
     elseif mode=='cache' then return X.cache_rows()
@@ -527,7 +566,7 @@ function get_list(first,last)
             if X.query=='' or X.match(title..' '..(v.filename or '')) then
                 local n=i-1
                 a[#a+1]={title=title,sub=v.playing and X.language_text('再生中','Now playing') or '',
-                    value=string.format('%02d',i),playlist_index=n,export_path=v.filename,duration=v.duration,
+                    value=string.format('%02d',i),playlist_index=n,playlist_id=v.id,export_path=v.filename,duration=v.duration,
                     fn=function() X.start_selection(mp.commandv('playlist-play-index',tostring(n)));close_ui() end}
             end
         end
@@ -1592,6 +1631,9 @@ function draw_list()
             if j>1 then X.divider(x+20,by-3,w-40) end
             if a>.01 then X.hover_coat(x+12,by,w-24,ch,C.chrome,C.panel,a*.65) end
             fg,subfg=C.pearl,C.mute
+        elseif mode=='tag-editor' and not v.fn then
+            if j>1 then X.divider(x+20,by-3,w-40) end
+            fg,subfg=C.mute,C.mute
         elseif picker or results or search_view or item_actions then
             local selected=chapters and v.chapter_index==active_chapter or v.value=='SELECTED'
             local base=results and mix(C.deep,C.panel,.35) or C.deep
@@ -1706,11 +1748,19 @@ function draw_list()
         end
         if mode=='history' and v.history_item then
             hit('row'..i,x+12,by,w-24,ch,function() sel=i;if X.history_remove_mode then X.history_remove(v.history_item) else v.fn() end end,i)
+        elseif mode=='tag-editor' and not v.fn then
+            -- Status and read-only preview rows have no clickable control.
         elseif mode=='playlist' and v.playlist_index~=nil then
             hit('row'..i,x+12,by,w-24,ch,function() sel=i;if X.playlist_remove_mode then X.playlist_remove(v.playlist_index) else v.fn() end end,i)
         else
             hit('row'..i,x+12,by,w-24,ch,function() sel=i;v.fn() end,i)
             if mode=='series' and hits then hits[#hits].library_row=v end
+        end
+        if X.context_attach and type(v.context)=='function' then X.context_attach(hits[#hits],v.context)
+        elseif X.context_attach and mode=='playlist' and v.playlist_id~=nil and not X.playlist_remove_mode then
+            X.context_attach(hits[#hits],function() return X.context_video_queue(v) end)
+        elseif X.context_attach and mode=='history' and v.history_item and not X.history_remove_mode then
+            X.context_attach(hits[#hits],function() return X.context_recent(v.history_item) end)
         end
     end end
     local function scroll_to(value)
@@ -1729,6 +1779,8 @@ function draw_list()
     end
     if mode=='online-subs' then
         X.sub_buttons(add)
+    elseif mode=='tag-editor' then
+        X.tag_editor_footer(add)
     elseif mode=='shaders' then
         local enabled=data.enabled
         if #enabled>0 then
@@ -2072,7 +2124,8 @@ function X.draw_file_browser()
                 end
             end
         end
-        hit('row'..i,rx,yy,rw,ch,function() sel=i;v.fn() end,i)
+        local target=hit('row'..i,rx,yy,rw,ch,function() sel=i;v.fn() end,i)
+        if X.context_attach and v.browser_path then X.context_attach(target,function() return X.context_browser_item(v) end) end
         if v.browser_kind=='file' or v.browser_kind=='audio' then hits[#hits].export_path=v.browser_path end
     end end
     X.scrollbar('scroll-list',rx,rx+rw+4,top,body_h,#data,count,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.max(offset+1,math.min(#data,offset+count))) end)

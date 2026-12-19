@@ -104,7 +104,7 @@ render=function(now,sw,sh)
     if is_idle==nil or dirty or not active_animation then is_idle=idle() end
     X.plane_split=nil
     X.retain_controls=prefs.menu_gpu=='yes' and X.menu_gpu_stats and not resizing
-        and not perf_report and not X.library_popup and not X.dropdown
+        and not perf_report and not X.library_popup and not X.dropdown and not X.context_popup
     X.retain_cards=X.retain_controls and mode=='library' and X.upload_cover_grid and prefs.thumbnails=='yes'
     X.menu_gpu_used=false;X.meter_used=false
     X.popup_image_bounds=nil;X.osd_image_bounds=nil
@@ -117,7 +117,7 @@ render=function(now,sw,sh)
     local can_blend=gpu_motion
         and last_overlay_mode==mode and mode~='clean' and not X.open_pending and not X.music_entering
         and not X.drag and not X.scroll_drag and not X.control_drag and not X.music_queue_drag and not X.track_drag
-        and not X.dropdown and not X.library_popup and not X.settings_search_edit
+        and not X.dropdown and not X.library_popup and not X.context_popup and not X.settings_search_edit
         and not X.blend_retry and not X.editing and not X.inline_setting and not X.dialog
     X.blend_retry=nil
     X.blend_targets=can_blend and {} or nil
@@ -219,7 +219,7 @@ render=function(now,sw,sh)
         local fraction=clamp((now-p.start)/8,0,1)
         rect(0,0,W*fraction,2,C.jade,nil,true)
     end
-    if perf_report then draw_perf_report() end
+    if perf_report then draw_perf_report() elseif X.context_popup then X.draw_context_popup() end
     X.pause_thumbs=resizing or leaving
     -- Keep the original event ordering, clipping and font rasterizer.
     -- mpv can reuse an unchanged plane while compositing the new one.
@@ -246,8 +246,9 @@ render=function(now,sw,sh)
         if native_entry then X.music_entering=true end
         X.resize_check(actual_w,actual_h,mp.get_time())
         if X.menu_gpu_abort_frame then X.menu_gpu_abort_frame() end
-        hits={};dirty=true;return
+        hits={};X.context_frame_page=nil;dirty=true;return
     end
+    X.context_frame_page=mode
     -- Composite the old popup region over its destination for one short
     -- fade. Never snapshot moving playback or replay a stale rectangle.
     local popup=X.popup_image_bounds

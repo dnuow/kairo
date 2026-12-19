@@ -309,7 +309,7 @@ do
     assert(address('localhost:8096')=='http://localhost:8096')
     assert(address('127.0.0.1:9123/web/index.html#!/home')=='http://127.0.0.1:9123/')
     assert(address('[::1]:8010/jelly/web/')=='http://[::1]:8010/jelly/')
-    assert(address('https://example.org/tunnel/web/index.html?x=1#!/home')=='https://example.org/tunnel/')
+    assert(address('https://example.org/tunnel/web/index.html?x=1#!/home')=='https://example.org/tunnel/?x=1')
     assert(address('https://localhost:8920/jellyfin/')=='https://localhost:8920/jellyfin/')
     assert(address('https://example.org/music?signature=abc')=='https://example.org/music?signature=abc')
     assert(address('localhost.example.org:8096')=='localhost.example.org:8096')

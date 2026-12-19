@@ -189,6 +189,7 @@ local modules = {
     'media/open_subtitles',
     'media/subtitle_search',
     'pages/lists',
+    'media/tag_request_windows','media/tag_editor_native','media/tag_editor_ui',
     'media/playlists',
     'media/audio_cd',
     'pages/decks',

@@ -25,10 +25,11 @@ function X.bookmark_add(name,p,t)
     name=tostring(name or ''):gsub('[\r\n]',' ');if #name>240 then return false end
     a[#a+1]={name=name~='' and name or clock(t),time=t};table.sort(a,function(l,r)return l.time<r.time end);return save(p,a)
 end
-function X.bookmark_edit_time(p,index,b,done)
+function X.bookmark_edit_time(p,index,b,done,valid)
     local label=X.language_text('時刻','Timestamp')
     local initial=clock(b.time)
     X.text_input(label..' ('..(b.time>=3600 and 'H:MM:SS' or 'MM:SS')..')',initial,function(value)
+        if valid and not valid() then return end
         local text=value:match('^%s*(.-)%s*$')
         local h,m,sec=text:match('^(%d+):(%d%d?):(%d%d?)$')
         if not h then m,sec=text:match('^(%d+):(%d%d?)$') end
@@ -80,6 +81,40 @@ function X.bookmark_rows()
                 end
                 close_ui()
             end
+            row.context=function()
+                local function same_mark() return entries(file)[index]==mark end
+                local function current() return mode=='bookmarks' and same_mark() end
+                local function jump() return current() and not X.context_room_busy() end
+                if not current() then return {} end
+                local actions = {
+                    {title='Jump to bookmark',enabled=jump,fn=function()
+                        if not jump() then return end
+                        if media()==file then mp.commandv('seek',tostring(row.time),'absolute','exact')
+                        else
+                            X.return_library=false;update_current();save_history()
+                            pending={path=file,pos=row.time};X.start_selection(mp.commandv('loadfile',file,'replace'))
+                        end
+                        close_ui()
+                    end},
+                    {title='Rename',enabled=current,fn=function() if current() then
+                        local stamp=clock(mark.time)
+                        X.text_input('Bookmark name',mark.name==stamp and '' or mark.name,function(n)
+                            if same_mark() and n~='' and #n<=240 then X.bookmark_modify(file,index,n:gsub('[\r\n]',' ')) end
+                        end)
+                    end end},
+                    {title='Edit timestamp',enabled=current,fn=function() if current() then
+                        X.bookmark_edit_time(file,index,mark,nil,same_mark)
+                    end end},
+                    {title='Delete bookmark',enabled=current,fn=function() if current() then
+                        X.bookmark_selected={path=file,index=index,item=row,valid=same_mark}
+                        set_mode('bookmark-delete')
+                    end end},
+                }
+                if X.web_drag_actions then
+                    for _,action in ipairs(X.web_drag_actions(file,current)) do actions[#actions+1]=action end
+                end
+                return actions
+            end
             rows[#rows+1]=row
         end
     end
@@ -98,7 +133,7 @@ function X.bookmark_actions()
 end
 function X.bookmark_delete_rows()
     local s=X.bookmark_selected;if not s then return {} end
-    return {{title=X.language_text('取消','Cancel'),sub=s.item.name,fn=back},{title=X.language_text('削除する','Confirm deletion'),sub=s.item.name,fn=function() if X.bookmark_modify(s.path,s.index,nil,nil,true) then back();if mode=='bookmark-actions' then back() end end end}}
+    return {{title=X.language_text('取消','Cancel'),sub=s.item.name,fn=back},{title=X.language_text('削除する','Confirm deletion'),sub=s.item.name,fn=function() if (not s.valid or s.valid()) and X.bookmark_modify(s.path,s.index,nil,nil,true) then back();if mode=='bookmark-actions' then back() end end end}}
 end
 function X.bookmark_markers()
     local p=media();return p and entries(p) or {}

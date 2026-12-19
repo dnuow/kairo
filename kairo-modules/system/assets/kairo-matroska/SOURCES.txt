@@ -1,0 +1,7 @@
+Unmodified official MKVToolNix 104.0 Windows x64 command-line helpers.
+Copyright (c) Moritz Bunkus and contributors. GNU GPL version 2 or later; full COPYING.txt and vendor notices included.
+Portable Windows vendor package is https://mkvtoolnix.download/windows/releases/104.0/mkvtoolnix-64-bit-104.0.zip
+Matching original source (104.0): https://mkvtoolnix.download/source.html (release 104.0 link)
+Project's tagged source and build files: https://codeberg.org/mbunkus/mkvtoolnix
+Package SHA256 74fc4c80a3c0dae127b6a392ede5f87ec5a24108c3709a1f1ec2cb1360087d78.
+The helpers are separate programs, invoked without a shell on protected local staged copies only. Nothing downloads at runtime.

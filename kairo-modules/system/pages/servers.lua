@@ -428,6 +428,29 @@ local function metadata(item)
     return table.concat(parts,'  ·  ')
 end
 
+local function account_context(source)
+    local page,sources=mode,S.sources
+    local function current()
+        if mode~=page or S.sources~=sources or (page=='library' and X.browser.view~='servers') then return false end
+        for _,live in ipairs(sources) do if live==source then return true end end
+        return false
+    end
+    local function action(j,e,run)
+        return {title=X.language_text(j,e),enabled=current,fn=function()
+            if not current() then return false end
+            run(source)
+            return true
+        end}
+    end
+    return function()
+        if not current() then return {} end
+        return {
+            action('サーバーを開く','Browse server',X.media_server_open),
+            action('接続設定を編集','Edit connection',X.media_server_edit),
+        }
+    end
+end
+
 function X.media_server_rows(first,last)
     local rows={}
     if mode=='media-servers' or mode=='library' and X.browser.view=='servers' then
@@ -436,7 +459,7 @@ function X.media_server_rows(first,last)
             rows[#rows+1]={title=source.name or protocol(source.type).label,
                 sub=protocol(source.type).label..(status and '  ·  '..status or ''),
                 source=source,fn=function() X.media_server_open(source) end,
-                edit=function() X.media_server_edit(source) end}
+                edit=function() X.media_server_edit(source) end,context=account_context(source)}
         end
     elseif mode=='media-server-discover' then
         for _,source in ipairs(S.discovered or {}) do
@@ -527,6 +550,10 @@ local function draw_rows(rows,left,top,width,height,empty)
             server_tool(id..index,rx+rw-reserve-4,ry+9,action_width,rh-18,
                 entry.edit and '編集' or 'キュー追加',entry.edit and 'Edit' or 'Queue',
                 function() sel=index;action() end,entry.queue and 'queue' or nil)
+            local target=hits[#hits]
+            if entry.context and X.context_attach and target and target.id==id..index then
+                X.context_attach(target,entry.context)
+            end
         elseif not entry.actions then X.label(rx+rw-14,ry+rh/2,'›',17,fg,6,EN) end
         if entry.actions then
             local bx=rx+rw-more_width-4
@@ -534,11 +561,12 @@ local function draw_rows(rows,left,top,width,height,empty)
             X.row_glyph(more_id,'dots',bx+more_width/2,ry+rh/2,fg,focused(more_id,false))
             hit(more_id,bx,ry+5,more_width,rh-10,function(px,py) sel=index;entry.actions(px or bx,py or (ry+rh)) end)
         end
-        hit(id,rx,ry,rw-((action or entry.actions) and reserve+8 or 0),rh,function()
+        local target=hit(id,rx,ry,rw-((action or entry.actions) and reserve+8 or 0),rh,function()
             sel=index
             if mode=='library' then X.browser.focus='content' end
             entry.fn()
         end,index)
+        if target and entry.context and X.context_attach then X.context_attach(target,entry.context) end
         if first_hit then X.row_focus_bounds(first_hit,rx,ry,rw,rh) end
     end
     if height>28 then X.scrollbar('media-scroll',left,left+width-8,top+4,height-8,#rows,count,offset,function(value)

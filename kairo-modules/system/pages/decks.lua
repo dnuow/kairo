@@ -87,21 +87,76 @@ local function online_source_tag(u)
     return 'WEB'
 end
 local function online_host(u)
-    return tostring(u or ''):match('^https?://([^/%?#]+)') or tostring(u or '')
+    local authority=tostring(u or ''):match('^https?://([^/%?#]+)')
+    return authority and (authority:match('^[A-Za-z0-9.-]+$') or authority:match('^([A-Za-z0-9.-]+):%d+$')) or 'Web media'
+end
+local function online_recent_context(source,entry,url)
+    local function current()
+        if mode~='online-media' or (X.online and X.online.history)~=source then return false end
+        for _,item in ipairs(source) do
+            if (type(item)=='table' and item.url or item)==url then return item==entry end
+        end
+        return false
+    end
+    local function playback_allowed()
+        local room,opening
+        if X.jam_room then room,opening=X.jam_room() end
+        return not room and not opening and not (X.context_room_busy and X.context_room_busy())
+            and not (X.jam_music_media and X.jam_music_media())
+    end
+    local function action(j,e,allowed,run)
+        local function enabled() return current() and (not allowed or allowed()) end
+        return {title=X.language_text(j,e),enabled=enabled,fn=function()
+            if enabled() then return run() end
+            return false
+        end}
+    end
+    local function provider()
+        if not current() then return {} end
+        local actions={
+            action('配信を再生','Play stream',playback_allowed,function()
+                if not X.online_load(url,false) then return false end
+                close_ui()
+                return true
+            end),
+            action('再生一覧に追加','Add to queue',playback_allowed,function() return X.online_load(url,true) end),
+            action('最近の配信から削除','Remove from Recent Streams',nil,function() return X.online_remove(url) end),
+        }
+        if X.web_drag_actions then
+            for _,extra in ipairs(X.web_drag_actions(url,current) or {}) do
+                if type(extra.title)=='string' and type(extra.fn)=='function' then
+                    local function available()
+                        return current() and extra.enabled~=false
+                            and (type(extra.enabled)~='function' or extra.enabled()==true)
+                    end
+                    actions[#actions+1]={title=extra.title,enabled=available,fn=function()
+                        if available() then return extra.fn() end
+                        return false
+                    end}
+                end
+            end
+        end
+        return actions
+    end
+    return provider,current
 end
 function X.online_rows()
     local out,seen={},{}
+    local source=(X.online and X.online.history) or {}
     local played_titles={}
     for _,item in ipairs(history or {}) do if item.web and item.title~=item.path then played_titles[item.path]=item.title end end
-    local function push(url,title)
+    local function push(url,title,entry)
         if type(url)~='string' or not url:match('^https?://') then return end
         local k=url
         if seen[k] then return end
         seen[k]=true
-        out[#out+1]={url=url,fn=function() if X.online_load(url,false) then close_ui() end end,title=(type(title)=='string' and title~='' and title) or played_titles[url] or online_host(url),tag=online_source_tag(url)}
+        local context,current=online_recent_context(source,entry,url)
+        out[#out+1]={url=url,fn=function() if X.online_load(url,false) then close_ui() end end,
+            title=(type(title)=='string' and title~='' and title) or played_titles[url] or online_host(url),
+            tag=online_source_tag(url),context=context,export_valid=current}
     end
-    for _,v in ipairs((X.online and X.online.history) or {}) do
-        if type(v)=='table' then push(v.url,v.title) elseif type(v)=='string' then push(v,nil) end
+    for _,v in ipairs(source) do
+        if type(v)=='table' then push(v.url,v.title,v) elseif type(v)=='string' then push(v,nil,v) end
     end
     return out
 end
@@ -313,14 +368,21 @@ function X.draw_online_deck()
             end
             local edge=queue_x-10
             X.label(tx,ry+13,title,12,fg,4,'KAIRO_MEDIA_EN',{tx,ry+2,edge,ry+24},false,true)
-            X.label(tx,ry+30,it.url,9,subfg,4,NUM,{tx,ry+22,edge,ry+ch-2},false,true)
-            hit('online-item-'..idx,x+18,ry,queue_x-6-(x+18),ch,it.fn,idx)
+            local export_hint=X.web_drag_hint and X.web_drag_hint(it.url)
+            X.label(tx,ry+30,export_hint and (hot or sel_here or export_hint:find('MiB',1,true)) and export_hint or online_host(it.url),9,subfg,4,NUM,{tx,ry+22,edge,ry+ch-2},false,true)
+            local target=hit('online-item-'..idx,x+18,ry,edge+4-(x+18),ch,it.fn,idx)
+            if target and X.context_attach then X.context_attach(target,it.context) end
+            local canonical=target and X.web_file_drag_key and X.web_file_drag_key(it.url)
+            if type(canonical)=='string' then
+                target.export_web_source=it.url;target.export_valid=it.export_valid
+            end
             hits[#hits].focus_bounds=focus
             local function action(id,bx,bw,text,icon_name,fn)
                 local by=ry+math.floor((ch-24)/2)
                 local ink,sink=X.micro_key_face(id,bx,by,bw,24,false,'satin')
                 X.icon_button_label(icon_name,bx,by+sink,bw,24,text,ink,false,not row_icons,icon_name=='queue' and 1.5 or nil)
-                hit(id,bx,by,bw,24,fn,idx)
+                local target=hit(id,bx,by,bw,24,fn,idx)
+                if target and X.context_attach then X.context_attach(target,it.context) end
                 hits[#hits].focus_bounds=focus
             end
             action('online-item-q-'..idx,queue_x,queue_w,queue_label,'queue',function() X.online_load(it.url,true) end)
@@ -459,8 +521,9 @@ function X.draw_playlist_deck()
             txt(x+w-22,by+ch/2,X.language_text('再生中','NOW'),9,fg=='000000' and fg or C.jade,6,EN,nil,false,true)
         end
         if not removing then
-            hit('row'..i,x+12,by,w-24,ch,function() sel=i;v.fn() end,i)
-            hits[#hits].export_index=v.playlist_index
+            local target=hit('row'..i,x+12,by,w-24,ch,function() sel=i;v.fn() end,i)
+            target.export_index=v.playlist_index
+            if X.context_attach then X.context_attach(target,function() return X.context_video_queue(v) end) end
         end
     end end
     X.scrollbar('scroll-list',x,x+w-9,y+top,h-66-top,#data,count,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.max(offset+1,math.min(#data,offset+count))) end)
@@ -633,21 +696,23 @@ function X.draw_favorites_deck()
         else X.ui_icon('favorites',ax+tw/2,ay+th/2,20,false,C.pearl) end
         local tx,mid=ax+tw+10,cy+ch/2
         local right=cx+cw-38
+        local subtitle=(X.web_drag_status and X.web_drag_status(it.path)) or it.sub
         if compact then
-            local detail=it.sub and it.sub~='' and it.sub~=it.kind and right-tx>220
-            local split=detail and right-math.min((right-tx)*.36,X.text_width(it.sub,11,EN,false)+12) or right
+            local detail=subtitle and subtitle~='' and subtitle~=it.kind and right-tx>220
+            local split=detail and right-math.min((right-tx)*.36,X.text_width(subtitle,11,EN,false)+12) or right
             X.label(tx,mid,title,13,fg,4,'KAIRO_MEDIA_EN',{tx,cy,split,cy+ch},sel_here,true)
-            if detail then X.label(right,mid,it.sub,11,subfg,6,EN,{split+8,cy,right,cy+ch},false,true) end
+            if detail then X.label(right,mid,subtitle,11,subfg,6,EN,{split+8,cy,right,cy+ch},false,true) end
         else
             X.label(tx,mid-9,title,14,fg,4,'KAIRO_MEDIA_EN',{tx,cy+2,right,mid+2},sel_here,true)
-            X.label(tx,mid+10,it.sub,11,subfg,4,EN,{tx,mid+2,right,cy+ch-2},false,true)
+            X.label(tx,mid+10,subtitle,11,subfg,4,EN,{tx,mid+2,right,cy+ch-2},false,true)
         end
         local mx_b,my_b=cx+cw-32,mid-12
         X.row_glyph('favact'..idx,'dots',mx_b+12,my_b+12,fg,hover_id=='favact'..idx)
         local first_hit=X.blend_targets and #hits+1
         hit('favact'..idx,mx_b,my_b,24,24,function() sel=idx;X.favorite_selected=it.path;set_mode('favorite-actions') end)
-        hit('favcard'..idx,cx,cy,cw-34,ch,function() sel=idx;it.fn() end,idx)
-        hits[#hits].export_path=it.path
+        local target=hit('favcard'..idx,cx,cy,cw-34,ch,function() sel=idx;it.fn() end,idx)
+        target.export_path=it.path
+        if X.context_attach then X.context_attach(target,function() return X.context_favorite(it) end) end
         if first_hit then X.row_focus_bounds(first_hit,cx,cy,cw,ch) end
     end end
     X.scrollbar('scroll-fav',x,x+w-9,y+top,avail_h,lines,rows,offset/cols,scroll_to)
@@ -764,7 +829,11 @@ function X.draw_bookmarks_deck()
         -- The timestamp button already identifies unnamed bookmarks.
         local bottom=by+ch-((it.is_cur and cur_dur>0) and 9 or 2)
         local mid=(by+2+bottom)/2
-        if it.name==stamp and title and title~='' then
+        local export_status=X.web_drag_status and X.web_drag_status(it.path)
+        if export_status then
+            X.label(tx,mid-9,it.name==stamp and title or it.name,13,fg,4,'KAIRO_MEDIA_EN',{tx,by+2,right_lim,mid},sel_here,true)
+            X.label(tx,mid+8,export_status,11,subfg,4,EN,{tx,mid,right_lim,bottom},false,true)
+        elseif it.name==stamp and title and title~='' then
             X.label(tx,mid,title,13,fg,4,'KAIRO_MEDIA_EN',{tx,by+2,right_lim,bottom},sel_here,true)
         else
             X.label(tx,mid-9,it.name,13,fg,4,'KAIRO_MEDIA_EN',{tx,by+2,right_lim,mid},sel_here,true)
@@ -791,10 +860,11 @@ function X.draw_bookmarks_deck()
             X.bookmark_selected={path=it.path,index=it.index,item=it}
             set_mode('bookmark-delete')
         end)
-        hit('bmrow'..idx,x+12,by,right_lim-x-9,ch,function()
+        local target=hit('bmrow'..idx,x+12,by,right_lim-x-9,ch,function()
             sel=idx;it.fn()
         end,idx)
-        hits[#hits].export_path=it.path
+        target.export_path=it.path
+        if X.context_attach then X.context_attach(target,it.context) end
         if first_hit then X.row_focus_bounds(first_hit,x+14,by,w-28,ch) end
     end end
     X.scrollbar('scroll-bm',x,x+w-9,y+top,available,#items,count,offset,function(v) offset=v;sel=clamp(sel,offset+1,math.min(#items,offset+count)) end)
@@ -945,7 +1015,7 @@ function X.draw_history_deck()
         local time_w=math.ceil(X.text_width(time_str,9,NUM))+8
         X.label(ix,(top_y+split)/2,title,cols==2 and 13 or 15,fg,4,'KAIRO_MEDIA_EN',{ix,top_y,edge,split},sel_here and not rm_on,true)
         local kind_lbl=not entry.kind and X.language_text('ウェブ','WEB') or (entry.kind=='Music' and X.language_text('音楽','AUDIO') or X.language_text('動画','VIDEO'))
-        local sub_txt=kind_lbl..' · '..(entry.is_server and (it.artist or it.album or X.ui_text('Media servers')) or entry.is_web and online_host(it.path) or X.basename(X.dirname(it.path)))
+        local sub_txt=(X.web_drag_status and X.web_drag_status(it.path)) or kind_lbl..' · '..(entry.is_server and (it.artist or it.album or X.ui_text('Media servers')) or entry.is_web and online_host(it.path) or X.basename(X.dirname(it.path)))
         X.label(ix,(split+bar_y-3)/2,sub_txt,10,subfg,4,EN,{ix,split,edge-time_w,bar_y-3},false,true)
         X.label(edge,(split+bar_y-3)/2,time_str,9,fg,6,NUM,{edge-time_w,split,edge+2,bar_y-3})
         local pw=edge-ix
@@ -960,8 +1030,9 @@ function X.draw_history_deck()
             hit('del'..idx,rx_del,ry_del,bw_del,20,function() sel=idx;X.history_remove(it) end,idx)
             if X.blend_targets then X.row_focus_bounds(#hits,cx,by,cw,ch) end
         else
-            hit('hrow'..idx,cx,by,cw,ch,function() sel=idx;recent(it) end,idx)
-            hits[#hits].export_path=it.path
+            local target=hit('hrow'..idx,cx,by,cw,ch,function() sel=idx;recent(it) end,idx)
+            target.export_path=it.path
+            if X.context_attach then X.context_attach(target,function() return X.context_recent(it) end) end
         end
     end end
     X.scrollbar('scroll-hist',x,x+w-9,y+top,available,lines,rows,offset/cols,scroll_to)
@@ -1102,7 +1173,8 @@ function X.draw_saved_playlists_deck()
         X.label(tx,by+ch*.37,v.title,15,fg,4,'KAIRO_MEDIA_EN',{tx,by+6,right,by+ch*.58},sel_here,true)
         X.label(tx,by+ch*.68,count_lbl,11,fg=='000000' and subfg or C.jade,4,NUM,{tx,by+ch*.52,right,by+ch-6},false,true)
         txt(cx+cw-13,by+ch/2,'›',14,subfg,5,EN)
-        hit('plcard'..idx,cx,by,cw,ch,function() sel=data_idx;v.fn() end,data_idx)
+        local target=hit('plcard'..idx,cx,by,cw,ch,function() sel=data_idx;v.fn() end,data_idx)
+        if X.context_attach then X.context_attach(target,v.context) end
     end end
     X.scrollbar('scroll-saved-pl',x,x+w-9,y+top,available,lines,rows,offset/cols,scroll_to)
     local soft_items={{'戻る','Back',back,false,'nav'}}
@@ -1315,10 +1387,11 @@ function X.draw_saved_tracks_deck()
         end
         local right=rx+4+track_w-64
         X.label(tx,by+ch*.35,v.title,13,fg,4,'KAIRO_MEDIA_EN',{tx,by+2,right,by+ch*.58},sel_here,true)
-        X.label(tx,by+ch*.70,X.saved_playlist_track_subtitle(v.sub),9,subfg,4,'KAIRO_MEDIA_EN',{tx,by+ch*.52,right,by+ch-2},false,true)
-        hit('pltr'..idx,rx+30,by,right-rx-26,ch,function() sel=data_idx;v.fn() end,data_idx)
-        hits[#hits].export_path=v.sub
-        hits[#hits].focus_bounds=focus
+        X.label(tx,by+ch*.70,(X.web_drag_status and X.web_drag_status(v.sub)) or X.saved_playlist_track_subtitle(v.sub),9,subfg,4,'KAIRO_MEDIA_EN',{tx,by+ch*.52,right,by+ch-2},false,true)
+        local target=hit('pltr'..idx,rx+30,by,right-rx-26,ch,function() sel=data_idx;v.fn() end,data_idx)
+        target.export_path=v.sub
+        target.focus_bounds=focus
+        if X.context_attach then X.context_attach(target,v.context) end
         local function action(kind,left,fn)
             local id='pl-'..kind..idx
             local amt=tween(id,(not drag and hover_id==id) and 1 or 0)

@@ -465,7 +465,7 @@ catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }
         else:
             args += [str(helper), "-PayloadRoot" if payload else "-Archive", str(self.payload if payload else self.archive)]
         args += ["-ConfigDir", str(self.config), "-ExpectedVersion", expected]
-        return subprocess.run(args, capture_output=True, text=True, timeout=30)
+        return subprocess.run(args, capture_output=True, text=True, errors="replace", timeout=30)
 
     def test_bad_utf8_and_invalid_runtime_do_not_replace_app(self):
         files = fixture_payload()

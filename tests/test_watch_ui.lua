@@ -10,7 +10,7 @@ local function fixture(width)
     local props={duration=8,['time-pos']=3,pause=false,volume=70,['volume-max']=100,
         speed=1,['media-title']='Temporary HLS transport',path='http://127.0.0.1/private/stream.m3u8',
         ['chapter-list']={},['track-list']={},['demuxer-cache-state']={}}
-    local env=setmetatable({X={},allowed={},stored={},list_names={audio={'音声','Audio'},
+    local env=setmetatable({X={},hits={},allowed={},stored={},list_names={audio={'音声','Audio'},
         subtitles={'字幕','Subtitles'},secondary={'第二字幕','Secondary subtitles'}},prefs={seek=5,seek_live='yes',watch_quality='Auto',
         panel_opacity=80,timeline_preview='yes',thumbnails='yes',timeline_chapters='yes',timeline_bookmarks='yes'},
         W=width,H=600,shift=0,mode='panel',sel=1,offset=0,input_mode='mouse',mx=-1,my=-1,
@@ -38,7 +38,8 @@ local function fixture(width)
     X.label=env.txt;X.timer_text=env.txt
     env.hit=function(id,x,y,w,h,fn)
         assert(w>=0 and h>=0,'Negative hit region: '..id)
-        f.hits[id]={x=x,y=y,w=w,h=h,fn=fn}
+        f.hits[id]={id=id,x=x,y=y,w=w,h=h,fn=fn}
+        env.hits[#env.hits+1]=f.hits[id]
     end
     env.button=function(id,x,y,w,h,j,e,fn) env.txt(x,y,e);env.hit(id,x,y,w,h,fn) end
     env.frame=function() return 0,0 end
@@ -170,13 +171,7 @@ for _,width in ipairs({480,960}) do
     f.room.role='host'
     f.env.mode='watch-together'
     f.env.mp.register_script_message=function() end
-    local record=f.env.hit
-    local hits={}
-    f.env.hits=hits
-    f.env.hit=function(id,x,y,w,h,fn)
-        record(id,x,y,w,h,fn)
-        hits[#hits+1]={id=id,x=x,y=y,w=w,h=h,fn=fn}
-    end
+    local hits=f.env.hits
     load_module('kairo-modules/system/pages/settings.lua',f.env)
     load_module('kairo-modules/system/input/navigation.lua',f.env)
     f.X.draw_jams()

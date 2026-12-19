@@ -1,6 +1,14 @@
 -- Keep portable queue entries separate from authenticated playback addresses.
 local metadata, order = {}, {}
-local active, loading
+local active, loading, load_failure
+function X.media_server_playback_error(event)
+    if not load_failure or not event or event.reason~='error' then return end
+    local id=load_failure.playlist_entry_id
+    if id and event.playlist_entry_id then
+        if id==event.playlist_entry_id then return load_failure.message end
+    elseif gp('path','')==load_failure.uri then return load_failure.message end
+end
+
 function X.server_proxy_active()
     return active and active.proxy_job~=nil or loading and loading.proxy_job~=nil
 end
@@ -541,7 +549,9 @@ local function finish_load(attempt,result,err)
         mp.set_property('stream-open-filename','memory://')
         if not X.quitting and not attempt.cancelled then
             if X.media_server_browse_error then X.media_server_browse_error(attempt.uri,err) end
-            toast(X.ui_text(err or 'Could not open media'))
+            local message=X.ui_text(text(err,'Could not open media'))
+            load_failure={uri=attempt.uri,playlist_entry_id=attempt.playlist_entry_id,message=message}
+            toast(message)
         end
     end
     attempt.hook:cont()
@@ -611,6 +621,7 @@ end
 
 mp.add_hook('on_load',5,function(hook)
     stop_active()
+    load_failure=nil
     local uri=gp('path','')
     if not X.media_server_is_uri(uri) then
         if X.prepare_music_output then X.prepare_music_output(uri) end

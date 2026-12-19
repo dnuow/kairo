@@ -10,6 +10,7 @@ menu={
  {'favorites','お気に入り','Favorites','Manage favorite media.',function() X.favorites_open() end}
 }
 function back()
+    if X.context_close and X.context_close() then return end
     if mode=='online-subs' and X.sub_back() then return end
     if X.editing or X.dialog then return end
     if X.dropdown then X.dropdown=nil;dirty=true;return end
@@ -331,14 +332,15 @@ local function draw_home_matrix()
         local split=top_pad+math.floor((bar-top_pad-3)*.54)
         X.label(tx,(top_pad+split)/2,title,roomy and 14 or recent_title_size,fg,4,'KAIRO_MEDIA_EN',{tx,top_pad,edge-8,split},false,true)
         local tag=entry.is_web and not entry.is_server and X.language_text('ウェブ','WEB') or (entry.kind=='Music' and X.language_text('音楽','AUDIO') or X.language_text('動画','VIDEO'))
-        X.label(tx,(split+bar-3)/2,tag..'  ·  '..clock(item.pos)..' / '..clock(item.duration),roomy and 10 or recent_detail_size,subfg,4,NUM,{tx,split,edge-8,bar-3},false,true)
+        X.label(tx,(split+bar-3)/2,(X.web_drag_status and X.web_drag_status(item.path)) or tag..'  ·  '..clock(item.pos)..' / '..clock(item.duration),roomy and 10 or recent_detail_size,subfg,4,NUM,{tx,split,edge-8,bar-3},false,true)
         local progress_w=edge-8-tx
         if progress_w>2 then
             rect(tx-1,bar-1,progress_w+2,5,rim)
             rect(tx,bar,progress_w,3,mix(C.deep,C.black,.5))
             if entry.progress>0 then rect(tx,bar,clamp(math.floor(progress_w*entry.progress+.5),2,progress_w),3,C.jade) end
         end
-        hit(id,card_x,by,card_w,ch,function() recent(item) end)
+        local target=hit(id,card_x,by,card_w,ch,function() recent(item) end)
+        if X.context_attach then X.context_attach(target,function() return X.context_recent(item) end) end
         hits[#hits].focus_key=item.path
         hits[#hits].export_path=item.path
     end

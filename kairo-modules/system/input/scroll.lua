@@ -155,6 +155,7 @@ end
 function X.wheel(direction)
     if perf then perf.input_at=mp.get_time() end
     if perf_report then return end
+    if X.context_move and X.context_move(direction<0 and 'up' or 'down') then return end
     if X.dropdown then
         local d=X.dropdown;local items=d.items or {};local vis=d.vis or math.min(#items,8)
         local step=#items>24 and 3 or 1

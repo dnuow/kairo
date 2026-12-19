@@ -22,6 +22,7 @@ import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE_ROOT = "kairo-modules/system"
+PROBE = f"{MODULE_ROOT}/assets/kairo-tag-deps/ffprobe.exe"
 LEGACY_ROOT = "kairo-modules/r6.5-system"
 BUILD_INFO = f"{MODULE_ROOT}/build-info.json"
 
@@ -60,6 +61,14 @@ def build_info(version: str) -> bytes:
 
 def validate_helpers() -> None:
     """Refuse to package native helpers from a different set of source inputs."""
+    tags = json.loads(read_file(f"{MODULE_ROOT}/assets/kairo-tags.build.json"))
+    expected = {"tools/build_tags.py", "tools/tags/ffprobe.exe.gz",
+                f"{MODULE_ROOT}/assets/kairo-tags.exe"}
+    expected.update(p.relative_to(ROOT).as_posix() for p in (ROOT / "tools/tags").glob("*.cs"))
+    for folder in ("kairo-tag-deps", "kairo-matroska"):
+        expected.update(p.relative_to(ROOT).as_posix() for p in (ROOT / MODULE_ROOT / "assets" / folder).iterdir())
+    if set(tags) != expected or any(sha256(read_file(key)) != tags[key] for key in expected):
+        raise ValueError("Tag editor dependencies or sources differ from build record")
     drag = f"{MODULE_ROOT}/assets/kairo-drag"
     record = json.loads(read_file(drag + ".build.json"))
     source = f"{MODULE_ROOT}/assets/drag.c"
@@ -145,6 +154,10 @@ def validate() -> tuple[str, dict[str, bytes]]:
         if file.is_file() or file.is_symlink():
             rel = file.relative_to(ROOT).as_posix()
             app[rel] = read_file(rel)
+    probe = gzip.decompress(read_file("tools/tags/ffprobe.exe.gz"))
+    if sha256(probe) != "df0199f606faa88e9ad192732a7c3987acfb647663534c297772e17730611a08":
+        raise ValueError("Wrong tag editor probe")
+    app[PROBE] = probe
     if any(".kairo-system-bridge" in name for name in app):
         raise ValueError("The transport marker must not be present in source")
     return version, app
@@ -187,7 +200,7 @@ def main() -> None:
     head = git("rev-parse", "HEAD").decode("ascii").strip()
     epoch = int(os.environ.get("SOURCE_DATE_EPOCH", git("show", "-s", "--format=%ct", "HEAD").decode().strip()))
     tracked = git("ls-files", "-z").decode("utf-8").split("\0")
-    if not set(app).issubset(tracked):
+    if not ((set(app) - {PROBE}) | {"tools/tags/ffprobe.exe.gz"}).issubset(tracked):
         raise ValueError("Application files must be tracked before packaging")
     app[BUILD_INFO] = build_info(version)
     artifacts = {"KAIRO-Patch.tar.gz": make_patch(app, version, epoch)}

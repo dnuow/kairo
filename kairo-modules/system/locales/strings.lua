@@ -293,6 +293,7 @@ X.translations={
     ["Music view is available for audio-only media"]="音楽画面は音声のみのメディアで利用できます",
     ["Mute"]="消音",
     ["Navigation sounds"]="操作音",
+    ["Right-click goes back"]="右クリックで戻る",
     ["No subtitle tracks detected"]="字幕トラックがありません",
     ["Now playing"]="再生中",
     ["ORIGINAL"]="元の設定",

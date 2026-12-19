@@ -109,6 +109,7 @@ set_mode=function(m,restoring,forward)
         -- previous slots with the new layout, without a blank interim frame.
         if X.thumb_job and (m=='clean' or mode=='library' or (mode=='panel' and X.thumb_job.item and X.thumb_job.item.preview_time~=nil)) then X.abort_thumbnail() end
     end
+    if X.context_close then X.context_close() end;X.context_frame_page=nil
     X.library_popup=nil;X.dropdown=nil;X.history_remove_mode=nil;X.playlist_remove_mode=nil;X.music_cover_zoom=nil;X.inline_search_open=nil
     X.cancel_drag()
     if m~='clean' and X.window_drag_original==nil then
@@ -260,6 +261,7 @@ local function activate_dock_focus()
 end
 
 activate=function()
+    if X.context_activate and X.context_activate() then return end
     if X.dropdown then
         local items=X.dropdown.items or {}
         local idx=clamp(X.dropdown.sel or 1,1,math.max(1,#items))
@@ -313,6 +315,7 @@ activate=function()
     else X.transport_command('cycle pause') end
 end
 function move(dir)
+    if X.context_move and X.context_move(dir) then return end
     input_mode='keyboard';hover_id=nil
     if X.dropdown then
         local d=X.dropdown;local items=d.items or {};local vis=d.vis or math.min(#items,8)

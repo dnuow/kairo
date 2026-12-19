@@ -110,6 +110,7 @@ cats={
     ui('秒表示','Show clock seconds','clock_seconds',yn,'no'),
     ui('自動操作表示','Hover controls','auto_panel',yn,'yes'),
     ui('自動非表示','Auto-hide controls','auto_hide',yn,'yes'),
+    ui('右クリックで戻る','Right-click goes back','right_click_back',yn,'no'),
     uin('非表示までの時間','Hide delay (ms)','hide',1000,10000,500,2000),
     ui('パネル表示','Panel placement','panel_mode',{'Reserved','Overlay'},'Overlay'),
     uin('パネル不透明度','Panel opacity (%)','panel_opacity',30,100,5,90),
@@ -315,7 +316,7 @@ local integration_rows={
     ui('音楽の表示','Discord music activity','discord_music',yn,'yes'),
     ui('ローカルのアルバム画像を送信','Upload local music covers','discord_music_cover_upload',{'Follow RPC','Off'},'Follow RPC'),
     text_setting('音楽の詳細','Music presence details','discord_music_details','{title}'),
-    text_setting('音楽の状態','Music presence state','discord_music_state','{artist} / {album}'),
+    text_setting('音楽の状態','Music presence state','discord_music_state','{artist} · {album}'),
     text_setting('音楽の代替画像','Music fallback artwork','discord_music_image',''),
     ui('動画の表示','Discord video activity','discord_video',yn,'yes'),
     ui('ローカル動画の画像を送信','Upload local video thumbnails','discord_video_thumbnail_upload',{'Follow RPC','Off'},'Follow RPC'),
@@ -371,7 +372,7 @@ arrange('Video',{'Video profiles','Shader manager','Shader performance protectio
 arrange('Audio',{'Volume','Mute','Audio device','Channels','Audio language preference','Audio tracks','Load audio file','Audio delay (s)','Pitch correction','Volume normalization','EQ preamp (dB)','EQ automatic headroom'})
 arrange('Subtitles',{'Visible','Language preference','Subtitle tracks','Secondary subtitles','External subtitle autoload','Load subtitle file','Font','Font size','Subtitle scale','Outline','Shadow','ASS style override','Position (%)','Bottom margin','Subtitle delay (s)'})
 arrange('Playback',{'Speed','Seek step (s)','Volume step','Seek while dragging','Timeline previews','Preview generation','Preview interval (s)','Preview decoder threads','Chapter markers','Bookmark markers','Loop file','Loop playlist','Keep open','Save position','Resume from history','Close media destination','Queue on close media'})
-arrange('Interface',{'Interface language','App presentation','Pause video in menus','Interface refresh rate','Menu hardware acceleration','Animation (ms)','Reduce idle UI work','Header clock','24-hour clock','Show clock seconds','Hover controls','Auto-hide controls','Hide delay (ms)','Panel placement','Panel opacity (%)','Panel height (%)','Navigation sounds','Sound style','UI sound volume (%)','Always on top','Window border','Fullscreen'})
+arrange('Interface',{'Interface language','App presentation','Pause video in menus','Interface refresh rate','Menu hardware acceleration','Animation (ms)','Reduce idle UI work','Header clock','24-hour clock','Show clock seconds','Hover controls','Auto-hide controls','Hide delay (ms)','Panel placement','Panel opacity (%)','Panel height (%)','Right-click goes back','Navigation sounds','Sound style','UI sound volume (%)','Always on top','Window border','Fullscreen'})
 arrange('Appearance',{'Color theme','Randomize theme','Color presets','Surface material','Bevel intensity (%)','Gradient quality','Icon size','Icon coloration','Icon opacity (%)','Interface scale (%)','Density','Scrollbars','Motion style','Timer visibility','Timer style','Live theme preview'})
 arrange('Library',{'Default view','Music browsing','Library layout','Preview size','Sort order','Media filter','Media library','Add library folder','Media servers','Media server layout','Server download location','Manage library','Rescan library','Track library progress','Resume library media','Completed at (%)','Include subfolders','Library file limit','Read music tags','Local cover art','Thumbnail engine','Preview cache limit (MB)','Preview maximum age (days)','Manage preview cache','Export library','Import library'})
 arrange('History',{'Record local history','Add to Recent Media after (s)','Remove finished items from Recent Media','History limit','Recent media','Clear history','Thumbnails','Thumbnail position (%)','Clear thumbnail cache'})

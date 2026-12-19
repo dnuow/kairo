@@ -40,6 +40,9 @@ local playback_errors={
     {{'challenge solving failed','javascript runtime'},'yt-dlp と Deno を確認してください','YouTube verification failed. Check yt-dlp and Deno'},
 }
 local media_error,buffer_since
+local function playback_message(event)
+    return (X.media_server_playback_error and X.media_server_playback_error(event)) or media_error or 'Could not open media'
+end
 local function playback_context()
     local scope=(gp('path','') or ''):match('^%a[%w+.-]*://') and 'Network' or 'Local'
     local waited=X.loading_media and type(X.loading_media)=='number' and math.floor((mp.get_time()-X.loading_media)*1000)
@@ -112,10 +115,11 @@ mp.register_event('end-file',function(event)
             X.activity_log(r.native_music and 'Jams' or 'Watch Together',media_error,playback_context(),'error')
         end
     else
-        X.activity_log('Playback',media_error or 'Could not open media',playback_context(),'error')
+        X.activity_log('Playback',playback_message(event),playback_context(),'error')
     end
 end)
 mp.register_event('end-file',function(e)
+    local message=e.reason=='error' and playback_message(e)
     if X.shader_guard_restore then X.shader_guard_restore() end
     if X.watch_native_guest and X.watch_native_guest() then
         X.cancel_menu_pause();X.loading_media=nil;X.buffering=false;X.media_loaded=false
@@ -126,7 +130,7 @@ mp.register_event('end-file',function(e)
     X.playing=nil
     if current and e.reason=='eof' then current.pos=0;current.finished=true end
     X.defer_playback_save();current=nil
-    if e.reason=='error' then if X.online_failed then X.online_failed(e,media_error) end;pending=nil;toast(media_error or 'Could not open media') end end)
+    if message then if X.online_failed then X.online_failed(e,media_error) end;pending=nil;toast(message) end end)
 mp.register_event('shutdown',function()
     if mode=='settings' then X.remember_settings_tab() end
     if X.integration_shutdown then X.integration_shutdown() end;X.begin_shutdown();X.sound_stop();if X.scan_manifest then os.remove(X.scan_manifest) end

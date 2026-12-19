@@ -32,14 +32,15 @@ mp.add_key_binding('Ctrl+Shift+f','clear-search',X.clear_active_search)
 bind('menu',function() if mode=='library' then X.context_open() elseif mode=='home' then close_ui() else home() end end)
 bind('history',function() set_mode('history') end);mp.add_key_binding('Ctrl+,','settings',function() X.wake();set_mode('settings') end);bind('help',function() X.guide_open() end);bind('open',function() open_media() end);bind('url',function() X.online_prompt(false) end)
 for _,v in ipairs({'playlist','subtitles','audio'}) do local m=v;bind(m,function() set_mode(m) end) end
-bind('panel',function() input_mode='keyboard';hover_id=nil;if X.collection_tab(1) then return elseif mode=='global-search' then X.global_search_prompt() elseif mode=='online-media' then X.online_deck_focus() elseif mode=='setting-search' then X.settings_search_focus() elseif mode=='settings' then settings_focus=settings_focus=='rows' and 'categories' or 'rows';dirty=true elseif mode=='library' then X.browser.focus=X.browser.focus=='nav' and 'content' or 'nav';dirty=true elseif mode=='music' then X.music_focus_queue() elseif idle() then home() elseif mode=='panel' then set_mode('clean') else set_mode('panel');panel_pinned=true end end)
-mp.add_key_binding('Shift+TAB','collection-actions-back',function() if X.collection_tab(-1) then X.wake() end end)
+bind('panel',function() if X.context_move and X.context_move('down') then return end;input_mode='keyboard';hover_id=nil;if X.collection_tab(1) then return elseif mode=='global-search' then X.global_search_prompt() elseif mode=='online-media' then X.online_deck_focus() elseif mode=='setting-search' then X.settings_search_focus() elseif mode=='settings' then settings_focus=settings_focus=='rows' and 'categories' or 'rows';dirty=true elseif mode=='library' then X.browser.focus=X.browser.focus=='nav' and 'content' or 'nav';dirty=true elseif mode=='music' then X.music_focus_queue() elseif idle() then home() elseif mode=='panel' then set_mode('clean') else set_mode('panel');panel_pinned=true end end)
+mp.add_key_binding('Shift+TAB','collection-actions-back',function() if X.context_move and X.context_move('up') then return end;if X.collection_tab(-1) then X.wake() end end)
 local function focus_playback_actions(step)
     if mode=='panel' then X.wake();X.playback_focus_tab(step) end
 end
 mp.add_key_binding('Ctrl+TAB','playback-focus-next',function() focus_playback_actions(1) end)
 mp.add_key_binding('Ctrl+Shift+TAB','playback-focus-previous',function() focus_playback_actions(-1) end)
 bind('back',function()
+    if X.context_close and X.context_close() then return end
     if X.cancel_file_drag and X.cancel_file_drag() then return end
     if X.editing or X.dialog or (mode=='soulseek' and X.soulseek_cancel_search_edit()) then return end
     if perf_report then perf_report=nil;dirty=true else back() end
@@ -174,7 +175,9 @@ mp.add_key_binding(nil,'click',function(e)
     if not p or not p.x or not sw or sw<=0 or not sh or sh<=0 then return end
     if e.canceled or X.editing then return end
     if sw~=X.osd_w or sh~=X.osd_h then X.resize_check(sw,sh,mp.get_time());render(mp.get_time(),sw,sh);return end
-    local x,y=p.x*W/sw,p.y*H/sh;input_mode='mouse';hover_id=nil;X.collection_focus=nil
+    local x,y=p.x*W/sw,p.y*H/sh
+    if X.context_click and X.context_click(x,y) then return end
+    input_mode='mouse';hover_id=nil;X.collection_focus=nil
     local b=X.pointer_target(x,y)
     if b then
         hover_id=b.id;X.pressed_control={id=b.id,mode=mode,time=mp.get_time()};if b.index and (list_names[mode] or mode=='home') then sel=b.index end
@@ -200,7 +203,10 @@ mp.add_key_binding('Alt+LEFT','library-back',function() if mode=='library' then 
 mp.add_key_binding('Ctrl+d','favorite',function() if X.settings_search_edit or X.editing or X.dialog then return end;if mode=='library' then local v=X.library_rows()[sel];X.favorite(v and v.path) else X.favorite_current() end end)
 mp.add_key_binding('Ctrl+Shift+l','manage-library',function() X.open_library();X.nav_to(X.nav_index('manage')) end)
 mp.add_key_binding('Ctrl+w','close-media',X.close_media)
-mp.add_key_binding('MBTN_BACK','mouse-back',X.mouse_back)
+mp.add_key_binding('MBTN_BACK','mouse-back-nav',X.mouse_back)
+-- Older packaged input.conf points the physical right button at mouse-back.
+-- Keep that alias contextual and leave the actual Back mouse button alone.
+mp.add_key_binding(nil,'mouse-back',X.mouse_context)
 -- mpv's default side button and horizontal wheel navigate the playing file.
 -- A menu consumes those gestures so browsing cannot skip or seek behind it.
 for _,binding in ipairs({
@@ -236,7 +242,8 @@ function X.update_library_right_binding()
         mp.remove_key_binding('library-ignore-right')
     end
 end
-mp.add_key_binding('MBTN_RIGHT','right-back',X.mouse_back)
+mp.add_key_binding('MBTN_RIGHT','right-context',X.mouse_context)
+mp.add_key_binding(nil,'right-back',X.mouse_context)
 mp.add_key_binding(nil,'double-click',function()
     if mode~='clean' and mode~='panel' then return end
     if mode=='panel' then
@@ -255,7 +262,7 @@ mp.add_key_binding('PGDWN','page-down',function() input_mode='keyboard';hover_id
 mp.add_key_binding("Ctrl+Shift+b","bookmarks",function() if not X.editing and not X.settings_search_edit then X.bookmark_open() end end)
 mp.add_key_binding("Ctrl+Alt+b","add-bookmark",function() if not X.editing and not X.settings_search_edit then X.bookmark_quick() end end)
 mp.add_key_binding('DEL','history-remove-item',function()
-    if X.editing or X.settings_search_edit then return end
+    if X.context_popup or X.editing or X.settings_search_edit then return end
     if mode=='music' then X.music_queue_edit('remove');return end
     local row=get_list(sel,sel)[sel]
     if mode=='online-media' and row then X.online_remove(row.url)

@@ -135,6 +135,24 @@ function X.favorite_actions()
     local location=present_location(p)
     return {row('Play',location,function() open_path(p,false) end),row('Add to queue',location,function() open_path(p,true) end),row('Add to playlist',location,function() X.pick_playlist({p}) end),row('Remove favorite',label('ファイルは削除されません','Media files are not deleted'),function() set_mode('favorite-remove') end)}
 end
+function X.context_favorite(item)
+    local p=item and item.path
+    if not p or not X.is_favorite(p) then return {} end
+    local function current() return mode=='favorites' and X.is_favorite(p)==true end
+    local function playback() return current() and not X.context_room_busy() end
+    local out={
+        {title='Play',enabled=playback,fn=function() if playback() then open_path(p,false) end end},
+        {title='Add to queue',enabled=playback,fn=function() if playback() then open_path(p,true) end end},
+        {title='Add to playlist',enabled=current,fn=function() if current() then X.pick_playlist({p}) end end},
+        {title='Remove favorite',enabled=current,fn=function() if current() then
+            X.favorite_selected=p;set_mode('favorite-remove')
+        end end},
+    }
+    if X.web_drag_actions then
+        for _,action in ipairs(X.web_drag_actions(p,current)) do out[#out+1]=action end
+    end
+    return out
+end
 function X.favorite_remove_rows()
     return {row('Cancel','',back),row('Confirm removal',present_location(X.favorite_selected) or '',function() local p=X.favorite_selected;if p and X.library.favorites[favorite_key(p)] and X.favorite(p) then back();back() end end)}
 end
@@ -317,6 +335,10 @@ function X.browser_file_actions()
         row('Add to playlist',location,function() X.pick_playlist({p}) end),
         row('Toggle favorite',label('ライブラリへの登録は不要','No library indexing required'),function() X.favorite(p) end,X.library.favorites[favorite_key(p)] and 'ON' or 'OFF')
     }
+    if X.tag_editor_action then
+        local entry=X.tag_editor_action(p,function() return X.browser_file==p end)
+        if entry then rows[#rows+1]=entry end
+    end
     if location~=p and X.clipboard_write then
         rows[#rows+1]=row('Copy file path','',function() X.clipboard_write(p) end)
     end
@@ -535,14 +557,23 @@ local function run_online_request()
     end
     local bin=X.online.bin or yt_candidates()[1]
     local args={bin,'--ignore-config','--no-playlist','--skip-download','--socket-timeout','8',
-        '--retries','0','--extractor-retries','0','--print','%(.{title,thumbnail,vcodec})j','--',url}
+        '--retries','0','--extractor-retries','0','--print','%(.{title,thumbnail,vcodec,availability,webpage_url})j','--',url}
     mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=true},function(ok,res)
         local entry=online_meta(url)
         local data=ok and res and res.status==0 and utils.parse_json(res.stdout or '')
         entry.checked=os.time()
         if bandcamp_track(url) then entry.cover_checked=entry.checked end
         if request.art then entry.art_checked=entry.checked;entry.cached_art=nil end
+        entry.public_drag=nil
         if type(data)~='table' then finish(entry);return end
+        -- Take visibility only from this unauthenticated metadata call; never use playback URLs or auth options.
+        if type(data.availability)=='string' and data.availability~='' then
+            entry.public_drag_denied=data.availability~='public' and true or nil
+        end
+        if data.availability=='public' and X.web_drag_link then
+            local link=X.web_drag_link(url)
+            if link and X.web_drag_link(data.webpage_url)==link then entry.public_drag=link end
+        end
         entry.title=stream_title(data.title,url) or stream_title(entry.title,url)
         if type(data.vcodec)=='string' then entry.audio=data.vcodec=='none' end
         local image=data.thumbnail

@@ -49,6 +49,7 @@ function X.music_tags()
     local now=mp.get_time();local p=gp('path','');local cache=X.music_tag_cache
     if cache and cache.path==p and now-cache.at<.5 then return cache.tags end
     local t={};for k,v in pairs(mp.get_property_native('metadata') or {}) do t[tostring(k):lower()]=tostring(v) end
+    if X.tag_editor_merge_tags then X.tag_editor_merge_tags(p,t,true) end
     -- mpv exposes the SoundCloud profile as uploader on untagged tracks.
     if t.uploader and t.uploader:find('%S') and (not t.artist or not t.artist:find('%S') or t.artist=='Unknown artist') then
         local host=p:lower():match('^https?://([^/:?#]+)')
@@ -425,6 +426,47 @@ function X.music_queue_action(id,action,before)
         dirty=true
     end
 end
+-- Called only by the local queue row. Use the existing stable-ID operations,
+-- never captured indexes, and re-check edges, visibility and role on activation.
+function X.context_music_queue_local(row)
+    local id=row and row.id
+    if id==nil or X.context_room_busy() then return {} end
+    local function state()
+        if mode~='music' or X.context_room_busy() or X.music_queue_drag then return nil end
+        local rows=X.music_queue_data()
+        for i,item in ipairs(rows) do
+            if item.id==id then return item,i,#rows end
+        end
+    end
+    local function can_play() return state()~=nil end
+    local function can_remove()
+        local item=state()
+        return item~=nil and (idle() or gn('playlist-pos',-1)~=item.real_index)
+    end
+    local function can_move(step)
+        local item,i,total=state()
+        return item~=nil and (X.query or '')=='' and i+step>=1 and i+step<=total
+    end
+    local function action(title,op,enabled)
+        return {title=title,enabled=enabled,fn=function() if enabled() then X.music_queue_action(id,op) end end}
+    end
+    local actions={action('Play','play',can_play),
+        action('Move up','up',function() return can_move(-1) end),
+        action('Move down','down',function() return can_move(1) end),
+        action('Remove from queue','remove',can_remove)}
+    local filename=row.filename
+    if X.web_drag_actions and X.web_file_drag_key and X.web_file_drag_key(filename) then
+        local function export_current()
+            local item=state()
+            return item~=nil and item.filename==filename
+        end
+        for _,entry in ipairs(X.web_drag_actions(filename,export_current) or {}) do
+            actions[#actions+1]=entry
+        end
+    end
+    return actions
+end
+
 local function draw_queue_grip(id,left,y,height,muted,dragging,begin)
     local shade=(hover_id==id or dragging) and C.lcd or mix(C.edge,muted,.51)
     for gy=-1,1 do
@@ -724,7 +766,22 @@ local function icon_button(id,x,y,w,h,k,j,e,fn,selected,unavailable)
     end
     if fn then hit(id,x,y,w,h,fn) end
 end
-local function music_slider(x,y,w,h,value,thumb,seek)
+local function match_music_thumb(reference,x,y,w,h)
+    if not reference or reference.w~=w or reference.h~=h then return false end
+    local sx,sy=(X.osd_w or W)/W,(X.osd_h or H)/H
+    -- Reuse the seek face at the same raster phase, translating by whole
+    -- physical pixels rather than rounding a second independent bevel.
+    local dx=math.floor((x-reference.x)*sx+.5)/sx
+    local dy=math.floor((y-reference.y)*sy+.5)/sy
+    local function position(px,py)
+        return string.format('\\pos(%.8f,%.8f)',tonumber(px)+dx,tonumber(py)+dy)
+    end
+    for i=reference.first,reference.last do
+        add((layers[i]:gsub('\\pos%((%-?%d+),(%-?%d+)%)',position)))
+    end
+    return true
+end
+local function music_slider(x,y,w,h,value,thumb,seek,reference)
     if w<12 then return end
     local knob=math.min(12,math.floor(w*.25))
     local at=math.floor((w-knob)*clamp(value,0,1)+.5)
@@ -736,6 +793,8 @@ local function music_slider(x,y,w,h,value,thumb,seek)
         -- The face rounds to layout units. Extend its backing by one physical pixel.
         local dx,dy=W/(X.osd_w or W),H/(X.osd_h or H)
         local l,t=math.floor(x+at+.5),math.floor(y+shift-.5)
+        if match_music_thumb(reference,l,t,knob,h) then return knob end
+        local first=seek and #layers+1
         local r,b=l+knob,t+h+2
         local function unit(v) return math.floor(v*64+.5) end
         l,t,r,b=unit(l-dx),unit(t-dy),unit(r+dx),unit(b+dy)
@@ -745,6 +804,9 @@ local function music_slider(x,y,w,h,value,thumb,seek)
         if kw>4 then
             grad(kx+1,y,kw-2,h,mix(C.chrome,C.lcd,.52),mix(C.chrome,C.jade,.22))
             grad(kx+2,y+1,kw-4,h-2,mix(C.lcd,C.pearl,.48),mix(C.chrome,C.jade,.46))
+        end
+        if first and #layers>=first then
+            return knob,{first=first,last=#layers,x=math.floor(x+at+.5),y=math.floor(y+shift-.5),w=knob,h=h}
         end
     end
     return knob
@@ -767,6 +829,10 @@ function X.music_media_options(p,title,ready)
             back()
             X.collection_queue(album,false)
         end}
+    end
+    if X.tag_editor_action and not (X.room_music_guest and X.room_music_guest()) then
+        local entry=X.tag_editor_action(p,function() return absolute(gp('path',''))==p end)
+        if entry then rows[#rows+1]=entry end
     end
     rows[#rows+1]={title='Open containing folder',sub='',fn=function() X.reveal_in_folder(p) end}
     X.music_option_rows=rows
@@ -1257,6 +1323,16 @@ function X.draw_music()
         -- Paint columns based on this viewport, not on the current item's
         -- controls. Keep the blank cells in non-removable/unknown-time rows.
         local text_edge=shared_remove and edge-25 or edge
+        -- Web playlist entries often lack tags and duration until playback.
+        -- Use live values only on the active row, without caching them on another song.
+        local function playing_web(v)
+            return loaded and not guest and playing(v) and v.filename
+                and (v.filename:match('^ytdl://') or v.filename:match('^https?://'))
+        end
+        local function row_duration(v)
+            if playing_web(v) and dur>0 and dur<math.huge then return dur end
+            return tonumber(v.duration)
+        end
         local stamps,time_pad
         local span=text_edge-left-(reorder and 25 or 0)
         if shared_remove then
@@ -1265,7 +1341,7 @@ function X.draw_music()
                 for_each_song(function(i,moving)
                     local v=song_at(i,moving)
                     X.queue_details(v)
-                    local duration=tonumber(v.duration)
+                    local duration=row_duration(v)
                     if duration and duration>=0 and duration<math.huge then
                         local stamp=clock(duration)
                         stamps[v]=stamp
@@ -1289,6 +1365,21 @@ function X.draw_music()
             local height=rowh-3
             local track_x=left+(reorder and 25 or 0)
             local dragging=X.music_queue_drag and X.music_queue_drag.id==v.id
+            local revision=guest and guest.state.revision
+            local function attach_queue_context(target)
+                if not target or not X.context_attach then return end
+                if guest then
+                    X.context_attach(target,function()
+                        if not row_current() or X.music_queue_drag or guest.state.revision~=revision then return {} end
+                        return X.jam_guest_context_actions(guest,v.id)
+                    end)
+                elseif X.context_music_queue_local then
+                    X.context_attach(target,function()
+                        if not row_current() or X.music_queue_drag then return {} end
+                        return X.context_music_queue_local(v)
+                    end)
+                end
+            end
             local intensity=dragging and .63 or not lift and hot and .84 or active and .44 or 0
             if not X.music_queue_drag and (not guest or interactive and not active and v.place~='unavailable') then
                 -- Keep drag grip, title and row hover in sync.
@@ -1308,11 +1399,12 @@ function X.draw_music()
             local muted=mix(ink,face,hot and .17 or .38)
             if removable then
                 X.row_glyph(action_id,'trash',right+12.5,y+height/2,over_remove and ink or muted,over_remove,not use_bitmaps)
-                hit(action_id,right,y,25,height,function()
+                local target=hit(action_id,right,y,25,height,function()
                     if not row_current() then return end
                     X.music_queue_focus=true;select_queue_row(rows,i)
                     X.music_queue_action(v.id,'remove')
                 end)
+                attach_queue_context(target)
             end
             if reorder and (not guest or v.place~='unavailable') then
                 draw_queue_grip(id..'-drag',left,y,height,muted,dragging,function()
@@ -1330,14 +1422,35 @@ function X.draw_music()
                 X.label(track_x+7,y+height/2,string.format('%02d',v.display_index),10,muted,4,NUM,{track_x+7,y,track_x+title_pad-2,y+height},false,true)
             end
             local detail,artist,album=X.queue_details(v)
+            if playing_web(v) then
+                local function field(value)
+                    if type(value)=='string' and value:find('%S') and value~=v.title then return value end
+                end
+                artist=artist or field(tags.artist) or field(tags.uploader)
+                album=album or field(tags.album)
+                if artist==album then album=nil end
+                if not artist and not album then
+                    local _,provider
+                    if X.web_file_drag_key then _,provider=X.web_file_drag_key(v.filename) end
+                    artist=provider or 'Web'
+                end
+                detail=artist and album and artist..' · '..album or artist or album
+            end
             local stamp,endpad
             if shared_remove then
                 stamp,endpad=stamps[v],time_pad
             else
-                local duration=right-track_x>=160 and tonumber(v.duration)
+                local duration=right-track_x>=160 and row_duration(v)
                 stamp=duration and clock(duration)
                 endpad=stamp and math.max(43,12+X.text_width(stamp,10,NUM,false)) or 6
                 if right-track_x-title_pad-endpad<60 then stamp=nil;endpad=6 end
+            end
+            if text_edge-track_x-title_pad-endpad<50 then stamp=nil;endpad=6 end
+            local status=not guest and X.web_drag_hint and X.web_drag_hint(v.filename)
+            if status and status:find('MiB',1,true) then
+                stamp=status:match('^[^ ]+')..' MiB'
+                endpad=X.text_width(stamp,10,NUM,false)+12
+                if text_edge-track_x-title_pad-endpad<42 then stamp=nil;endpad=6 end
             end
             local dim=guest and (v.place=='past' or v.place=='unavailable') and not hot
             local tx,limit=track_x+title_pad,text_edge-endpad
@@ -1376,16 +1489,19 @@ function X.draw_music()
                 end
             end
             if stamp then txt(text_edge-7,y+height/2,stamp,10,muted,6,NUM) end
-            if not guest or interactive and not active and v.place~='unavailable' then
-                hit(id,track_x,y,right-track_x,height,function()
+            local can_play=not guest or interactive and not active and v.place~='unavailable'
+            if can_play or guest and X.context_attach then
+                local target=hit(id,track_x,y,right-track_x,height,function()
                     if not row_current() then return end
                     X.music_queue_focus=true;select_queue_row(rows,i)
-                    X.music_queue_action(v.id,'play')
+                    if can_play then X.music_queue_action(v.id,'play') end
                 end)
                 if not guest then
-                    local target=hits[#hits]
+                    target=target or hits[#hits]
                     target.export_path=v.filename;target.export_valid=row_current
+                    if status then target.export_web_source=v.filename end
                 end
+                attach_queue_context(target)
             end
         end
         for_each_song(draw_song)
@@ -1414,7 +1530,7 @@ function X.draw_music()
     end
     local bottom=H-g.dock;rect(0,bottom,W,g.dock,C.deep);grad(0,bottom,W,30,C.panel,C.deep)
     local sx,sw=p+72,W-p*2-144;local sy=bottom+15;local shown=X.drag and X.seek_preview or pos
-    local seek_knob=music_slider(sx,sy,sw,9,dur>0 and clamp(shown/dur,0,1) or 0,seekable,true)
+    local seek_knob,seek_thumb=music_slider(sx,sy,sw,9,dur>0 and clamp(shown/dur,0,1) or 0,seekable,true)
     X.seek_geometry=seekable and {x=sx,w=sw,y=sy,knob=seek_knob,duration=dur,jam=guest,second=math.floor(shown)} or nil
     if seekable then hit('seek',sx,sy-5,sw,19,function(px) X.seek_at(px,true) end) end
     local by=bottom+g.dock-27;local cy=bottom+34;local size=math.min(36,(W-40)/12);local center=W/2;local gap=5
@@ -1486,7 +1602,7 @@ function X.draw_music()
     local function slider(id,y,label,property,value,min,max)
         local color=id=='volume-control' and (muted or audio_off) and C.amber or C.pearl
         X.label(vx,y,label,10,color,7,NUM,{vx,y,railx-2,y+step},false,true)
-        music_slider(railx,y+2,railw,9,(value-min)/(max-min),true)
+        music_slider(railx,y+2,railw,9,(value-min)/(max-min),true,false,seek_thumb)
         X.control_geometry[id]={x=railx,w=railw,min=min,max=max,property=property,y=y,h=step};hit(id,railx,y,railw,step,function(px) X.control_set(id,px) end)
     end
     local volume_y=guest and cy+math.floor((size-step)/2) or cy+1
@@ -1533,6 +1649,11 @@ function X.draw_music()
         hint=X.language_text('ドラッグして並べ替え','Drag to reorder')
     elseif hover_id and hover_id:match('^music%-track%d+%-remove$') then
         hint=X.language_text('キューから削除','Remove from queue')
+    elseif not guest and hover_id and hover_id:match('^music%-track%d+$') and X.web_drag_hint then
+        local geometry=X.music_queue_geometry
+        local index=tonumber(hover_id:match('^music%-track(%d+)'))
+        local row=geometry and geometry.rows and geometry.rows[index]
+        if row then hint=X.web_drag_hint(row.filename) end
     elseif hover_id=='music-queue-clear' then
         hint=(X.query or '')~='' and X.language_text('絞り込みを解除','Clear filter') or X.language_text('検索を閉じる','Close search')
     elseif hover_id=='music-queue-clear-all' then hint=X.language_text('一覧を消去','Clear queue')

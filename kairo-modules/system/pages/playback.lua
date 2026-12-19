@@ -146,7 +146,7 @@ draw_panel=function()
     local unavailable=guest and guest.state and guest.state.status=='unsupported'
     local missing=unavailable and X.language_text('ホストに動画または音楽ジャムへの切替を依頼してください','Ask the host to open a video or switch to a music Jam')
         or X.language_text('動画を待っています','Waiting for video')
-    X.label(14,header_h/2,guest and (unavailable and missing or track and track.title or missing) or gp('media-title','KAIRO'),15,C.pearl,4,'KAIRO_MEDIA',{12,0,title_right,header_h},false,true,opacity<60 and C.black or nil)
+    X.label(14,header_h/2,guest and (unavailable and missing or track and track.title or missing) or (X.tag_editor_live_title and X.tag_editor_live_title()) or gp('media-title','KAIRO'),15,C.pearl,4,'KAIRO_MEDIA',{12,0,title_right,header_h},false,true,opacity<60 and C.black or nil)
     header_button('panel-playlist',bx,4,bw,header_h-8,'キュー','Queue',function() set_mode(guest and 'watch-queue' or 'playlist') end)
     header_button('panel-bookmarks',bx+bw+6,4,bw,header_h-8,'しおり','Bookmarks',X.bookmark_open)
     header_button('panel-settings',bx+2*(bw+6),4,bw,header_h-8,'設定','Settings',function() set_mode('settings') end)
