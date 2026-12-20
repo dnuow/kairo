@@ -17,6 +17,8 @@ internal sealed class TargetLease : IDisposable {
   static extern SafeFileHandle CreateFileW(string path,uint access,uint share,IntPtr sec,uint disposition,uint flags,IntPtr template);
   [DllImport("kernel32.dll",SetLastError=true)] static extern bool GetFileInformationByHandle(SafeFileHandle h,out Info info);
   [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+  static extern uint GetLongPathNameW(string path,StringBuilder name,uint size);
+  [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
   static extern uint GetFinalPathNameByHandleW(SafeFileHandle h,StringBuilder name,uint size,uint flags);
   [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
   static extern IntPtr FindFirstStreamW(string p,int level,out StreamData data,uint flags);
@@ -67,6 +69,14 @@ internal sealed class TargetLease : IDisposable {
     p=p.Replace('/','\\');
     if(p.Substring(3).Split('\\').Any(s=>s.Length==0||s== "."||s==".."||s.EndsWith(".",StringComparison.Ordinal)||s.EndsWith(" ",StringComparison.Ordinal)))
       throw new TagProblem("REMOTE_OR_UNSAFE_PATH");
+    // GetTempPath can contain an 8.3 account name. Expand it before the
+    // lexical and handle comparisons; each parent is still checked for links.
+    if(p.IndexOf('~')>=0){
+      var name=new StringBuilder(512);
+      uint n=GetLongPathNameW(p,name,(uint)name.Capacity);
+      if(n==0||n>210)throw new TagProblem("REMOTE_OR_UNSAFE_PATH");
+      p=name.ToString();
+    }
     var full=System.IO.Path.GetFullPath(p);
     var drive=new DriveInfo(System.IO.Path.GetPathRoot(full));
     if(!String.Equals(full,p,StringComparison.OrdinalIgnoreCase)||drive.DriveType!=DriveType.Fixed||

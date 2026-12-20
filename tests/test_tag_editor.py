@@ -100,10 +100,22 @@ class TagEditor(unittest.TestCase):
             (config/'kairo-preferences.json').write_text(json.dumps({'ui': {
                 'language': 'English only', 'auto_update_check': 'no', 'watch_folders': 'no',
                 'sounds': 'no', 'thumbnails': 'no', 'lrclib_enabled': 'no'}}))
+            # Windows can return an 8.3 temp path even for a long user name.
+            # Exercise the short spelling for the player, media and request spool.
+            if case == 'save':
+                import ctypes
+                short = ctypes.create_unicode_buffer(512)
+                n = ctypes.windll.kernel32.GetShortPathNameW(str(config), short, len(short))
+                if 0 < n < len(short):
+                    tmp = short.value
+                    config = Path(tmp)
             sample = config/'01 - Test.flac'
             subprocess.run([FFMPEG, '-v', 'error', '-f', 'lavfi', '-i', 'sine=duration=1',
                             '-metadata', 'title=Original', '-metadata', 'artist=Artist', str(sample)],
                            check=True, timeout=10)
+            writer = config/'kairo-modules/system/assets/kairo-tags.exe'
+            probe_reply = subprocess.check_output([str(writer), 'probe'], timeout=10)
+            self.assertEqual(json.loads(probe_reply)['status'], 'READY', probe_reply)
             original = sample.read_bytes()
             def audio():
                 return subprocess.check_output([FFMPEG, '-v', 'error', '-i', str(sample),
@@ -116,7 +128,7 @@ class TagEditor(unittest.TestCase):
             try:
                 with subprocess.Popen([MPV, '--config-dir='+tmp, '--load-scripts=no', '--no-osc',
                                        '--idle=yes', '--vo=null', '--ao=null', '--script='+str(script)],
-                                      env=dict(os.environ, KAIRO_ROOT=str(ROOT), KAIRO_TAG_CASE=case,
+                                      env=dict(os.environ, TMP=tmp, TEMP=tmp, KAIRO_ROOT=str(ROOT), KAIRO_TAG_CASE=case,
                                                KAIRO_TAG_SAMPLE=sample.as_posix()),
                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
                     try:
