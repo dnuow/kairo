@@ -91,7 +91,9 @@ local function private_acl()
     local own=ffi.string(sid[0]);k.LocalFree(sid[0])
     if not own:match('^S%-1%-%d+[%d%-]+$') then return end
     local desc=ffi.new('void *[1]')
-    if a.ConvertStringSecurityDescriptorToSecurityDescriptorA('D:P(A;;GA;;;'..own..')',1,desc,nil)==0 then return end
+    -- Elevated Windows tokens may default new files to Administrators.
+    -- The private worker verifies both the user's ownership and sole ACE.
+    if a.ConvertStringSecurityDescriptorToSecurityDescriptorA('O:'..own..'D:P(A;;GA;;;'..own..')',1,desc,nil)==0 then return end
     local attr=ffi.new('KairoTagSecurity[1]')
     attr[0].cb=ffi.sizeof('KairoTagSecurity');attr[0].descriptor=desc[0];attr[0].inherit=0
     return attr,desc[0]

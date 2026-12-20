@@ -89,7 +89,8 @@ mp.add_timeout(26,function() mp.commandv('quit','9') end)
 class TagEditor(unittest.TestCase):
     def exercise(self, case):
         with tempfile.TemporaryDirectory() as tmp:
-            config = Path(tmp)
+            config = Path(tmp).resolve()
+            tmp = str(config)
             shutil.copytree(ROOT/'kairo-modules', config/'kairo-modules')
             probe = config/PROBE
             if not probe.exists():
@@ -100,6 +101,27 @@ class TagEditor(unittest.TestCase):
             (config/'kairo-preferences.json').write_text(json.dumps({'ui': {
                 'language': 'English only', 'auto_update_check': 'no', 'watch_folders': 'no',
                 'sounds': 'no', 'thumbnails': 'no', 'lrclib_enabled': 'no'}}))
+            # Mirror the per-user installation in this disposable profile.
+            # Elevated runner tokens can default to a group owner. Only the two
+            # copied dependencies need the current user as their explicit owner.
+            if os.environ.get('RUNNER_OS') == 'Windows':
+                subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', r"""
+                    $ErrorActionPreference = 'Stop'
+                    $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
+                    foreach ($name in 'TagLibSharp.dll', 'ffprobe.exe') {
+                        $p = [IO.Path]::Combine($env:KAIRO_FIXTURE_DEPS, $name)
+                        $type = [Security.Principal.SecurityIdentifier]
+                        $owner = [IO.File]::GetAccessControl($p).GetOwner($type)
+                        if (!$owner.Equals($user)) {
+                            Write-Output "Preparing a per-user copy of $name"
+                            $acl = New-Object System.Security.AccessControl.FileSecurity
+                            $acl.SetOwner($user)
+                            [IO.File]::SetAccessControl($p, $acl)
+                            if (![IO.File]::GetAccessControl($p).GetOwner($type).Equals($user)) { throw $name }
+                        }
+                    }
+                """], env=dict(os.environ, KAIRO_FIXTURE_DEPS=str(probe.parent)),
+                               check=True, timeout=20)
             # Windows can return an 8.3 temp path even for a long user name.
             # Exercise the short spelling for the player, media and request spool.
             if case == 'save':
@@ -108,7 +130,8 @@ class TagEditor(unittest.TestCase):
                 n = ctypes.windll.kernel32.GetShortPathNameW(str(config), short, len(short))
                 if 0 < n < len(short):
                     tmp = short.value
-                    config = Path(tmp)
+                    config = Path(tmp).resolve()
+            tmp = str(config)
             sample = config/'01 - Test.flac'
             subprocess.run([FFMPEG, '-v', 'error', '-f', 'lavfi', '-i', 'sine=duration=1',
                             '-metadata', 'title=Original', '-metadata', 'artist=Artist', str(sample)],
