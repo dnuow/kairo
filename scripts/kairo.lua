@@ -329,20 +329,6 @@ local function migrate_legacy_bridge()
     os.remove(canonical..'/'..claim_name)
 end
 
-local function load_module(name)
-    local file = root..'/'..name..'.lua'
-    local chunk, problem
-    if setfenv then
-        chunk = prepared[name]
-        prepared[name] = nil
-        if not chunk then chunk, problem = loadfile(file) end
-        if chunk then setfenv(chunk, context) end
-    else
-        chunk, problem = loadfile(file, 't', context)
-    end
-    if not chunk then error('KAIRO module '..name..': '..tostring(problem), 0) end
-    return chunk
-end
 -- Only pure view modules can wait. Keep command bindings, list registrations
 -- and mpv event hooks synchronous, including during update migrations.
 local views = {
@@ -386,6 +372,21 @@ root = mp.command_native({'expand-path', '~~/kairo-modules/system/'})
 if root:gsub('\\','/') ~= adjacent then prepared = {} end
 
 migrate_legacy_bridge()
+
+local function load_module(name)
+    local file = root..'/'..name..'.lua'
+    local chunk, problem
+    if setfenv then
+        chunk = prepared[name]
+        prepared[name] = nil
+        if not chunk then chunk, problem = loadfile(file) end
+        if chunk then setfenv(chunk, context) end
+    else
+        chunk, problem = loadfile(file, 't', context)
+    end
+    if not chunk then error('KAIRO module '..name..': '..tostring(problem), 0) end
+    return chunk
+end
 
 local function initialize(name)
     local ok, failure = pcall(load_module(name))
