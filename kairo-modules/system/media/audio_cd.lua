@@ -33,7 +33,7 @@ end
 local function album_name(value)
     -- CD stubs sometimes include the format, e.g. "Album (EP)".
     return (cover_name(value):gsub('%s+%([Ee][Pp]%)$',''):gsub('%s+%([Ll][Pp]%)$','')
-        :gsub('%s+%([Cc][Dd]%)$',''):gsub('%s+%([Ss]ingle%)$',''))
+        :gsub('%s+%([Cc][Dd]%)$',''):gsub('%s+%([Ss]ingle%)$',''):gsub('%s+%-%s+[Ee][Pp]$',''):gsub('%s+%-%s+[Ss]ingle$',''))
 end
 local function cover_group(data,artist,album)
     if type(data)~='table' or type(data['release-groups'])~='table' or (tonumber(data.count) or 0)>10 then return end
@@ -46,6 +46,25 @@ local function cover_group(data,artist,album)
         end
     end
     return found
+end
+local function url_encode(value)
+    return (value:gsub('[^%w%-%._~]',function(ch) return string.format('%%%02X',ch:byte()) end))
+end
+local function catalog_cover(data,artist,album)
+    if type(data)~='table' or type(data.results)~='table' then return end
+    local found
+    for _,item in ipairs(data.results) do
+        if type(item)=='table' and cover_name(item.artistName):lower()==artist:lower()
+            and album_name(item.collectionName):lower()==album:lower() then
+            local url=item.artworkUrl100
+            if type(url)=='string' and #url<=2048 and
+                url:match('^https://is%d+%-ssl%.mzstatic%.com/image/thumb/[%w%._~%%/%-]+/100x100bb%.jpg$') then
+                if found and found~=url then return end
+                found=url
+            end
+        end
+    end
+    if found then return (found:gsub('/100x100bb%.jpg$','/600x600bb.jpg')) end
 end
 local function image_file(path)
     local info=utils.file_info(path)
@@ -91,11 +110,9 @@ local function fetch_cover(disc)
             end)
         end
     end
-    local function request(kind,id,next_source)
+    local function download(kind,url,next_source)
         if not active() then return end
-        if not mbid(id) then next_source();return end
         local tmp=disc.image..'.'..utils.getpid()..'.part'
-        local url='https://coverartarchive.org/'..kind..'/'..id..'/front-500'
         mp.command_native_async({name='subprocess',playback_only=false,capture_stderr=true,
             args={'curl.exe','--disable','--create-dirs','-fsSL','--proto','=https','--proto-redir','=https',
                 '--max-time','18','--max-filesize','4194304','-o',tmp,'--',url}},function(ok,r)
@@ -110,18 +127,39 @@ local function fetch_cover(disc)
             else next_source() end
         end)
     end
+    local function request(kind,id,next_source)
+        if not mbid(id) then next_source();return end
+        download(kind,'https://coverartarchive.org/'..kind..'/'..id..'/front-500',next_source)
+    end
+    -- A cached CD stub may have track names but no release UUID. Only use
+    -- album and artist credits, never track filenames or the drive path.
+    local album=album_name(disc.meta.album)
+    local artist=cover_name(disc.meta.artist or disc.meta.tracks[1].artist)
+    local searchable=album~='' and artist~='' and #artist<=256 and #album<=256
     local function unavailable() failed('Artwork unavailable',true) end
+    local function catalog()
+        if not active() then return end
+        if not searchable then unavailable();return end
+        local url='https://itunes.apple.com/search?media=music&entity=album&term='
+            ..url_encode(artist..' '..album)..'&limit=10'
+        mp.command_native_async({name='subprocess',playback_only=false,capture_stdout=true,capture_stderr=true,
+            capture_size=262144,args={'curl.exe','--disable','-fsS','--proto','=https','--max-time','8',
+                '--max-filesize','262144','--',url}},function(ok,r)
+            if not active() then return end
+            local data=ok and r and r.status==0 and utils.parse_json(r.stdout)
+            local image=catalog_cover(data,artist,album)
+            if image then download('iTunes',image,unavailable)
+            elseif data then failed('No unique album cover',true)
+            else failed('Album lookup unavailable',true) end
+        end)
+    end
     local function search()
-        -- A CD stub can have a disc ID but no release UUID. Only use
-        -- catalog metadata returned by MusicBrainz, never a local filename.
-        local album=album_name(disc.meta.album)
-        local artist=cover_name(disc.meta.artist or disc.meta.tracks[1].artist)
-        if album=='' or artist=='' or #artist>256 or #album>256 then
+        if not searchable then
             failed('Missing album or artist',false);return
         end
         local function quote(s) return '"'..s:gsub('(["\\])','\\%1')..'"' end
         local query='releasegroup:'..quote(album)..' AND artist:'..quote(artist)
-        local encoded=query:gsub('[^%w%-%._~]',function(ch) return string.format('%%%02X',ch:byte()) end)
+        local encoded=url_encode(query)
         local url='https://musicbrainz.org/ws/2/release-group/?query='..encoded..'&fmt=json&limit=10'
         -- Space this request apart from the preceding disc lookup.
         mp.add_timeout(1.1,function()
@@ -132,18 +170,17 @@ local function fetch_cover(disc)
                     '--',url}},function(ok,r)
                 if not active() then return end
                 local data=ok and r and r.status==0 and utils.parse_json(r.stdout)
-                if not data then failed('Album lookup unavailable',true);return end
                 local id=cover_group(data,artist,album)
-                if not id then failed('No unique album match',false);return end
+                if not id then catalog();return end
                 release['release-group']={id=id}
                 disc.meta.release=release
                 write(disc.cache,disc.meta)
-                request('release-group',id,unavailable)
+                request('release-group',id,catalog)
             end)
         end)
     end
     request('release',release.id,function()
-        if mbid(group.id) then request('release-group',group.id,unavailable)
+        if mbid(group.id) then request('release-group',group.id,catalog)
         else search() end
     end)
 end
@@ -308,7 +345,8 @@ function X.cd_tags(file)
     if type(file)~='string' or not file:lower():find(".cda",-4,true) then return end
     local root,i=identify(file)
     local disc=discs[root]
-    if disc and disc.meta and not disc[1].cover and not disc.requested and not disc.cover_retry
+    if disc and disc.meta and not disc[1].cover and not disc.requested
+        and (not disc.cover_retry or mp.get_time()>=disc.cover_retry)
         and prefs.thumbnails=='yes' then fetch_cover(disc) end
     return disc and disc[i]
 end

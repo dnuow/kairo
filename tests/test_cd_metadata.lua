@@ -77,14 +77,42 @@ pending[1].cb(true,{status=0,stdout='fixture'})
 assert(stored.release['release-group'].id==group and stored.album=='Kénôse (EP)')
 assert(url(2):find('/release-group/'..group..'/front-500',1,true))
 pending[2].cb(true,{status=22})
+assert(url(3):find('https://itunes.apple.com/search?',1,true)==1)
+pending[3].cb(true,{status=22})
 assert(not cd.requested and cd.cover_retry>42)
 local other=mount()
+pending={}
 stored.release.id=pressing
 assert(apply(other,stored))
-assert(url(3):find('/release/'..pressing..'/front-500',1,true))
-pending[3].cb(true,{status=22})
-assert(url(4)==url(2))
+assert(url(1):find('/release/'..pressing..'/front-500',1,true))
+pending[1].cb(true,{status=22})
+assert(url(2):find('/release-group/'..group..'/front-500',1,true))
 mount()
-pending[4].cb(true,{status=22})
-assert(#pending==4 and #timers==2,'stale cover jobs must not retry after a disc change')
+pending[2].cb(true,{status=22})
+assert(#pending==2 and #timers==2,'stale cover jobs must not retry after a disc change')
 print('CD artwork fallback, identity, URL encoding and retries OK')
+
+pending={};timers={}
+local again=mount()
+stub.release=nil
+assert(apply(again,stub))
+timers[1]()
+pending[1].cb(true,{status=22})
+assert(url(2):find('term=Deathspell%20Omega%20K%C3%A9n%C3%B4se&',1,true))
+local function item(artist,url)
+    return {artistName=artist,collectionName='Kénôse - EP',artworkUrl100=url}
+end
+local artist='Deathspell Omega'
+local host='https://is1-ssl.mzstatic.com/image/thumb/'
+local url100=host..'Music115/v4/abcdef/100x100bb.jpg'
+local choose=up(fetch,'catalog_cover')
+local other=item(artist,url100)
+other.collectionName='Another album'
+assert(not choose({results={other}},artist,'Kénôse'))
+assert(not choose({results={item('Other artist',url100)}},artist,'Kénôse'))
+assert(not choose({results={item(artist,'https://is1-ssl.mzstatic.com.evil.example/image/thumb/x/100x100bb.jpg')}},artist,'Kénôse'))
+assert(not choose({results={item(artist,url100),item(artist,host..'other/100x100bb.jpg')}},artist,'Kénôse'))
+results={results={item(artist,url100)}}
+pending[2].cb(true,{status=0,stdout='fixture'})
+assert(url(3)==host..'Music115/v4/abcdef/600x600bb.jpg')
+print('CD catalog fallback, exact credits, ambiguity and trusted artwork host OK')

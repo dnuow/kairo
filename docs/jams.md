@@ -12,6 +12,8 @@ Music Jams use the original audio when a local track copy is ready. Updated desk
 
 If the PCM stream stalls, KAIRO retries with 320 kbps stereo AAC at 48 kHz. Older peers, unsupported live formats and hosted relay streams also use AAC. **Reconnect audio** retries the best available source.
 
+On Windows, Audio CD artwork comes from the Cover Art Archive. If a cover is missing or MusicBrainz is unavailable, KAIRO can send the artist and album title to the iTunes catalog for a matching cover. It caches the image for the disc and shares it with Jam guests. Turning off thumbnails disables these artwork requests.
+
 The room display shows how many guests are connected, including when audio is paused. Joining a Music Jam opens the regular Music player with the host's track, artwork, shared queue and playback position. Guests can adjust their own listening volume. Audio can trail the host's clock briefly while it buffers. KAIRO plays the guest stream in the main player. When you leave, it restores your previous queue and position with playback paused.
 
 If the clock moves but you hear nothing, check mute, volume and your selected output first. **Reconnect audio** in the Jam reopens the current song without leaving the room. The Activity log shows whether the decoder opened, the output became available and the playback clock advanced. To compare with the older helper player, set `native_music=no` in `script-opts/kairo_jams.conf` and restart KAIRO.
