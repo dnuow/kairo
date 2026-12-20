@@ -781,7 +781,7 @@ local function begin_encoder(r,p,resume)
         args[#args+1]='-hls_segment_options';args[#args+1]='mpegts_copyts=1'
     end
     for _,arg in ipairs({
-        '-c:a','aac','-b:a',tostring(plan and plan.audio_kbps or (r.watch and 128 or 192))..'k','-ac','2','-ar','48000',
+        '-c:a','aac','-b:a',tostring(plan and plan.audio_kbps or (r.watch and 128 or 320))..'k','-ac','2','-ar','48000',
         '-f','hls','-hls_time',tostring(e.segment_seconds),
         '-hls_list_size','6','-hls_delete_threshold','3',
         '-hls_flags','temp_file+omit_endlist+delete_segments'..(resume and '+append_list' or ''),
