@@ -69,10 +69,20 @@ end
 do
     local f=fixture(false)
     f:tick(0);f:reply(1,0)
+    -- While the guest has no audio yet, the next timer tick should pick
+    -- up the first playable stream without waiting for an idle-room poll.
+    f:tick(.19)
+    assert(#f.calls==1,'Music must bound polling while connecting')
+    f:tick(.24)
+    assert(#f.calls==2,'Music did not poll for a playable stream on the next tick')
     f:tick(.48)
-    assert(#f.calls==1,'Music must retain its existing state polling cadence')
-    f:tick(.72)
-    assert(#f.calls==2,'Music state polling did not resume after its normal interval')
+    assert(#f.calls==2,'Slow music state replies must not create overlapping requests')
+    f.room.listener_ready=true
+    f:reply(2,.5)
+    f:tick(.74)
+    assert(#f.calls==2,'A connected guest must back off from startup polling')
+    f:tick(.98)
+    assert(#f.calls==3,'A connected guest must continue checking for host changes')
 end
 
 for _,watch in ipairs({true,false}) do
