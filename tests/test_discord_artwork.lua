@@ -252,7 +252,7 @@ end
 -- survive load/save/reopen, including an intentional blank and the old artist-only default.
 do
     local mem=dofile('tests/in_memory_storage.lua')
-    local format='{artist} · {album}'
+    local format='{artist} / {album}'
     local function open(backing)
         local f=fixture();local env=f.env;local X=env.X
         local session=backing:session()
@@ -266,6 +266,8 @@ do
     end
     local fresh=mem.new()
     local env=open(fresh)
+    check(env.prefs.discord_music_details=='{title}' and env.X.setting_specs.discord_music_details.default=='{title}',
+        'music presence starts with the song title on fresh and reset settings')
     check(env.prefs.discord_music_state==format and env.release_ui_defaults.discord_music_state==format,
         'fresh music presence has the visible artist and album default')
     check(env.prefs.discord_enabled=='no' and env.prefs.discord_video_state=='Watching video',
@@ -275,12 +277,12 @@ do
     fallback.stored={};fallback.theme_names={};fallback.release_ui_defaults={};fallback.release_option_defaults={}
     fallback.X.font_options=function() return {} end;fallback.X.font_roles={};fallback.X.profile_defs={}
     load_module('settings/schema',fallback)
-    check(fallback.X.setting_specs.discord_music_state.default==format,'schema fallback also uses the middle dot')
+    check(fallback.X.setting_specs.discord_music_state.default==format,'schema fallback also uses the slash')
     check(env.save_prefs(),'default save succeeds')
     local raw=fresh.files[env.pp]
     check(type(raw)=='string' and raw:find(format,1,true) and open(fresh).prefs.discord_music_state==format,
-        'serialization and reopen preserve the exact middle dot')
-    for _,preset in ipairs({'{artist}','{artist} / {album}','{album} — {artist}',''}) do
+        'serialization and reopen preserve the spaced slash')
+    for _,preset in ipairs({'{artist}','{artist} · {album}','{album} — {artist}',''}) do
         local saved=mem.new({[env.pp]={ui={discord_music_state=preset},options={}}})
         local prior=open(saved)
         check(prior.prefs.discord_music_state==preset,'load preserves explicit format')
@@ -314,15 +316,15 @@ do
         check((activity.assets and activity.assets.large_image)==image,'presence keeps selected artwork')
         check((activity.assets and activity.assets.large_text)==tooltip,'album tooltip remains deduplicated')
     end
-    payload('Example artist','Example album',mode,'Example artist · Example album')
+    payload('Example artist','Example album',mode,'Example artist / Example album')
     image=nil
-    payload('Example artist','Example album',mode,'Example artist · Example album')
+    payload('Example artist','Example album',mode,'Example artist / Example album')
     image='neutral-art'
     payload('Example artist','',mode,'Example artist')
     payload(' ','Example album',mode,'Example album')
     payload('','',mode,'Listening')
     payload('Example artist','Example album','{artist}','Example artist','Example album')
-    payload('Example artist','Example album','{artist} / {album}','Example artist','Example album')
+    payload('Example artist','Example album','{artist} · {album}','Example artist · Example album')
     payload('Example artist','Example album','{album} — {artist}','Example album — Example artist')
     payload('Example artist','Example album','','Listening','Example album')
 end

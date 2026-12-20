@@ -220,12 +220,6 @@ set_mode(idle() and 'home' or 'clean')
 mp.add_timeout(2,function()
     if not X.quitting and prefs.watch_folders=='yes' and X.toggle_folder_monitor then X.toggle_folder_monitor(true) end
 end)
--- Empty launches can reclaim the catalog parser's temporary allocations
--- while the video output starts. Keep the timer as fallback for file opens.
-function X.collect_startup()
-    X.collect_startup=nil
-    collectgarbage('collect')
-end
 mp.add_timeout(.15,function()
     for _,k in ipairs(X.profile_keys) do X.profile_original[k]=gp(k) end
     if prefs.av_profile~='Original' then X.profile(prefs.av_profile) end
@@ -236,7 +230,7 @@ mp.add_timeout(.15,function()
             if not present then mp.commandv('change-list','glsl-shaders','append',p) end
         end
     end
-    if X.collect_startup then X.collect_startup() end
+    collectgarbage('step',160)
 end)
 
 mp.add_periodic_timer(30,function() X.cache_prune();collectgarbage('step',160) end)

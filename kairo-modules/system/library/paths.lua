@@ -33,6 +33,7 @@ function X.save_library(skip_index_refresh)
     if not skip_index_refresh then X.bump_index() end
     if not write(path('~~/kairo-library.json'),X.library) then toast('Library could not be saved');return false end
     X.playback_tags_dirty=false
+    X.pending_tags=nil
     if not skip_index_refresh and X.save_progress then X.progress_dirty=true;return X.save_progress() end
     return true
 end

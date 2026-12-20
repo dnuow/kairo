@@ -71,14 +71,13 @@ function X.home_history()
     if prefs.hide_completed_recent~='yes' then return history end
     local visible={}
     local threshold=tonumber(prefs.library_completed) or 95
-    local progress=X.library and X.library.progress
     for _,item in ipairs(history) do
         local duration=tonumber(item.duration) or 0
         local finished=item.finished or duration>0 and (tonumber(item.pos) or 0)*100>=duration*threshold
         -- Older entries reset to zero at EOF. Use library progress only
         -- when no newer playback session explicitly cleared the flag.
-        if not finished and item.finished==nil and progress and (tonumber(item.pos) or 0)==0 then
-            local record=progress[X.key(item.path)]
+        if not finished and item.finished==nil and (tonumber(item.pos) or 0)==0 then
+            local record=X.library and X.library.progress[X.key(item.path)]
             finished=record and record.completed
         end
         if not finished then visible[#visible+1]=item end
@@ -244,7 +243,19 @@ local function draw_home_matrix()
     local old_columns=X.recent_panel and X.recent_panel.columns or columns
     X.recent_offset=clamp(math.floor((X.recent_offset or 0)*old_columns/columns),0,math.max(0,rows-visible))
     local first=X.recent_offset*columns
-    local entries=filtered or X.recent_entries('All',nil,first+1,first+max_cards,source)
+    -- History already has titles, positions and playback targets. Publish the
+    -- controls before touching media drives, online providers or the catalog.
+    local preview=not filtered and total>0 and not rawget(X,'library') and getmetatable(X)~=nil
+    if preview and not X.home_pending then
+        X.home_pending=mp.add_timeout(.12,function()
+            X.home_pending=nil
+            if X.quitting or X.tray_hidden or mode~='home' then return end
+            X.ensure_library()
+            dirty=true
+            X.wake('background')
+        end)
+    end
+    local entries=filtered or X.recent_entries('All',nil,first+1,first+max_cards,source,preview)
     local dual=prefs.language=='EN / JP' or prefs.language=='JP / EN'
     local heading_y=ry+math.max(1,math.floor((36-X.pair_height(13,dual))/2))
     local reserve=total>0 and X.text_width(tostring(total),11,NUM)+20 or 8
@@ -296,8 +307,10 @@ local function draw_home_matrix()
         local hot=focused(id,false) and (input_mode~='keyboard' or X.collection_focus_key==item.path)
         local a=tween(id,hot and 1 or 0)
         local title,art=entry.title,nil
-        if entry.is_server then art=X.recent_server_art(item)
-        elseif entry.is_web then title,art=X.online_display(item.path,title,true) end
+        if not preview then
+            if entry.is_server then art=X.recent_server_art(item)
+            elseif entry.is_web then title,art=X.online_display(item.path,title,true) end
+        end
         -- Keep the rim independent of the face gradient all the way around.
         local top,base=X.layout.surface(mix(mix(C.panel,C.chrome,.22),C.lcd,a*.52),mix(C.deep,mix(C.chrome,C.lcd,.66),a*.52))
         local rim=mix(top,C.pearl,.18*X.layout.finish().rim*X.bevel_shadow_strength())
@@ -308,7 +321,10 @@ local function draw_home_matrix()
         local fg,subfg=X.legible(mix(top,base,.42)),X.legible(mix(top,base,.72))
         local tx=card_x+8
         local lane=card_w>=260 and 58 or 44
-        if prefs.thumbnails=='yes' and (not entry.is_web or art) then
+        if preview and prefs.thumbnails=='yes' then
+            icon(card_x+6+lane/2,by+ch/2,entry.is_web and 'online' or entry.kind=='Music' and 'music' or 'chapter',subfg,C.deep,28)
+            tx=card_x+14+lane
+        elseif prefs.thumbnails=='yes' and (not entry.is_web or art) then
             local is_music=entry.kind=='Music'
             local th=math.min(40,ch-10)
             local tw=is_music and th or math.min(lane,math.floor(th*16/9))

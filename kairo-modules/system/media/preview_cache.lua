@@ -67,7 +67,8 @@ function X.cache_prune(force)
     local limit=clamp(tonumber(prefs.cache_limit_mb) or 500,16,4096)*1024*1024
     if not force and X.cache_size and X.cache_size<=limit and now-(X.last_cache_check or -100)<1800 then
         if X.cache_index_dirty and now-(X.last_index_flush or 0)>=180 then
-            X.last_index_flush=now;write(path('~~/kairo-cache-index.json'),X.cache_index);X.cache_index_dirty=false
+            X.last_index_flush=now
+            X.cache_index_dirty=not write(path('~~/kairo-cache-index.json'),X.cache_index)
         end
         return
     end
@@ -103,7 +104,7 @@ function X.cache_prune(force)
     end
     for name in pairs(X.cache_index) do if not kept[name] then X.cache_index[name]=nil end end
     X.cache_size=size;X.last_index_flush=now
-    write(path('~~/kairo-cache-index.json'),X.cache_index);X.cache_index_dirty=false
+    X.cache_index_dirty=not write(path('~~/kairo-cache-index.json'),X.cache_index)
     dirty=true
 end
 function X.abort_thumbnail()
@@ -643,7 +644,7 @@ function X.clear_cache()
     X.abort_thumbnail()
     for _,file in ipairs(utils.readdir(X.cache_dir,'files') or {}) do if file:match('^thumb%-%x+%.bgra$') or file:match('^thumb%-%x+%.bgra%.work') or stream_cache_key(file) or file:match('^cd%-cover%-%x+%.jpg$') or file:match('^web%-cover%-%x+%.jpg$') then os.remove(utils.join_path(X.cache_dir,file)) end end
     X.cache_index={};X.cache_size=0;X.info_cache={};X.info_keys={};X.info_next=1;X.cover_cache={};X.cover_results={};X.cover_retry={};X.failed={};X.thumb_paths={};X.thumb_state={};X.ffmpeg_missing=false;X.use_bundled_thumbs=false
-    write(path('~~/kairo-cache-index.json'),X.cache_index)
+    X.cache_index_dirty=not write(path('~~/kairo-cache-index.json'),X.cache_index)
     for id in pairs(X.shown) do mp.commandv('overlay-remove',tostring(id));X.shown[id]=nil end
     dirty=true;toast('Thumbnail cache cleared; media files kept')
 end

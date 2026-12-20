@@ -43,7 +43,7 @@ release_ui_defaults={
     lrclib_enabled='no', lastfm_enabled='no', lastfm_session='', lastfm_user='', discord_enabled='no',
     discord_music='yes', discord_video='yes', discord_artwork='yes',
     discord_music_cover_upload='Follow RPC', discord_video_thumbnail_upload='Follow RPC',
-    discord_music_details='{title}', discord_music_state='{artist} · {album}', discord_video_details='{title}',
+    discord_music_details='{title}', discord_music_state='{artist} / {album}', discord_video_details='{title}',
     discord_video_state='Watching video', discord_music_image='', discord_video_image='',
     minimize_to_tray='no', close_to_tray='no', auto_update_check='yes', auto_update_install='yes',
 }

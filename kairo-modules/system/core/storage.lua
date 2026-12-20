@@ -84,6 +84,24 @@ if has_ffi and is_win then
     end
 end
 
+-- Only a verified, large primary file has a content digest. Never attach
+-- pending metadata to a backup, a missing file or a best-effort timestamp.
+local catalog,changes
+function catalog_revision(p,sidecar)
+    local value=generation[p]
+    if verified[p] and type(value)=='table' then
+        if sidecar then catalog,changes=p,sidecar end
+        if p~=catalog then return end
+        return (value.sha256:gsub('.',function(c) return string.format('%02x',c:byte()) end))
+    end
+end
+local function unchanged(p,raw)
+    local previous=generation[p]
+    if type(previous)~='table' then return previous==nil or previous==raw end
+    local current=token(raw)
+    return type(current)=='table' and current.sha256==previous.sha256
+end
+
 local function stage(file,bytes)
     local f=io.open(file,'wb')
     if not f then return false end
@@ -129,11 +147,7 @@ function write(p,d,encoded)
     if not bytes then return save_failed(p,'JSON encoding failed') end
     local raw=contents(p)
     local previous=generation[p]
-    local matches=previous==nil or previous==raw
-    if type(previous)=='table' then
-        local current=token(raw)
-        matches=type(current)=='table' and current.sha256==previous.sha256
-    end
+    local matches=unchanged(p,raw)
     -- Re-read the current generation before accepting a format-only rewrite.
     -- The mutex/flock path still compares the exact current bytes before commit.
     if p==hp and not matches and same_history(previous,raw) then
@@ -157,7 +171,18 @@ function write(p,d,encoded)
             if release then
                 local ran,result=pcall(function()
                     if contents(p)~=raw then return false end
-                    return replace(p,tmp,raw,backup_current)
+                    -- The catalog and playback updates are one snapshot. A
+                    -- stale player must not supersede either half of it.
+                    local other=p==catalog and changes or p==changes and catalog
+                    if other and not unchanged(other,contents(other)) then return false end
+                    if not replace(p,tmp,raw,backup_current) then return false end
+                    if p==catalog and generation[changes] then
+                        -- The new catalog already includes the updates. If
+                        -- interrupted here, its revision rejects the old file.
+                        if os.remove(changes) then generation[changes]=false;verified[changes]=false end
+                        os.remove(changes..'.bak')
+                    end
+                    return true
                 end)
                 release();ok=ran and result
             end

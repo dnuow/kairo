@@ -178,7 +178,7 @@ function X.import_rows()
                 -- Progress is already in the merged index. The live progress
                 -- store is merged by timestamp at startup and retains its own save lifecycle.
                 if not write(path('~~/kairo-library.json'),merged) then toast('Library import could not be saved');return end
-                X.library=merged;X.playback_tags_dirty=false;X.bump_index()
+                X.library=merged;X.playback_tags_dirty=false;X.pending_tags=nil;X.bump_index()
                 X.open_library();X.invalidate()
             else
                 if not write(path('~~/kairo-preferences-pre-import.json'),{ui=safe_export_prefs(prefs),options=stored}) then toast('Backup failed; import canceled');return end

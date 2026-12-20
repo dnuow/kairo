@@ -51,6 +51,70 @@ class Storage(unittest.TestCase):
             save(1, 2)
             save(2, 3)
 
+    @unittest.skipUnless(os.name == "nt", "Windows catalog digest required")
+    def test_quick_exit_tracks_follow_their_catalog(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            library = folder / "kairo-library.json"
+            pending = folder / "kairo-playback-tags.json"
+            original = json.dumps({"padding": "x" * 300000, "files": ["one.flac"]}).encode()
+            library.write_bytes(original)
+            driver = folder / "close.lua"
+            driver.write_text("""
+utils=require('mp.utils')
+local root=os.getenv('STATE')
+local modules=os.getenv('MODULES')..'/'
+local phase=os.getenv('PHASE')
+function path(p) return (p:gsub('^~~/',root..'/')) end
+function toast(message) error(message) end
+function gp() return 'one.flac' end
+function absolute(p) return p end
+local function run()
+    for _,name in ipairs({'core/storage','library/state','library/paths','library/navigation','library/catalog'}) do
+        dofile(modules..name..'.lua')
+    end
+    assert(not rawget(X,'library'))
+    local lib=X.library
+    if phase=='quit' then
+        X.remember_tags()
+        assert(X.playback_tags_dirty)
+        X.quitting=true
+        X.flush_playback_tags()
+        assert(not X.playback_tags_dirty)
+    elseif phase=='stale' then
+        assert(lib.added['one.flac'])
+        local f=assert(io.open(root..'/kairo-playback-tags.json','ab'))
+        f:write(' ');f:close()
+        assert(not write(root..'/kairo-library.json',lib))
+    elseif phase=='merge' then
+        assert(lib.media['one.flac'] and lib.added['one.flac'])
+        assert(X.save_library(true))
+    else
+        assert(not lib.added['one.flac'])
+    end
+end
+local ok,err=pcall(run)
+if not ok then mp.msg.error(err) end
+mp.commandv('quit',ok and 0 or 1)
+""", encoding="utf-8")
+
+            def run(phase):
+                env = dict(os.environ, STATE=folder.as_posix(), MODULES=STORAGE.parents[1].as_posix(), PHASE=phase)
+                subprocess.run([MPV, "--no-config", "--load-scripts=no", "--idle=yes", "--vo=null",
+                                "--ao=null", "--script=" + str(driver)], env=env, check=True, timeout=10)
+
+            run("quit")
+            self.assertEqual(library.read_bytes(), original)
+            updates = pending.read_bytes()
+            run("stale")
+            self.assertEqual(library.read_bytes(), original)
+            run("merge")
+            self.assertIn("one.flac", json.loads(library.read_bytes())["added"])
+            self.assertFalse(pending.exists())
+            pending.write_bytes(updates)
+            library.write_bytes(original.replace(b"one.flac", b"two.flac"))
+            run("different")
+
     def test_favorite_atomic_reload_and_stale_scan_writer(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)

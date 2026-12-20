@@ -683,7 +683,9 @@ if mp.add_timeout then
     if rawget(X,'library') then
         if X.library.server_sync then schedule_sync() end
     elseif getmetatable(X) then
-        mp.add_timeout(0,function()
+        -- Subscription checks have a 45-second minimum interval. Let the
+        -- first menu or file load run before opening a cold catalog for them.
+        mp.add_timeout(2,function()
             if not X.quitting and X.library and X.library.server_sync then schedule_sync() end
         end)
     end

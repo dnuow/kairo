@@ -317,7 +317,7 @@ local integration_rows={
     ui('音楽の表示','Discord music activity','discord_music',yn,'yes'),
     ui('ローカルのアルバム画像を送信','Upload local music covers','discord_music_cover_upload',{'Follow RPC','Off'},'Follow RPC'),
     text_setting('音楽の詳細','Music presence details','discord_music_details','{title}'),
-    text_setting('音楽の状態','Music presence state','discord_music_state','{artist} · {album}'),
+    text_setting('音楽の状態','Music presence state','discord_music_state','{artist} / {album}'),
     text_setting('音楽の代替画像','Music fallback artwork','discord_music_image',''),
     ui('動画の表示','Discord video activity','discord_video',yn,'yes'),
     ui('ローカル動画の画像を送信','Upload local video thumbnails','discord_video_thumbnail_upload',{'Follow RPC','Off'},'Follow RPC'),

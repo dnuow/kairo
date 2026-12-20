@@ -3,6 +3,33 @@ X.clean_appearance_preferences=clean_appearance_preferences
 -- Leave the catalog out of module initialization. The first reader still
 -- gets a complete, migrated snapshot, including the separate progress file.
 local library_file,progress_file=path('~~/kairo-library.json'),path('~~/kairo-progress.json')
+local pending_file=path('~~/kairo-playback-tags.json')
+-- A quick exit can beat the normal debounced save. Keep only those tracks
+-- in a small atomic file tied to the exact catalog they were learned from.
+local function restore_tags(lib)
+    local revision=catalog_revision and catalog_revision(library_file,pending_file)
+    if not revision then return end
+    local pending=read(pending_file)
+    if pending.revision~=revision or type(pending.tracks)~='table' then return end
+    for key,item in pairs(pending.tracks) do
+        if type(key)=='string' and type(item)=='table' and type(item.media)=='table' and type(item.added)=='number' then
+            lib.media[key],lib.added[key]=item.media,item.added
+            X.pending_tags=X.pending_tags or {}
+            X.pending_tags[key]=true
+        end
+    end
+end
+function X.save_pending_tags()
+    local revision=catalog_revision and catalog_revision(library_file)
+    if not revision or not X.pending_tags then return false end
+    local tracks,count={},0
+    for key in pairs(X.pending_tags) do
+        count=count+1
+        if count>128 then return false end
+        tracks[key]={media=X.library.media[key],added=X.library.added[key]}
+    end
+    return write(pending_file,{revision=revision,tracks=tracks})
+end
 local function load_library()
     local lib=read(library_file)
     if type(lib.roots)~='table' then lib.roots={} end
@@ -21,6 +48,7 @@ local function load_library()
         if not old or (tonumber(value.updated) or 0)>(tonumber(old.updated) or 0) then lib.progress[key]=value end
     end end
     if X.migrate_path_keys then X.migrate_path_keys(lib) end
+    restore_tags(lib)
     return lib
 end
 setmetatable(X,{__index=function(self,key)
@@ -30,19 +58,6 @@ setmetatable(X,{__index=function(self,key)
     setmetatable(self,nil)
     return lib
 end})
--- On an empty launch the initial property notification runs while mpv
--- brings up the video output. Avoid synchronous player queries in that
--- interval. File launches must reach their load hooks first.
-if mp.get_property_native('idle-active') and mp.get_property_number('playlist-count',0)==0 then
-    local function prepare_home(_,active)
-        if active and not X.quitting then
-            X.ensure_library()
-            if X.collect_startup then X.collect_startup() end
-        end
-        mp.unobserve_property(prepare_home)
-    end
-    mp.observe_property('idle-active','bool',prepare_home)
-end
 X.nav={{'All media','all'},{'Series','series'},{'Folders','folders'},{'Favorites','favorites'},{'Continue','progress'},{'Search','search'},{'Manage library','manage'}}
 X.browser={view='series',stack={},focus='content',nav=2}
 X.progress_dirty=false

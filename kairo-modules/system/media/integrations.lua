@@ -84,7 +84,7 @@ end
 
 function X.presence_format(template,meta)
     local values={title=meta.title or '',artist=meta.artist or '',album=meta.album or '',type=meta.type or '',status=meta.status or '',duration=meta.duration or '',codec=meta.codec or ''}
-    if template=='{artist} · {album}' then
+    if template=='{artist} / {album}' or template=='{artist} · {album}' then
         if not tostring(values.artist):find('%S') then template='{album}'
         elseif not tostring(values.album):find('%S') then template='{artist}' end
     end
@@ -780,9 +780,7 @@ function X.discord_tick(now)
         status=paused and 'Paused' or kind=='music' and 'Listening' or 'Watching',duration=clock(dur),
         codec=guest and guest.codec or gp(kind=='music' and 'audio-codec-name' or 'video-codec','')}
     local details=X.presence_format(prefs['discord_'..kind..'_details'],fields)
-    local state_tpl=prefs['discord_'..kind..'_state']
-    if kind=='music' and image and album~='' and state_tpl=='{artist} / {album}' and artist~='' then state_tpl='{artist}' end
-    local state=X.presence_format(state_tpl,fields)
+    local state=X.presence_format(prefs['discord_'..kind..'_state'],fields)
     local signature=table.concat({kind,path,details,state,image or '',tostring(paused),tostring(speed)},'\n')
     local predicted=X.discord_position and X.discord_position+(paused and 0 or (now-(X.discord_time or now))*speed) or -100
     if signature~=X.discord_signature or math.abs(pos-predicted)>3 then

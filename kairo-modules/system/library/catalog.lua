@@ -156,7 +156,12 @@ end
 local playback_tags_timer
 function X.flush_playback_tags()
     if playback_tags_timer then playback_tags_timer:kill();playback_tags_timer=nil end
-    if X.playback_tags_dirty then X.save_library(true) end
+    if not X.playback_tags_dirty then return end
+    if X.quitting and X.save_pending_tags and X.save_pending_tags() then
+        X.playback_tags_dirty=false
+        return
+    end
+    X.save_library(true)
 end
 
 function X.remember_tags()
@@ -193,6 +198,8 @@ function X.remember_tags()
     -- Cover presence is not a sort key. Keep the album and search indexes hot.
     if index_changed then X.bump_index() else X.cover_results={} end
     X.invalidate()
+    X.pending_tags=X.pending_tags or {}
+    X.pending_tags[key]=true
     X.playback_tags_dirty=true
     if playback_tags_timer then playback_tags_timer:kill() end
     playback_tags_timer=mp.add_timeout(2,X.flush_playback_tags)

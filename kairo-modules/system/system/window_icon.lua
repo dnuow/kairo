@@ -168,11 +168,16 @@ if mp.add_periodic_timer and ffi.new then
                 last={x=x,y=y,w=w,h=h}
             end
         end
-        mp.add_timeout(.08,function() sample(false) end)
+        -- With an immediate window the HWND is already available. Restore
+        -- its bounds before laying out Home, keeping the late-window retry.
+        if gp('force-window','')=='immediate' then sample(false) end
+        if not initialized then mp.add_timeout(.08,function() sample(false) end) end
         mp.add_periodic_timer(.75,function() sample(false) end)
         mp.register_event('shutdown',function()
             sample(true)
-            if last then write(file,last) end
+            if last and (last.x~=saved.x or last.y~=saved.y or last.w~=saved.w or last.h~=saved.h) then
+                write(file,last)
+            end
         end)
     end
 end

@@ -1,5 +1,4 @@
 local mp = require 'mp'
-local root = mp.command_native({'expand-path', '~~/kairo-modules/system/'})
 local shared = {
     KAIRO_VERSION = true,
     release_ui_defaults = true,
@@ -97,6 +96,7 @@ local shared = {
     prefs = true,
     previous = true,
     read = true,
+    catalog_revision = true,
     recent = true,
     rect = true,
     remember = true,
@@ -227,6 +227,8 @@ local modules = {
     'core/scheduler',
 }
 
+local root, prepared = nil, {}
+
 -- The 0.6.9 updater can install only its old directory name. Release packaging
 -- puts the canonical source in that temporary container with an explicit marker.
 -- Ordinary starts never load an unmarked legacy tree.
@@ -235,6 +237,7 @@ local function migrate_legacy_bridge()
     local marker = legacy..'/.kairo-system-bridge'
     local f = io.open(marker, 'rb')
     if not f then return end
+    prepared = {}
     local marker_text = f:read(128) or ''
     f:close()
     local version = marker_text:match('^(%d+%.%d+%.%d+)%s*$')
@@ -325,13 +328,14 @@ local function migrate_legacy_bridge()
     end
     os.remove(canonical..'/'..claim_name)
 end
-migrate_legacy_bridge()
 
 local function load_module(name)
     local file = root..'/'..name..'.lua'
     local chunk, problem
     if setfenv then
-        chunk, problem = loadfile(file)
+        chunk = prepared[name]
+        prepared[name] = nil
+        if not chunk then chunk, problem = loadfile(file) end
         if chunk then setfenv(chunk, context) end
     else
         chunk, problem = loadfile(file, 't', context)
@@ -365,6 +369,24 @@ local views = {
     ['pages/library_cards'] = {'focus_ring','mark_badge','library_offline','draw_album_tracks',
         'card_shape','card_image','draw_cards','draw_coverflow'},
 }
+-- Windows starts the graphics device concurrently with the script. The first
+-- synchronous player command waits for it. Compile the adjacent sources in
+-- that interval, but only use them if mpv confirms the same module directory.
+local adjacent
+if jit and jit.os == 'Windows' and debug and debug.getinfo then
+    local profile = debug.getinfo(1,'S').source:match('^@(%a:[/\\].+)[/\\]scripts[/\\]kairo%.lua$')
+    if profile then
+        adjacent = profile:gsub('\\','/')..'/kairo-modules/system/'
+        for _, name in ipairs(modules) do
+            if not views[name] then prepared[name] = loadfile(adjacent..name..'.lua','t') end
+        end
+    end
+end
+root = mp.command_native({'expand-path', '~~/kairo-modules/system/'})
+if root:gsub('\\','/') ~= adjacent then prepared = {} end
+
+migrate_legacy_bridge()
+
 local function initialize(name)
     local ok, failure = pcall(load_module(name))
     if not ok then error('KAIRO module '..name..': '..tostring(failure), 0) end
@@ -388,4 +410,5 @@ end
 for _, name in ipairs(modules) do
     if views[name] then defer_view(name, views[name]) else initialize(name) end
 end
+prepared = {}
 return context

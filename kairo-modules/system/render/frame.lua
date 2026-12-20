@@ -329,6 +329,10 @@ render=function(now,sw,sh)
         clean_recycled=true
         X.reset_osd_overlay()
         last_payload,last_width,last_height='',W,H
+    elseif native_scene and (not last_payload or last_payload=='') then
+        -- An empty ASS update would start another font renderer. The native
+        -- canvas owns this frame and there is no previous ASS text to clear.
+        last_payload,last_width,last_height='',W,H
     elseif changed then
         -- Creating another libass renderer reloads the font collection. Keep
         -- a bounded lifetime, but never recycle mid-transition.

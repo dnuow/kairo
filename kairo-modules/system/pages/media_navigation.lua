@@ -649,7 +649,7 @@ function X.online_display(url,fallback,request)
     return title,art
 end
 
-function X.recent_entries(filter,query,first,last,source)
+function X.recent_entries(filter,query,first,last,source,preview)
     source=source or history
     filter=filter or 'All'
     query=tostring(query or ''):lower():match('^%s*(.-)%s*$')
@@ -659,6 +659,7 @@ function X.recent_entries(filter,query,first,last,source)
     -- Home already knows the unfiltered count. Avoid looking up stream
     -- metadata and progress for cards outside its preview.
     local window=first and filter=='All' and query==''
+    preview=preview and window
     for index=window and first or 1,window and math.min(last,#source) or #source do
         local item=source[index]
         local p=item.path or ''
@@ -668,8 +669,8 @@ function X.recent_entries(filter,query,first,last,source)
         if web then
             counts.Online=counts.Online+1
             local audio=item.audio
-            if server and type(audio)~='boolean' then audio=X.media_server_metadata(p).kind=='audio' end
-            if not server and type(audio)~='boolean' and stream_url(p) then
+            if not preview and server and type(audio)~='boolean' then audio=X.media_server_metadata(p).kind=='audio' end
+            if not preview and not server and type(audio)~='boolean' and stream_url(p) then
                 local meta=online_meta(p)
                 audio=meta.audio
                 if resolve and type(audio)~='boolean' and now-(tonumber(meta.checked) or 0)>86400 then
@@ -677,6 +678,8 @@ function X.recent_entries(filter,query,first,last,source)
                 end
             end
             if type(audio)=='boolean' then kind=audio and 'Music' or 'Videos' end
+        elseif preview then
+            kind=X.audio_extensions[p:lower():match('%.(%w+)$')] and 'Music' or 'Videos'
         else
             kind=X.media_kind(p)=='Music' and 'Music' or 'Videos'
         end
@@ -684,7 +687,7 @@ function X.recent_entries(filter,query,first,last,source)
         if kind then counts[kind]=counts[kind]+1 end
         if filter=='All' or filter==kind or filter=='Online' and web then
             local title=item.title or (web and p:match('^https?://([^/]+)')) or p
-            if web and not server then title=X.online_display(p,title,false) end
+            if web and not server and not preview then title=X.online_display(p,title,false) end
             if query=='' or (tostring(title)..' '..p):lower():find(query,1,true) then
                 local progress=clamp((tonumber(item.pos) or 0)/math.max(1,tonumber(item.duration) or 0),0,1)
                 rows[#rows+1]={item=item,is_web=web,is_server=server,kind=kind,title=title,progress=progress}
