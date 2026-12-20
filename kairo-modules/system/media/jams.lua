@@ -284,6 +284,7 @@ local function stop_encoder(r)
     if not e then return end
     r.encoder=nil
     if e.upload then mp.abort_async_command(e.upload) end
+    if e.pcm_upload then mp.abort_async_command(e.pcm_upload) end
     if e.job then mp.abort_async_command(e.job) end
     cleanup_spool(e)
 end
@@ -662,6 +663,26 @@ local function host_caption(p)
     end
 end
 
+-- Decode the selected local stream once. The two outputs share the input
+-- (including a growing CD WAV), with no rate conversion or mixing on PCM.
+local function pcm_output(e,args,audio_map,cd)
+    local rate=cd and 44100 or gn('audio-params/samplerate',0)
+    local channels=cd and 2 or gn('audio-params/channel-count',0)
+    local sample=cd and 's16' or gp('audio-params/format',''):gsub('p$','')
+    local fmt=({s16='s16le',s32='s32le',float='f32le',u8='s16le'})[sample]
+    if not fmt or rate<8000 or rate>96000 or (channels~=1 and channels~=2) then return end
+    e.pcm=string.format('-%s-%d-%d.pcm',fmt,rate,channels)
+    e.pcm_bytes=rate*channels*(fmt=='s16le' and 2 or 4)
+    -- Whole seconds of complete samples, with an unpadded final fragment.
+    -- Reuse ten slots even when the local relay stops accepting uploads.
+    for _,arg in ipairs({'-map',audio_map,'-map_metadata','-1','-c:a','pcm_'..fmt,
+        '-af','asetnsamples=n='..rate..':p=0,asetpts=N/SR/TB','-f','segment','-segment_format',fmt,
+        '-segment_time','1','-segment_wrap','10','-segment_list_type','m3u8','-segment_list_size','5',
+        '-segment_list',utils.join_path(e.dir,e.stem..'pcm.m3u8'),utils.join_path(e.dir,e.stem..'p%02d.raw')}) do
+        args[#args+1]=arg
+    end
+end
+
 local function begin_encoder(r,p,resume)
     if not shared_source(r,p,true) then r.encoder_error=true;return end
     local cd,complete
@@ -787,6 +808,9 @@ local function begin_encoder(r,p,resume)
         '-hls_flags','temp_file+omit_endlist+delete_segments'..(resume and '+append_list' or ''),
         '-hls_segment_filename',utils.join_path(dir,stem..'s%08d.ts'),utils.join_path(dir,stem..'live.m3u8')
     }) do args[#args+1]=arg end
+    if r.accept_pcm and not r.watch and not network and audio_map and r.pcm_disabled~=r.epoch then
+        pcm_output(e,args,audio_map,cd)
+    end
     if X.activity_log then
         X.activity_log(r.watch and 'Watch Together' or 'Jams','Encoder started',
             (cd and 'Audio CD' or network and 'Network' or 'Local')..' | '..(audio_map and 'Audio selected' or r.watch and 'No audio' or 'Default audio')..
@@ -796,6 +820,11 @@ local function begin_encoder(r,p,resume)
         e.job=nil
         if room~=r or r.encoder~=e then cleanup_spool(e)
         elseif e.frozen then return
+        elseif not ok and e.pcm then
+            r.pcm_disabled=r.epoch
+            stop_encoder(r)
+            r.next_poll=0
+            X.activity_log('Jams','Retrying live audio','PCM unavailable, using AAC','warn')
         elseif not ok and burst and (result and result.stderr or ''):find('readrate_initial_burst',1,true) then
             -- Older FFmpeg builds lack the burst option. Retry this epoch normally.
             r.seek_epoch=nil
@@ -834,6 +863,42 @@ local function spool_read(e,name,limit)
     local data=f:read(limit+1)
     f:close()
     if data and #data<=limit then return data end
+end
+
+local function upload_pcm(r,e)
+    if not e.pcm or e.pcm_upload then return end
+    local list=spool_read(e,'pcm.m3u8',4096)
+    local seq=list and tonumber(list:match('#EXT%-X%-MEDIA%-SEQUENCE:(%d+)'))
+    if not seq then return end
+    for file in list:gmatch('(p%d%d%.raw)[\r\n]') do
+        if seq>(e.pcm_sent or -1) then
+            local slot=string.format('p%02d.raw',seq%10)
+            if file~=slot then return end
+            -- A playlist update can race the final flush of a raw segment.
+            -- Never publish a partial second unless this is the end of the song.
+            local path=utils.join_path(e.dir,e.stem..slot)
+            local stat=utils.file_info(path)
+            if not stat or stat.size~=e.pcm_bytes and not (e.finished and
+                list:match('(p%d%d%.raw)%s+#EXT%-X%-ENDLIST')==slot) then return end
+            local dest=r.url..'/audio/'..r.epoch..string.format('/p%08d',seq)..e.pcm
+            e.pcm_upload=request(dest,'PUT',path,function(code)
+                if room~=r or r.encoder~=e then return end
+                e.pcm_upload=nil
+                if code==200 then
+                    e.pcm_sent=seq;e.pcm_failures=0
+                    upload_pcm(r,e)
+                else
+                    e.pcm_failures=(e.pcm_failures or 0)+1
+                    if e.pcm_failures>=4 then
+                        e.pcm=nil
+                        X.activity_log('Jams','Switching to AAC','PCM upload failed, HTTP '..code,'warn')
+                    end
+                end
+            end)
+            return
+        end
+        seq=seq+1
+    end
 end
 
 local function upload_next(r)
@@ -1556,6 +1621,7 @@ local function host_tick(r)
     local status_changed=status~=r.playback
     r.playback=status
     if r.watch and source and source.live and status=='paused' then stop_encoder(r) end
+    if r.encoder then upload_pcm(r,r.encoder) end
     upload_next(r)
     if r.watch and r.encoder then
         local e=r.encoder
@@ -1713,13 +1779,25 @@ function X.jam_native_ended(r,event)
     end
 end
 
+local function pcm_format(r,epoch)
+    local spec=r.state.live_pcm
+    if type(spec)~='table' or r.pcm_failed==epoch or r.hls_epoch==epoch
+        or mp.get_time()<(r.live_until or 0) then return end
+    local fmt=({s16le='s16le',s32le='s32le',f32le='floatle'})[spec[1]]
+    local rate,channels=spec[2],spec[3]
+    if fmt and type(rate)=='number' and rate>=8000 and rate<=96000 and rate%1==0
+        and (channels==1 or channels==2) then return fmt,tostring(rate),channels==1 and 'mono' or 'stereo' end
+end
+
 local function native_listen(r,epoch,copy,direct,remote_format)
     local state=r.state
     local track=state.track and state.track.id
     local format=copy and (remote_format or shared_audio_format(copy))
     if copy and not format then return end
     local push=not copy and not direct and state.live_ts==true and r.hls_epoch~=epoch
-    local url=copy or direct or r.url..'/audio/'..epoch..(push and '/live.ts' or '/live.m3u8')
+    local pcm,rate,channels=pcm_format(r,epoch)
+    if not push then pcm=nil end
+    local url=copy or direct or r.url..'/audio/'..epoch..(pcm and '/live.pcm' or push and '/live.ts' or '/live.m3u8')
     -- mpv canonicalizes Windows separators before emitting start-file.
     if win and copy and not remote_format then url=url:gsub('/','\\') end
     if not X.room_music_source(r,url) then return end
@@ -1743,6 +1821,13 @@ local function native_listen(r,epoch,copy,direct,remote_format)
             else opts.cache='no' end
             r.music_copy_id=track;r.music_copy_remote=remote_format~=nil;r.copy_stall_until=mp.get_time()+6
         end
+    elseif pcm then
+        opts.demuxer='rawaudio'
+        opts['demuxer-rawaudio-format']=pcm
+        opts['demuxer-rawaudio-rate']=rate
+        opts['demuxer-rawaudio-channels']=channels
+        opts['cache-pause-wait']='0.35'
+        opts['network-timeout']='12'
     elseif push then
         -- One authenticated, close-delimited TS stream per playback epoch.
         -- No manifest refresh or new round trip for each second of music.
@@ -1760,9 +1845,9 @@ local function native_listen(r,epoch,copy,direct,remote_format)
         end
     end
     r.listen_epoch=epoch;r.listener=true;r.listener_ready=false
-    r.audio_source=direct and 'Web link' or remote_format and 'Progressive copy' or copy and 'Cached copy' or 'Live stream'
+    r.audio_source=direct and 'Web link' or remote_format and 'Progressive copy' or copy and 'Cached copy' or pcm and 'Lossless PCM' or 'Live stream'
     r.audio_started=mp.get_time();r.audio_logged=nil
-    local n={url=url,track=track,push=push,since=r.audio_started,seekable=copy~=nil or direct~=nil}
+    local n={url=url,track=track,push=push,pcm=pcm,since=r.audio_started,seekable=copy~=nil or direct~=nil}
     r.native_audio=n
     if r.recovery_track~=track then r.recovery_track=track;r.recoveries=0 end
     X.activity_log('Jams','Guest player starting',r.audio_source..' | Native playback')
@@ -1781,7 +1866,7 @@ end
 function X.jam_reconnect_audio()
     local r=room
     if not r or not r.native_music then return end
-    r.recoveries=0;r.remote_retry_id=nil;r.live_until=nil;r.hls_epoch=nil
+    r.recoveries=0;r.remote_retry_id=nil;r.live_until=nil;r.hls_epoch=nil;r.pcm_failed=nil
     X.activity_log('Jams','Reconnecting audio','Requested by guest')
     retry_audio(r)
     toast(X.language_text('音声を再接続中…','Reconnecting audio…'))
@@ -1821,8 +1906,11 @@ local function monitor_audio(r)
     if r.state.status~='playing' or r.offline then n.since=now;return end
     if healthy or n.exhausted then return end
     if n.push and (n.failed or now-n.since>=4) then
-        r.hls_epoch=r.listen_epoch
-        X.activity_log('Jams','Retrying live audio','Switching to HLS','warn')
+        if n.pcm then
+            r.pcm_failed=r.listen_epoch
+            protect_live_audio(r,now,60)
+        else r.hls_epoch=r.listen_epoch end
+        X.activity_log('Jams','Retrying live audio',n.pcm and 'Switching to AAC' or 'Switching to HLS','warn')
         retry_audio(r)
         return
     end
@@ -2222,7 +2310,9 @@ local function guest_tick(r)
                     local stalled=copy and r.listener and utils.file_info(r.volume_path..'.starved')
                     local can_start=not r.listener and now>r.retry_listen
                     local pending_stream=r.listener and not r.listener_ready and (copy or format)
-                    if stalled or playing and (r.listen_epoch~=epoch or can_start or pending_stream) then
+                    local upgrade=r.native_audio and r.native_audio.push and not r.native_audio.pcm
+                        and state.live_ts and pcm_format(r,epoch)
+                    if stalled or playing and (r.listen_epoch~=epoch or can_start or pending_stream or upgrade) then
                         if copy or not format then listen(r,epoch,copy)
                         else listen(r,epoch,r.url..'/track/'..id,nil,format) end
                     end
@@ -2277,7 +2367,7 @@ function X.jam_start(relay,watch)
             local invite=type(data.invite)=='string' and data.invite:match('^KJ2%-[%w_-]+$') and data.invite or long
             opening=nil
             join({id=data.room,role='host',url=url..data.host,share_key=data.guest,invite=invite,transport=attempt.transport,
-                interactive=false,revision=0,epoch=0,ack=0,watch=watch,allow_direct=peer~=nil})
+                interactive=false,revision=0,epoch=0,ack=0,watch=watch,allow_direct=peer~=nil,accept_pcm=data.accept_pcm==true})
         end)
     end
     if base then create(base) else open_transport(attempt,'host',nil,create) end

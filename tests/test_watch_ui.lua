@@ -95,6 +95,25 @@ end
 
 for _,width in ipairs({480,960}) do
     local f=fixture(width)
+    f.env.mode='jams'
+    f.room.watch=false
+    f.env.prefs.thumbnails='no'
+    f.room.listener_ready=true
+    local dot,playing,role,bars
+    f.X.status_dot=function(_,y) dot=y end
+    f.X.label=function(_,y,text)
+        if text=='Playing' then playing=y elseif text=='Guest' then role=y end
+    end
+    f.env.rect=function(_,y,w,h) if w==2 and h==10 then bars=y+h/2 end end
+    f.X.draw_jams()
+    assert(playing and dot==playing+1 and role==playing,'Guest status must align with the indicator and role')
+    f.room.state.status='paused'
+    f.X.draw_jams()
+    assert(bars==dot,'Pausing must keep the indicator centered on the same line')
+end
+
+for _,width in ipairs({480,960}) do
+    local f=fixture(width)
     f.env.mode='watch-together'
     f.X.jam_view_joined(f.room)
     assert(f.env.mode=='panel','Joining Watch Together must open the normal player immediately')

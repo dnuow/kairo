@@ -365,34 +365,36 @@ local function display(x,y,w,h,track,status,room,guest_count)
     local bg=mix(C.panel,C.chrome,.30)
     local ink=X.readable_ink and X.readable_ink(C.jade,bg) or C.jade
     local status_y=y+22
+    -- Center both indicators on the visible text, including guest playback.
+    local indicator_y=status_y-1
     if status=='paused' then
         local scale=tonumber(prefs.text_scale) or 100
         local dual=prefs.language=='EN / JP' or prefs.language=='JP / EN'
         if watch and role=='host' and (X.osd_h or H)>=H*1.4 and (scale==80 or scale==100 and not dual) then
             -- Plain rectangles snap to whole layout units, which can raise the bars by two pixels here.
-            local glyph_y=math.floor(status_y-5+shift+.5)-math.min(.5,H/X.osd_h)
+            local glyph_y=math.floor(indicator_y-5+shift+.5)-math.min(.5,H/X.osd_h)
             local bars='{\\an7\\pos(%d,%.3f)\\bord0\\shad0\\1c&H%s&\\1a&H00&\\p1}m 0 0 l 2 0 2 10 0 10{\\p0}'
             add(string.format(bars,math.floor(x+16+.5),glyph_y,rgb(ink)))
             add(string.format(bars,math.floor(x+21+.5),glyph_y,rgb(ink)))
         else
-            rect(x+16,status_y-5,2,10,ink)
-            rect(x+21,status_y-5,2,10,ink)
+            rect(x+16,indicator_y-5,2,10,ink)
+            rect(x+21,indicator_y-5,2,10,ink)
         end
     elseif X.status_dot then
-        X.status_dot(x+19,status_y+shift,bg,status=='playing' and role=='host',status=='playing' and C.lcd or led)
+        X.status_dot(x+19,indicator_y+shift,bg,status=='playing' and role=='host',status=='playing' and C.lcd or led)
     end
     local right=x+w-16
     if role then
         local role_text=role=='host' and tr('ホスト','Host') or tr('ゲスト','Guest')
         local left=right-math.ceil(X.text_width(role_text,13,EN))-6
-        X.label(right,status_caption_y(role_text,status_y),role_text,13,C.pearl,6,EN,{left,y+11,right,y+35},false,true)
+        X.label(right,status_caption_y(role_text,status_y),role_text,13,C.pearl,6,EN,{left,y+9,right,y+35},false,true)
         right=left-8
         if status~='reconnecting' and type(guest_count)=='number' and guest_count>=0 then
             local presence=guest_count==0 and tr('接続中のゲストなし','No guests connected')
                 or tr('接続中のゲスト','Guests connected')..'  ·  '..guest_count
             local presence_left=right-math.min(w*.42,math.ceil(X.text_width(presence,13,EN))+18)
             X.label(right-8,status_caption_y(presence,status_y),presence,13,guest_count>0 and C.lcd or C.pearl,6,EN,
-                {presence_left+7,y+11,right-6,y+35},false,true)
+                {presence_left+7,y+9,right-6,y+35},false,true)
             right=presence_left-9
         end
     end

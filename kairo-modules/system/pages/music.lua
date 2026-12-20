@@ -1137,6 +1137,9 @@ function X.draw_music()
         local ap=received or mp.get_property_native('audio-params') or {}
         local kbps=received and received.kbps or math.floor(gn('audio-bitrate',0)/1000)
         local format=received and received.codec or (gp('audio-codec-name','') or ''):upper()
+        if received and guest.native_audio and guest.native_audio.pcm then
+            format=({s16le='PCM 16-bit',s32le='PCM 32-bit',floatle='PCM Float'})[guest.native_audio.pcm] or 'PCM'
+        end
         if (ap.samplerate or 0)>0 then format=format..'  /  '..string.format('%.1f kHz',ap.samplerate/1000) end
         if kbps>0 then format=format..'  /  '..kbps..' kbps' end
         -- Variable bitrate changes on nearly every update. Measure a stable

@@ -1460,6 +1460,29 @@ end)
                     wait_until((guest/"signal-FLAC").exists, "FLAC signal after three rapid skips", 30)
                     self.assertFalse(list(guest.glob("listener-*.log")))
 
+    @unittest.skipUnless(os.getenv("KAIRO_JAMS_TEST_PEER"), "packaged Iroh helper is required")
+    def test_live_cd_quality_matches_source_samples(self):
+        with tempfile.TemporaryDirectory(prefix="kairo-jam-pcm-") as tmp:
+            root = Path(tmp)
+            host, guest, track = root/"host", root/"guest", root/"source.wav"
+            subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-f", "lavfi", "-i",
+                            "anoisesrc=duration=45:sample_rate=44100:seed=12", "-ac", "2",
+                            "-c:a", "pcm_s16le", str(track)], check=True, timeout=15)
+            with player(host, "host", JAM_NATIVE="1", JAM_SOURCE_URL=str(track)):
+                wait_until((host/"invite").exists, "host invite", 30)
+                with player(guest, "guest", JAM_NATIVE="1", JAM_HEALTH_PROBE="1",
+                            JAM_INVITE=(host/"invite").read_text()):
+                    wait_until((guest/"pcm-1").exists, "guest decoded samples", 25)
+                    self.assertIn("PCM_S16LE 44100 Hz", (guest/"healthy-1").read_text())
+                    url = (guest/"guest-url").read_text()
+                    state = api(url+"/state")
+                    self.assertEqual(state["live_pcm"], ["s16le", 44100, 2])
+                    with urlopen(url+"/audio/"+state["epoch"]+"/live.pcm", timeout=8) as response:
+                        samples = response.read(44100*4*3)
+                    self.assertEqual(len(samples), 44100*4*3)
+                    with wave.open(str(track), "rb") as original:
+                        self.assertGreaterEqual(original.readframes(original.getnframes()).find(samples), 0)
+
     def test_native_music_output_reconnect_and_session_restore(self):
         with Relay(("127.0.0.1", 0)) as relay, tempfile.TemporaryDirectory(prefix="kairo-native-audio-") as tmp:
             server = threading.Thread(target=relay.serve_forever, daemon=True)
@@ -1648,7 +1671,8 @@ end)
                             except (OSError, ValueError):
                                 continue
                             if (decoded.get("path", "").endswith((f"/audio/{state['epoch']}/live.m3u8",
-                                                                f"/audio/{state['epoch']}/live.ts"))
+                                                                f"/audio/{state['epoch']}/live.ts",
+                                                                f"/audio/{state['epoch']}/live.pcm"))
                                     and (decoded.get("time-pos") or 0) > 1):
                                 return current
 
