@@ -45,6 +45,25 @@ class HlsKeepAlive(unittest.TestCase):
         self.addCleanup(connection.close)
         return connection
 
+    def test_live_music_stays_on_one_connection_and_stops_at_epoch_change(self):
+        conn = self.connection()
+        conn.request("GET", self.guest + "/audio/1/live.ts")
+        with conn.getresponse() as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.read(188), self.segment)
+            second = b"\x47" + bytes([1])*187
+            with self.server.audio_ready:
+                self.room.segments["s00000001.ts"] = second
+                self.server.audio_ready.notify_all()
+            self.assertEqual(response.read(188), second)
+            with self.server.audio_ready:
+                self.room.clear_audio("2")
+                self.server.audio_ready.notify_all()
+            self.assertEqual(response.read(), b"")
+        self.assertEqual(self.server.accepted, 1)
+        conn.request("GET", self.guest + "/audio/1/live.ts")
+        self.assertEqual(conn.getresponse().status, 404)
+
     def read_media(self, connection, name):
         connection.request("GET", self.guest + "/audio/1/" + name)
         response = connection.getresponse()

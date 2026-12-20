@@ -384,6 +384,8 @@ class Relay(ThreadingHTTPServer):
     def __init__(self, address, guest_of=None):
         self.rooms = {} if guest_of is None else guest_of.rooms
         self.lock = threading.Lock() if guest_of is None else guest_of.lock
+        self.audio_ready = guest_of.audio_ready if guest_of else threading.Condition(self.lock)
+        self.live_slots = threading.BoundedSemaphore(8)
         self.guest_only = guest_of is not None
         self.peer_invite = None
         self.slots = threading.BoundedSemaphore(32)
@@ -409,7 +411,40 @@ class Relay(ThreadingHTTPServer):
             self.slots.release()
 
 
+class LiveMusic:
+    """A single HTTP response carrying consecutive MPEG-TS segments."""
+    length = None  # close-delimited, one epoch only
+
+    def __init__(self, server, key, room, epoch):
+        self.server, self.key, self.room, self.epoch = server, key, room, epoch
+
+    def __iter__(self):
+        server, room = self.server, self.room
+        cursor = None
+        while True:
+            # Wait under the shared owner/guest condition. Never hold the
+            # room lock while a socket is writing or retain an unsent queue.
+            with server.audio_ready:
+                if (server.rooms.get(self.key) is not room or room.audio_epoch != self.epoch
+                        or room.state.get("media_kind") == "video"
+                        or time.monotonic()-room.touched > LEASE
+                        or time.monotonic()-room.latest_segment > 8):
+                    return
+                names = sorted(room.segments)
+                if not names or (cursor and names[-1] <= cursor):
+                    server.audio_ready.wait(.75)
+                    continue
+                if cursor is None or cursor < names[0]:
+                    name = names[max(0, len(names)-2)]
+                else:
+                    name = next(n for n in names if n > cursor)
+                data = room.segments[name]
+                cursor = name
+            yield data
+
+
 class Handler(BaseHTTPRequestHandler):
+    disable_nagle_algorithm = True
     protocol_version = "HTTP/1.1"
 
     def log_message(self, *_):
@@ -456,7 +491,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.response_headers["Content-Encoding"] = "gzip"
         connection_tokens = {token.strip().lower() for value in self.headers.get_all("Connection", [])
                              for token in value.split(",")}
-        keep_alive = (status == 200 and self.command == "GET" and getattr(self, "reusable_response", False)
+        stream = hasattr(data, "length")
+        keep_alive = (not stream and status == 200 and self.command == "GET" and getattr(self, "reusable_response", False)
                       and self.request_version == "HTTP/1.1" and not self.close_connection
                       and "close" not in connection_tokens and "Content-Length" not in self.headers
                       and "Transfer-Encoding" not in self.headers)
@@ -469,11 +505,17 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header(key, value)
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Length", str(len(data)))
+        if not stream or data.length is not None:
+            self.send_header("Content-Length", str(data.length if stream else len(data)))
         self.send_header("Connection", "keep-alive" if keep_alive else "close")
         self.end_headers()
         self.close_connection = not keep_alive
-        if content_type in ("audio/mp4", "audio/x-matroska", "application/octet-stream"):
+        if stream:
+            for chunk in data:
+                view = memoryview(chunk)
+                for start in range(0, len(view), 64 * 1024):
+                    self.wfile.write(view[start:start + 64 * 1024])
+        elif content_type in ("audio/mp4", "audio/x-matroska", "application/octet-stream"):
             # Bound each socket write on slow transports without copying
             # the digest-prefixed media block into independent byte strings.
             view = memoryview(data)
@@ -601,6 +643,9 @@ class Handler(BaseHTTPRequestHandler):
                     state['state_age_ms'] = min(60000, max(0, round((now - room.touched) * 1000)))
                     if state.get("media_kind") == "video":
                         state["delivery_feedback"] = True
+                    if (state.get("media_kind") != "video" and not state.get("direct_url")
+                            and room.audio_epoch and room.segments and now-room.latest_segment <= 5):
+                        state["live_ts"] = True
                     if room.layouts:
                         state["layouts"] = {role: entry[0] for role, entry in room.layouts.items()}
                     state["has_cover"] = bool(room.cover)
@@ -698,6 +743,11 @@ class Handler(BaseHTTPRequestHandler):
                 if self.command == "GET" and not host and track in room.tracks:
                     return self.track_response(room.tracks[track])
             if action == "audio" and len(suffix) == 2:
+                epoch, name = suffix
+                if (name == "live.ts" and not host and self.command == "GET"
+                        and EPOCH.fullmatch(epoch) and room.audio_epoch == epoch
+                        and room.state.get("media_kind") != "video" and room.segments):
+                    return 200, LiveMusic(self.server, key, room, epoch), "video/mp2t"
                 return self.audio(room, host, *suffix, body, now)
             raise RequestError(404)
 
@@ -829,6 +879,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise RequestError(400)
                 self.store_segment(room, name, body)
                 room.latest_segment = now
+                self.server.audio_ready.notify_all()
             return 200, {}
         if self.command == "GET" and not host:
             data = room.playlist if name == PLAYLIST else room.segments.get(name)
@@ -860,7 +911,16 @@ class Handler(BaseHTTPRequestHandler):
         self.reusable_response = False
         self.response_headers = {}
         try:
-            self.send_payload(*self.dispatch())
+            reply = self.dispatch()
+            if isinstance(reply[1], LiveMusic):
+                if not self.server.live_slots.acquire(False):
+                    raise RequestError(429)
+                try:
+                    self.send_payload(*reply)
+                finally:
+                    self.server.live_slots.release()
+            else:
+                self.send_payload(*reply)
         except RequestError as error:
             self.send_payload(error.status, {"error": error.status})
         except (ValueError, UnicodeError, RecursionError):

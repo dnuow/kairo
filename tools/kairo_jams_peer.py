@@ -420,13 +420,56 @@ def write_cd_wave(target, first, sectors, read_audio):
             sectors -= count
 
 
-def read_audio_cd(drive, track, length, output, alive):
-    import struct
+def cd_text(raw):
+    """Decode title and performer packs from the primary CD-TEXT language."""
+    size = int.from_bytes(raw[:2], "big")+2
+    if size < 22 or size > len(raw) or (size-4) % 18:
+        return {}
+    packs = [raw[i:i+18] for i in range(4, size, 18) if not raw[i+3] & 0x70]
+    packs.sort(key=lambda p: p[2])
+    code = next((p[4] for p in packs if p[0] == 0x8f and p[1] == 0), 0)
+    encoding = {0: "latin-1", 1: "ascii", 0x80: "cp932"}.get(code)
+    if not encoding:
+        return {}
+    tags = {}
+    for kind, field in ((0x80, "titles"), (0x81, "artists")):
+        parts = [p for p in packs if p[0] == kind and not p[1] & 0x80]
+        if not parts or parts[0][1] > 1:
+            continue
+        data = b"".join(p[4:16] for p in parts)
+        if parts[0][3] & 0x80:
+            data = data.replace(b"\0\0", b"\0")
+        values = [""]*parts[0][1]
+        for value in data.rstrip(b"\0").split(b"\0")[:100]:
+            if value == b"\t" and values:
+                values.append(values[-1])
+            else:
+                values.append(" ".join(value.decode(encoding, "replace").split())[:512])
+        if any(values):
+            tags[field] = values
+    return tags
+
+
+def cd_info(drive, toc):
+    if not re.fullmatch(r"01[0-9A-F]{802}", toc):
+        raise ValueError("invalid disc table")
+    digest = hashlib.sha1(toc.encode("ascii"), usedforsecurity=False).digest()
+    info = {"id": base64.b64encode(digest).decode("ascii").translate(str.maketrans("+/=", "._-"))}
+    try:
+        with cd_device(drive) as ioctl:
+            # IOCTL_CDROM_READ_TOC_EX, CDROM_READ_TOC_EX_FORMAT_CDTEXT.
+            info.update(cd_text(ioctl(0x24054, bytes([5, 0, 0, 0]), 65535)))
+    except (OSError, ValueError):
+        # Many drives lack CD-TEXT. Online identification still works.
+        pass
+    return info
+
+
+@contextmanager
+def cd_device(drive):
     from ctypes import wintypes as wt
-    if (not WIN or not re.fullmatch("[A-Z]:", drive)
-            or not re.fullmatch(r"kairo-cd-\d+-\d+-\d+\.wav", output.name)
-            or output.parent.resolve() != Path(os.environ["TEMP"]).resolve()):
-        raise ValueError("invalid disc request")
+    if not WIN or not re.fullmatch("[A-Z]:", drive):
+        raise ValueError("invalid drive")
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.GetDriveTypeW.argtypes = [wt.LPCWSTR]
     if kernel.GetDriveTypeW(drive + "\\") != 5:
@@ -448,6 +491,17 @@ def read_audio_cd(drive, track, length, output, alive):
                                           result, capacity, ctypes.byref(used), None):
                 raise ctypes.WinError(ctypes.get_last_error())
             return result.raw[:used.value]
+        yield ioctl
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def read_audio_cd(drive, track, length, output, alive):
+    import struct
+    if (not re.fullmatch(r"kairo-cd-\d+-\d+-\d+\.wav", output.name)
+            or output.parent.resolve() != Path(os.environ["TEMP"]).resolve()):
+        raise ValueError("invalid disc request")
+    with cd_device(drive) as ioctl:
         # IOCTL_CDROM_READ_TOC, IOCTL_CDROM_RAW_READ (ntddcdrm.h).
         first, count = cd_track_extent(ioctl(0x24000, None, 804), track)
         if abs(length-count) > 2:
@@ -467,11 +521,12 @@ def read_audio_cd(drive, track, length, output, alive):
         finally:
             if not alive():
                 output.unlink(missing_ok=True)
-    finally:
-        kernel.CloseHandle(handle)
 
 
 def main():
+    if len(sys.argv) == 4 and sys.argv[1] == "--cd-info":
+        print(json.dumps(cd_info(sys.argv[2], sys.argv[3]), ensure_ascii=True))
+        return
     if len(sys.argv) == 6 and sys.argv[1] == "--read-audio-cd":
         try:
             # mpv aborts the PyInstaller launcher on unload. Its worker

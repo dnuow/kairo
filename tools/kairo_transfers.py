@@ -22,6 +22,7 @@ BLOCK = 1024 * 1024
 # Use smaller authenticated ranges on high-latency room links. Standalone
 # checkpoint offsets and legacy peers always keep the original 1 MiB unit.
 ROOM_BLOCK = 128 * 1024
+BURST_BYTES = 32 * BLOCK
 SHARE_WINDOW = 8
 FAST_WINDOW = 12
 HASH_BATCH = 32
@@ -181,6 +182,25 @@ def small_cover(path):
                     for o in [(y*width+(width-height)//2+x)*4])
 
 
+class BlockStream:
+    """Length-delimited run of individually verified blocks, without buffering the run."""
+    def __init__(self, library, route, sources, start, count, unit, total):
+        self.library, self.route, self.sources = library, route, sources
+        self.start, self.count, self.unit = start, count, unit
+        self.length = min(total-start*unit, count*unit) + 32*count
+
+    def __iter__(self):
+        prefix = "r" if self.unit == ROOM_BLOCK else ""
+        for index in range(self.start, self.start+self.count):
+            if self.library.sources is not self.sources:
+                return
+            # Recheck revocation, identity, limits and file metadata per block.
+            reply = self.library.serve([*self.route[:3], prefix+str(index)])
+            if reply[0] != 200 or self.library.sources is not self.sources:
+                return
+            yield reply[1]
+
+
 class Library:
     def __init__(self):
         self.key = secrets.token_urlsafe(16)
@@ -241,7 +261,7 @@ class Library:
                 return 200, {}
         sources = self.sources
         if ident == "list" and block == "0":
-            return 200, {"window": FAST_WINDOW, "room_block": ROOM_BLOCK if not self.standalone else 0, "resume": self.standalone, "heartbeat": self.standalone, "tiles": self.standalone, "track": self.track, "current": self.current, "files": [
+            return 200, {"window": FAST_WINDOW, "burst": 1, "room_block": ROOM_BLOCK if not self.standalone else 0, "resume": self.standalone, "heartbeat": self.standalone, "tiles": self.standalone, "track": self.track, "current": self.current, "files": [
                 {"id": k, "name": p.name, "size": st.st_size} for k, (p, st) in sources.items()]}
         # Fixed-size digest pages avoid sending previously saved media again.
         proof = re.fullmatch(r"h([0-9]{1,7})-([0-9]{1,2})", block)
@@ -268,6 +288,17 @@ class Library:
                 return 409, {}
             finally:
                 self.proofs.release()
+        run = re.fullmatch(r"b(r?)([0-9]{1,7})-([0-9]{1,3})", block)
+        if run:
+            if ident not in sources or (run[1] and self.standalone):
+                return 404, {}
+            unit = ROOM_BLOCK if run[1] else BLOCK
+            start, count = int(run[2]), int(run[3])
+            total = sources[ident][1].st_size
+            if (start < 1 or not 1 <= count <= BURST_BYTES//unit
+                    or (start+count-1)*unit >= total):
+                return 416, {}
+            return 200, BlockStream(self, route, sources, start, count, unit, total), "application/octet-stream"
         small = not self.standalone and block.startswith("r")
         if small:
             block = block[1:]
@@ -351,6 +382,7 @@ def lock_part(stream):
 
 class Download:
     unit = BLOCK
+    burst = False
 
     def __init__(self, service, file, destination, mode, verify_only=False):
         self.service = service
@@ -369,6 +401,9 @@ class Download:
         self.priority = None
         self.blocks = set()
         self.pending = {}
+        self.block_stream = None
+        self.burst = (mode in ("Save", "Download first") and getattr(service, "burst", False)
+                      and not service.rate.limit and (service.route == "Relayed" or (service.latency or 0) >= 40))
         self.window = 1
         self.fast = False
         self.clean_blocks = 0
@@ -407,7 +442,50 @@ class Download:
         block = f"r{i}" if self.unit == ROOM_BLOCK else i
         return self.service.fetchers.submit(self.service.get, self.file["id"], block, self.unit+32)
 
+    def close_stream(self):
+        if self.block_stream:
+            self.block_stream.close()
+            self.block_stream = None
+
+    def read_run(self, start, count):
+        # Only sequential saves use this path. Never read past a gap in
+        # a verified resume, or issue a burst before accepting block zero.
+        budget = 8*BLOCK if self.service.playback_active else BURST_BYTES
+        end = min(count, start+budget//self.unit)
+        for index in range(start+1, end):
+            if index in self.blocks:
+                end = index
+                break
+        ident, total = self.file["id"], self.file["size"]
+        code = "br" if self.unit == ROOM_BLOCK else "b"
+        service = self.service
+        url = f"/share/{service.token}/{service.listener}/{ident}/{code}{start}-{end-start}"
+        conn = http.client.HTTPConnection("127.0.0.1", service.port, timeout=20)
+        try:
+            conn.request("GET", url)
+            with conn.getresponse() as response:
+                expected = min(total, end*self.unit)-start*self.unit+32*(end-start)
+                if response.status != 200 or response.length != expected:
+                    raise OSError("Burst unavailable")
+                for index in range(start, end):
+                    length = 32+min(self.unit, total-index*self.unit)
+                    payload = response.read(length)
+                    if len(payload) != length:
+                        raise OSError("Interrupted burst")
+                    service.last_contact = time.monotonic()
+                    yield index, payload
+        finally:
+            conn.close()
+
     def request(self, i, pos, count):
+        if self.burst and i and i == pos:
+            item = next(self.block_stream, None) if self.block_stream else None
+            if item is None:
+                self.block_stream = self.read_run(i, count)
+                item = next(self.block_stream, None)
+            if item is None or item[0] != i:
+                raise OSError("Non-sequential burst")
+            return 200, item[1]
         # Only the writer touches the output file. Bound memory and readahead
         # even when the player jumps to a distant range.
         if i != pos:
@@ -606,10 +684,23 @@ class Download:
                         self.result.update(status="Invalid media header", speed=0)
                         return
                 except (OSError, http.client.HTTPException):
+                    if self.block_stream:
+                        # A reset, a host-side revocation or a changed file:
+                        # ask for exactly the first missing block on the normal path.
+                        self.close_stream()
+                        self.burst = False
+                        continue
                     self.retry()
                     continue
                 # Validate block zero before allowing any other block onto the wire.
-                if self.mode in ("Save", "Download first") and not self.service.rate.limit:
+                if self.burst and (self.service.rate.limit or self.service.playback_active and (
+                        (self.service.latency or 0) >= 800 or elapsed > .8)):
+                    self.close_stream()
+                    self.burst = False
+                if self.burst:
+                    # One in-flight stream, no speculative connections per block.
+                    self.window = 1
+                elif self.mode in ("Save", "Download first") and not self.service.rate.limit:
                     # Reopen the negotiated window after a clean run on a
                     # high-latency route. Room downloads share the bounded
                     # pool. Decoder reads still use their smaller seek window.
@@ -693,6 +784,7 @@ class Download:
         except OSError:
             self.result.update(status="Cannot save file", speed=0)
         finally:
+            self.close_stream()
             for future in self.pending.values():
                 future.cancel()
             self.pending.clear()
@@ -792,6 +884,7 @@ class Transfers:
         self.blocked = {}
         self.latency = None
         self.room_blocks = False
+        self.burst = False
         self.last_check = None
         self.destination = None
         self.free = None
@@ -835,7 +928,7 @@ class Transfers:
                 raise OSError
             if result.status == 200:
                 self.last_contact = time.monotonic()
-                if ident == "ping" or (ident == "list" and not self.standalone):
+                if ident in ("ping", "list"):
                     self.latency = round(1000*(self.last_contact-began))
                 # A relay can take longer to deliver a response than the
                 # sender's keep-alive timeout. Don't reuse an expired tunnel.
@@ -921,6 +1014,7 @@ class Transfers:
                 if not self.heartbeat:
                     self.files, self.track, self.current = manifest(data)
                     flags = json.loads(data)
+                    self.burst = flags.get("burst") == 1
                     self.room_blocks = flags.get("room_block") == ROOM_BLOCK
                     self.heartbeat = self.standalone and flags.get("heartbeat") is True
                     self.resume = self.heartbeat and flags.get("resume") is True
