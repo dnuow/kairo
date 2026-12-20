@@ -35,3 +35,56 @@ info,source=match(disc,data)
 assert(source=='Disc ID' and info.album=='Album')
 assert(not match(disc,{releases={}}))
 print('CD metadata, cache identity and ambiguous results OK')
+
+-- Older cache entries may have a disc ID instead of a release UUID.
+local group='12345678-1234-1234-1234-123456789abc'
+local pressing='23456789-1234-1234-1234-123456789abc'
+local fetch=up(apply,'fetch_cover')
+local find=up(fetch,'cover_group')
+local function result(id,artist)
+    return {id=id,title='Kénôse',['artist-credit']={{name=artist or 'Deathspell Omega'}}}
+end
+local results={['release-groups']={result(group)}}
+assert(find(results,'Deathspell Omega','Kénôse')==group)
+assert(not find(results,'Other','Kénôse'))
+assert(not find(results,'Deathspell Omega','Different album'))
+assert(not find({['release-groups']={result(group),result(pressing)}},'Deathspell Omega','Kénôse'))
+local pending,timers,stored={},{}
+env.prefs.thumbnails='yes'
+env.KAIRO_VERSION='test'
+env.mp.get_time=function() return 42 end
+env.mp.add_timeout=function(_,fn) timers[#timers+1]=fn end
+env.mp.command_native_async=function(spec,cb) pending[#pending+1]={args=spec.args,cb=cb} end
+env.utils={getpid=function() return 1 end,file_info=noop,parse_json=function() return results end}
+env.write=function(_,v) stored=v end
+env.os={remove=noop}
+local discs=up(scan,'discs')
+local function mount()
+    local d={root='E:',image='test.jpg',cache='test.json',toc='abc',{}, {}, {}}
+    discs[d.root]=d
+    return d
+end
+local stub={toc='abc',album='Kénôse (EP)',tracks={{artist='Deathspell Omega',title='I'},
+    {title='II'},{title='III'}},release={id='disc-id'}}
+local cd=mount()
+assert(apply(cd,stub))
+fetch(cd)
+assert(#timers==1 and #pending==0)
+timers[1]()
+local function url(i) return pending[i].args[#pending[i].args] end
+assert(url(1):find('K%C3%A9n%C3%B4se%22',1,true) and url(1):find('Deathspell%20Omega',1,true))
+pending[1].cb(true,{status=0,stdout='fixture'})
+assert(stored.release['release-group'].id==group and stored.album=='Kénôse (EP)')
+assert(url(2):find('/release-group/'..group..'/front-500',1,true))
+pending[2].cb(true,{status=22})
+assert(not cd.requested and cd.cover_retry>42)
+local other=mount()
+stored.release.id=pressing
+assert(apply(other,stored))
+assert(url(3):find('/release/'..pressing..'/front-500',1,true))
+pending[3].cb(true,{status=22})
+assert(url(4)==url(2))
+mount()
+pending[4].cb(true,{status=22})
+assert(#pending==4 and #timers==2,'stale cover jobs must not retry after a disc change')
+print('CD artwork fallback, identity, URL encoding and retries OK')

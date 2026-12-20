@@ -11,50 +11,12 @@ local function u32(s,i)
     return a+256*(b+256*(c+256*d))
 end
 local function credits(t)
+    if type(t['artist-credit'])~='table' then return end
     local names={}
-    for _,v in ipairs(t['artist-credit'] or {}) do
+    for _,v in ipairs(t['artist-credit']) do
         if type(v)=='table' then names[#names+1]=(v.name or '')..(v.joinphrase or '') end
     end
     if #names>0 then return table.concat(names) end
-end
--- Share a single still across all tracks, including when the disc is reopened offline.
-local function use_cover(disc)
-    local info=utils.file_info(disc.image)
-    if not info or info.size<4 or info.size>4194304 then return false end
-    local item={path=disc.image,still_image=true,silent_preview=true,preview_shape='music-cover'}
-    for _,track in ipairs(disc) do track.cover=item end
-    X.info_cache[disc.image]=nil
-    X.cache_touch(disc.image,nil,nil,info.size)
-    disc.requested=nil
-    dirty=true;X.wake()
-    return true
-end
-local function fetch_cover(disc,release)
-    if disc[1].cover or disc.requested or prefs.thumbnails~='yes' then return end
-    disc.requested=true
-    local group=release['release-group'] or {}
-    local function request(kind,id)
-        if X.quitting or discs[disc.root]~=disc then return end
-        if type(id)~='string' or #id~=36 or not id:match('^%x+%-%x+%-%x+%-%x+%-%x+$') then return end
-        local tmp=disc.image..'.'..utils.getpid()..'.part'
-        local url='https://coverartarchive.org/'..kind..'/'..id..'/front-500'
-        mp.command_native_async({name='subprocess',playback_only=false,capture_stderr=true,
-            args={'curl.exe','--disable','--create-dirs','-fsSL','--proto','=https','--proto-redir','=https',
-                '--max-time','18','--max-filesize','4194304','-o',tmp,'--',url}},function(ok,r)
-            local f=ok and r.status==0 and io.open(tmp,'rb')
-            local sig=f and f:read(3)
-            if f then f:close() end
-            local valid=sig=='\255\216\255' or sig=='\137PN'
-            if valid and not X.quitting and discs[disc.root]==disc then os.rename(tmp,disc.image) end
-            os.remove(tmp)
-            if X.quitting or discs[disc.root]~=disc or use_cover(disc) then return end
-            if kind=='release' then request('release-group',group.id) end
-        end)
-    end
-    request('release',release.id)
-end
-local function refresh_tags()
-    X.music_queue_cache=nil;X.music_tag_cache=nil;dirty=true;X.wake()
 end
 local function disc_log(event,reason)
     if X.activity_log then X.activity_log('Playback',event,reason) end
@@ -62,8 +24,134 @@ end
 local function text(value)
     if type(value)=='string' and value:find('%S') then return value end
 end
+local function mbid(value)
+    return type(value)=='string' and value:match('^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$')
+end
+local function cover_name(value)
+    return type(value)=='string' and value:gsub('%s+',' '):match('^%s*(.-)%s*$') or ''
+end
+local function album_name(value)
+    -- CD stubs sometimes include the format, e.g. "Album (EP)".
+    return (cover_name(value):gsub('%s+%([Ee][Pp]%)$',''):gsub('%s+%([Ll][Pp]%)$','')
+        :gsub('%s+%([Cc][Dd]%)$',''):gsub('%s+%([Ss]ingle%)$',''))
+end
+local function cover_group(data,artist,album)
+    if type(data)~='table' or type(data['release-groups'])~='table' or (tonumber(data.count) or 0)>10 then return end
+    local found
+    for _,group in ipairs(data['release-groups']) do
+        if type(group)=='table' and mbid(group.id) and album_name(group.title):lower()==album:lower()
+            and cover_name(credits(group)):lower()==artist:lower() then
+            if found and found~=group.id then return end
+            found=group.id
+        end
+    end
+    return found
+end
+local function image_file(path)
+    local info=utils.file_info(path)
+    if not info or info.size<32 or info.size>4194304 then return end
+    local f=io.open(path,'rb')
+    if not f then return end
+    local sig=f:read(8);f:close()
+    if sig and (sig:sub(1,3)=='\255\216\255' or sig=='\137PNG\r\n\26\n') then return info end
+end
+-- Share a single still across all tracks, including when the disc is reopened offline.
+local function use_cover(disc)
+    local info=image_file(disc.image)
+    if not info then return false end
+    local item={path=disc.image,still_image=true,silent_preview=true,preview_shape='music-cover'}
+    for _,track in ipairs(disc) do track.cover=item end
+    X.info_cache[disc.image]=nil
+    X.cache_touch(disc.image,nil,nil,info.size)
+    disc.requested=nil;disc.cover_retry=nil;disc.cover_attempts=nil
+    dirty=true;X.wake()
+    return true
+end
+local function fetch_cover(disc)
+    if disc[1].cover or disc.requested or prefs.thumbnails~='yes' or not disc.meta
+        or mp.get_time()<(disc.cover_retry or 0) then return end
+    if use_cover(disc) then return end
+    disc.requested=true
+    local release=type(disc.meta.release)=='table' and disc.meta.release or {}
+    local group=type(release['release-group'])=='table' and release['release-group'] or {}
+    local function active()
+        if X.quitting or discs[disc.root]~=disc then return false end
+        if prefs.thumbnails~='yes' then disc.requested=nil;return false end
+        return true
+    end
+    local function failed(reason,retry)
+        disc.requested=nil
+        disc.cover_attempts=(disc.cover_attempts or 0)+1
+        local delay=retry and disc.cover_attempts<3 and 5*disc.cover_attempts or 300
+        disc.cover_retry=mp.get_time()+delay
+        disc_log('Audio CD cover',reason)
+        if delay<300 then
+            mp.add_timeout(delay+.1,function()
+                if active() and gp('path',''):lower():sub(1,2)==disc.root:lower():sub(1,2) then fetch_cover(disc) end
+            end)
+        end
+    end
+    local function request(kind,id,next_source)
+        if not active() then return end
+        if not mbid(id) then next_source();return end
+        local tmp=disc.image..'.'..utils.getpid()..'.part'
+        local url='https://coverartarchive.org/'..kind..'/'..id..'/front-500'
+        mp.command_native_async({name='subprocess',playback_only=false,capture_stderr=true,
+            args={'curl.exe','--disable','--create-dirs','-fsSL','--proto','=https','--proto-redir','=https',
+                '--max-time','18','--max-filesize','4194304','-o',tmp,'--',url}},function(ok,r)
+            if not active() then os.remove(tmp);return end
+            if ok and r and r.status==0 and image_file(tmp) then
+                if utils.file_info(disc.image) and not image_file(disc.image) then os.remove(disc.image) end
+                os.rename(tmp,disc.image)
+            end
+            os.remove(tmp)
+            if use_cover(disc) then
+                disc_log('Audio CD cover',kind)
+            else next_source() end
+        end)
+    end
+    local function unavailable() failed('Artwork unavailable',true) end
+    local function search()
+        -- A CD stub can have a disc ID but no release UUID. Only use
+        -- catalog metadata returned by MusicBrainz, never a local filename.
+        local album=album_name(disc.meta.album)
+        local artist=cover_name(disc.meta.artist or disc.meta.tracks[1].artist)
+        if album=='' or artist=='' or #artist>256 or #album>256 then
+            failed('Missing album or artist',false);return
+        end
+        local function quote(s) return '"'..s:gsub('(["\\])','\\%1')..'"' end
+        local query='releasegroup:'..quote(album)..' AND artist:'..quote(artist)
+        local encoded=query:gsub('[^%w%-%._~]',function(ch) return string.format('%%%02X',ch:byte()) end)
+        local url='https://musicbrainz.org/ws/2/release-group/?query='..encoded..'&fmt=json&limit=10'
+        -- Space this request apart from the preceding disc lookup.
+        mp.add_timeout(1.1,function()
+            if not active() then return end
+            mp.command_native_async({name='subprocess',playback_only=false,capture_stdout=true,capture_stderr=true,
+                capture_size=524288,args={'curl.exe','--disable','-fsS','--proto','=https','--max-time','12',
+                    '--max-filesize','524288','--user-agent','KAIRO/'..KAIRO_VERSION..' (https://github.com/dnuow/kairo)',
+                    '--',url}},function(ok,r)
+                if not active() then return end
+                local data=ok and r and r.status==0 and utils.parse_json(r.stdout)
+                if not data then failed('Album lookup unavailable',true);return end
+                local id=cover_group(data,artist,album)
+                if not id then failed('No unique album match',false);return end
+                release['release-group']={id=id}
+                disc.meta.release=release
+                write(disc.cache,disc.meta)
+                request('release-group',id,unavailable)
+            end)
+        end)
+    end
+    request('release',release.id,function()
+        if mbid(group.id) then request('release-group',group.id,unavailable)
+        else search() end
+    end)
+end
+local function refresh_tags()
+    X.music_queue_cache=nil;X.music_tag_cache=nil;dirty=true;X.wake()
+end
 local function apply_tags(disc,info)
-    if not info or info.toc~=disc.toc or type(info.tracks)~='table' or #info.tracks~=#disc then return end
+    if type(info)~='table' or info.toc~=disc.toc or type(info.tracks)~='table' or #info.tracks~=#disc then return end
     for _,track in ipairs(info.tracks) do
         if type(track)~='table' or not text(track.title) then return end
     end
@@ -72,10 +160,8 @@ local function apply_tags(disc,info)
         disc[i].artist=text(track.artist) or disc[i].artist
         disc[i].album=text(info.album) or disc[i].album
     end
-    if type(info.release)=='table' then
-        disc.release=info.release
-        fetch_cover(disc,disc.release)
-    end
+    disc.meta=info
+    fetch_cover(disc)
     refresh_tags()
     return true
 end
@@ -87,7 +173,7 @@ local function match_disc(disc,data)
     local best,score,ambiguous
     local function consider(release,tracks,exact)
         if not tracks or #tracks~=#disc or not text(release.title) then return end
-        local info={toc=disc.toc,album=release.title,tracks={}}
+        local info={toc=disc.toc,album=release.title,artist=credits(release) or text(release.artist),tracks={}}
         local error_ms,total=0,0
         for i,t in ipairs(tracks) do
             local rec=t.recording or {}
@@ -104,7 +190,7 @@ local function match_disc(disc,data)
                 or credits(release) or text(release.artist)}
         end
         if not exact and (#disc<2 or math.abs(total)>3000) then return end
-        if release.id then info.release={id=release.id,['release-group']={id=(release['release-group'] or {}).id}} end
+        if mbid(release.id) then info.release={id=release.id,['release-group']={id=(release['release-group'] or {}).id}} end
         local rank=exact and -1 or error_ms
         if not best or rank<score then
             best,score,ambiguous=info,rank,false
@@ -198,7 +284,7 @@ local function scan(root)
         if cached[1].cover and not utils.file_info(cached.image) then
             for _,track in ipairs(cached) do track.cover=nil end
         end
-        if cached.release and not cached[1].cover then fetch_cover(cached,cached.release) end
+        fetch_cover(cached)
         if cached.retry_at and mp.get_time()>=cached.retry_at then
             cached.retry_at=nil;lookup(cached,1)
         end
@@ -221,7 +307,10 @@ end
 function X.cd_tags(file)
     if type(file)~='string' or not file:lower():find(".cda",-4,true) then return end
     local root,i=identify(file)
-    return discs[root] and discs[root][i]
+    local disc=discs[root]
+    if disc and disc.meta and not disc[1].cover and not disc.requested and not disc.cover_retry
+        and prefs.thumbnails=='yes' then fetch_cover(disc) end
+    return disc and disc[i]
 end
 function X.open_audio_cd()
     for letter=65,90 do
