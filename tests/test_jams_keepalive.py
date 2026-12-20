@@ -5,7 +5,7 @@ import threading
 import time
 import unittest
 
-from tools.kairo_jam_relay import Relay, Room
+from tools.kairo_jam_relay import PEER_ROOM, Relay, Room
 
 
 class CountingRelay(Relay):
@@ -63,6 +63,40 @@ class HlsKeepAlive(unittest.TestCase):
         self.assertEqual(self.server.accepted, 1)
         conn.request("GET", self.guest + "/audio/1/live.ts")
         self.assertEqual(conn.getresponse().status, 404)
+
+    def test_native_pcm_is_bounded_exact_and_epoch_scoped(self):
+        with self.server.lock:
+            self.server.rooms[PEER_ROOM] = self.server.rooms.pop("fixture-room")
+        root = "/api/jams/" + PEER_ROOM + "/"
+        guest = root + self.room.guest + "/audio/1/"
+        host = root + self.room.host + "/audio/1/"
+
+        def put(path, data):
+            conn = self.connection()
+            conn.request("PUT", path, data)
+            return conn.getresponse().status
+
+        suffix = "-s16le-44100-2.pcm"
+        self.assertEqual(put(guest+"p00000000"+suffix, bytes(4)), 404)
+        self.assertEqual(put(host+"p00000000"+suffix, bytes(3)), 400)
+        for i in range(8):
+            self.assertEqual(put(host+f"p{i:08d}"+suffix, bytes([i])*4096), 200)
+        self.assertEqual(len(self.room.pcm), 6)
+        self.assertEqual(put(host+"p00000008-s32le-48000-1.pcm", bytes(4)), 409)
+        conn = self.connection()
+        conn.request("GET", guest+"live.pcm")
+        with conn.getresponse() as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.read(8192), bytes([6])*4096+bytes([7])*4096)
+            self.assertEqual(put(host+"p00000008"+suffix, bytes(4096)), 200)
+            self.assertEqual(response.read(4096), bytes(4096))
+            with self.server.audio_ready:
+                self.room.clear_audio("2")
+                self.server.audio_ready.notify_all()
+            self.assertEqual(response.read(), b"")
+        self.assertFalse(self.room.pcm)
+        self.assertFalse(self.room.pcm_format)
+        self.assertEqual(put(host+"p00000009"+suffix, bytes(4)), 404)
 
     def read_media(self, connection, name):
         connection.request("GET", self.guest + "/audio/1/" + name)

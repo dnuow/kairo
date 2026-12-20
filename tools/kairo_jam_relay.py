@@ -46,6 +46,8 @@ def shared_audio_type(data):
 
 MAX_TRACK_TIME_MS = 7 * 24 * 60 * 60 * 1_000
 PLAYLIST = "live.m3u8"
+PCM_SEGMENT = re.compile(r"p([0-9]{8})-(s16le|s32le|f32le)-([1-9][0-9]{3,4})-([12])\.pcm")
+MAX_PCM = 96000 * 2 * 4  # one second at the highest supported stereo rate
 SEGMENT = re.compile(r"s[0-9]{8}\.ts")
 EPOCH = re.compile(r"[1-9][0-9]{0,8}")
 TOKEN = re.compile(r"[a-zA-Z0-9_-]{16,64}")
@@ -89,6 +91,9 @@ class Room:
     segments: dict = field(default_factory=dict)
     playlist: bytes = b""
     latest_segment: float = 0
+    pcm: dict = field(default_factory=dict)
+    pcm_format: tuple = ()
+    latest_pcm: float = 0
     layouts: dict = field(default_factory=dict)
     cover: bytes = b""
     uploads: int = 0
@@ -101,6 +106,9 @@ class Room:
         self.segments.clear()
         self.playlist = b""
         self.latest_segment = 0
+        self.pcm.clear()
+        self.pcm_format = ()
+        self.latest_pcm = 0
 
     def guest_count(self, now, listener=None):
         for key in [key for key, seen in self.guests.items() if now - seen >= GUEST_LEASE]:
@@ -412,10 +420,11 @@ class Relay(ThreadingHTTPServer):
 
 
 class LiveMusic:
-    """A single HTTP response carrying consecutive MPEG-TS segments."""
+    """A single HTTP response carrying consecutive MPEG-TS or native PCM segments."""
     length = None  # close-delimited, one epoch only
 
-    def __init__(self, server, key, room, epoch):
+    def __init__(self, server, key, room, epoch, pcm=False):
+        self.pcm = pcm
         self.server, self.key, self.room, self.epoch = server, key, room, epoch
 
     def __iter__(self):
@@ -428,17 +437,20 @@ class LiveMusic:
                 if (server.rooms.get(self.key) is not room or room.audio_epoch != self.epoch
                         or room.state.get("media_kind") == "video"
                         or time.monotonic()-room.touched > LEASE
-                        or time.monotonic()-room.latest_segment > 8):
+                        or time.monotonic()-(room.latest_pcm if self.pcm else room.latest_segment) > 8):
                     return
-                names = sorted(room.segments)
-                if not names or (cursor and names[-1] <= cursor):
+                segments = room.pcm if self.pcm else room.segments
+                names = sorted(segments)
+                if not names or (cursor is not None and names[-1] <= cursor):
                     server.audio_ready.wait(.75)
                     continue
-                if cursor is None or cursor < names[0]:
+                if cursor is None or not self.pcm and cursor < names[0]:
                     name = names[max(0, len(names)-2)]
                 else:
                     name = next(n for n in names if n > cursor)
-                data = room.segments[name]
+                if self.pcm and cursor is not None and name != cursor + 1:
+                    return  # A stalled reader must reconnect, never splice over missing samples.
+                data = segments[name]
                 cursor = name
             yield data
 
@@ -601,6 +613,8 @@ class Handler(BaseHTTPRequestHandler):
         limit = MAX_ASS if len(route) == 5 and route[2] == "layout" else MAX_SEGMENT
         if self.command == "PUT" and len(route) == 5 and route[2] == "audio":
             limit = 4096 if route[4] == PLAYLIST else MAX_VIDEO_SEGMENT
+            if PCM_SEGMENT.fullmatch(route[4]):
+                limit = MAX_PCM
         track_upload = self.command == "PUT" and len(route) == 4 and route[2] == "track"
         if track_upload:
             if route[0] != PEER_ROOM or self.server.guest_only:
@@ -619,7 +633,7 @@ class Handler(BaseHTTPRequestHandler):
                     if PEER_ROOM in rooms:
                         raise RequestError(409)
                     room = rooms[PEER_ROOM] = Room(guest=secrets.token_urlsafe(16))
-                    result = {"room": PEER_ROOM, "host": room.host, "guest": room.guest}
+                    result = {"room": PEER_ROOM, "accept_pcm": True, "host": room.host, "guest": room.guest}
                     invite = self.server.peer_invite(room.guest)
                     if invite:
                         result["invite"] = invite
@@ -646,6 +660,8 @@ class Handler(BaseHTTPRequestHandler):
                     if (state.get("media_kind") != "video" and not state.get("direct_url")
                             and room.audio_epoch and room.segments and now-room.latest_segment <= 5):
                         state["live_ts"] = True
+                        if room.pcm and now-room.latest_pcm <= 4:
+                            state["live_pcm"] = room.pcm_format
                     if room.layouts:
                         state["layouts"] = {role: entry[0] for role, entry in room.layouts.items()}
                     state["has_cover"] = bool(room.cover)
@@ -744,6 +760,13 @@ class Handler(BaseHTTPRequestHandler):
                     return self.track_response(room.tracks[track])
             if action == "audio" and len(suffix) == 2:
                 epoch, name = suffix
+                if (key == PEER_ROOM and epoch == room.audio_epoch and EPOCH.fullmatch(epoch)
+                        and room.state.get("media_kind") != "video"):
+                    if name == "live.pcm" and not host and self.command == "GET" and room.pcm:
+                        return 200, LiveMusic(self.server, key, room, epoch, pcm=True), "application/octet-stream"
+                    pcm = PCM_SEGMENT.fullmatch(name)
+                    if pcm and host and self.command == "PUT":
+                        return self.store_pcm(room, pcm, body, now)
                 if (name == "live.ts" and not host and self.command == "GET"
                         and EPOCH.fullmatch(epoch) and room.audio_epoch == epoch
                         and room.state.get("media_kind") != "video" and room.segments):
@@ -887,6 +910,27 @@ class Handler(BaseHTTPRequestHandler):
                 self.reusable_response = True
                 return 200, data, "application/vnd.apple.mpegurl" if name == PLAYLIST else "video/mp2t"
         raise RequestError(404)
+
+    def store_pcm(self, room, match, body, now):
+        number, fmt, rate, channels = match.groups()
+        number, rate, channels = int(number), int(rate), int(channels)
+        frame = channels * (2 if fmt == "s16le" else 4)
+        if not 8000 <= rate <= 96000 or not body or len(body) % frame or len(body) > rate * frame:
+            raise RequestError(400)
+        descriptor = (fmt, rate, channels)
+        if room.pcm_format and room.pcm_format != descriptor:
+            raise RequestError(409)
+        if room.pcm and number <= max(room.pcm):
+            if room.pcm.get(number) == body:
+                return 200, {}
+            raise RequestError(409)
+        room.pcm_format = descriptor
+        room.pcm[number] = body
+        if len(room.pcm) > 6:
+            del room.pcm[min(room.pcm)]
+        room.latest_pcm = now
+        self.server.audio_ready.notify_all()
+        return 200, {}
 
     def store_segment(self, room, name, body):
         segments = dict(room.segments)
