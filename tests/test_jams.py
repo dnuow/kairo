@@ -1644,7 +1644,8 @@ end)
                                 decoded = json.loads(sample.read_text(encoding="utf-8"))
                             except (OSError, ValueError):
                                 continue
-                            if (decoded.get("path", "").endswith(f"/audio/{state['epoch']}/live.m3u8")
+                            if (decoded.get("path", "").endswith((f"/audio/{state['epoch']}/live.m3u8",
+                                                                f"/audio/{state['epoch']}/live.ts"))
                                     and (decoded.get("time-pos") or 0) > 1):
                                 return current
 

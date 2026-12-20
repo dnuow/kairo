@@ -53,40 +53,126 @@ local function fetch_cover(disc,release)
     end
     request('release',release.id)
 end
+local function refresh_tags()
+    X.music_queue_cache=nil;X.music_tag_cache=nil;dirty=true;X.wake()
+end
+local function disc_log(event,reason)
+    if X.activity_log then X.activity_log('Playback',event,reason) end
+end
+local function text(value)
+    if type(value)=='string' and value:find('%S') then return value end
+end
+local function apply_tags(disc,info)
+    if not info or info.toc~=disc.toc or type(info.tracks)~='table' or #info.tracks~=#disc then return end
+    for _,track in ipairs(info.tracks) do
+        if type(track)~='table' or not text(track.title) then return end
+    end
+    for i,track in ipairs(info.tracks) do
+        disc[i].title=track.title
+        disc[i].artist=text(track.artist) or disc[i].artist
+        disc[i].album=text(info.album) or disc[i].album
+    end
+    if type(info.release)=='table' then
+        disc.release=info.release
+        fetch_cover(disc,disc.release)
+    end
+    refresh_tags()
+    return true
+end
+
+-- Prefer an exact pressing. For other pressings require the same track count
+-- and near-identical timings throughout, and reject conflicting best matches.
+local function match_disc(disc,data)
+    if type(data)~='table' then return end
+    local best,score,ambiguous
+    local function consider(release,tracks,exact)
+        if not tracks or #tracks~=#disc or not text(release.title) then return end
+        local info={toc=disc.toc,album=release.title,tracks={}}
+        local error_ms,total=0,0
+        for i,t in ipairs(tracks) do
+            local rec=t.recording or {}
+            local title=text(t.title) or text(rec.title)
+            if not title then return end
+            if not exact then
+                local length=tonumber(t.length or rec.length)
+                if not length then return end
+                local diff=length-math.floor(disc[i].len*1000/75+.5)
+                if math.abs(diff)>2000 then return end
+                total=total+diff;error_ms=error_ms+math.abs(diff)
+            end
+            info.tracks[i]={title=title,artist=credits(t) or credits(rec) or text(t.artist)
+                or credits(release) or text(release.artist)}
+        end
+        if not exact and (#disc<2 or math.abs(total)>3000) then return end
+        if release.id then info.release={id=release.id,['release-group']={id=(release['release-group'] or {}).id}} end
+        local rank=exact and -1 or error_ms
+        if not best or rank<score then
+            best,score,ambiguous=info,rank,false
+        elseif rank==score and not exact and (info.album~=best.album or info.tracks[1].artist~=best.tracks[1].artist) then
+            ambiguous=true
+        end
+    end
+    for _,release in ipairs(data.releases or {}) do
+        for _,medium in ipairs(release.media or {}) do
+            local exact=false
+            for _,id in ipairs(medium.discs or {}) do
+                if disc.id and id.id==disc.id then exact=true end
+            end
+            consider(release,medium.tracks,exact)
+        end
+    end
+    if disc.id and data.id==disc.id and data.tracks then consider(data,data.tracks,true) end
+    if not ambiguous then return best,score==-1 and 'Disc ID' or 'Track timings' end
+end
+
 local function lookup(disc,attempt)
-    attempt=attempt or 1
-    -- Send disc ID for metadata and release IDs for artwork. No audio is uploaded.
-    local cmd=[[$ErrorActionPreference='Stop';$id=[Convert]::ToBase64String([Security.Cryptography.SHA1]::Create().ComputeHash([Text.Encoding]::ASCII.GetBytes(']]..disc.toc..[['))).Replace('+','.').Replace('/','_').Replace('=','-');[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);$r=Invoke-WebRequest -UseBasicParsing -TimeoutSec 10 -UserAgent 'KAIRO/]]..KAIRO_VERSION..[[ (https://github.com/dnuow/kairo)' -Uri ('https://musicbrainz.org/ws/2/discid/'+$id+'?inc=artists+recordings+artist-credits+release-groups&fmt=json');[Console]::Write([Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()))]]
+    -- Disc ID and track offsets only. No music, filenames or drive information.
+    local url='https://musicbrainz.org/ws/2/discid/'..(disc.id or '-')..'?toc='..disc.offsets
+        ..'&fmt=json&inc=recordings+artist-credits+release-groups'
     mp.command_native_async({name='subprocess',playback_only=false,capture_stdout=true,capture_stderr=true,
-        args={'powershell.exe','-NoProfile','-NonInteractive','-Command',cmd}},function(success,r)
-        if discs[disc.root]~=disc then return end
-        if not success or r.status~=0 then
-            if attempt<3 and not (r and (r.stderr or ''):find('404',1,true)) then
-                mp.add_timeout(3*attempt,function()
-                    if discs[disc.root]==disc and not X.quitting then lookup(disc,attempt+1) end
-                end)
-            else disc.retry_at=mp.get_time()+120 end
+        capture_size=4194320,args={'curl.exe','--disable','--silent','--proto','=https','--max-time','12',
+        '--max-filesize','4194304','--user-agent','KAIRO/'..KAIRO_VERSION..' (https://github.com/dnuow/kairo)',
+        '--write-out','%{http_code}','--',url}},function(ok,r)
+        if X.quitting or discs[disc.root]~=disc then return end
+        local raw=ok and r and r.status==0 and r.stdout or ''
+        local code=tonumber(raw:sub(-3)) or 0
+        local data=code==200 and utils.parse_json(raw:sub(1,-4))
+        local info,source=match_disc(disc,data)
+        if apply_tags(disc,info) then
+            write(disc.cache,info)
+            disc_log('Audio CD metadata',source)
             return
         end
-        local data=utils.parse_json(r.stdout)
-        for _,release in ipairs(data and data.releases or {}) do
-            for _,medium in ipairs(release.media or {}) do
-                for _,id in ipairs(medium.discs or {}) do
-                    if id.id==data.id and #(medium.tracks or {})==#disc then
-                        for i,t in ipairs(medium.tracks) do
-                            local rec=t.recording or {}
-                            disc[i].title=t.title or rec.title or disc[i].title
-                            disc[i].artist=credits(t) or credits(rec) or credits(release)
-                            disc[i].album=release.title
-                        end
-                        disc.release={id=release.id,['release-group']={id=(release['release-group'] or {}).id}}
-                        fetch_cover(disc,disc.release)
-                        X.music_queue_cache=nil;X.music_tag_cache=nil;dirty=true;X.wake()
-                        return
-                    end
-                end
-            end
+        if attempt<3 and (code==0 or code==429 or code>=500 or code==200 and not data) then
+            mp.add_timeout(4*attempt,function()
+                if discs[disc.root]==disc and not X.quitting then lookup(disc,attempt+1) end
+            end)
+        else
+            disc.retry_at=mp.get_time()+120
+            disc_log('Audio CD metadata', (code==404 or code==200) and 'No reliable match' or 'Lookup unavailable | HTTP '..code)
         end
+    end)
+end
+local function identify_disc(disc)
+    if apply_tags(disc,read(disc.cache)) then disc_log('Audio CD metadata','Cached');return end
+    local helper=path('~~/kairo-modules/system/assets/kairo-jams-peer.exe')
+    if not utils.file_info(helper) then lookup(disc,1);return end
+    mp.command_native_async({name='subprocess',playback_only=false,capture_stdout=true,capture_size=262144,
+        args={helper,'--cd-info',disc.root:sub(1,2),disc.toc}},function(ok,r)
+        if X.quitting or discs[disc.root]~=disc then return end
+        local info=ok and r and r.status==0 and utils.parse_json(r.stdout) or {}
+        if text(info.id) and info.id:match('^[%w._%-]+$') then disc.id=info.id end
+        if info.titles or info.artists then
+            local titles,artists=info.titles or {},info.artists or {}
+            for i,t in ipairs(disc) do
+                t.title=text(titles[i+1]) or t.title
+                t.artist=text(artists[i+1]) or text(artists[1])
+                t.album=text(titles[1]) or t.album
+            end
+            refresh_tags()
+            disc_log('Audio CD metadata','CD-TEXT')
+        end
+        lookup(disc,1)
     end)
 end
 local function scan(root)
@@ -114,14 +200,18 @@ local function scan(root)
         end
         if cached.release and not cached[1].cover then fetch_cover(cached,cached.release) end
         if cached.retry_at and mp.get_time()>=cached.retry_at then
-            cached.retry_at=nil;lookup(cached)
+            cached.retry_at=nil;lookup(cached,1)
         end
         return cached
     end
     discs[root]=disc
     disc.image=utils.join_path(X.cache_dir,'cd-cover-'..X.hash('cd:'..disc.toc)..'.jpg')
     if prefs.thumbnails=='yes' then use_cover(disc) end
-    lookup(disc)
+    local positions={1,#disc,last.start+last.len+150}
+    for _,t in ipairs(disc) do positions[#positions+1]=t.start+150 end
+    disc.offsets=table.concat(positions,'+')
+    disc.cache=utils.join_path(X.cache_dir,'cd-metadata-'..X.hash('cd:'..disc.toc)..'.json')
+    identify_disc(disc)
     return disc
 end
 local function identify(file)

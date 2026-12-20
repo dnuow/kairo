@@ -81,10 +81,10 @@ end
 
 local function download(url,file,limit,callback,track_copy)
     local curl=win and 'curl.exe' or 'curl'
-    local args={curl,'--disable','--fail','--silent','--max-time',track_copy==true and tostring(math.max(240,math.ceil(limit/98304)+90)) or track_copy and '240' or '5',
+    local args={curl,'--disable','--fail','--silent','--max-time',track_copy and '240' or '5',
         '--max-filesize',tostring(limit),'--output',file}
-    if track_copy==true then
-        args[#args+1]='--limit-rate';args[#args+1]='96k'
+    if type(track_copy)=='number' and track_copy>0 then
+        args[#args+1]='--limit-rate';args[#args+1]=tostring(track_copy)..'k'
     end
     args[#args+1]=url
     return start_job(args,callback)
@@ -781,7 +781,7 @@ local function begin_encoder(r,p,resume)
         args[#args+1]='-hls_segment_options';args[#args+1]='mpegts_copyts=1'
     end
     for _,arg in ipairs({
-        '-c:a','aac','-b:a',tostring(plan and plan.audio_kbps or 128)..'k','-ac','2','-ar','48000',
+        '-c:a','aac','-b:a',tostring(plan and plan.audio_kbps or (r.watch and 128 or 192))..'k','-ac','2','-ar','48000',
         '-f','hls','-hls_time',tostring(e.segment_seconds),
         '-hls_list_size','6','-hls_delete_threshold','3',
         '-hls_flags','temp_file+omit_endlist+delete_segments'..(resume and '+append_list' or ''),
@@ -850,7 +850,7 @@ local function upload_next(r)
     local priming=false
     if not e.sent_list and e.job then
         local _,segments=list:gsub('s%d%d%d%d%d%d%d%d%.ts[\r\n]','')
-        if segments<(r.watch and 1 or 3) then return end
+        if segments<(r.watch and 1 or 2) then return end
         -- Transfer the first segment early, but only advertise a playable
         -- window after the second segment arrives or the encoder finishes.
         priming=r.watch and segments==1
@@ -939,7 +939,7 @@ end
 
 local function media_track(r,id,p)
     if not id or not p then return end
-    local tags=X.music_tags()
+    local tags=X.cd_tags and X.cd_tags(p) or X.music_tags()
     local function time(prop)
         return math.floor(clamp(gn(prop,0)*1000,0,MAX_TRACK_TIME)+.5)
     end
@@ -1399,9 +1399,9 @@ local function prefer_live(r,now)
         local file=io.open(r.transport.stem..'.route','rb')
         if file then r.music_route=file:read(12);file:close() end
     end
-    local route=r.music_route or r.sharing and r.sharing.data and r.sharing.data.route
-    return now<(r.live_until or 0) or (route=='Relayed' and (r.music_rtt or .2)>=.15)
-        or (r.music_rtt or 0)>=.35
+    -- A relay and a long round trip do not by themselves imply low
+    -- bandwidth. Let stable international paths use the original codec.
+    return now<(r.live_until or 0) or (r.music_rtt or 0)>=.65
 end
 
 local function download_track_copy(r,state)
@@ -1443,6 +1443,17 @@ local function download_track_copy(r,state)
     if not size then return end
     copy_serial=copy_serial+1
     local staged={id=id,file=r.stem..'-receive-'..id..'-'..copy_serial..'.mka'}
+    -- Reserve bandwidth for the playing song. A paused player or a local
+    -- copy needs none of the network, so it can fill the next slot at line rate.
+    local rate=0
+    if state.status~='paused' and not (r.music_copy_id and not r.music_copy_remote) then
+        local relay=r.music_route=='Relayed' or (r.music_rtt or 0)>.25
+        rate=relay and 512 or 4096
+        if r.native_audio and r.native_audio.loaded then
+            local buffered=gn('demuxer-cache-duration')
+            if buffered and buffered<.45 then return end
+        end
+    end
     r.copy_download=staged
     staged.job=download(r.url..'/track/'..id,staged.file,size,function(ok)
         local same=r.copy_download==staged
@@ -1455,7 +1466,7 @@ local function download_track_copy(r,state)
         end
         r.music_copies[id]=staged.file
         repaint()
-    end,true)
+    end,rate)
 end
 
 local switch_media
@@ -1463,7 +1474,10 @@ local switch_media
 -- after each reply. Never overlap requests or accelerate offline retries.
 local function next_state_poll(r,sent_at)
     local now=mp.get_time()
-    if not r.watch then return now+.65 end
+    if not r.watch then
+        if r.role=='guest' and not r.offline and not r.listener_ready then return now+.20 end
+        return now+.45
+    end
     if r.offline then return now+.35 end
     return math.max(sent_at+.35,now+.25)
 end
@@ -1652,7 +1666,9 @@ local function music_position(r)
     local position=(state.track.position or 0)/1000
     if state.status=='playing' then
         local age=(state.state_age_ms or 0)/1000+(r.music_rtt or r.state_roundtrip or 0)*.5
-        position=position+math.min(age,2)*(state.audio_speed or 1000)/1000
+        -- Account for time spent opening the decoder after the last reply.
+        age=age+clamp(mp.get_time()-(r.track_at or mp.get_time()),0,3)
+        position=position+math.min(age,5)*(state.audio_speed or 1000)/1000
     end
     local duration=(state.track.duration or 0)/1000
     return duration>0 and math.min(position,math.max(0,duration-.1)) or position
@@ -1702,7 +1718,8 @@ local function native_listen(r,epoch,copy,direct,remote_format)
     local track=state.track and state.track.id
     local format=copy and (remote_format or shared_audio_format(copy))
     if copy and not format then return end
-    local url=copy or direct or r.url..'/audio/'..epoch..'/live.m3u8'
+    local push=not copy and not direct and state.live_ts==true and r.hls_epoch~=epoch
+    local url=copy or direct or r.url..'/audio/'..epoch..(push and '/live.ts' or '/live.m3u8')
     -- mpv canonicalizes Windows separators before emitting start-file.
     if win and copy and not remote_format then url=url:gsub('/','\\') end
     if not X.room_music_source(r,url) then return end
@@ -1726,6 +1743,13 @@ local function native_listen(r,epoch,copy,direct,remote_format)
             else opts.cache='no' end
             r.music_copy_id=track;r.music_copy_remote=remote_format~=nil;r.copy_stall_until=mp.get_time()+6
         end
+    elseif push then
+        -- One authenticated, close-delimited TS stream per playback epoch.
+        -- No manifest refresh or new round trip for each second of music.
+        opts['demuxer-lavf-format']='mpegts'
+        opts['demuxer-lavf-o']='probesize=32768,analyzeduration=100000'
+        opts['cache-pause-wait']=prefer_live(r,mp.get_time()) and '1.0' or '0.35'
+        opts['network-timeout']='12'
     else
         opts['demuxer-lavf-format']='hls'
         opts['demuxer-lavf-o']='live_start_index=-4,seg_max_retry=3'
@@ -1738,7 +1762,7 @@ local function native_listen(r,epoch,copy,direct,remote_format)
     r.listen_epoch=epoch;r.listener=true;r.listener_ready=false
     r.audio_source=direct and 'Web link' or remote_format and 'Progressive copy' or copy and 'Cached copy' or 'Live stream'
     r.audio_started=mp.get_time();r.audio_logged=nil
-    local n={url=url,track=track,since=r.audio_started,seekable=copy~=nil or direct~=nil}
+    local n={url=url,track=track,push=push,since=r.audio_started,seekable=copy~=nil or direct~=nil}
     r.native_audio=n
     if r.recovery_track~=track then r.recovery_track=track;r.recoveries=0 end
     X.activity_log('Jams','Guest player starting',r.audio_source..' | Native playback')
@@ -1757,7 +1781,7 @@ end
 function X.jam_reconnect_audio()
     local r=room
     if not r or not r.native_music then return end
-    r.recoveries=0;r.remote_retry_id=nil;r.live_until=nil
+    r.recoveries=0;r.remote_retry_id=nil;r.live_until=nil;r.hls_epoch=nil
     X.activity_log('Jams','Reconnecting audio','Requested by guest')
     retry_audio(r)
     toast(X.language_text('音声を再接続中…','Reconnecting audio…'))
@@ -1795,7 +1819,14 @@ local function monitor_audio(r)
     n.health=state
     n.output=output and (ao..' '..output..' Hz') or nil
     if r.state.status~='playing' or r.offline then n.since=now;return end
-    if healthy or n.exhausted or now-n.since<2 then return end
+    if healthy or n.exhausted then return end
+    if n.push and (n.failed or now-n.since>=4) then
+        r.hls_epoch=r.listen_epoch
+        X.activity_log('Jams','Retrying live audio','Switching to HLS','warn')
+        retry_audio(r)
+        return
+    end
+    if now-n.since<2 then return end
     if n.loaded and not n.repaired and (state=='Audio track disabled' or state=='Output unavailable') then
         n.repaired=true
         if state=='Audio track disabled' then mp.set_property('aid','auto')
