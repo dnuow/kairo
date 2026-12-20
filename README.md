@@ -259,6 +259,8 @@ Open **Matrix → Online Media → Soulseek → Sign in** and enter your usernam
 
 When a Library music search has no matches, choose **Find on Soulseek** to reuse the query. **Back** returns to the same Library search.
 
+Use **Include** to require every word and **Exclude** to hide results with any of the listed words. Separate words with spaces or commas. These filters check each track’s folder path and filename locally, alongside the format and free-slot filters. Clear a field with **×** or press **Esc** to undo your current edit.
+
 **Connection** shows the signed-in account. Choose **Sign out** to remove a login saved by KAIRO. Sign out after active transfers finish. Your downloads, download location, and shared folders are kept.
 
 A search result tells you which tracks matched. Open the folder to see what else the peer has in that directory. If the peer doesn’t send a complete listing, KAIRO marks the result as partial. Try **Refresh** before downloading a whole album. **View** cycles through List, Details and Compact.

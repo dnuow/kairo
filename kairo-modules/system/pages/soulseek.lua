@@ -1,5 +1,7 @@
 local S=X.soulseek
 local search_row={}
+local include_row={key='include_words',id='soulseek-action-include',label='Include',hint='All words'}
+local exclude_row={key='exclude_words',id='soulseek-action-exclude',label='Exclude',hint='Any word'}
 local search_page='soulseek'
 local folder_page='soulseek-folder'
 local downloads_page='soulseek-downloads'
@@ -245,9 +247,10 @@ local function clear_search_focus()
     X.collection_focus=nil
 end
 function X.soulseek_cancel_search_edit()
-    if not X.inline_setting or X.inline_setting.row~=search_row then return false end
+    local entry=X.inline_setting
+    if not entry or (entry.row~=search_row and entry.row~=include_row and entry.row~=exclude_row) then return false end
     X.settings_search_finish()
-    clear_search_focus()
+    if entry.on_cancel then entry.on_cancel() end
     return true
 end
 function X.soulseek_search_prompt()
@@ -284,11 +287,61 @@ local function draw_search_field(x,y,w,h)
 end
 local function submit_field()
     local entry=X.inline_setting
+    if entry and (entry.row==include_row or entry.row==exclude_row) then X.settings_search_finish() end
     if entry and entry.row==search_row then
         X.settings_search_finish()
         X.soulseek_submit(entry.text)
     elseif (S.draft or S.query)~='' then X.soulseek_submit(S.draft or S.query)
     else X.soulseek_search_prompt() end
+end
+local function set_words(row,text)
+    if row==include_row then X.soulseek_filter_words(text,S.exclude_words)
+    else X.soulseek_filter_words(S.include_words,text) end
+end
+local function edit_words(row)
+    local original=S[row.key]
+    local function update(text) set_words(row,text) end
+    X.collection_focus=row.id
+    X.inline_begin(row,original,update,128,update,X.ui_text(row.hint),function()
+        update(original)
+        X.collection_focus=nil
+    end)
+end
+local function draw_word_field(row,x,y,w)
+    local h=28
+    local value=S[row.key]
+    local active=X.inline_setting and X.inline_setting.row==row
+    local focus=tween(row.id,(active or focused(row.id,false)) and 1 or 0)
+    local accent=row==include_row and C.jade or C.amber
+    local ink=value:find('%S') and accent or C.pearl
+    local label=X.ui_text(row.label)
+    local label_w=math.min(math.floor(w*.38),math.ceil(X.text_width(label,13,EN))+20)
+    local clear_w=value~='' and 26 or 0
+    local right=x+w-clear_w
+    bevel(x,y,w,h,mix(C.deep,accent,.10*focus),mix(C.panel,accent,.16*focus),'search_inset')
+    X.label(x+9,y+h/2,label,13,ink,4,EN,{x+6,y,x+label_w-4,y+h},false,true)
+    rect(x+label_w,y+6,1,h-12,C.line)
+    local start=x+label_w+2
+    if not X.inline_field(row,start,y+1,right-start-1,h-2,true) then
+        X.label(start+8,y+h/2,value~='' and value or X.ui_text(row.hint),14,
+            value~='' and C.pearl or C.mute,4,EN,{start+5,y,right-5,y+h},false,true)
+    end
+    hit(row.id,x,y,w-clear_w,h,function(px)
+        if active and X.inline_setting and X.inline_setting.row==row and px and px>=start then
+            X.text_field_click(X.inline_setting.geometry,px)
+        else edit_words(row) end
+    end)
+    if clear_w>0 then
+        local id=row.id..'-clear'
+        local hot=tween(id,focused(id,false) and 1 or 0)
+        X.hover_coat(right,y+3,clear_w-3,h-6,C.chrome,C.panel,hot*.55)
+        X.label(right+clear_w/2-1,y+h/2+X.press_feedback(id),'×',18,mix(C.mute,C.pearl,hot),5,EN)
+        hit(id,right,y,clear_w,h,function()
+            X.settings_search_finish()
+            set_words(row,'')
+            X.collection_focus=row.id
+        end)
+    end
 end
 local function switch_page(target)
     if mode==target or (target==connection_page and mode==search_page and not S.configured) then return end
@@ -897,8 +950,11 @@ function X.draw_soulseek()
             local action_w=math.min(100,math.floor(width*.28))
             draw_search_field(left,y+92,width-action_w-7,32)
             button('soulseek-action-submit',left+width-action_w,y+92,action_w,32,'検索','Search',submit_field,false,nil,1,nil,.27,'search','raised')
-            draw_filters(left,y+131,width)
-            heading_y=y+162
+            local half=math.floor((width-7)/2)
+            draw_word_field(include_row,left,y+131,half)
+            draw_word_field(exclude_row,left+half+7,y+131,width-half-7)
+            draw_filters(left,y+166,width)
+            heading_y=y+197
             local filtered=#rows==0 and #S.results>0 and not S.searching
             heading=X.ui_text(filtered and 'No results match these filters' or S.search_status or 'Search results')
             if S.draft and S.draft~=S.query and S.query~='' then heading=heading..'  ·  '..S.query end

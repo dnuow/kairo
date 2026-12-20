@@ -1,5 +1,5 @@
 -- A local slskd client. The service owns network sessions and transfers.
-local S={query='',results={},visible_results={},download_status={}}
+local S={query='',include_words='',exclude_words='',results={},visible_results={},download_status={}}
 X.soulseek=S
 local windows=package.config:sub(1,1)=='\\'
 local jobs_file=path('~~/kairo-soulseek-downloads.json')
@@ -174,18 +174,38 @@ end
 local lossless={flac=true,alac=true,ape=true,wav=true,wv=true,aiff=true,aif=true,tta=true}
 X.soulseek_formats={'All formats','Lossless','FLAC','MP3'}
 
+-- Keep the peer query and full folder listing intact. All required terms
+-- must occur on the same track's path, even in a mixed album.
+local function terms(text)
+    local words={}
+    for word in text:lower():gmatch('[^%s,]+') do words[#words+1]=word end
+    return words
+end
+local function matches_words(file,required,excluded)
+    local path=file.filename:lower()
+    for _,word in ipairs(required) do
+        if not path:find(word,1,true) then return false end
+    end
+    for _,word in ipairs(excluded) do
+        if path:find(word,1,true) then return false end
+    end
+    return true
+end
 local function filter_results()
     local selected=mode=='soulseek' and S.visible_results[sel]
     local visible,positions={},{}
+    local required,excluded=terms(S.include_words),terms(S.exclude_words)
+    local by_words=#required>0 or #excluded>0
+    local format=S.format
+    local all=not format or format=='All formats'
     for _,group in ipairs(S.results) do
-        local format=S.format
         if not S.free_slot or group.free_slot then
-            local all=not format or format=='All formats'
-            local files,formats=all and group.files or {},{}
+            local files,formats={},{}
             for _,file in ipairs(group.files) do
                 local ext=file.ext:upper()
-                if all or (format=='Lossless' and lossless[file.ext]) or format==ext then
-                    if not all then files[#files+1]=file end
+                if (all or (format=='Lossless' and lossless[file.ext]) or format==ext)
+                    and (not by_words or matches_words(file,required,excluded)) then
+                    files[#files+1]=file
                     formats[ext]=true
                 end
             end
@@ -208,6 +228,13 @@ function X.soulseek_filter(format,free_slot)
     filter_results()
     offset=0
     repaint()
+end
+
+function X.soulseek_filter_words(include,exclude)
+    if S.include_words==include and S.exclude_words==exclude then return end
+    S.include_words,S.exclude_words=include,exclude
+    X.soulseek_filter(S.format,S.free_slot)
+    S.align_selection=true
 end
 
 local function folder_key(name)
@@ -333,6 +360,7 @@ local function reload_config()
         and new.managed==S.config.managed and new.signed_out==S.config.signed_out then return end
     if S.config then
         S.search=nil;S.searching=false;S.search_status=nil;S.query='';S.draft=nil;S.results={};S.visible_results={};S.result_positions=nil;S.download_status={}
+        S.include_words,S.exclude_words='',''
     end
     S.config=new
     S.configured=new~=nil and not new.managed
@@ -507,6 +535,7 @@ local function submit_library_query()
     if mode~='soulseek' or not S.configured or not S.library_query then return end
     local query=S.library_query
     S.library_query=nil
+    S.include_words,S.exclude_words='',''
     X.soulseek_filter('All formats',false)
     X.soulseek_submit(query)
 end
@@ -637,12 +666,15 @@ function X.soulseek_open_folder(group)
             end
         end
         local selected=mode=='soulseek-folder' and view.files[sel] and view.files[sel].filename
-        local listed=#rows
-        merge(group.all_files or group.files)
-        sort_tracks(rows)
+        -- A complete folder is explicitly browsable in full. On a failed
+        -- or partial listing, "Save matches" must respect every filter.
+        view.complete=#rows>0
+        for _,file in ipairs(group.all_files or group.files) do
+            if not seen[folder_key(file.filename)] then view.complete=false;break end
+        end
+        if view.complete then sort_tracks(rows) else rows=group.files end
         view.files=rows
         view.loading=false
-        view.complete=listed>0 and listed==#rows
         if X.activity_log then
             X.activity_log('Soulseek',(view.complete and 'Folder loaded' or 'Partial folder')..' ('..#rows..')')
         end
