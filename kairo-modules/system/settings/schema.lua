@@ -470,7 +470,7 @@ function X.setting_record(entries)
     X.setting_redo_stack={}
 end
 -- All staged runtime and preference changes share the same save outcome.
-function X.commit_preference_values(ui_values,options,volatile,allow_unavailable)
+function X.commit_preference_values(ui_values,options,volatile,allow_unavailable,edit)
     local previous_ui,previous_options,previous_live={},{},{}
     local failed,changed_disk=0,false
     local function apply(values,persist)
@@ -497,7 +497,7 @@ function X.commit_preference_values(ui_values,options,volatile,allow_unavailable
             prefs[key]=value
             changed_disk=true
         end
-        if not changed_disk or save_prefs() then return true,failed end
+        if not changed_disk or save_prefs(edit) then return true,failed end
     end
     for _,entry in ipairs(previous_ui) do prefs[entry[1]]=entry[2] end
     for _,entry in ipairs(previous_options) do stored[entry[1]]=entry[2] end
@@ -513,7 +513,9 @@ local function apply_settings(entries,forward,reset,allow_unavailable)
         local values=r.ui and ui_values or r.persist and options or volatile
         if forward then values[r.k]=entry.after else values[r.k]=entry.before end
     end
-    local ok,failed=X.commit_preference_values(ui_values,options,volatile,allow_unavailable)
+    -- Only the control the user just edited can supersede a newer value.
+    local edit=not reset and #entries==1 and entries[1].row or nil
+    local ok,failed=X.commit_preference_values(ui_values,options,volatile,allow_unavailable,edit)
     if not ok then return false,failed end
     for key in pairs(ui_values) do
         if not reset or (key~='cache_limit_mb' and key~='cache_max_days') then X.feature_changed(key) end
@@ -560,7 +562,11 @@ end
 function X.setting_apply(r,new)
     if r.k=='color_theme' and new=='Random' then return X.roll_palette() end
     local old=getval(r)
-    if tostring(old)==tostring(new) then return true end
+    if tostring(old)==tostring(new) then
+        -- The selected value may be different in another running window.
+        if r.ui or r.persist and stored[r.k]~=nil then return save_prefs(r) end
+        return true
+    end
     local entries={{row=r,before=old,after=new}}
     if not apply_settings(entries,true) then return false end
     if mode=='library' and r==X.library_sort_setting then sel=1;offset=0 end

@@ -1,15 +1,18 @@
 hist, saved = read(hp), read(pp)
 history={}
 for _,v in ipairs(hist) do if type(v)=='table' and type(v.path)=='string' then history[#history+1]=v end end
-prefs=type(saved.ui)=='table' and saved.ui or {}
--- mp.utils preserves the JSON array marker on a decoded []. String keys
--- added to that table disappear on serialization. Always rebuild as a map.
-stored={}
-if type(saved.options)=='table' then
-    for k,v in pairs(saved.options) do
-        if type(k)=='string' then stored[k]=v end
+-- Decoded arrays keep their JSON array marker, so assigning named settings
+-- to a saved [] silently drops them on the next save.
+local function settings_map(values)
+    local result={}
+    if type(values)=='table' then
+        for k,v in pairs(values) do
+            if type(k)=='string' then result[k]=v end
+        end
     end
+    return result
 end
+prefs,stored=settings_map(saved.ui),settings_map(saved.options)
 -- Initial values and the corresponding Settings reset values share this table.
 release_ui_defaults={
     -- Playback and music
@@ -112,8 +115,10 @@ local valid_theme=false
 for _,v in ipairs(theme_names) do if prefs.color_theme==v then valid_theme=true end end
 if not valid_theme then prefs.color_theme=release_ui_defaults.color_theme end
 prefs.icon_pack=nil;prefs.detailed_icons=nil;prefs.icon_theme=nil
-function save_prefs()
-    local ok,reason=write(pp,{ui=prefs,options=stored})
+function save_prefs(edit)
+    local intent
+    if edit then intent={section=edit.ui and 'ui' or 'options',key=edit.k} end
+    local ok,reason=write(pp,{ui=prefs,options=stored},nil,intent)
     if not ok then
         if reason=='File changed in another session' then
             toast(X.language_text('別のウィンドウで設定が変更されました。開き直してください','Preferences changed in another window. Reopen KAIRO.'))

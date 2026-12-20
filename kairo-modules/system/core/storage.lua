@@ -17,11 +17,19 @@ local function valid(raw)
         if type(value)=='table' then return value end
     end
 end
+local local_prefs
 function read(p)
     local raw=contents(p)
     local value=valid(raw)
-    if generation[p]==nil and not p:find('%.sending%-') then generation[p]=token(raw);verified[p]=value~=nil end
-    value=value or valid(contents(p..'.bak')) or {}
+    if generation[p]==nil and not p:find('%.sending%-') then
+        generation[p]=token(raw);verified[p]=value~=nil
+        if p==pp and value then local_prefs=raw end
+    end
+    value=value or valid(contents(p..'.bak'))
+    if p==pp and not value and not raw and generation[p]==false then
+        local_prefs='{"ui":{},"options":{}}'
+    end
+    value=value or {}
     -- Resolve bundled tools from the current profile even after a drive change.
     if value.variant=='portable' and p:match('[/\\]kairo%-runtime%.json$') then
         local root=p:match('^(.*[/\\])portable_config[/\\]kairo%-runtime%.json$')
@@ -142,19 +150,71 @@ local function same_history(before,after)
     end
     return true
 end
-function write(p,d,encoded)
+-- Preferences can contain lists and palettes. Compare each setting as a
+-- unit, independent of object key order, keeping array order significant.
+local function same_value(a,b)
+    if a==b then return true end
+    if type(a)~='table' or type(b)~='table' then return false end
+    for k,v in pairs(a) do if not same_value(v,b[k]) then return false end end
+    for k in pairs(b) do if a[k]==nil then return false end end
+    return next(a)~=nil or utils.format_json(a)==utils.format_json(b)
+end
+
+-- A window keeps its own last submitted values, even after saving alongside
+-- changes it hasn't applied at runtime. Never replay those stale values.
+local function reconcile_prefs(base,raw,bytes,intent)
+    if raw==bytes then return raw end
+    local disk,wanted=valid(raw),valid(bytes)
+    if not disk or not wanted then return end
+    if same_value(wanted,disk) then return raw end
+    if base==raw then return bytes end
+    local before=valid(base)
+    if not before then return end
+    local changed=false
+    for _,section in ipairs({'ui','options'}) do
+        local old,current,edits=before[section] or {},disk[section],wanted[section]
+        if type(old)~='table' or type(current)~='table' or type(edits)~='table' then return end
+        -- A removed field may indicate a profile reset. Don't merge over it.
+        for k in pairs(old) do if current[k]==nil or edits[k]==nil then return end end
+        local merged={}
+        for k,v in pairs(current) do merged[k]=v end
+        for k,v in pairs(edits) do
+            local selected=intent and intent.section==section and intent.key==k
+            if (selected or not same_value(v,old[k])) and not same_value(v,current[k]) then
+                if not selected and not same_value(current[k],old[k]) then return end
+                merged[k]=v
+                changed=true
+            end
+        end
+        disk[section]=merged
+    end
+    if not changed then return raw end
+    return utils.format_json(disk)
+end
+function write(p,d,encoded,intent,retried)
     local bytes=encoded or utils.format_json(d)
     if not bytes then return save_failed(p,'JSON encoding failed') end
     local raw=contents(p)
     local previous=generation[p]
     local matches=unchanged(p,raw)
+    local submitted
+    if p==pp then
+        submitted=bytes
+        if raw and local_prefs then
+            local merged=reconcile_prefs(local_prefs,raw,bytes,intent)
+            if not merged then return save_failed(p,'File changed in another session') end
+            bytes=merged
+            matches=true
+        end
+    end
     -- Re-read the current generation before accepting a format-only rewrite.
     -- The mutex/flock path still compares the exact current bytes before commit.
     if p==hp and not matches and same_history(previous,raw) then
         previous=token(raw);generation[p]=previous;verified[p]=true;matches=true
     end
     if raw==bytes and matches then
-        generation[p]=previous or token(bytes);verified[p]=true
+        generation[p]=not submitted and previous or token(bytes);verified[p]=true
+        if submitted then local_prefs=submitted end
         return true
     end
     local tmp=p..'.tmp.'..utils.getpid()
@@ -224,10 +284,17 @@ function write(p,d,encoded)
         end
     end
     os.remove(tmp)
-    if ok then generation[p]=token(bytes);verified[p]=true
+    if ok then
+        generation[p]=token(bytes);verified[p]=true
+        if submitted then local_prefs=submitted end
     else
-        mp.msg.warn('Could not commit state (write failure or concurrent change): '..p)
         local changed=not matches or contents(p)~=raw
+        -- Another window may have saved between the read and the lock.
+        -- Recompute against its exact new bytes once, after releasing the lock.
+        if submitted and changed and matches and not retried then
+            return write(p,d,submitted,intent,true)
+        end
+        mp.msg.warn('Could not commit state (write failure or concurrent change): '..p)
         return save_failed(p,changed and 'File changed in another session' or 'File busy or replacement failed')
     end
     return ok
