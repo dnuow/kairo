@@ -19,6 +19,9 @@ MEDIA = frozenset(("mp3 flac wav m4a ogg opus aac wma aiff alac mka mp2 ac3 ape 
                    "aifc oga m4b eac3 dts tta dsf amr mkv mp4 avi webm mov m4v ts m2ts "
                    "mpg mpeg wmv flv ogv mts vob asf 3gp 3g2").split())
 BLOCK = 1024 * 1024
+# Use smaller authenticated ranges on high-latency room links. Standalone
+# checkpoint offsets and legacy peers always keep the original 1 MiB unit.
+ROOM_BLOCK = 128 * 1024
 SHARE_WINDOW = 8
 FAST_WINDOW = 12
 HASH_BATCH = 32
@@ -238,7 +241,7 @@ class Library:
                 return 200, {}
         sources = self.sources
         if ident == "list" and block == "0":
-            return 200, {"window": FAST_WINDOW, "resume": self.standalone, "heartbeat": self.standalone, "tiles": self.standalone, "track": self.track, "current": self.current, "files": [
+            return 200, {"window": FAST_WINDOW, "room_block": ROOM_BLOCK if not self.standalone else 0, "resume": self.standalone, "heartbeat": self.standalone, "tiles": self.standalone, "track": self.track, "current": self.current, "files": [
                 {"id": k, "name": p.name, "size": st.st_size} for k, (p, st) in sources.items()]}
         # Fixed-size digest pages avoid sending previously saved media again.
         proof = re.fullmatch(r"h([0-9]{1,7})-([0-9]{1,2})", block)
@@ -265,10 +268,14 @@ class Library:
                 return 409, {}
             finally:
                 self.proofs.release()
+        small = not self.standalone and block.startswith("r")
+        if small:
+            block = block[1:]
         if ident not in sources or not re.fullmatch("[0-9]{1,7}", block):
             return 404, {}
         path, st = sources[ident]
-        offset = int(block)*BLOCK
+        unit = ROOM_BLOCK if small else BLOCK
+        offset = int(block)*unit
         if offset >= st.st_size:
             return 416, {}
         if not self.slots.acquire(False):
@@ -279,7 +286,7 @@ class Library:
                     return 409, {}
                 file.seek(offset)
                 # Reserve the digest prefix so sending a block needs no second full-size copy.
-                payload = bytearray(32 + min(BLOCK, st.st_size-offset))
+                payload = bytearray(32 + min(unit, st.st_size-offset))
                 data = memoryview(payload)[32:]
                 if file.readinto(data) != len(data) or not unchanged(st, os.fstat(file.fileno())):
                     return 409, {}
@@ -343,9 +350,14 @@ def lock_part(stream):
 
 
 class Download:
+    unit = BLOCK
+
     def __init__(self, service, file, destination, mode, verify_only=False):
         self.service = service
         self.file = file
+        if (getattr(service, "room_blocks", False) and not service.standalone
+                and (service.route == "Relayed" or (service.latency or 0) >= 200)):
+            self.unit = ROOM_BLOCK
         self.folder = Path(destination)
         self.mode = mode
         self.verify_only = verify_only
@@ -372,17 +384,28 @@ class Download:
         speed, rtt = self.result.get("speed", 0), self.service.latency
         # A multi-second block is bandwidth-bound. More simultaneous
         # blocks on the same relay can starve even the liveness requests.
+        if self.unit == ROOM_BLOCK:
+            # Pipeline one extra small range to cover tunnel setup. Yield to
+            # live playback when control replies or range reads stall.
+            if self.service.playback_active and (elapsed > 1 or (rtt or 0) >= 800):
+                return 1
+            if elapsed > .7 or (rtt or 0) >= 800:
+                return min(2, ceiling)
         if elapsed > 2 or (rtt is not None and rtt >= 1500):
             return 1
-        if elapsed > .7 or (speed and speed < BLOCK):
+        if elapsed > .7 or (speed and speed < self.unit):
             return min(ceiling, 2)
         if speed and rtt is not None:
-            unit = 1000 * BLOCK
+            unit = 1000 * self.unit
             budget = 2 + (2 * speed * rtt + unit - 1) // unit
             if self.fast and (not self.result.get("retries") or getattr(self, "clean_blocks", 0) >= 12):
                 ceiling = self.service.window
             return min(ceiling, max(3, budget))
         return min(ceiling, 4) if elapsed > .5 else ceiling
+
+    def fetch(self, i):
+        block = f"r{i}" if self.unit == ROOM_BLOCK else i
+        return self.service.fetchers.submit(self.service.get, self.file["id"], block, self.unit+32)
 
     def request(self, i, pos, count):
         # Only the writer touches the output file. Bound memory and readahead
@@ -394,7 +417,7 @@ class Download:
         if i not in self.pending:
             if len(self.pending) >= self.window and i != pos:
                 self.pending.pop(max(self.pending)).cancel()
-            self.pending[i] = self.service.fetchers.submit(self.service.get, self.file["id"], i, BLOCK+32)
+            self.pending[i] = self.fetch(i)
         # Keep the next decoder reads hot after a range seek. Fill gaps
         # sequentially again as soon as the player stops asking for data.
         cursor = i+1 if i != pos else pos
@@ -404,8 +427,7 @@ class Download:
     def prefetch(self, cursor, count):
         while len(self.pending) < self.window and cursor < count:
             if cursor not in self.pending and cursor not in self.blocks:
-                self.pending[cursor] = self.service.fetchers.submit(
-                    self.service.get, self.file["id"], cursor, BLOCK+32)
+                self.pending[cursor] = self.fetch(cursor)
             cursor += 1
 
     def open_part(self):
@@ -528,7 +550,7 @@ class Download:
 
     def work(self):
         total = self.file["size"]
-        count = (total + BLOCK-1)//BLOCK
+        count = (total + self.unit-1)//self.unit
         pos = 0
         if not self.folder.is_dir():
             raise OSError
@@ -576,7 +598,7 @@ class Download:
                     if status != 200:
                         raise OSError
                     data = memoryview(payload)[32:]
-                    if len(data) != min(BLOCK, total-i*BLOCK) or not hmac.compare_digest(
+                    if len(data) != min(self.unit, total-i*self.unit) or not hmac.compare_digest(
                             hashlib.sha256(data).digest(), payload[:32]):
                         self.result.update(status="Integrity check failed", speed=0)
                         return
@@ -595,7 +617,7 @@ class Download:
                     rtt = self.service.latency
                     if (self.clean_blocks >= 12 and not self.fast and rtt is not None
                             and 40 <= rtt < 1200 and not self.service.playback_active
-                            and self.result["speed"] * 2 * rtt >= (SHARE_WINDOW - 2) * BLOCK * 1000):
+                            and self.result["speed"] * 2 * rtt >= (SHARE_WINDOW - 2) * self.unit * 1000):
                         self.fast = True
                         elapsed = min(elapsed, .5)
                     ceiling = self.service.window if self.fast else SHARE_WINDOW
@@ -625,7 +647,7 @@ class Download:
                 self.service.rate.charge(len(data), lambda: self.cancelled)
                 if self.wait_paused():
                     return
-                out.seek(i*BLOCK)
+                out.seek(i*self.unit)
                 if out.write(data) != len(data):
                     raise OSError
                 with self.lock:
@@ -714,7 +736,7 @@ class Download:
         if handler.command == "HEAD":
             return
         while start <= end and not self.cancelled:
-            block = start//BLOCK
+            block = start//self.unit
             with self.lock:
                 while block not in self.blocks:
                     if self.cancelled or self.thread.done():
@@ -723,7 +745,7 @@ class Download:
                     self.lock.wait(.25)
             with Path(self.result.get("path") or self.temp).open("rb") as file:
                 file.seek(start)
-                data = file.read(min(end-start+1, BLOCK-start%BLOCK))
+                data = file.read(min(end-start+1, self.unit-start%self.unit))
             if not data:
                 return
             handler.wfile.write(data)
@@ -769,6 +791,7 @@ class Transfers:
         self.route = None
         self.blocked = {}
         self.latency = None
+        self.room_blocks = False
         self.last_check = None
         self.destination = None
         self.free = None
@@ -799,7 +822,7 @@ class Transfers:
         control = ident in ("list", "ping", "tiles")
         conn = None if control else getattr(self.local, "conn", None)
         if conn is None:
-            conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5 if ident in ("ping", "tiles") else 20)
+            conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5 if ident in ("ping", "tiles", "list") else 20)
         self.local.conn = None
         with self.connection_lock:
             self.connections.discard(conn)
@@ -898,6 +921,7 @@ class Transfers:
                 if not self.heartbeat:
                     self.files, self.track, self.current = manifest(data)
                     flags = json.loads(data)
+                    self.room_blocks = flags.get("room_block") == ROOM_BLOCK
                     self.heartbeat = self.standalone and flags.get("heartbeat") is True
                     self.resume = self.heartbeat and flags.get("resume") is True
                     self.window = FAST_WINDOW if self.resume and flags.get("window") == FAST_WINDOW else SHARE_WINDOW

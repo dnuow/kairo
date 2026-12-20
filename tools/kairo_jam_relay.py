@@ -15,7 +15,10 @@ from urllib.parse import unquote, urlsplit
 
 BASE = "/api/jams"
 LEASE = 45
-GUEST_LEASE = 4
+# Count a listener across two missed 5 s polls plus reconnect jitter.
+# Watch feedback ages independently so stale samples never guide the encoder.
+GUEST_LEASE = 18
+FEEDBACK_LEASE = 4
 MAX_GUESTS = 64
 PLAYBACK_ACTIONS = ("play", "pause", "previous", "next", "seek")
 PEER_ROOM = "local-jam-session"
@@ -110,7 +113,7 @@ class Room:
     def watch_feedback(self, now):
         self.guest_count(now)
         rows = [value for key, value in self.feedback.items()
-                if key in self.guests and now - value['seen'] < GUEST_LEASE
+                if key in self.guests and now - value['seen'] < FEEDBACK_LEASE
                 and value['epoch'] == self.state['epoch']
                 and value['track_id'] == self.track_id()]
         rates = [row['delivery_kbps'] for row in rows if 'delivery_kbps' in row and not row.get('original')]
@@ -136,7 +139,7 @@ class Room:
             raise RequestError(503)
         old = self.feedback.get(listener)
         if (old and old['epoch'] == value['epoch'] and old['track_id'] == value['track_id']
-                and now - old['seen'] < GUEST_LEASE and value['sequence'] <= old['sequence']):
+                and now - old['seen'] < FEEDBACK_LEASE and value['sequence'] <= old['sequence']):
             raise RequestError(409)
         self.feedback[listener] = {**value, 'seen': now}
 

@@ -2,7 +2,8 @@ import { DurableObject } from "cloudflare:workers";
 
 const PREFIX = "/api/jams/";
 const LEASE_MS = 45_000;
-const GUEST_LEASE_MS = 4_000;
+const GUEST_LEASE_MS = 18_000;
+const FEEDBACK_LEASE_MS = 4_000;
 const MAX_GUESTS = 64;
 const CREATE_WINDOW_MS = 60_000;
 const MAX_ROOMS = 12;
@@ -303,7 +304,7 @@ class Room {
     watchFeedback(now) {
         this.guestCount(now);
         const rows = [...this.feedback.entries()].filter(([id, value]) => this.guests.has(id)
-            && now - value.seen < GUEST_LEASE_MS && value.epoch === this.state.epoch
+            && now - value.seen < FEEDBACK_LEASE_MS && value.epoch === this.state.epoch
             && value.track_id === this.state.track?.id).map(([, value]) => value);
         return { epoch: this.state.epoch, track_id: this.state.track?.id ?? 0,
             count: rows.length, ready: rows.filter(value => value.ready).length,
@@ -322,7 +323,7 @@ class Room {
         if (!this.guests.has(listener)) throw new Invalid(503);
         const old = this.feedback.get(listener);
         if (old && old.epoch === value.epoch && old.track_id === value.track_id
-            && now - old.seen < GUEST_LEASE_MS && value.sequence <= old.sequence) throw new Invalid(409);
+            && now - old.seen < FEEDBACK_LEASE_MS && value.sequence <= old.sequence) throw new Invalid(409);
         this.feedback.set(listener, { ...value, seen: now });
     }
 

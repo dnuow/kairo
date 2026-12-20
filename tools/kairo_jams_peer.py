@@ -378,7 +378,111 @@ def serve_pipe(command, port, args, stop_file, cancelled, status, owner_alive, i
             cancelled.wait(.75)
 
 
+def cd_track_extent(toc, track):
+    """Standard READ_TOC entries use minute/second/frame with a 150-frame lead-in."""
+    if len(toc) < 4 or not 1 <= toc[2] <= track <= toc[3] <= 99:
+        raise ValueError("track not present")
+    entry = 4 + 8*(track-toc[2])
+    if len(toc) < entry+16 or toc[entry+2] != track or toc[entry+1] & 4:
+        raise ValueError("not an audio track")
+    if toc[entry+10] != (track+1 if track < toc[3] else 0xaa):
+        raise ValueError("invalid next track")
+    def position(at):
+        minute, second, frame = toc[at+5:at+8]
+        if minute >= 100 or second >= 60 or frame >= 75:
+            raise ValueError("invalid position")
+        return (minute*60+second)*75+frame-150
+    first, end = position(entry), position(entry+8)
+    if first < 0 or first >= end:
+        raise ValueError("invalid track")
+    return first, end-first
+
+
+def write_cd_wave(target, first, sectors, read_audio):
+    import wave
+    # A full header from the first write lets mpv start before the last sector.
+    with wave.open(target, "wb") as wav:
+        wav.setparams((2, 2, 44100, sectors*588, "NONE", "NONE"))
+        while sectors:
+            count = min(16, sectors)
+            for attempt in range(4):
+                try:
+                    data = read_audio(first, count)
+                    if len(data) != count*2352:
+                        raise OSError("short audio sector")
+                    break
+                except OSError:
+                    if attempt == 3:
+                        raise
+                    count = max(1, count//2)
+            wav.writeframesraw(data)
+            first += count
+            sectors -= count
+
+
+def read_audio_cd(drive, track, length, output, alive):
+    import struct
+    from ctypes import wintypes as wt
+    if (not WIN or not re.fullmatch("[A-Z]:", drive)
+            or not re.fullmatch(r"kairo-cd-\d+-\d+-\d+\.wav", output.name)
+            or output.parent.resolve() != Path(os.environ["TEMP"]).resolve()):
+        raise ValueError("invalid disc request")
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetDriveTypeW.argtypes = [wt.LPCWSTR]
+    if kernel.GetDriveTypeW(drive + "\\") != 5:
+        raise ValueError("not an optical drive")
+    kernel.CreateFileW.restype = wt.HANDLE
+    kernel.CreateFileW.argtypes = [wt.LPCWSTR, wt.DWORD, wt.DWORD, wt.LPVOID,
+                                   wt.DWORD, wt.DWORD, wt.HANDLE]
+    kernel.DeviceIoControl.argtypes = [wt.HANDLE, wt.DWORD, wt.LPVOID, wt.DWORD,
+                                      wt.LPVOID, wt.DWORD, ctypes.POINTER(wt.DWORD), wt.LPVOID]
+    kernel.CloseHandle.argtypes = [wt.HANDLE]
+    handle = kernel.CreateFileW("\\\\.\\"+drive, 0x80000000, 3, None, 3, 0, None)
+    if handle == wt.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        def ioctl(code, request, capacity):
+            result = ctypes.create_string_buffer(capacity)
+            used = wt.DWORD()
+            if not kernel.DeviceIoControl(handle, code, request, len(request or b""),
+                                          result, capacity, ctypes.byref(used), None):
+                raise ctypes.WinError(ctypes.get_last_error())
+            return result.raw[:used.value]
+        # IOCTL_CDROM_READ_TOC, IOCTL_CDROM_RAW_READ (ntddcdrm.h).
+        first, count = cd_track_extent(ioctl(0x24000, None, 804), track)
+        if abs(length-count) > 2:
+            raise ValueError("disc changed")
+        def read_audio(sector, n):
+            if not alive():
+                raise InterruptedError("CD reader cancelled")
+            # RAW_READ_INFO addresses 2048-byte logical blocks, returning
+            # 2352 bytes of stereo PCM per sector for TRACK_MODE_TYPE.CDDA.
+            return ioctl(0x2403e, struct.pack("<qII", sector*2048, n, 2), n*2352)
+        if not alive():
+            return
+        out = output.open("xb", buffering=0)
+        try:
+            with out:
+                write_cd_wave(out, first, count, read_audio)
+        finally:
+            if not alive():
+                output.unlink(missing_ok=True)
+    finally:
+        kernel.CloseHandle(handle)
+
+
 def main():
+    if len(sys.argv) == 6 and sys.argv[1] == "--read-audio-cd":
+        try:
+            # mpv aborts the PyInstaller launcher on unload. Its worker
+            # must release the drive immediately too, even on track skips.
+            with owner_watch(os.getppid()) as alive:
+                read_audio_cd(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), Path(sys.argv[5]), alive)
+        except (OSError, ValueError, KeyError) as exc:
+            # Report a numeric drive error only. No paths, track names or user info.
+            print("CD_ERROR=" + str(getattr(exc, "winerror", None) or 0), file=sys.stderr)
+            raise SystemExit(1)
+        return
     if len(sys.argv) == 3 and sys.argv[1] == "--share-preview":
         if __package__:
             from .kairo_transfers import preview_selection
