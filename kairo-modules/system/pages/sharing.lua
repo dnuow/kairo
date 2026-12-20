@@ -258,22 +258,24 @@ end
 local function preferences_grid(rows,x,y,w,foot)
     local gap=12
     local col=X.layout.span(w,2,gap)
-    local pitch=(foot-y-61)/3
+    local permissions=#rows-3
     offset=0
     local enabled=0
-    for i=1,3 do if rows[i].value=='ON' then enabled=enabled+1 end end
+    for i=1,permissions do if rows[i].value=='ON' then enabled=enabled+1 end end
     for side=0,1 do
         local left=x+side*(col+gap)
         local title=side==0 and 'Room permissions' or 'Downloads'
-        local summary=side==0 and (enabled..' / 3') or ui(rows[6].value)
+        local count=side==0 and permissions or 3
+        local pitch=(foot-y-61)/count
+        local summary=side==0 and (enabled..' / '..permissions) or ui(rows[#rows].value)
         X.row_surface(left,y,col,47,C.chrome,C.deep)
         X.panel_light(left,y,col,12)
         icon(left+29,y+23,side==0 and 'jams' or 'transfers',C.pearl,C.deep,30)
         local reserve=side==0 and 54 or math.min(col*.33,121)
         label(left+52,y+23,col-reserve-58,ui(title),18,C.pearl)
         label(left+col-reserve,y+23,reserve-12,summary,13,C.jade,true)
-        for k=1,3 do
-            local i=side*3+k
+        for k=1,count do
+            local i=side*permissions+k
             local r=rows[i]
             local top=y+53+(k-1)*pitch
             local id='row'..i
@@ -307,7 +309,7 @@ end
 
 local function activity(rows,x,y,w,foot)
     local settings=mode=='sharing-settings'
-    X.sharing_grid=settings and w>=746 and foot-y>=280 and #rows==6
+    X.sharing_grid=settings and w>=746 and foot-y>=356 and #rows==8
     if X.sharing_grid then preferences_grid(rows,x,y,w,foot);return end
     local detail=mode=='sharing-job'
     local room=mode=='sharing-files'
@@ -406,7 +408,7 @@ end
 function X.draw_shared_files()
     X.share_visible={}
     local rows=X.sharing_rows()
-    local w,h=X.menu_size(890,mode=='sharing-settings' and 418 or mode=='sharing-files' and rows.room_state and 462 or 510,660)
+    local w,h=X.menu_size(890,mode=='sharing-settings' and 552 or mode=='sharing-files' and rows.room_state and 516 or 510,660)
     if mode=='sharing-transfers' or mode=='sharing-job' then
         local detail=mode=='sharing-job'
         local count=math.max(2,#rows)

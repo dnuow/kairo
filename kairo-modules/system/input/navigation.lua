@@ -343,8 +343,10 @@ function move(dir)
         return
     end
     if mode=='sharing-settings' and X.sharing_grid and not X.collection_focus then
-        if (dir=='left' and sel>3) or (dir=='right' and sel<=3) then
-            sel=sel+(dir=='left' and -3 or 3);last_input=mp.get_time();dirty=true;X.sound();return
+        -- Move to the nearest row center across five permissions and three download controls.
+        if (dir=='left' and sel>5) or (dir=='right' and sel<=5) then
+            sel=dir=='left' and math.floor((sel-5.5)*5/3)+1 or math.floor((sel-.5)*3/5)+6
+            last_input=mp.get_time();dirty=true;X.sound();return
         end
     end
     -- The wide lobby cards are side by side. Portrait still uses up/down.

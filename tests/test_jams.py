@@ -642,7 +642,27 @@ local function consume()
         assert(not room.editing,'A live stream must reject keyboard/programmatic seeking')
         once('seek-rejected')
     end
-    if room.cover and room.cover.ready then once('guest-cover') end
+    if room.cover and room.cover.ready then
+        once('guest-cover')
+        if read_marker('zoom-cover') and not passed['zoomed-cover'] then
+            c.set_mode('music');assert(c.layout(700,650))
+            local function draw(id)
+                c.hits={};X.icons={};X.draw_music()
+                for _,hit in ipairs(c.hits) do if hit.id==id then return hit end end
+                error('Missing cover control '..id)
+            end
+            local open=draw('music-cover')
+            assert(not open.export_path,'Guest artwork must not expose a temporary playback file')
+            open.fn()
+            local close=draw('music-cover-close')
+            assert(X.music_cover_zoom and #X.icons==1 and X.icons[1].file==room.cover.path
+                and X.icons[1].size>open.w,'Zoom must enlarge the current guest bitmap')
+            close.fn()
+            assert(not X.music_cover_zoom)
+            draw('music-cover')
+            once('zoomed-cover')
+        end
+    end
     local reorder_current=read_marker('reorder-current')
     if reorder_current and state.interactive and not room.editing and not passed['drag-current'] then
         local idx=assert(tonumber(reorder_current))
@@ -1549,6 +1569,8 @@ end)
                     with player(guest, "guest", JAM_INVITE=(host/"invite").read_text()):
                         wait_until((guest/"decoded-1").exists, "guest decoding audio", 30)
                         wait_until((guest/"guest-cover").exists, "guest artwork after a failed upload", 10)
+                        (guest/"zoom-cover").touch()
+                        wait_until((guest/"zoomed-cover").exists, "open and close guest cover", 8)
                         url = (guest/"guest-url").read_text()
                         state = api(url+"/state")
                         self.assertTrue(state["has_cover"])

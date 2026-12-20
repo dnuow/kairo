@@ -173,21 +173,87 @@ local function policy(r)
     if r.role=='guest' then return 'guest_music' end
     return r.watch and 'host_video' or 'host_music'
 end
+-- A Library album can be inferred from the containing folder. For automatic
+-- offers require actual album tags or a Library override on every extra file.
+local function tagged(file)
+    local key=X.key(file)
+    local lib=X.library or {}
+    for _,source in ipairs({lib.overrides or {},lib.media or {}}) do
+        local album=source[key] and source[key].album
+        if type(album)=='string' and album:find('%S') then return true end
+    end
+    return false
+end
+local function album_files(file,automatic)
+    local files={file}
+    local album=X.library_album_for_track(file)
+    if not album or not album.members then return files,'Album unavailable' end
+    local function path_key(p) return (X.key(absolute(p)):gsub('/%./','/')) end
+    local key=path_key(file)
+    local seen={[key]=true}
+    local matched=false
+    for _,p in ipairs(album.members) do
+        if not p:match('^%a[%w+.-]*://') then
+            local candidate=path_key(p)
+            if candidate==key then matched=not automatic or tagged(p)
+            elseif not seen[candidate] and (not automatic or tagged(p)) then
+                if #files>=1000 then return {file},'Too many files' end
+                files[#files+1]=p;seen[candidate]=true
+            end
+        end
+    end
+    if not matched or #files==1 then return {file},'No other tracks in this album' end
+    return files
+end
+local function automatic_key(r)
+    if not r.watch then
+        local key=r.role=='host' and 'host_albums' or 'guest_albums'
+        if options[key]==true then return key end
+    end
+    return policy(r)
+end
+local function offer_album(s,file,id,automatic)
+    local r=s.room
+    local request={file=file,id=id,automatic=automatic}
+    s.indexing=request;refresh()
+    X.index_records(function()
+        if s.indexing~=request then return end
+        s.indexing=nil;refresh()
+        if r~=X.jam_room() or s~=r.sharing or r.watch then return end
+        local current,track=local_original(r)
+        if current~=file or track~=id then
+            if not automatic then notify('Queue changed, try again') end
+            return
+        end
+        if automatic and (not options.host_albums or r.downloads_paused or s.skipped==id) then return end
+        local files,reason=album_files(file,automatic)
+        if reason and not automatic then notify(reason);return end
+        if publish_room(s,files,id,automatic) then
+            r.downloads_paused=nil;s.skipped=nil
+        end
+    end)
+end
 local function follow(s)
     local r=s.room
     local file,id=local_original(r)
-    local enabled=options[policy(r)]==true and not r.downloads_paused
     if s.watch~=r.watch then
-        s.watch=r.watch
+        s.watch=r.watch;s.indexing=nil;s.skipped=nil
         if s.config.paths then publish_room(s,nil,nil,true) end
     end
-    if not enabled then return end
+    if s.indexing and (s.indexing.id~=id or s.indexing.file~=file) then s.indexing=nil;refresh() end
+    local key=automatic_key(r)
+    if not options[key] or r.downloads_paused or s.indexing then return end
     if not file or not id then
         if s.config.paths then publish_room(s,nil,nil,true) end
         return
     end
-    for _,path in ipairs(s.config.paths or {}) do if path==file then return end end
-    if s.skipped~=id then publish_room(s,{file},id,true) end
+    if s.skipped==id then return end
+    for _,path in ipairs(s.config.paths or {}) do if X.key(path)==X.key(file) then return end end
+    if key=='host_albums' then
+        -- Withdraw the previous album immediately, even if the index is busy.
+        if s.config.paths and not publish_room(s,nil,nil,true) then return end
+        offer_album(s,file,id,true)
+    else publish_room(s,{file},id,true) end
 end
 local function load_status(s)
     if s.revoking and mp.get_time()>s.revoking then
@@ -477,32 +543,57 @@ local function standalone(files,approved,invite,offered,auto_room)
 end
 -- Original files use a separate, revocable offer. Never expose the temporary
 -- playback copy or unrelated files from a standalone sender.
-function X.prepare_jam_original(source,r,ready)
-    if not options.guest_music or r.watch or not r.transport then ready();return end
+local function offer_guest_files(source,r,files,ready)
     if outgoing and outgoing.auto_room~=r then
         if not X.share_offer(source,r) then notify('End the existing share first') end
         ready();return
     end
-    local s=outgoing or standalone({source},nil,nil,{{path=source}},r)
-    if not s then ready();return end
-    local paths=s.config.paths
-    local known=false
-    for _,file in ipairs(paths) do if X.key(file)==X.key(source) then known=true;break end end
-    if not known then
-        if #paths>=1000 then notify('Too many files');ready();return end
-        paths[#paths+1]=source
-        s.offered[#s.offered+1]={path=source}
-        if not send(s) then table.remove(paths);table.remove(s.offered);ready();return end
+    local s=outgoing
+    local paths,offered,seen={},{},{}
+    local function append(file)
+        local key=X.key(file)
+        if seen[key] then return end
+        seen[key]=true
+        paths[#paths+1]=file
+        offered[#offered+1]={path=file}
+    end
+    if s then for _,file in ipairs(s.config.paths) do append(file) end end
+    for _,file in ipairs(files) do append(file) end
+    if #paths>1000 then notify('Too many files');ready();return end
+    if not s then
+        s=standalone(paths,nil,nil,offered,r)
+        if not s then ready();return end
+    elseif #paths>#s.config.paths then
+        local old=s.config.paths
+        s.config.paths=paths
+        if not send(s) then s.config.paths=old;ready();return end
+        s.offered=offered
     end
     local deadline=mp.get_time()+8
     local function wait()
         if r~=X.jam_room() then return end
-        if r.watch or s~=outgoing or not options.guest_music then ready();return end
+        if r.watch or s~=outgoing or not options[automatic_key(r)] then ready();return end
         if s.data.invite and (s.data.count or 0)>=#paths then ready();return end
         if mp.get_time()>=deadline then notify('Original unavailable');ready();return end
         mp.add_timeout(.15,wait)
     end
     wait()
+end
+function X.prepare_jam_original(source,r,ready)
+    if r.watch or not r.transport or not options[automatic_key(r)] then ready();return end
+    if not options.guest_albums then offer_guest_files(source,r,{source},ready);return end
+    local request={}
+    r.album_request=request
+    local function finish(indexed)
+        if r.album_request~=request then return end
+        r.album_request=nil
+        if request.cancelled or r~=X.jam_room() or r.watch or not options.guest_albums then ready();return end
+        local files=indexed and album_files(source,true) or {source}
+        offer_guest_files(source,r,files,ready)
+    end
+    X.index_records(function() finish(true) end)
+    -- An interrupted Library scan must not hold the queue indefinitely.
+    if r.album_request==request then mp.add_timeout(5,function() finish(false) end) end
 end
 function X.review_guest_video(r)
     if X.jam_room()~=r or not r.watch or not r.guest_videos or not r.video_invite then return end
@@ -520,7 +611,7 @@ local function room_session(r)
     return r.sharing
 end
 function X.share_room_started(r)
-    if r.transport and r.role=='host' and options[policy(r)] then room_session(r) end
+    if r.transport and r.role=='host' and options[automatic_key(r)] then room_session(r) end
 end
 function X.share_room(r,search)
     local s=room_session(r)
@@ -684,31 +775,49 @@ local function transfers(rows)
     end
     if #rows==0 then row(rows,'No transfers','Select media to download',X.share_open,'','empty') end
 end
+local alternatives={host_music='host_albums',host_albums='host_music',
+    guest_music='guest_albums',guest_albums='guest_music'}
 local function permission(rows,key,s)
-    local title=key=='guest_music' and 'Share songs I add' or key=='host_video' and 'Always allow video downloads' or 'Always allow track downloads'
+    local title=key=='guest_music' and 'Share songs I add' or key=='host_video' and 'Always allow video downloads'
+        or key=='host_albums' and 'Always share my albums'
+        or key=='guest_albums' and (s and 'Always share my albums' or 'Share albums I add')
+        or 'Always allow track downloads'
     local detail=key=='guest_music' and 'Everyone in the Jam can save originals of songs you add'
+        or key=='host_albums' and 'When hosting, share the current track and its tagged album'
+        or key=='guest_albums' and 'As a guest, share songs I add and their tagged albums'
         or 'Share the current local file in this and future rooms'
     row(rows,title,detail,function()
+        local other=alternatives[key]
+        local previous=other and options[other]
         local on=not options[key]
         options[key]=on
-        if write(settings_path,options)==false then options[key]=not on;toast('Could not update sharing controls');return end
+        if on and other then options[other]=false end
+        if write(settings_path,options)==false then
+            options[key]=not on
+            if other then options[other]=previous end
+            toast('Could not update sharing controls');return
+        end
         local r=X.jam_room()
-        if r and policy(r)==key then
+        if r and (policy(r)==key or policy(r)==other) then
             r.downloads_paused=nil
             if r.role=='host' then
                 local session=r.sharing or (on and room_session(r))
                 if session then
-                    session.skipped=nil
-                    if on then follow(session) elseif session.config.paths then publish_room(session,nil) end
+                    session.skipped=nil;session.indexing=nil
+                    if session.config.paths and not publish_room(session,nil,nil,true) then return end
+                    if on then follow(session) end
                 end
-            elseif not on and outgoing and outgoing.auto_room==r then stop(outgoing) end
+            else
+                if r.album_request then r.album_request.cancelled=true end
+                if outgoing and outgoing.auto_room==r and (not on or previous) then stop(outgoing) end
+            end
         end
         notify(on and 'Automatic sharing enabled' or 'Automatic sharing disabled')
         refresh()
     end,options[key] and 'ON' or 'OFF')
 end
 local function preferences(rows)
-    for _,key in ipairs({'host_music','host_video','guest_music'}) do permission(rows,key) end
+    for _,key in ipairs({'host_music','host_albums','guest_music','guest_albums','host_video'}) do permission(rows,key) end
     row(rows,'Download folder',options.folder or 'Choose before the first download',function() destination() end,'Change')
     row(rows,'Add downloads to Library','Index completed files automatically',function()
         local old=options.import
@@ -759,27 +868,14 @@ local function host_rows(rows,s)
                 row(rows,'Share this album',album_selected and metric('%s files',#s.config.paths) or 'Allow everyone in this Jam to save the original tracks',function()
                     if album_selected then s.skipped=id;publish_room(s,nil);return end
                     if s.indexing then return end
-                    local request={}
-                    s.indexing=request;refresh()
-                    X.index_records(function()
-                        if s.indexing~=request then return end
-                        s.indexing=nil;refresh()
-                        if r~=X.jam_room() or s~=r.sharing then return end
-                        local album=X.library_album_for_track(file)
-                        if not album or not album.members then notify('Album unavailable');return end
-                        local files={file}
-                        for _,p in ipairs(album.members) do
-                            if X.key(p)~=X.key(file) and not p:match('^%a[%w+.-]*://') then files[#files+1]=p end
-                        end
-                        if #files==1 then notify('No other tracks in this album');return end
-                        allow(files)
-                    end)
+                    offer_album(s,file,id,false)
                 end,s.indexing and 'Loading…' or album_selected and 'Revoke' or 'Allow album')
             end
         elseif not (r.state and r.state.original_offer) then
             row(rows,'Original unavailable','Only the owner can share a local file')
         end
         permission(rows,policy(r),s)
+        if not r.watch then permission(rows,'host_albums',s) end
     elseif s.data.invite and (s.data.count or 0)>0 then
         row(rows,'Copy invite','Anyone with this code can save the selected files',function()
             X.copy_share_invite((s.data.invite:gsub('^KJ2%-','KS1-')))
@@ -798,7 +894,7 @@ local function host_rows(rows,s)
             if r then
                 if not publish_room(s,nil) then return end
                 r.downloads_paused=true
-                local key=policy(r)
+                local key=automatic_key(r)
                 if options[key] then
                     options[key]=false
                     if write(settings_path,options)==false then
@@ -812,7 +908,10 @@ end
 local function receive_rows(rows,s)
     local r=s.room
     local files=s.data.files or {}
-    if r and not r.watch then permission(rows,'guest_music',s) end
+    if r and not r.watch then
+        permission(rows,'guest_music',s)
+        permission(rows,'guest_albums',s)
+    end
     if not r then rows.kind='receive';rows.session=s.data end
     local first=files[1]
     local track=r and r.state and r.state.track

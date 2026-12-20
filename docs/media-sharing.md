@@ -30,7 +30,11 @@ In **Media Sharing → Settings**, choose a download folder, set a limit in KiB/
 
 Original downloads start off. **Share originals** lets the host allow the current local file or its Library album independently of Interactive mode. The selection remains available until it is replaced, sharing stops or the room ends. Guests can open the Music screen's album or track button to save available originals or search on Soulseek.
 
-For guest-owned tracks, first share the original file or album from Media Sharing. Enable **Offer originals in this Jam** on the sending screen before adding a matching track. The invite goes with the track to the room. Other listeners can explicitly connect to the guest through **Originals from guest**. Stopping that standalone share revokes its code. The normal queue audio copy still has the Jam size limit.
+**Always share my albums** is off by default. As a host, enable it under **Share originals** to let everyone save the current local song and the other tagged tracks on its Library album. The offer follows playback. If KAIRO only knows a folder name, it shares just the playing track. You can still choose **Share this album** manually. **Track only** and **Revoke** override automatic sharing for the current song. **Stop sharing** turns it off.
+
+Guests have their own **Always share my albums** switch in **Room sharing**, called **Share albums I add** in **Sharing settings**. It offers songs you add and their tagged albums together through **Originals from guest** until you turn it off or leave. Review the list before using **Accept all**. Each role can use automatic track sharing or automatic album sharing, one at a time.
+
+To choose guest-owned files manually, first share the original file or album from Media Sharing. Enable **Offer originals in this Jam** on the sending screen before adding a matching track. The invite goes with the track to the room. Other listeners can explicitly connect to the guest through **Originals from guest**. Stopping that standalone share revokes its code. The normal queue audio copy still has the Jam size limit.
 
 ## Watch Together
 

@@ -1077,7 +1077,9 @@ function X.draw_music()
     grad(ax+inset,ay+inset,cover_size,cover_size,C.deep,C.panel)
     local file=loaded and not guest and gp('path') or nil
     local cover,cover_item=X.draw_music_art(guest,file,ax+inset,ay+inset,cover_size)
-    if cover_item then
+    -- A guest cover is already a raw Jam overlay, not a local thumbnail.
+    local zoomable=cover_item or guest and cover
+    if zoomable then
         if hover_id=='music-cover' then rect(ax+inset-1,ay+inset-1,cover_size+2,1,C.jade);rect(ax+inset-1,ay+inset+cover_size,cover_size+2,1,C.jade);rect(ax+inset-1,ay+inset-1,1,cover_size+2,C.jade);rect(ax+inset+cover_size,ay+inset-1,1,cover_size+2,C.jade) end
         hit('music-cover',ax+inset,ay+inset,cover_size,cover_size,function() X.music_cover_zoom=not X.music_cover_zoom;dirty=true end)
         hits[#hits].export_path=file
@@ -1709,7 +1711,7 @@ function X.draw_music()
     local clock_size=music_size(13,16)
     X.timer_text(p,sy+1,clock(shown),clock_size,C.pearl,4,nil,nil,sx-p-5)
     X.timer_text(W-p,sy+1,clock(dur),clock_size,C.pearl,6,nil,nil,W-p-sx-sw-5)
-    if X.music_cover_zoom and cover_item then
+    if X.music_cover_zoom and zoomable then
         X.thumbs={};X.icons={};hits={}
         rect(0,0,W,H,C.black,'28')
         local big=math.floor(math.min(W-80,H-130,540))
@@ -1718,11 +1720,12 @@ function X.draw_music()
         bevel(bx-4,by-4,big+8,big+8,C.chrome,C.deep,1)
         rect(bx-1,by-1,big+2,big+2,C.jade)
         rect(bx,by,big,big,C.black)
-        X.thumb(cover_item,bx,by,big,big)
+        if guest then X.jam_draw_cover(guest,bx,by,big)
+        else X.thumb(cover_item,bx,by,big,big) end
         txt(W/2,by+big+16,title,16,C.pearl,8,'KAIRO_MEDIA',{24,by+big+10,W-24,by+big+36},true,true)
         txt(W/2,by+big+38,artist..(album~='' and ('  ·  '..album) or ''),12,C.mute,8,'KAIRO_MEDIA',{24,by+big+34,W-24,by+big+56},false,true)
         hit('music-cover-close',0,0,W,H,function() X.music_cover_zoom=nil;dirty=true end)
-    elseif X.music_cover_zoom and not cover_item then
+    elseif X.music_cover_zoom then
         X.music_cover_zoom=nil
     end
     if not queue_meter_frame then X.clear_queue_meter() end
