@@ -538,6 +538,7 @@ function get_list(first,last)
     elseif mode=='sync-confirm' then return X.github_sync_rows()
     elseif mode=='sync-resume' then return X.sync_resume_rows()
     elseif mode=='music-media-options' then return X.music_option_rows or {}
+    elseif mode=='sleep-timer' then return X.sleep_rows()
     elseif mode=='music-details' then return X.music_details_rows()
     elseif mode=='profiles' then return X.profile_rows()
     elseif mode=='shaders' then return X.shader_rows()
@@ -585,6 +586,7 @@ list_names['online-subs']={'字幕を検索','FIND SUBTITLES'}
 list_names['subtitle-tools']={'字幕設定','SUBTITLE TOOLS'}
 list_names['secondary-tools']={'第二字幕設定','SECONDARY SUBTITLE TOOLS'}
 list_names['music-media-options']={'メディア操作','MEDIA OPTIONS'}
+list_names['sleep-timer']={'スリープタイマー','SLEEP TIMER'}
 list_names['music-visualizer']={'ビジュアライザー','VISUALIZER'}
 list_names['music-queue-clear']={'再生一覧を消去','Clear queue?'}
 list_names['bookmarks']={'ブックマーク','BOOKMARKS'};list_names['bookmark-actions']={'操作','BOOKMARK ACTIONS'};list_names['bookmark-delete']={'削除','DELETE BOOKMARK'};list_names['keybind-conflict']={'競合','KEYBIND CONFLICT'}
@@ -1461,7 +1463,8 @@ function draw_list()
         w,h=X.menu_size(780,458,680)
     end
     local search_view=mode=='setting-search'
-    local item_actions=mode=='music-media-options' or mode=='library-actions' or mode=='browser-file-actions' or mode=='favorite-actions'
+    local sleep=mode=='sleep-timer'
+    local item_actions=sleep or mode=='music-media-options' or mode=='library-actions' or mode=='browser-file-actions' or mode=='favorite-actions'
     local appearance=mode=='palette'
     local tracks=mode=='audio' or mode=='subtitles' or mode=='secondary'
     local watch_guest=tracks and X.watch_media and X.watch_media()
@@ -1491,7 +1494,7 @@ function draw_list()
             h=math.min(h,reserved+count*pitch)
         end
     end
-    if mode=='music-media-options' then w=math.min(w,480) end
+    if sleep or mode=='music-media-options' then w=math.min(w,480) end
     if item_actions then h=math.min(h,155+math.max(1,math.min(#data,count))*46) end
     if (mode=='saved-playlists' or mode=='saved-tracks') and #data==3 then h=math.min(h,243) end
     if X.full_app_presentation() and not (item_actions or picker
@@ -1535,7 +1538,10 @@ function draw_list()
         txt(x+w-30,y+67,status,12,C.mute,6,EN)
         X.divider(x+21,y+80,w-42)
     end
-    if item_actions then
+    if sleep then
+        top=81
+        X.deck_heading(x+12,y+53,w-24,'再生を一時停止','Pause playback',X.sleep_status())
+    elseif item_actions then
         local target=mode=='library-actions' and X.context or nil
         local name=mode=='music-media-options' and X.music_option_title or target and (target.title or target.path) or (mode=='browser-file-actions' and X.browser_file or X.favorite_selected)
         top=81

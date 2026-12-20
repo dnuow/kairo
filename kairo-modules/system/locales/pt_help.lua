@@ -1,6 +1,8 @@
 -- Loaded only when Portuguese setting details or the guide are opened.
 -- Keys are source text, independent of menu/shortcut order.
 return {
+    ["Pause playback after a countdown, at a local time or after a number of tracks, albums or episodes."]="Pause a reprodução após um intervalo, em um horário local ou após um número de faixas, álbuns ou episódios.",
+    ["The current item counts first. Skipped items do not count. Joining a room cancels the timer."]="O item atual conta como o primeiro. Os itens pulados não contam. Entrar em uma sala cancela o temporizador.",
     ["Right-click to go back. Alt+right-click opens the item menu."]="Clique com o botão direito para voltar. Segure Alt e clique com o botão direito para abrir o menu do item.",
     ["Off by default. Library item actions, open popups, Escape and the regular Back controls keep working."]="Desativado por padrão. As ações da Biblioteca, os menus abertos, a tecla Esc e os controles de voltar continuam funcionando.",
     ["Blend the end of one local song into the next."]="Mistura o final de uma música local com o início da próxima.",

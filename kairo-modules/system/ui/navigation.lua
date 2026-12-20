@@ -230,6 +230,7 @@ function X.context_playback(expected)
             fn=function() if local_control() then X.transport_command('cycle pause') end end},
         {title='Media information',enabled=current,fn=function() if current() then set_mode('media-info') end end},
         {title='Add bookmark',enabled=local_control,fn=function() if local_control() then X.bookmark_quick() end end},
+        {title='Sleep timer',enabled=local_control,fn=function() if local_control() then X.sleep_open() end end},
     },path,current)
 end
 

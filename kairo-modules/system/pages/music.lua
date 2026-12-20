@@ -836,6 +836,9 @@ function X.music_media_options(p,title,ready)
         if entry then rows[#rows+1]=entry end
     end
     if absolute(gp('path',''))==p then
+        if not X.context_room_busy() then
+            rows[#rows+1]={title='Sleep timer',sub=X.sleep_status(),fn=X.sleep_open}
+        end
         rows[#rows+1]={title='Media information',sub='Codec, tracks and rendering',fn=function()
             back()
             set_mode('media-info')

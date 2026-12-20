@@ -418,6 +418,8 @@ if mp.add_hook then
         end
     end
     local function seconds()
+        -- A blend skips the natural EOF that counts a completed song.
+        if X.sleep_counting and X.sleep_counting() then return 0 end
         local n=tonumber(prefs.music_crossfade) or 0
         if n<=0 or X.quitting or gp('loop-file','no')~='no' or gp('loop-playlist','no')~='no'
             or gp('ab-loop-a','no')~='no' or gp('audio-spdif','')~='' then return 0 end

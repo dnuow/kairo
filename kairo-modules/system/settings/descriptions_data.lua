@@ -1,4 +1,5 @@
 X.descriptions = {
+    ["Sleep timer"]="Pause playback after a countdown, at a local time or after a number of tracks, albums or episodes.",
     ["Preview size"]="Choose how many cards, covers or rows fit in the Library. The density picker shows the capacity of the current layout.",
     ["Video profiles"]="Choose a coordinated video processing preset. Profiles can change scaling, debanding and shaders; demanding presets may increase GPU load.",
     ["Shader performance protection"]="Pause KAIRO shaders if playback keeps falling behind.",
@@ -185,6 +186,7 @@ X.descriptions['Font weight']='Original uses the selected family as-is. Regular/
 
 -- Practical usage and tradeoffs for each visible setting. English explanatory prose; UI labels remain bilingual.
 X.setting_guidance = {
+    ["Sleep timer"]="The current item counts first. Skipped items do not count. Joining a room cancels the timer.",
     ["Video profiles"]="Start with Original if your mpv.conf already has tuned filters. Choose a preset for a specific viewing goal; it changes several properties together.",
     ["Shader performance protection"]="Only this video is affected. Press Ctrl+B to retry, or turn protection off to keep shaders active. Your profile stays selected.",
     ["Shader manager"]="Enable one shader at a time and compare a familiar scene. Shaders execute in order and may require a compatible GPU video output.",
@@ -360,6 +362,7 @@ X.descriptions['Bookmark markers']='Show saved bookmark positions on the playbac
 X.setting_guidance['Bookmark markers']='Turn off to reduce timeline clutter. Bookmarks remain saved and accessible from the Bookmarks menu; chapter markers are independent.'
 
 X.japanese_help={
+    ["Sleep timer"]={"時間、時刻、曲数、アルバム数または話数を指定して再生を一時停止します。","再生中の項目を含み、スキップした項目は数えません。ルームに参加するとタイマーは解除されます。"},
     ["Video profiles"]={"映像処理をまとめて変更するプリセットを選びます。","既存の mpv.conf を使う場合は Original から始め、画質や GPU 負荷を比較してください。"},
     ["Shader performance protection"]={"再生が遅れ続けたときに KAIRO のシェーダーを一時停止します。","現在の動画にのみ適用されます。Ctrl+B で再開できます。選択したプリセットは保持されます。"},
     ["Shader manager"]={"利用可能な GLSL シェーダーを管理します。","一つずつ有効にして同じ場面を比較してください。複数の処理は GPU 負荷を増やします。"},

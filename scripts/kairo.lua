@@ -174,6 +174,7 @@ local modules = {
     'themes/palette_editor',
     'system/dialogs',
     'core/transfer',
+    'media/sleep_timer',
     'media/music_queue',
     'media/soulseek',
     'media/servers',
