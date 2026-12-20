@@ -977,6 +977,9 @@ if os.getenv('JAM_SUBTITLE_PROBE')=='1' or os.getenv('JAM_WATCH_PROBE')=='1' or 
                 snapshot[name]=value
             end
         end
+        -- The old index survives stop until the next load starts. An idle
+        -- tick in that gap must not overwrite the last per-file observation.
+        if not snapshot.path or snapshot.path=='' then return end
         local observe=rawget(_G,'kairo_watch_probe_observation')
         if observe then snapshot['watch-observation']=observe() end
         local payload=require('mp.utils').format_json(snapshot)
