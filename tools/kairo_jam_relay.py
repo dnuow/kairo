@@ -113,16 +113,18 @@ class Room:
     def guest_count(self, now, listener=None):
         for key in [key for key, seen in self.guests.items() if now - seen >= GUEST_LEASE]:
             del self.guests[key]
-            self.feedback.pop(key, None)
+        # A state poll renews presence, never a previous playback report.
+        for key, sample in list(self.feedback.items()):
+            if key not in self.guests or now - sample['seen'] >= FEEDBACK_LEASE:
+                del self.feedback[key]
         if listener and TOKEN.fullmatch(listener) and (listener in self.guests or len(self.guests) < MAX_GUESTS):
             self.guests[listener] = now
         return len(self.guests)
 
     def watch_feedback(self, now):
         self.guest_count(now)
-        rows = [value for key, value in self.feedback.items()
-                if key in self.guests and now - value['seen'] < FEEDBACK_LEASE
-                and value['epoch'] == self.state['epoch']
+        rows = [value for value in self.feedback.values()
+                if value['epoch'] == self.state['epoch']
                 and value['track_id'] == self.track_id()]
         rates = [row['delivery_kbps'] for row in rows if 'delivery_kbps' in row and not row.get('original')]
         return {'epoch': self.state['epoch'], 'track_id': self.track_id() or 0,
@@ -147,7 +149,7 @@ class Room:
             raise RequestError(503)
         old = self.feedback.get(listener)
         if (old and old['epoch'] == value['epoch'] and old['track_id'] == value['track_id']
-                and now - old['seen'] < FEEDBACK_LEASE and value['sequence'] <= old['sequence']):
+                and value['sequence'] <= old['sequence']):
             raise RequestError(409)
         self.feedback[listener] = {**value, 'seen': now}
 

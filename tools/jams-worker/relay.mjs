@@ -293,7 +293,10 @@ class Room {
 
     guestCount(now, listener) {
         for (const [id, seen] of this.guests) {
-            if (now - seen >= GUEST_LEASE_MS) { this.guests.delete(id); this.feedback.delete(id); }
+            if (now - seen >= GUEST_LEASE_MS) this.guests.delete(id);
+        }
+        for (const [id, sample] of this.feedback) {
+            if (!this.guests.has(id) || now - sample.seen >= FEEDBACK_LEASE_MS) this.feedback.delete(id);
         }
         if (listener && TOKEN.test(listener) && (this.guests.has(listener) || this.guests.size < MAX_GUESTS)) {
             this.guests.set(listener, now);
@@ -303,9 +306,8 @@ class Room {
 
     watchFeedback(now) {
         this.guestCount(now);
-        const rows = [...this.feedback.entries()].filter(([id, value]) => this.guests.has(id)
-            && now - value.seen < FEEDBACK_LEASE_MS && value.epoch === this.state.epoch
-            && value.track_id === this.state.track?.id).map(([, value]) => value);
+        const rows = [...this.feedback.values()].filter(value => value.epoch === this.state.epoch
+            && value.track_id === this.state.track?.id);
         return { epoch: this.state.epoch, track_id: this.state.track?.id ?? 0,
             count: rows.length, ready: rows.filter(value => value.ready).length,
             min_buffer_ms: rows.length ? Math.min(...rows.map(value => value.buffer_ms)) : 0,
@@ -323,7 +325,7 @@ class Room {
         if (!this.guests.has(listener)) throw new Invalid(503);
         const old = this.feedback.get(listener);
         if (old && old.epoch === value.epoch && old.track_id === value.track_id
-            && now - old.seen < FEEDBACK_LEASE_MS && value.sequence <= old.sequence) throw new Invalid(409);
+            && value.sequence <= old.sequence) throw new Invalid(409);
         this.feedback.set(listener, { ...value, seen: now });
     }
 
