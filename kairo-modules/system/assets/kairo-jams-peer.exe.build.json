@@ -25,9 +25,9 @@
       "sha256": "b801c8d677ef9701149e05cf98f28b82a56832dd67c94d96d36d25d063b1b353"
     },
     "kairo-jams-peer.exe": {
-      "bytes": 11478070,
+      "bytes": 11592920,
       "mode": "0777",
-      "sha256": "0bd3466ef2b95d43b8ae327fed08e61a3678307441ec8c2873b31ea6f67860ff"
+      "sha256": "8a74444d8b450dd3cb60a24c5bd94555a0c2cfb901e511406fd91b040cb65c9c"
     }
   },
   "libc": [
@@ -39,16 +39,16 @@
   "source_files": {
     ".github/workflows/build-jams-peer.yml": "f0f58c19b3132fc8fa070deeb12437766f06be263f5102b9f29d84808fae1dbe",
     "tools/build_jams_peer.py": "f5468ff65ce270d1e6e3ad3b603012d4d44d0623f6ac8c1fb126f17a6ce78806",
-    "tools/jams-worker/relay.mjs": "ee80831fa74aa73fa089ab7888a0186e878df61a105e7d53086505ec9838e339",
-    "tools/kairo_jam_relay.py": "c0a0952f82723035df58637aab2bc695744e9f920bb6c76715ea9e66e38ce212",
-    "tools/kairo_jams_peer.py": "b92cfcf255b6c312fdf3cc55dcd6bd82f304645ad078d133e9711410db050c63",
+    "tools/jams-worker/relay.mjs": "ee05735220776e99a48eff3b8f45a565a469c3bbdf0129c2a34ea6313d110d0e",
+    "tools/kairo_jam_relay.py": "7b310931899cac83c373a4a7ac59adb0ab1d5a2c2151d3423ed96ec58f5c2599",
+    "tools/kairo_jams_peer.py": "cae65d63acb21d80c85c9a19154d91eb605cc0282ca43e6dacc0377453a9e3fb",
     "tools/kairo_media_proxy.py": "915dd0435d4de62063a4da223eac66fef2a51ae57768514557c44e6e0507781e",
     "tools/kairo_media_servers.py": "454d772de5756d5074c2cee9c2f50c489768f7d508e98e83ac0714fb78db30b5",
-    "tools/kairo_transfers.py": "c2c74479adfcc509c50ef7443560aaffd796691dab6b6505a8687ff1c61d79f0"
+    "tools/kairo_transfers.py": "0b14e6aead368d6a192e8f2647a06368a137ee8d6b00f7fb5764387f33579c24"
   },
   "source_repository": "dnuow/kairo",
-  "source_revision": "0d35d944930e90889211ba62bd7c676194bf3bca",
-  "source_tree": "e55eaf2cecd491a57887842287ba9672ed14e579",
+  "source_revision": "d4c253eba093ec6096f9f342b4d74ea8e1af11e8",
+  "source_tree": "1ba3ae015d897504e6c169f14e66679793e5babb",
   "transport": {
     "archive": "dumbpipe-v0.40.3-windows-x86_64.zip",
     "sha256": "9dfb34cd7f5a453e6e13c33b03965de47eaaf31329347010dea8b14db0b02627",

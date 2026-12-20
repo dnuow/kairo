@@ -496,6 +496,10 @@ end
 
 local function shared_source(r,p,verify)
     if r.watch then return X.watch_source_identity(p) or local_video(p,verify) end
+    if X.cd_tags and X.cd_tags(p) then
+        if not verify or X.cd_audio_source(p) then return p end
+        return
+    end
     if X.watch_source_url(p) then return p end
     local remote=X.media_server_metadata and X.media_server_metadata(p)
     if remote and (remote.kind=='audio' or p==gp('path') and X.audio_only) then return p end
@@ -660,6 +664,11 @@ end
 
 local function begin_encoder(r,p,resume)
     if not shared_source(r,p,true) then r.encoder_error=true;return end
+    local cd,complete
+    if not r.watch and X.cd_tags and X.cd_tags(p) then
+        cd,complete=X.cd_audio_source(p)
+        if not cd then r.encoder_error=true;return end
+    end
     if r.watch and not r.video_codec then
         if not r.video_probe then probe_encoder(r,1) end
         return
@@ -722,7 +731,13 @@ local function begin_encoder(r,p,resume)
         if not source or source.can_seek then
             args[#args+1]='-ss';args[#args+1]=string.format('%.3f',input_start)
         end
-        args[#args+1]='-i';args[#args+1]=network and value.url or p
+        if cd and not complete then
+            -- Playback can begin before the optical drive has finished.
+            -- Follow the same WAV without opening a second CD reader.
+            args[#args+1]='-follow';args[#args+1]='1'
+            args[#args+1]='-rw_timeout';args[#args+1]='15000000'
+        end
+        args[#args+1]='-i';args[#args+1]=cd or (network and value.url or p)
     end
     add_input(primary)
     if split_audio then add_input(source.audio) end
@@ -774,7 +789,7 @@ local function begin_encoder(r,p,resume)
     }) do args[#args+1]=arg end
     if X.activity_log then
         X.activity_log(r.watch and 'Watch Together' or 'Jams','Encoder started',
-            (network and 'Network' or 'Local')..' | '..(audio_map and 'Audio selected' or r.watch and 'No audio' or 'Default audio')..
+            (cd and 'Audio CD' or network and 'Network' or 'Local')..' | '..(audio_map and 'Audio selected' or r.watch and 'No audio' or 'Default audio')..
             ' | '..math.floor(e.segment_seconds*1000)..' ms segments'..(e.codec and ' | '..e.codec or ''))
     end
     e.job=start_job(args,function(ok,_,result)
@@ -1023,7 +1038,11 @@ local function share_cover(r,track,p)
     local source,embedded
     local web=X.watch_source_url(p)
     local raw
-    if X.media_server_is_uri and X.media_server_is_uri(p) then
+    if X.cd_tags and X.cd_tags(p) then
+        local image=X.cd_tags(p).cover
+        if not image then return end
+        source=image.path
+    elseif X.media_server_is_uri and X.media_server_is_uri(p) then
         local item=X.media_server_playback_art(p)
         if not item then return end
         source=X.thumb_path(item)
@@ -1334,6 +1353,7 @@ local function share_track_copy(r,id,next_id,paths)
         r.copy_send_retry[chosen]={attempts=attempts,
             at=(permanent or attempts>=3) and math.huge or mp.get_time()+2^(attempts-1)}
     end
+    if X.cd_tags and X.cd_tags(paths[chosen]) then failed(true);return end
     local source=local_audio(paths[chosen])
     if not source or chosen==id and duration>720 then failed(true);return end
     local file=utils.file_info(source)
@@ -1367,6 +1387,23 @@ local function share_track_copy(r,id,next_id,paths)
     end)
 end
 
+-- State polling, live audio, progressive FLAC and the next-track download
+-- all traverse the same peer link. A bad path stays on AAC for this song.
+local function protect_live_audio(r,now,seconds)
+    r.live_until=math.max(r.live_until or 0,now+seconds)
+    if r.copy_download then discard_copy_job(r,'copy_download') end
+end
+local function prefer_live(r,now)
+    if r.transport and r.transport.stem and now>=(r.route_check or 0) then
+        r.route_check=now+2
+        local file=io.open(r.transport.stem..'.route','rb')
+        if file then r.music_route=file:read(12);file:close() end
+    end
+    local route=r.music_route or r.sharing and r.sharing.data and r.sharing.data.route
+    return now<(r.live_until or 0) or (route=='Relayed' and (r.music_rtt or .2)>=.15)
+        or (r.music_rtt or 0)>=.35
+end
+
 local function download_track_copy(r,state)
     local track=state.track and state.track.id
     local next_id=upcoming_track(state.queue)
@@ -1383,6 +1420,10 @@ local function download_track_copy(r,state)
         end
     end
     for id in pairs(r.copy_retry) do if id~=track and id~=next_id then r.copy_retry[id]=nil end end
+    if state.status~='paused' and prefer_live(r,mp.get_time()) then
+        if r.copy_download then discard_copy_job(r,'copy_download') end
+        return
+    end
     if r.copy_download or type(announced)~='table' then return end
     -- During a deliberate pause there is no live playback to compete with.
     -- Warm only the next item, never start another player to do so.
@@ -1436,7 +1477,7 @@ local function host_tick(r)
         and not r.polling and not r.offer_job and not r.resolving and not r.taking_offer then
         local file=gp('path','')
         local remote=X.media_server_metadata and X.media_server_metadata(file)
-        if local_audio(file) or remote and remote.kind=='audio' then
+        if local_audio(file) or X.cd_tags and X.cd_tags(file) or remote and remote.kind=='audio' then
             if switch_media(r,true) then return end
         end
     end
@@ -1688,6 +1729,11 @@ local function native_listen(r,epoch,copy,direct,remote_format)
     else
         opts['demuxer-lavf-format']='hls'
         opts['demuxer-lavf-o']='live_start_index=-4,seg_max_retry=3'
+        if prefer_live(r,mp.get_time()) then
+            opts['network-timeout']='15'
+            opts['cache-pause-wait']='2.5'
+            opts['demuxer-lavf-o']='live_start_index=-6,seg_max_retry=3'
+        end
     end
     r.listen_epoch=epoch;r.listener=true;r.listener_ready=false
     r.audio_source=direct and 'Web link' or remote_format and 'Progressive copy' or copy and 'Cached copy' or 'Live stream'
@@ -1711,7 +1757,7 @@ end
 function X.jam_reconnect_audio()
     local r=room
     if not r or not r.native_music then return end
-    r.recoveries=0;r.remote_retry_id=nil
+    r.recoveries=0;r.remote_retry_id=nil;r.live_until=nil
     X.activity_log('Jams','Reconnecting audio','Requested by guest')
     retry_audio(r)
     toast(X.language_text('音声を再接続中…','Reconnecting audio…'))
@@ -1757,7 +1803,17 @@ local function monitor_audio(r)
         X.activity_log('Jams','Retrying guest audio',state,'warn')
         return
     end
-    if r.music_copy_id or now-n.since<(n.failed and 2 or n.loaded and 6 or 12) then return end
+    -- State callbacks can be delayed for longer than the entire stall
+    -- threshold. Release the bulky range request on the local timer instead.
+    if r.music_copy_remote and (n.failed or now-n.since>=6) then
+        protect_live_audio(r,now,60)
+        r.remote_retry_id,r.remote_retry_at=r.music_copy_id,math.huge
+        X.activity_log('Jams','Switching to live audio',X.jam_audio_diagnostics(r)..' | Progressive copy stalled','warn')
+        retry_audio(r)
+        return
+    end
+    local grace=prefer_live(r,now) and (n.loaded and 12 or 18) or (n.loaded and 6 or 12)
+    if r.music_copy_id or now-n.since<(n.failed and 2 or grace) then return end
     if (r.recoveries or 0)<2 then
         r.recoveries=(r.recoveries or 0)+1
         X.activity_log('Jams','Reconnecting audio',state..' | Attempt '..r.recoveries,'warn')
@@ -1980,12 +2036,27 @@ local function guest_tick(r)
         if r.offline then
             r.offline_since=r.offline_since or mp.get_time()
             if r.watch then X.watch_playback_update(r,false)
-            elseif not r.music_copy_id and mp.get_time()-r.offline_since>=1.75 then stop_listener(r) end
+            elseif not r.music_direct_url then
+                local now=mp.get_time()
+                -- Classify once, before the outage itself enables live mode.
+                -- Fast LAN sessions can reopen promptly after a disconnect.
+                if not was_offline then
+                    r.offline_grace=(prefer_live(r,now) or now-sent_at>=.8) and 15 or 1.75
+                end
+                protect_live_audio(r,now,60)
+                if r.music_copy_remote and not r.listener_ready then
+                    r.remote_retry_id,r.remote_retry_at=r.music_copy_id,math.huge
+                    stop_listener(r)
+                elseif not r.music_copy_id and now-r.offline_since>=(r.offline_grace or 1.75) then stop_listener(r) end
+            end
             if mp.get_time()-r.offline_since>90 then
                 finish(r);toast(room_text(r,'ジャムの接続がタイムアウトしました','Jam connection timed out','ルームの接続がタイムアウトしました','Room connection timed out'));return
             end
         else
             if r.offline_since or not r.state or r.state.epoch~=state.epoch then r.music_rtt=nil end
+            if r.remote_retry_id and state.track and state.track.id~=r.remote_retry_id then
+                r.remote_retry_id,r.remote_retry_at=nil,nil
+            end
             r.offline_since=nil
             r.state=state
             local video=state.media_kind=='video'
@@ -2018,6 +2089,7 @@ local function guest_tick(r)
                 -- A delayed poll is not necessarily a clock jump. Bound
                 -- the impact of one isolated response on the music clock.
                 local rtt=r.state_roundtrip
+                if rtt>=.8 or r.slow_link then protect_live_audio(r,mp.get_time(),45) end
                 r.music_rtt=r.music_rtt and r.music_rtt*.7+math.min(rtt,r.music_rtt+.35)*.3 or rtt
                 if not r.native_music then
                     r.listener_ready=r.listener_ready_path and utils.file_info(r.listener_ready_path)~=nil
@@ -2090,7 +2162,7 @@ local function guest_tick(r)
                 local copy=id and r.music_copies and r.music_copies[id]
                 local offered=id and state.seekable_copies and state.seekable_copies[tostring(id)]
                 local format=offered=='audio/x-matroska' and 'matroska' or offered=='audio/mp4' and 'mov' or nil
-                if r.remote_retry_id==id and now<(r.remote_retry_at or 0) then format=nil end
+                if prefer_live(r,now) or (r.remote_retry_id==id and now<(r.remote_retry_at or 0)) then format=nil end
                 if id and r.music_copy_id==id then
                     if r.listener_ready or not playing then r.copy_stall_until=now+6 end
                     if now>=r.copy_stall_until then
@@ -2103,7 +2175,8 @@ local function guest_tick(r)
                             r.copy_retry[id]=now+30
                             copy=nil
                         end
-                        r.remote_retry_id,r.remote_retry_at=id,now+20
+                        r.remote_retry_id,r.remote_retry_at=id,math.huge
+                        protect_live_audio(r,now,60)
                         format=nil
                         X.activity_log('Jams','Switching to live audio',failure,'warn')
                     end
@@ -2128,7 +2201,7 @@ local function guest_tick(r)
             end
         end
         repaint()
-    end,r.listener_id)
+    end,r.listener_id,r.watch and 5 or 7)
 end
 
 local function join(r)

@@ -100,6 +100,14 @@ end
 mp.command_native_async=function(spec,callback)
     local args=spec.args or {}
     local encoder_index
+    local delay=tonumber(os.getenv('JAM_DELAY_STATE'))
+    if delay and role=='guest' and spec.name=='subprocess' and args[#args] and args[#args]:match('/state$') then
+        local done=callback
+        callback=function(...)
+            local reply=packed(...)
+            mp.add_timeout(delay,function() done((table.unpack or unpack)(reply,1,reply.n)) end)
+        end
+    end
     if observe_watch_state and spec.name=='subprocess' and args[#args]
         and args[#args]:match('/state$') then
         local method
@@ -594,6 +602,10 @@ local function consume()
         return
     end
     inspect_room_modes(room)
+    if os.getenv('JAM_DELAY_STATE') then
+        if room.offline then once('delayed-offline')
+        elseif passed['delayed-offline'] and room.listener_ready then once('delayed-resumed',tostring(starts)) end
+    end
     if room.offline and not room.listener and not before_outage then
         before_outage=starts
         once('disconnected')
@@ -1656,6 +1668,25 @@ end)
                     self.assertGreater(red, 180)
                     self.assertLess(max(blue, green), 65)
                     self.assertEqual(alpha, 255)
+
+    @unittest.skipUnless(os.getenv("KAIRO_JAMS_TEST_PEER"), "packaged Iroh helper is required")
+    def test_delayed_state_prefers_live_audio_over_progressive_copy(self):
+        with tempfile.TemporaryDirectory(prefix="kairo-delayed-jam-") as tmp:
+            host, guest = Path(tmp)/"host", Path(tmp)/"guest"
+            with player(host, "host", JAM_NATIVE="1", JAM_COPY_PROBE="1", JAM_MUSIC_DURATION="50"):
+                wait_until((host/"invite").exists, "native Jam", 30)
+                with player(guest, "guest", JAM_NATIVE="1", JAM_COPY_PROBE="1", JAM_HEALTH_PROBE="1",
+                            JAM_DELAY_STATE="1.25", JAM_INVITE=(host/"invite").read_text()):
+                    wait_until((guest/"pcm-1").exists, "live audio under delayed polling", 30)
+                    wait_until((guest/"healthy-1").exists, "guest clock running", 8)
+                    (guest/"offline").touch()
+                    wait_until((guest/"delayed-offline").exists, "delayed control outage", 8)
+                    time.sleep(3)
+                    (guest/"offline").unlink()
+                    wait_until((guest/"delayed-resumed").exists, "still playing after control outage", 10)
+                    self.assertEqual((guest/"delayed-resumed").read_text(), "1")
+                    self.assertFalse((guest/"using-copy").exists())
+                    self.assertFalse((guest/"next-copy-ready").exists())
 
     @unittest.skipUnless(os.getenv("KAIRO_JAMS_TEST_PEER"), "packaged Iroh helper is required")
     def test_paused_decoder_with_metadata_falls_back_to_live_audio(self):

@@ -165,7 +165,7 @@ local function publish_room(s,paths,track,automatic)
 end
 local function local_original(r)
     local file=r.path
-    if not file or not r.state or not r.state.track or file:match('^%a[%w+.-]*://')
+    if not file or X.cd_tags and X.cd_tags(file) or not r.state or not r.state.track or file:match('^%a[%w+.-]*://')
         or (r.stem and file:find(r.stem,1,true)) or (X.jam_shared_title and X.jam_shared_title(file)) then return end
     return file,r.state.track.id
 end
@@ -383,8 +383,9 @@ local function tick()
             cached_rows=nil
             if view==s then view=nil end
         else
-            if not s.host and not s.room and s.config.jobs and next(s.config.jobs) then
-                local active=not not (X.jam_room() and not gb('pause',false))
+            if not s.host and s.config.jobs and next(s.config.jobs) then
+                local r=s.room or X.jam_room()
+                local active=not not (r and (r.state and r.state.status=='playing' or not gb('pause',false)))
                 if active~=s.config.playback_active then s.config.playback_active=active;send(s) end
             end
             if s.host and s.room then follow(s) end

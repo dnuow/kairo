@@ -69,7 +69,16 @@ function X.settings_search_focus(inline)
     end
     local function bind(key,id,fn,flags)
         id='settings-search-'..id;search_keys[#search_keys+1]=id
-        mp.add_forced_key_binding(key,id,function(...) X.wake();return fn(...) end,flags or {repeatable=true})
+        local function invoke(...) X.wake();return fn(...) end
+        local opts=flags or {repeatable=true}
+        mp.add_forced_key_binding(key,id,invoke,opts)
+        -- Windows mpv can report a capital Unicode key with Caps Lock on.
+        -- Keep both variants scoped to this edit session, including cleanup.
+        if key:match('^Ctrl%+[acvxy]$') then
+            local upper=id..'-upper'
+            search_keys[#search_keys+1]=upper
+            mp.add_forced_key_binding('Ctrl+'..key:sub(-1):upper(),upper,invoke,opts)
+        end
     end
     local function prev(q,i)
         if i<=0 then return 0 end

@@ -78,7 +78,7 @@ function X.draw_album_tracks(data,x,y,w,h,count,actions)
             rect(x,by,w,row_h-1,i%2==0 and C.deep or mix(C.deep,C.panel,.46))
         end
         local cy=by+row_h/2
-        if X.playing and X.key(X.playing)==X.key(row.path) then txt(x+11,cy,'▶',11,C.lcd,5,EN) end
+        if X.playing and X.key(X.playing)==X.key(row.path) then X.action_glyph('play',x+11,cy,10,C.lcd) end
         txt(x+28,cy,row.track and row.track>0 and string.format('%02d',row.track) or '–',12,C.mute,4,NUM)
         X.mark_badge(row,x+52,cy-9)
         local title_x=x+(X.mark_count>0 and 76 or 56)
@@ -96,14 +96,8 @@ function X.draw_album_tracks(data,x,y,w,h,count,actions)
                 local bx=x+w-right
                 local sy=cy-bh/2
                 local cx=bx+bw/2
-                if queue then
-                    local ink=hover_id==id and C.pearl or C.mute
-                    local mid=cy+X.press_feedback(id)
-                    for n=0,2 do rect(cx-6,mid-4+3*n,n==2 and 5 or 11,1,ink) end
-                    rect(cx+1,mid+2,5,1,ink);rect(cx+3,mid,1,5,ink)
-                else
-                    X.row_glyph(id,'dots',cx,cy,C.pearl,hover_id==id,true)
-                end
+                X.row_glyph(id,queue and 'queue' or 'dots',cx,cy,
+                    queue and hover_id~=id and C.mute or C.pearl,hover_id==id)
                 hit(id,bx,sy,bw,bh,fn)
             end
             small('queue-track'..i,59,function() X.queue_library_track(row.path) end,true)
