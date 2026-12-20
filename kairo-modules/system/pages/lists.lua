@@ -288,6 +288,7 @@ function X.context_video_queue(row)
     end
     if not state() then return {} end
     local out={action('Play','play'),action('Move up','up'),action('Move down','down'),action('Remove from queue','remove')}
+    X.context_track_actions(out,path,function() return state()~=nil end)
     if X.web_drag_actions then
         for _,entry in ipairs(X.web_drag_actions(path,function() return state()~=nil end)) do
             out[#out+1]=entry
@@ -1414,6 +1415,7 @@ local function draw_palette_gallery(data,w,h)
 end
 
 function draw_list()
+    if mode=='tag-editor' then X.draw_tag_editor();return end
     if mode=='music-visualizer' then X.draw_visualizers();return end
     if mode=='sharing' then X.draw_sharing();return end
     if mode:match('^sharing%-') then X.draw_shared_files();return end
@@ -1788,8 +1790,6 @@ function draw_list()
     end
     if mode=='online-subs' then
         X.sub_buttons(add)
-    elseif mode=='tag-editor' then
-        X.tag_editor_footer(add)
     elseif mode=='shaders' then
         local enabled=data.enabled
         if #enabled>0 then

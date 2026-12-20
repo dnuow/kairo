@@ -80,16 +80,16 @@ function X.capture_progress(done)
 end
 function X.snapshot()
     local b=X.browser
-    return {view=b.view,folder=b.folder,group=b.group,season=b.season,album=b.album,query=X.query,sel=sel,offset=offset,focus=b.focus,nav=b.nav,nav_offset=X.nav_offset}
+    return {view=b.view,folder=b.folder,group=b.group,season=b.season,album=b.album,full_album=b.full_album,query=X.query,sel=sel,offset=offset,focus=b.focus,nav=b.nav,nav_offset=X.nav_offset}
 end
 function X.restore(s)
-    for _,k in ipairs({'view','folder','group','season','album','focus','nav'}) do X.browser[k]=s[k] end
+    for _,k in ipairs({'view','folder','group','season','album','full_album','focus','nav'}) do X.browser[k]=s[k] end
     X.nav_offset=s.nav_offset or X.nav_offset
     X.query=s.query or '';sel=s.sel or 1;offset=s.offset or 0;X.invalidate()
 end
 function X.route(view,folder,group,season,album)
     local b=X.browser;b.stack[#b.stack+1]=X.snapshot()
-    b.view=view;b.folder=folder;b.group=group;b.season=season;b.album=album;b.focus='content'
+    b.view=view;b.folder=folder;b.group=group;b.season=season;b.album=album;b.full_album=nil;b.focus='content'
     X.invalidate();sel=1;offset=0;anim={}
 end
 function X.reveal_library_nav(i)
@@ -98,7 +98,7 @@ function X.reveal_library_nav(i)
 end
 function X.nav_to(i)
     local b=X.browser;b.stack[#b.stack+1]=X.snapshot()
-    b.nav=i;b.view=X.nav[i][2];b.folder=nil;b.group=nil;b.season=nil;b.album=nil
+    b.nav=i;b.view=X.nav[i][2];b.folder=nil;b.group=nil;b.season=nil;b.album=nil;b.full_album=nil
     X.reveal_library_nav(i)
     b.focus='content';X.query='';sel=1;offset=0;X.invalidate()
     X.collection_focus=nil
@@ -139,6 +139,21 @@ function X.open_library(restore_server,initial_view)
         X.browser.nav=desired;X.browser.view=X.nav[desired][2]
     elseif X.browser.saved then X.restore(X.browser.saved) end
     if X.browser.view=='servers' then X.media_servers_reload() end
+end
+function X.open_track_album(key)
+    if mode=='library-actions' then X.ui_back() end
+    if mode=='library' then
+        X.route('albums',nil,nil,nil,key)
+        X.browser.nav=X.nav_index('albums')
+        X.reveal_library_nav(X.browser.nav)
+        X.query=''
+    else
+        X.open_library(false,'albums')
+        X.browser.album=key
+    end
+    -- A direct link should show the entire record, even under a video or
+    -- progress filter. Back restores the previous view and its saved filter.
+    X.browser.full_album=true
 end
 function X.match(v)
     if X.query=='' then return true end

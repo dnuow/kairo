@@ -152,7 +152,7 @@ set_mode=function(m,restoring,forward)
     mp.set_property('cursor-autohide',(m=='clean') and '1500' or 'no')
     if X.exit_scene and X.wake then X.wake() end
 end
-local collection_modes={home=true,profiles=true,shaders=true,playlist=true,['saved-playlists']=true,bookmarks=true,['online-media']=true,jams=true,['watch-together']=true,['watch-queue']=true,['watch-audio']=true,['watch-subtitles']=true,['watch-secondary']=true,['jam-switch']=true,['activity-log']=true,
+local collection_modes={['tag-editor']=true,home=true,profiles=true,shaders=true,playlist=true,['saved-playlists']=true,bookmarks=true,['online-media']=true,jams=true,['watch-together']=true,['watch-queue']=true,['watch-audio']=true,['watch-subtitles']=true,['watch-secondary']=true,['jam-switch']=true,['activity-log']=true,
     soulseek=true,['soulseek-folder']=true,['soulseek-downloads']=true,['soulseek-transfer']=true,
     ['soulseek-cancel-download']=true,['soulseek-share']=true,['soulseek-connection']=true,['soulseek-sign-out']=true,
     ['file-browser']=true}
@@ -197,7 +197,7 @@ function X.collection_tab(step)
             local global_header=mode=='global-search' and (id=='global-search-input' or id=='global-library' or id=='global-back')
                 and target.fn and target.w>0 and target.h>0
             local folder_action=sharing and (id=='share-open' or id=='share-destination')
-            if global_header or folder_action or id:match('^media%-action%-') or id==('media-row-edit-'..sel) or id==('media-row-queue-'..sel)
+            if (mode=='tag-editor' and id=='tag-change-'..sel) or global_header or folder_action or id:match('^media%-action%-') or id==('media-row-edit-'..sel) or id==('media-row-queue-'..sel)
                 or online_action or id:match('^soft%d+$') or id:match('^pl%-') or id:match('^saved%-action%d+$')
                 or id:match('^bm%-') or id:match('^soulseek%-action%-') or id==('soulseek-row-action'..sel)
                 or id=='bmren'..sel or id=='bmdel'..sel or (mode=='jams' or mode=='watch-together') and id:match('^jam%-') then

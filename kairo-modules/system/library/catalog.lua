@@ -209,6 +209,7 @@ local function guest_music_view()
     return (view=='music' or view=='albums' or view=='artists') and X.jam_music_media and X.jam_music_media()
 end
 function X.library_active_filter()
+    if X.browser.album and X.browser.full_album then return 'All' end
     local filter=prefs.library_filter or 'All'
     if filter=='Video' and guest_music_view() then return 'All' end
     return filter
@@ -216,7 +217,9 @@ end
 function X.filter_cycle()
     local values={'All','Video','Music','Local files','Media servers','Unwatched','In progress','Watched'}
     if guest_music_view() then table.remove(values,2) end
-    local index=1;for i,v in ipairs(values) do if v==prefs.library_filter then index=i end end
+    local active=X.library_active_filter()
+    X.browser.full_album=nil
+    local index=1;for i,v in ipairs(values) do if v==active then index=i end end
     prefs.library_filter=values[index%#values+1];sel=1;offset=0;save_prefs();X.invalidate()
 end
 

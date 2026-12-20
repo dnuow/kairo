@@ -914,6 +914,7 @@ X.translations_pt={
     ["Queue collection"]="Enfileirar coleção",
     ["Open collection"]="Abrir coleção",
     ["Open album"]="Abrir álbum",
+    ["Remove from history"]="Remover do histórico",
     ["Open in folder"]="Abrir na pasta",
     ["Edit collection grouping"]="Editar agrupamento",
     ["Choose cover"]="Escolher capa",

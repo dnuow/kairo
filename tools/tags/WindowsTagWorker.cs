@@ -78,8 +78,25 @@ internal sealed class TargetLease : IDisposable {
     using(var identity=WindowsIdentity.GetCurrent())
       if(!Object.Equals(acl.GetOwner(typeof(SecurityIdentifier)),identity.User))throw new TagProblem("FILE_READ_ONLY");
   }
+  internal readonly string EditBlock;
+  // Media permissions are determined by Windows. Unlike our private requests
+  // and executable dependencies, a music file can belong to a different user.
+  // Probe before taking the read lease, which deliberately excludes writers.
+  static string CheckMediaAccess(string path, out string identity) {
+    identity=null;
+    try {
+      using(var h=Open(path,(uint)FileSystemRights.WriteData|ReadAttr|Delete,7,Reparse)) {
+        CanonicalHandle(h,path);
+        identity=Describe(h).Identity;
+        return null;
+      }
+    }catch(TagProblem e){
+      if(e.Status=="FILE_READ_ONLY"||e.Status=="FILE_BUSY")return e.Status;
+      throw;
+    }
+  }
   internal TargetLease(string input,bool verifySource,uint sharing=5,bool requestJob=false,long sizeLimit=1073741824L,
-                       string oversizeStatus="UNSUPPORTED_FORMAT") {
+                       string oversizeStatus="UNSUPPORTED_FORMAT",bool media=false) {
     Path=LocalPath(input);
     try {
       if(verifySource){
@@ -92,15 +109,21 @@ internal sealed class TargetLease : IDisposable {
           dir=System.IO.Path.GetDirectoryName(dir);
         }
       }
+      string checkedId=null;
+      if(media)EditBlock=CheckMediaAccess(Path,out checkedId);
       var file=Open(Path,Read|(requestJob?Delete:0),sharing,Reparse);
       try {
         CanonicalHandle(file,Path);Stamp=Describe(file);
         uint unsupported=(uint)(FileAttributes.Directory|FileAttributes.ReparsePoint|FileAttributes.Offline|FileAttributes.Encrypted|FileAttributes.Device|FileAttributes.System);
         if((Stamp.Attr&unsupported)!=0||Stamp.Links!=1)throw new TagProblem("REMOTE_OR_UNSAFE_PATH");
-        if((Stamp.Attr&(uint)FileAttributes.ReadOnly)!=0)throw new TagProblem("FILE_READ_ONLY");
+        if(checkedId!=null&&checkedId!=Stamp.Identity)throw new TagProblem("STALE_FILE");
+        if((Stamp.Attr&(uint)FileAttributes.ReadOnly)!=0){
+          if(!media)throw new TagProblem("FILE_READ_ONLY");
+          EditBlock="FILE_READ_ONLY";
+        }
         if(Stamp.Length<16)throw new TagProblem("UNSUPPORTED_FORMAT");
         if(Stamp.Length>(ulong)sizeLimit)throw new TagProblem(oversizeStatus);
-        if(verifySource){Ownership(Path);NoExtraStreams(Path);}
+        if(verifySource){if(!media)Ownership(Path);NoExtraStreams(Path);}
         Stream=new FileStream(file,FileAccess.Read,65536,false);
       }catch{file.Dispose();throw;}
     }catch{Dispose();throw;}
@@ -138,6 +161,7 @@ internal sealed class TargetLease : IDisposable {
 
 internal sealed class PublishReply {
   public string status {get;set;}
+  public string edit_block {get;set;}
   public string recovery_name {get;set;}
 }
 internal static class TagPublication {
@@ -191,6 +215,7 @@ internal sealed class TagReply {
   public string file_token {get;set;}
   public string format {get;set;}
   public string transport {get;set;}
+  public string edit_block {get;set;}
   public string recovery_name {get;set;}
   public Dictionary<string,string[]> values {get;set;}
 }
@@ -217,13 +242,14 @@ internal static class TagWorker {
       MatroskaNativeWriter.RequirePinnedTools();
     }
     long max=mkv?MatroskaStructure.MaxMedia:1073741824L;
-    using(var original=new TargetLease(p,true,5,false,max,mkv?"MATROSKA_FILE_TOO_LARGE":"UNSUPPORTED_FORMAT")){
+    using(var original=new TargetLease(p,true,5,false,max,mkv?"MATROSKA_FILE_TOO_LARGE":"UNSUPPORTED_FORMAT",media:true)){
+      if(operation=="commit"&&original.EditBlock!=null)throw new TagProblem(original.EditBlock);
       WorkerBudget.BeforePublish();
       string identity=original.Fingerprint();
       if(operation=="commit"&&identity!=request.file_token)throw new TagProblem("STALE_FILE");
       var before=TagCore.Snapshot(p);
       original.AssertName();
-      if(operation=="inspect")return new TagReply{status="OK",file_token=identity,format=before.format,values=before.values};
+      if(operation=="inspect")return new TagReply{status="OK",file_token=identity,format=before.format,values=before.values,edit_block=original.EditBlock};
       var changed=TagCore.Validate(request.changes);
       using (var probe=ReleaseDependencies.OpenProbe()){
         return CommitPrepared(p,request,original,identity,before,changed,probe.Path);

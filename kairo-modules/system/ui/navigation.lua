@@ -147,6 +147,47 @@ local function local_context_path(path)
     return type(path)=='string' and path~='' and not path:match('^%a[%w+.-]*://')
 end
 
+-- Shared by pointer menus only. Keep queue identity, history and search
+-- validity checks supplied by the originating view, including after indexing.
+function X.context_track_actions(rows,path,current)
+    local file=local_context_path(path)
+    if not file and not (path and X.media_server_is_uri and X.media_server_is_uri(path)) then return end
+    if X.watch_is_transient and X.watch_is_transient(path) then return end
+    local target=absolute(path)
+    local page=mode
+    local function live() return page==mode and current() end
+    local function local_control() return live() and not X.context_room_busy() end
+    if X.track_has_album(target) then
+        local function album_action(title,play)
+            local enabled=play==nil and live or local_control
+            rows[#rows+1]={title=title,enabled=enabled,fn=function()
+                if not enabled() then return end
+                X.index_records(function()
+                    if not enabled() or X.context_popup then return end
+                    local album=X.library_album_for_track(target)
+                    if not album then return end
+                    if play==nil then X.open_track_album(album.album_key)
+                    else X.collection_queue(album,play) end
+                end)
+            end}
+        end
+        album_action('Open album')
+        album_action('Play album',true)
+        album_action('Queue album',false)
+    end
+    local favorite=X.is_favorite(target)
+    rows[#rows+1]={title=favorite and 'Remove from favorites' or 'Add to favorites',enabled=live,
+        fn=function() if live() and X.is_favorite(target)==favorite then X.favorite(target) end end}
+    if file then
+        if local_control() and X.tag_editor_action then
+            local entry=X.tag_editor_action(target,local_control)
+            if entry then rows[#rows+1]=entry end
+        end
+        rows[#rows+1]={title='Open in folder',enabled=live,
+            fn=function() if live() then X.reveal_in_folder(target) end end}
+    end
+end
+
 function X.context_recent(item)
     if type(item)~='table' or type(item.path)~='string' or item.path=='' then return {} end
     local path=item.path
@@ -159,13 +200,16 @@ function X.context_recent(item)
     if local_context_path(path) then
         out[#out+1]={title='Add to queue',enabled=can_play,
             fn=function() if can_play() then X.queue_library_track(path) end end}
-        out[#out+1]={title='Open in folder',enabled=function() return exists()~=nil end,
-            fn=function() if exists() then X.reveal_in_folder(path) end end}
-    elseif X.web_drag_actions then
+    end
+    local function current() return exists()~=nil end
+    X.context_track_actions(out,path,current)
+    if not local_context_path(path) and X.web_drag_actions then
         for _,action in ipairs(X.web_drag_actions(path,function() return exists()~=nil end)) do
             out[#out+1]=action
         end
     end
+    out[#out+1]={title='Remove from history',enabled=current,
+        fn=function() local item=exists();if item then X.history_remove(item) end end}
     return out
 end
 
@@ -183,25 +227,14 @@ function X.context_browser_item(row)
     if row.browser_kind~='file' and row.browser_kind~='audio' then return {} end
     local function can_play() return current() and not X.context_room_busy() end
     local out={{title='Play',enabled=can_play,fn=function() if can_play() then X.play(path) end end},
-        {title='Add to queue',enabled=can_play,fn=function() if can_play() then X.queue_library_track(path) end end},
-        {title='Open in folder',enabled=current,fn=function() if current() then X.reveal_in_folder(path) end end}}
-    local function can_tag()
-        if not current() or X.context_room_busy() or type(X.tag_editor_open)~='function'
-            or type(X.tag_editor_available)~='function' then return false end
-        local ok,available=pcall(X.tag_editor_available,path)
-        return ok and available==true
-    end
-    -- A proof-only or absent writer must not advertise a writable metadata UI.
-    if can_tag() then out[#out+1]={title='Edit tags',enabled=can_tag,
-        fn=function() if can_tag() then X.tag_editor_open(path) end end} end
+        {title='Add to queue',enabled=can_play,fn=function() if can_play() then X.queue_library_track(path) end end}}
+    X.context_track_actions(out,path,current)
     return out
 end
 
 local function file_actions(rows,path,current)
-    if local_context_path(path) then
-        rows[#rows+1]={title='Open in folder',enabled=current,
-            fn=function() if current() then X.reveal_in_folder(path) end end}
-    elseif X.web_drag_actions then
+    X.context_track_actions(rows,path,current)
+    if not local_context_path(path) and X.web_drag_actions then
         for _,action in ipairs(X.web_drag_actions(path,current)) do rows[#rows+1]=action end
     end
     return rows

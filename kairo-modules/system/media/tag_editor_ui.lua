@@ -12,6 +12,16 @@ for _,f in ipairs(fields) do fields_by_key[f[1]]=f end
 local session,active_tags
 local closing=false
 local portuguese={
+    ['Review changes']='Revisar alterações',['Save tags']='Salvar tags',['Retry']='Tentar de novo',
+    ['Undo']='Desfazer',['Clear']='Limpar',['Discard changes?']='Descartar alterações?',
+    ['Keep editing']='Continuar editando',['Discard']='Descartar',['Open in folder']='Abrir na pasta',
+    ['Read only']='Somente leitura',['Current']='Atual',['New value']='Novo valor',
+    ['File tags']='Tags do arquivo',['Apply']='Aplicar',['Done']='Concluído',
+    ['This file is read-only or Windows denied write access.']='O arquivo é somente leitura ou o Windows negou o acesso de gravação.',
+    ['Save changes to this file?']='Salvar alterações neste arquivo?',
+    ['Changes are pending.']='Há alterações pendentes.',
+    ['Choose a value to edit.']='Escolha um valor para editar.',
+    ['The file is in use. Close the other app or stop playback, then retry.']='Arquivo em uso. Feche o outro aplicativo ou pare a reprodução e tente novamente.',
     ['Edit tags']='Editar tags',['Edit the tags stored in this file']='Editar as tags gravadas neste arquivo',
     ['Title']='Título',['Artist']='Artista',['Album']='Álbum',['Album artist']='Artista do álbum',
     ['Track number']='Número da faixa',['Disc number']='Número do disco',['Date']='Data',['Genre']='Gênero',
@@ -123,9 +133,9 @@ local function problem(code)
     if code=='FILE_CHANGED' or code=='STALE_FILE' then
         return tr('ファイルが変更されました。タグを開き直してください。','The file changed. Reopen Edit tags and check the current values.')
     elseif code=='FILE_BUSY' then
-        return tr('ファイルは使用中です。再生を停止してから開き直してください。','The file is in use. Stop playback or close the other app, then reopen Edit tags.')
+        return tr('ファイルは使用中です。再生を停止するか他のアプリを閉じて再試行してください。','The file is in use. Close the other app or stop playback, then retry.')
     elseif code=='FILE_READ_ONLY' then
-        return tr('このファイルには書き込めません。','This file is not writable.')
+        return tr('読み取り専用か、Windows で書き込みが許可されていません。','This file is read-only or Windows denied write access.')
     elseif code=='UNSUPPORTED' or code=='UNSUPPORTED_FORMAT' then
         return tr('このファイル形式のタグは編集できません。','Tag writing is not supported for this file.')
     elseif code=='READBACK' or code=='REOPEN_TO_VERIFY' or code=='PRESERVATION_UNVERIFIED' then
@@ -221,7 +231,8 @@ local function inspect(e)
             status(e,'error',problem(err));return
         end
         e.token=reply.file_token;e.values=values;e.changes={}
-        status(e,'editing')
+        if reply.edit_block then status(e,'blocked',problem(reply.edit_block))
+        else status(e,'editing') end
     end
     local ok=pcall(e.backend.inspect,e.path,done)
     if not ok then done(nil,'UNSUPPORTED') end
@@ -254,10 +265,10 @@ local function edit(e,key,input)
         local message=key=='DATE' and tr('日付は YYYY、YYYY-MM、YYYY-MM-DD の形式で指定してください。','Use YYYY, YYYY-MM or YYYY-MM-DD for the date.')
             or (key=='TRACKNUMBER' or key=='DISCNUMBER') and tr('正の番号（3 または 3/10 など）を指定してください。','Use a positive number, such as 3 or 3/10.')
             or tr('値を入力してください。消去には「消去」を使ってください。','Enter a value. Use the explicit Clear action to remove a tag.')
-        toast(message);return
+        toast(message);return false
     end
     if same_list(e.values[key],{input}) then e.changes[key]=nil else e.changes[key]={value=input} end
-    e.selected=nil;changed()
+    changed();return true
 end
 local function save(e)
     if mode~='tag-editor' or session~=e or e.phase~='review' then return end
@@ -276,7 +287,13 @@ local function save(e)
     local function applied(result,err)
         if session~=e or e.phase~='saving' then return end
         local committed=result=='COMMITTED_EXACT_BYTES' or type(result)=='table' and result.status=='COMMITTED_EXACT_BYTES'
-        if not committed then status(e,'error',problem(err));return end
+        if not committed then
+            -- An access or sharing failure happened before publication. Keep the
+            -- reviewed edits so the user can retry without retyping them.
+            if err=='FILE_BUSY' or err=='FILE_READ_ONLY' then status(e,'retry',problem(err))
+            else status(e,'error',problem(err)) end
+            return
+        end
         status(e,'verifying')
         local function readback(reply)
             if session~=e or e.phase~='verifying' then return end
@@ -284,7 +301,7 @@ local function save(e)
             if not guarded_backend(e) or not values or not valid_token(reply.file_token)
                 or not verify_values(e,values) then status(e,'error',problem('READBACK'));return end
             local co,stored=pcall(publish,e,values)
-            e.values=values;e.changes={};e.selected=nil
+            e.values=values;e.changes={}
             local message=co and stored and tr('タグを保存して確認しました。','Tags saved and verified.')
                 or tr('ファイルのタグは保存済みです。ライブラリの更新を確認できませんでした。','File tags saved. The Library refresh could not be confirmed.')
             status(e,'saved',message);toast(message)
@@ -298,80 +315,233 @@ local function save(e)
         applied(nil,'READBACK')
     end
 end
+-- Keep focus on the field, even after tabbing or correcting invalid input.
+local function display(e,key)
+    local op=e.changes[key]
+    if op then return op.value or '' end
+    return joined(e.values[key]) or ''
+end
+local function finish_field()
+    local input=X.inline_setting
+    if not input then return true end
+    X.settings_search_finish()
+    return input.commit(input.text)
+end
+local function begin_field(e,i,draft)
+    if session~=e or e.phase~='editing' or mode~='tag-editor' then return end
+    if not finish_field() then return end
+    local spec=fields[i];local key=spec[1]
+    sel=i;X.collection_focus=nil
+    X.scroll_selection(#fields,X.list_capacity(),1)
+    local initial=display(e,key)
+    local function commit(value)
+        if value==initial then return true end
+        if edit(e,key,value) then return true end
+        if session==e and mode=='tag-editor' then begin_field(e,i,value) end
+        return false
+    end
+    X.inline_begin(spec,draft or initial,commit,1024,nil,tr(spec[2],spec[3]))
+    local input=X.inline_setting
+    if input then
+        input.on_tab=function(step)
+            if finish_field() then begin_field(e,(i-1+step)%#fields+1) end
+        end
+    end
+end
+
 function X.tag_editor_rows()
     local e=session
-    if not e then return {} end
     local rows={}
-    local function item(title,sub,fn,value)
-        rows[#rows+1]={title=title,sub=sub or '',fn=fn,value=value or '',raw_title=true}
-    end
-    local file=X.basename(e.path)
-    if e.phase=='reading' then
-        item(tr('ファイルのタグを確認中…','Reading embedded tags…'),file)
-    elseif e.phase=='saving' or e.phase=='verifying' then
-        item(e.phase=='saving' and tr('タグを保存中…','Saving file tags…') or tr('再度読み取って確認中…','Reading back to verify…'),file)
-    elseif e.phase=='error' or e.phase=='saved' then
-        item(e.detail,file)
-        local target=e.path
-        item(tr('タグを開き直す','Reopen Edit tags'),'',function()
-            if session==e then X.tag_editor_open(target) end
-        end)
-    elseif e.phase=='review' then
-        item(tr('変更したフィールドのみ保存','Only edited fields will be written'),file)
-        for _,spec in ipairs(fields) do
-            local op=e.changes[spec[1]]
-            if op then item(tr(spec[2],spec[3]),op.value or tr('消去','Clear on save')) end
-        end
-    elseif e.selected then
-        local key=e.selected;local spec=fields_by_key[key];local vals=e.values[key];local op=e.changes[key]
-        local label=tr(spec[2],spec[3])
-        item(label,op and (op.value or tr('保存時に消去','Clear on save')) or joined(vals) or tr('未設定','Not set'))
-        item(#vals>1 and tr('既存の値をすべて置き換える','Replace all existing values')
-            or tr('値を編集','Edit value'),'',function()
-            if session~=e or e.selected~=key then return end
-            X.text_input(label,(op and op.value) or (#vals==1 and vals[1]) or '',function(input) edit(e,key,input) end)
-        end)
-        if #vals>0 or op then item(tr('このタグを消去','Clear this tag'),tr('保存するまでファイルは変更されません','The file is unchanged until you save'),function()
-            if session~=e or e.phase~='editing' or e.selected~=key then return end
-            e.changes[key]=#vals>0 and {clear=true} or nil;e.selected=nil;changed()
-        end) end
-        if op then item(tr('この変更を元に戻す','Undo this edit'),'',function()
-            if session==e and e.selected==key then e.changes[key]=nil;e.selected=nil;changed() end
-        end) end
-    else
-        item(tr('埋め込みタグ','Embedded file tags'),file)
-        for _,spec in ipairs(fields) do
-            local key=spec[1];local op=e.changes[key]
-            item(tr(spec[2],spec[3]),op and (op.value or tr('保存時に消去','Clear on save')) or joined(e.values[key]) or '',
-                function() if session==e and e.phase=='editing' then e.selected=key;sel=1;offset=0;changed() end end,
-                op and tr('変更済み','Changed') or tr('編集','Edit'))
+    if not e or not e.values then return rows end
+    for i,spec in ipairs(fields) do
+        local key=spec[1]
+        if e.phase~='review' or e.changes[key] then
+            rows[#rows+1]={spec=spec,title=tr(spec[2],spec[3]),value=display(e,key),
+                fn=e.phase=='editing' and function() begin_field(e,i) end or nil}
         end
     end
     return rows
 end
-function X.tag_editor_footer(add)
+
+function X.tag_editor_back()
     local e=session
-    if not e then return end
-    -- Keep review and save visible at compact heights without duplicating their
-    -- commands at the end of a potentially off-screen list of data fields.
-    local function button(jp,en,fn,style)
-        add(jp,en,fn,style)
+    if not e then return false end
+    if X.inline_setting then X.settings_search_finish();return true end
+    if e.phase=='saving' or e.phase=='verifying' then return true end
+    if e.phase=='review' or e.phase=='retry' or e.phase=='discard' then status(e,'editing');return true end
+    if e.phase=='editing' and next(e.changes) then status(e,'discard');return true end
+    session=nil
+    return false
+end
+
+function X.tag_editor_buttons()
+    local e=session
+    local buttons={}
+    if not e then return buttons end
+    local function add(ja,en,fn,primary,disabled)
+        buttons[#buttons+1]={ja,en,fn,false,primary and 'primary' or 'nav',disabled=disabled}
     end
-    if e.phase=='review' then
-        button('編集に戻る','Return to editing',function()
-            if session==e and e.phase=='review' then status(e,'editing') end
-        end,'nav')
-        button('ファイルのタグを保存','Save file tags',function() save(e) end,'primary')
-    elseif e.phase=='editing' and e.selected then
-        button('フィールド一覧に戻る','Back to all tags',function()
-            if session==e and e.phase=='editing' then e.selected=nil;changed() end
-        end,'nav')
-    elseif e.phase=='editing' and next(e.changes) then
-        button('変更を確認して保存','Review and save',function()
-            if session==e and e.phase=='editing' and not e.selected and next(e.changes) then status(e,'review') end
-        end,'primary')
+    local function folder() if finish_field() then X.reveal_in_folder(e.path) end end
+    local phase=e.phase
+    if phase=='discard' then
+        add('編集に戻る','Keep editing',back)
+        add('破棄','Discard',function() session=nil;back() end,true)
+    elseif phase=='review' or phase=='retry' then
+        add('編集に戻る','Return to editing',back)
+        if phase=='retry' then add('フォルダで表示','Open in folder',folder) end
+        add('タグを保存','Save tags',function()
+            if e.phase=='retry' then status(e,'review') end
+            save(e)
+        end,true)
+    elseif phase~='saving' and phase~='verifying' then
+        if phase=='saved' then add('完了','Done',back) else add('戻る','Back',back) end
+        if phase~='reading' then add('フォルダで表示','Open in folder',folder) end
+        if phase=='editing' then
+            add('変更を確認','Review changes',function()
+                if finish_field() and next(e.changes) then status(e,'review') end
+            end,true,not next(e.changes) and not X.inline_setting)
+        elseif phase=='error' or phase=='blocked' or phase=='saved' then
+            add(phase=='saved' and 'タグを編集' or '再試行',phase=='saved' and 'Edit tags' or 'Retry',function()
+                if not X.tag_editor_open(e.path) then toast(problem('FILE_CHANGED')) end
+            end,true)
+        end
+    end
+    return buttons
+end
+
+local function message(e)
+    if e.detail then return e.detail end
+    if e.phase=='discard' then return tr('変更を破棄しますか？','Discard changes?') end
+    if e.phase=='review' then return tr('このファイルに変更を保存しますか？','Save changes to this file?') end
+    if e.phase=='reading' then return tr('ファイルのタグを確認中…','Reading embedded tags…') end
+    if e.phase=='saving' then return tr('タグを保存中…','Saving file tags…') end
+    if e.phase=='verifying' then return tr('再度読み取って確認中…','Reading back to verify…') end
+    if X.inline_setting and #e.values[X.inline_setting.row[1]]>1 then
+        return tr('既存の値をすべて置き換える','Replace all existing values')
+    end
+    return next(e.changes) and tr('未保存の変更があります','Changes are pending.') or tr('値を選択して編集','Choose a value to edit.')
+end
+local function draw_field(e,row,i,x,y,w,h)
+    local key=row.spec[1]
+    local op=e.changes[key]
+    local active=X.inline_setting and X.inline_setting.row==row.spec
+    local hot=active or (input_mode=='keyboard' and not X.collection_focus and sel==i and row.fn) or hover_id=='row'..i
+    local ink=hot and C.jade or C.pearl
+    local label=math.min(142,math.floor(w*.29))
+    local action=row.fn and (op or #e.values[key]>0) and math.min(70,math.floor(w*.17)) or 0
+    local left=x+label
+    local width=w-label-(action>0 and action+5 or 0)
+    X.label(x+3,y+h/2,row.title,12,op and C.jade or ink,4,EN,{x,y,left-6,y+h},false,true)
+    rect(left,y,width,h,hot and C.jade or C.line)
+    rect(left+1,y+1,width-2,h-2,hot and mix(C.deep,C.jade,.09) or C.deep)
+    if op then rect(left,y,3,h,C.jade) end
+    if not X.inline_field(row.spec,left+2,y+1,width-4,h-2,true) then
+        local value=row.value~='' and row.value or op and tr('保存時に消去','Clear on save') or tr('未設定','Not set')
+        if e.phase=='review' then
+            local half=math.floor(width/2)
+            X.label(left+9,y+h/2,joined(e.values[key]) or '—',12,C.mute,4,'KAIRO_MEDIA_EN',{left+4,y,left+half-5,y+h},false,true)
+            rect(left+half,y+3,1,h-6,C.line)
+            left=left+half;width=width-half
+        end
+        X.label(left+9,y+h/2,value,13,op and C.jade or row.value=='' and C.mute or C.pearl,4,'KAIRO_MEDIA_EN',
+            {left+4,y,left+width-5,y+h},false,true)
+    end
+    if not row.fn then return end
+    hit('row'..i,x,y,left+width-x,h,function(px)
+        if active and X.inline_setting then X.text_field_click(X.inline_setting.geometry,px) else row.fn() end
+    end,i)
+    if action>0 then
+        local id='tag-change-'..i
+        local ax=x+w-action
+        local hover=hover_id==id or X.collection_focus==id
+        if hover then X.row_surface(ax,y,action,h,C.chrome,C.deep) end
+        X.label(ax+action/2,y+h/2,op and tr('戻す','Undo') or tr('消去','Clear'),11,
+            hover and C.pearl or op and C.jade or C.mute,5,EN,{ax,y,ax+action,y+h},false,true)
+        hit(id,ax,y,action,h,function()
+            if session~=e or e.phase~='editing' then return end
+            if active then X.settings_search_finish() elseif not finish_field() then return end
+            if op then e.changes[key]=nil else e.changes[key]={clear=true} end
+            sel=i;changed()
+        end)
     end
 end
+
+function X.draw_tag_editor()
+    local e=session
+    if not e then return end
+    local w,h=X.menu_size(918,504,684)
+    local x,y=frame(w,h,'タグを編集','EDIT TAGS')
+    local left,top,right,bottom=x+14,y+58,x+w-14,y+h-56
+    local height=bottom-top
+    local wide=w>=700 and height>=285
+    local file=X.basename(e.path)
+    local format=(file:match('%.([%w]+)$') or ''):upper()
+    local note=message(e)
+    local blocked=e.phase=='blocked' or e.phase=='error' or e.phase=='retry'
+    local color=blocked and C.amber or C.jade
+    local rows=X.tag_editor_rows()
+    local pane=wide and math.min(232,math.floor(w*.255)) or 0
+    if wide then
+        X.row_surface(left,top,pane,height,C.panel,C.deep)
+        local size=math.min(pane-26,height-122)
+        local ax,ay=left+math.floor((pane-size)/2),top+13
+        bevel(ax-2,ay-2,size+4,size+4,C.line,C.black,1)
+        rect(ax,ay,size,size,C.deep)
+        local ready=prefs.thumbnails=='yes' and prefs.library_covers=='yes'
+            and X.thumb({path=e.path,library_preview=true,silent_preview=true},ax,ay,size,size,'library-square')
+        if not ready then icon(ax+size/2,ay+size/2,'music',C.pearl,C.deep,math.min(78,size*.6)) end
+        local clip={left+8,ay+size+5,left+pane-8,bottom-4}
+        local title=e.values and joined(e.values.TITLE) or file
+        local artist=e.values and joined(e.values.ARTIST)
+        X.label(left+pane/2,ay+size+22,title,15,C.pearl,5,'KAIRO_MEDIA_EN',clip,false,true)
+        X.label(left+pane/2,ay+size+44,artist or format,12,C.mute,5,'KAIRO_MEDIA_EN',clip,false,true)
+        local album=e.values and joined(e.values.ALBUM)
+        if album and height-size>133 then
+            X.label(left+pane/2,ay+size+65,album,12,C.mute,5,'KAIRO_MEDIA_EN',clip,false,true)
+        end
+        rect(left+12,bottom-39,pane-24,1,C.line)
+        X.label(left+pane/2,bottom-20,format..'   /   '..tr('ファイルタグ','File tags'),11,C.jade,5,EN,clip,false,true)
+        left=left+pane+17
+    end
+    local width=right-left
+    local head=height>=290 and 55 or 43
+    X.label(left+2,top+11,file,15,C.pearl,4,'KAIRO_MEDIA_EN',{left,top,right,top+23},false,true)
+    local lines=X.wrap_readable(note,width-8,11,EN,false)
+    for i=1,math.min(3,#lines) do
+        X.label(left+2,top+31+(i-1)*15,lines[i],11,color,4,EN,{left,top+20,right,bottom},false,true)
+    end
+    head=head+15*math.min(2,#lines-1)
+    rect(left,top+head-7,width,1,C.line)
+    if e.phase=='review' then
+        local label=math.min(142,math.floor(width*.29))
+        X.label(left+label+9,top+head+9,tr('現在','Current'),11,C.mute,4,EN)
+        X.label(left+label+(width-label)/2+9,top+head+9,tr('変更後','New value'),11,C.jade,4,EN)
+        head=head+23
+    end
+    if #rows==0 then
+        local info=X.dirname(e.path)
+        X.row_surface(left,top+head,width,math.min(66,height-head),C.panel,C.deep)
+        X.label(left+12,top+head+24,info,12,C.mute,4,'KAIRO_MEDIA_EN',{left+6,top+head,right-8,bottom},false,true)
+    else
+        local space=height-head
+        local count=math.min(#rows,math.max(1,math.floor(space/30)))
+        local pitch=math.min(52,math.floor(space/count))
+        local scroll=count<#rows
+        local function scroll_to(v)
+            offset=clamp(v,0,#rows-count);sel=clamp(sel,offset+1,offset+count);changed()
+        end
+        offset=clamp(offset,0,#rows-count)
+        X.list_geometry={mode=mode,count=count,step=1,scroll=function(d) scroll_to(offset+d) end}
+        for n=1,count do
+            local i=offset+n
+            draw_field(e,rows[i],i,left,top+head+(n-1)*pitch,width-(scroll and 12 or 0),pitch-4)
+        end
+        if scroll then X.scrollbar('scroll-list',left,right-8,top+head,space,#rows,count,offset,scroll_to) end
+    end
+    local buttons=X.tag_editor_buttons()
+    if #buttons>0 then X.role_soft(x+14,y+h-45,w-28,buttons,34,nil,true) end
+end
+
 for english,localized in pairs(portuguese) do
     if X.translations_pt and not X.translations_pt[english] then X.translations_pt[english]=localized end
     local upper=english:upper()

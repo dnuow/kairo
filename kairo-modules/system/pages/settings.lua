@@ -227,12 +227,15 @@ function X.settings_search_focus(inline)
             or ((mode=='file-browser' or mode=='favorites') and inline.row==X.inline_search_row))
     end
     bind('TAB','tab',function()
+        if inline and inline.on_tab then inline.on_tab(1);return end
         if filter_toolbar() then search_tab(1);return end
         X.settings_search_finish()
         if mode=='soulseek-sign-in' or mode=='soulseek' or mode=='online-media' or mode:match('^media%-server') then X.collection_tab(1)
         elseif inline and mode~='online-input' then inline.commit(inline.text) end
     end)
-    if filter_toolbar() then
+    if inline and mode=='tag-editor' then
+        bind('Shift+TAB','tab-back',function() if inline.on_tab then inline.on_tab(-1) end end)
+    elseif filter_toolbar() then
         bind('Shift+TAB','tab-back',function() search_tab(-1) end)
     elseif mode=='soulseek-sign-in' or mode=='soulseek' or mode=='online-media' or mode:match('^media%-server') then
         bind('Shift+TAB','tab-back',function() X.settings_search_finish();X.collection_tab(-1) end)

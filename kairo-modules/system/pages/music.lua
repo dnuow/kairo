@@ -455,11 +455,12 @@ function X.context_music_queue_local(row)
         action('Move down','down',function() return can_move(1) end),
         action('Remove from queue','remove',can_remove)}
     local filename=row.filename
+    local function export_current()
+        local item=state()
+        return item~=nil and item.filename==filename
+    end
+    X.context_track_actions(actions,filename,export_current)
     if X.web_drag_actions and X.web_file_drag_key and X.web_file_drag_key(filename) then
-        local function export_current()
-            local item=state()
-            return item~=nil and item.filename==filename
-        end
         for _,entry in ipairs(X.web_drag_actions(filename,export_current) or {}) do
             actions[#actions+1]=entry
         end
@@ -821,6 +822,12 @@ function X.music_media_options(p,title,ready)
     end
     local album=X.library_album_for_track(p)
     local rows={}
+    if album then
+        rows[#rows+1]={title='Open album',sub=album.title,fn=function()
+            back()
+            X.open_track_album(album.album_key)
+        end}
+    end
     if album and #album.members>1 then
         rows[#rows+1]={title='Play album',sub=album.title,fn=function()
             back()

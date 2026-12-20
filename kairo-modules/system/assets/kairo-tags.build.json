@@ -14,7 +14,7 @@
   "kairo-modules/system/assets/kairo-tag-deps/THIRD_PARTY.txt": "a883959f179377cd8c4f2b19c02af529a7259d9f976a96e36925a0a0064dbd62",
   "kairo-modules/system/assets/kairo-tag-deps/TagLibSharp-LGPL2.1.txt": "6095e9ffa777dd22839f7801aa845b31c9ed07f3d6bf8a26dc5d2dec8ccc0ef3",
   "kairo-modules/system/assets/kairo-tag-deps/TagLibSharp.dll": "b1833a41ab1e933f7b006e5db15300b7223bfccc2c3b6689d49a9171dd27de1d",
-  "kairo-modules/system/assets/kairo-tags.exe": "4e41392caffc25ac46612f94b4e4e2bb248c14148f897129c8aea659d7699a2c",
+  "kairo-modules/system/assets/kairo-tags.exe": "d4e49a498fa74ec3c22329f9e85fc8c9d54384112dc2afe285a1e0e38aca088d",
   "tools/build_tags.py": "1d8830bdcba3dcd85ec0f7bca5b45960636e5a0fc0386f535dbab5d542950ff3",
   "tools/tags/FlacTags.cs": "b2c01524b61734476d81c51c41a1e8fdfdc340808c3938bfa421219743a19102",
   "tools/tags/MatroskaNativeWriter.cs": "e2e5ec309a50f579e65845ce2ab1f4cbbb80e331a8121be718a03c83c924ef45",
@@ -25,6 +25,6 @@
   "tools/tags/TagEditorBootstrap.cs": "17b79ad4bc6d366a0a097f565a3d2437022804ff6d19531dd1704acc592e5537",
   "tools/tags/TagPreservation.cs": "f5aea1b65d26ffd61fedafd458738ee8f862be80212054002b39fe9fa202c59f",
   "tools/tags/WindowsNativePacket.cs": "bb22d194a1771a02ac338453fc5f8a188978537347631cfe4900bb7ee1de764e",
-  "tools/tags/WindowsTagWorker.cs": "4efb5acddee44200bc2d45e21e6b870fef5246e5d654e95ad485010c731d3e3f",
+  "tools/tags/WindowsTagWorker.cs": "32e260506413ff5299e63d456acdf5157954310f643aef2fc85d7cfdb31b1341",
   "tools/tags/ffprobe.exe.gz": "4a211087fff87e9f0803423ae877a3b2ee72c6b39dd7a6fd81ef8d6b0b952f35"
 }

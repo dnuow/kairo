@@ -49,11 +49,26 @@ local function album_path_key(p)
     return (key:gsub('/%./','/'))
 end
 
+-- Building a popup must not start a cold catalog build. Check membership
+-- first and resolve the live album only when an action is chosen.
+function X.track_has_album(p)
+    local key=album_path_key(p)
+    if X.records_by_key then
+        local rec=X.records_by_key[key]
+        return rec~=nil and rec.kind=='Music'
+    end
+    if X.media_kind(p,key)~='Music' then return false end
+    if (X.library.server_media or {})[p] then return true end
+    for _,file in ipairs(X.library.files) do if file==p then return true end end
+    for _,file in ipairs(X.library.files) do if X.key(file)==key then return true end end
+    return false
+end
+
 function X.library_album_for_track(p)
     X.index_records()
     local record=X.records_by_key and X.records_by_key[album_path_key(p)]
     if not record or record.kind~='Music' then return nil end
-    return {title=record.album,art_key='album:'..record.album_key,members=record.album_members}
+    return {title=record.album,album_key=record.album_key,art_key='album:'..record.album_key,members=record.album_members}
 end
 local function present_location(p,title)
     return (X.soulseek_cache_label and X.soulseek_cache_label(p,title)) or p
@@ -118,6 +133,16 @@ function X.context_rows(popup_mode)
         action('Play','',function() X.play(r.path) end)
         action('Add to queue','Append without replacing the current playlist',function() X.queue_library_track(r.path) end)
         if X.media_kind(r.path)=='Music' and r.artist and r.album then
+            if not X.browser.album and X.track_has_album(r.path) then
+                action('Open album',r.album,function()
+                    local page=mode
+                    X.index_records(function()
+                        if mode~=page or X.context~=r then return end
+                        local album=X.library_album_for_track(r.path)
+                        if album then X.open_track_album(album.album_key) end
+                    end)
+                end)
+            end
             local function queue_album(play)
                 X.index_records(function()
                     local album=X.library_album_for_track(r.path)

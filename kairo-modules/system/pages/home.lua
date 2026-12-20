@@ -10,6 +10,7 @@ menu={
  {'favorites','お気に入り','Favorites','Manage favorite media.',function() X.favorites_open() end}
 }
 function back()
+    if mode=='tag-editor' and X.tag_editor_back() then return end
     if X.context_close and X.context_close() then return end
     if mode=='online-subs' and X.sub_back() then return end
     if X.editing or X.dialog then return end
