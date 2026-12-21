@@ -18,7 +18,7 @@ import threading
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit
-from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler as UrllibProxyHandler, Request, build_opener
 
 if __package__:
     from .kairo_media_servers import AUTH_ERROR, AUTH_HTTP_STATUSES, Client, MediaError, handle_request, http_url, media_opener, origin
@@ -276,7 +276,7 @@ class MediaProxy:
         visited = set()
         handlers = [NoRedirect()]
         if upstream_proxy is not None:
-            handlers.append(ProxyHandler({"http": upstream_proxy, "https": upstream_proxy}))
+            handlers.append(UrllibProxyHandler({"http": upstream_proxy, "https": upstream_proxy}))
         opener = build_opener(*handlers) if upstream_proxy is not None else media_opener(target, *handlers)
         for attempt in range(6):
             timeout = TIMEOUT if deadline is None else min(5, deadline - time.monotonic())
