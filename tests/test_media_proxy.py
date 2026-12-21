@@ -522,6 +522,17 @@ class MediaProxyTests(unittest.TestCase):
             publish.assert_not_called()
             self.assertFalse(state.exists(), "A cancelled late resolve recreated readiness")
 
+    def test_web_session_routes_range_request_through_configured_proxy(self):
+        source = proxy_module.session_source({"url": self.first.base + "/binary", "proxy": self.second.base})
+        proxy = MediaProxy(lambda: source)
+        # Force urllib to proxy loopback targets regardless of local bypass settings.
+        with patch("urllib.request.proxy_bypass", return_value=False):
+            response, _ = proxy.upstream(source["url"], transport={"Range": "bytes=12-63"})
+        with response:
+            self.assertEqual((response.code, response.read()), (206, MEDIA[12:64]))
+        self.assertFalse(self.first.calls)
+        self.assertEqual(self.second.calls[0]["headers"]["Host"], urlsplit(self.first.base).netloc)
+
     def test_web_session_cookie_scope_and_redirect_credentials(self):
         source = proxy_module.session_source({"url": self.first.base + "/binary",
             "headers": {"Authorization": "Bearer fixture-secret", "Referer": self.first.base},
