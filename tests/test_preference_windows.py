@@ -61,10 +61,13 @@ end)
 local c=dofile(os.getenv('KAIRO_ROOT')..'/scripts/kairo.lua')
 local function signal(name) return os.getenv('KAIRO_SYNC')..'/'..name end
 assert(io.open(signal('ready'),'wb')):close()
-mp.add_periodic_timer(.05,function()
+local poll
+poll=mp.add_periodic_timer(.05,function()
     local f=io.open(signal('continue'),'rb')
     if not f then return end
     f:close()
+    -- Slow saves can leave another tick due before mpv processes quit.
+    poll:kill()
     if not c.X.commit_preference_values({volume_step=7}) then return mp.commandv('quit','2') end
     if c.X.commit_preference_values({seek=20}) then return mp.commandv('quit','3') end
     if c.prefs.seek~=5 then return mp.commandv('quit','4') end
