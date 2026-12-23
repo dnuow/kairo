@@ -28,6 +28,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Initialize the Workers account subdomain
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          response=$(curl --fail-with-body --silent --show-error --request PUT \
+            "https://api.cloudflare.com/client/v4/accounts/854583f1a3819822d40f3684186e6159/workers/subdomain" \
+            --header "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            --header "Content-Type: application/json" \
+            --data '{"subdomain":"kairo-wound-jp-net"}')
+          echo "$response" | jq --exit-status '.success == true' >/dev/null
       - name: Deploy relay.wound.jp.net
         if: inputs.deploy_relay
         uses: cloudflare/wrangler-action@v3
