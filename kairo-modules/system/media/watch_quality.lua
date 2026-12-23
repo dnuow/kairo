@@ -13,7 +13,7 @@ local guest_window,guest_bad_seconds=12,4
 local minimum_video,mux_reserve=256,64
 -- Once Auto has stepped down through both intermediate tiers, another
 -- guest stall needs room for control messages as well as the video.
-local constrained_profile={id='economy',width=426,height=240,crf=26,video=minimum_video,audio=64,fps=24}
+local constrained_profile={id='economy',width=320,height=180,crf=34,video=minimum_video,audio=48,fps=16}
 
 local function number(value)
     value=tonumber(value)
@@ -104,7 +104,7 @@ function X.watch_quality_plan(r,source_fps)
     local plan={vf=filter,gop=math.max(1,math.ceil((effective>0 and effective or 30)/2)),fps=effective,
         video_kbps=video,bufsize_kbps=math.floor(video/4),audio_kbps=profile.audio,
         crf=profile.crf,preset='veryfast',width=width,height=height,
-        profile=profile.id,mode=q.mode,reason=q.reason}
+        profile=profile.id,mode=q.mode,reason=q.reason,constrained=profile==constrained_profile}
     local epoch=tostring(r.epoch or '')
     if q.epoch~=epoch then
         q.epoch=epoch;q.started=now();q.channels={};q.guest_ready=false

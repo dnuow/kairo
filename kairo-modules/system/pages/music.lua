@@ -1347,7 +1347,7 @@ function X.draw_music()
             return guest and v.current or local_playing and v.display_index==index+1
         end
         local function can_remove(v,active)
-            return not active and (not guest or editable and v.place~='unavailable')
+            return (guest and editable and v.place~='unavailable') or (not guest and not active)
         end
         local shared_remove=false
         for_each_song(function(i,moving)

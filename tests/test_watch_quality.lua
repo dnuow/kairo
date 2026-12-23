@@ -312,7 +312,7 @@ do
     check(pressure(f,9),'Economy may still lower its measured budget when delivery remains constrained')
     local limited=f:plan()
     check(limited.video_kbps==256,'The adaptive video budget has a fixed positive lower bound')
-    check(limited.audio_kbps==64 and limited.width<=426 and limited.height<=240 and limited.fps==24,
+    check(limited.constrained and limited.audio_kbps==48 and limited.width<=320 and limited.height<=180 and limited.fps==16,
         'Match resolution and audio to the lowest guest budget')
     local manual=fixture('Economy'):plan()
     check(manual.video_kbps==3000 and manual.audio_kbps==128 and manual.fps==30,
@@ -410,6 +410,18 @@ do
     check(#f.room.watch_quality.channels.encoder.timing.samples==1,'Missing encoder observations cannot extend an old healthy window')
     f.room.epoch=2;f:plan()
     check(f.room.watch_quality.channels.encoder==nil,'An epoch change discards the previous encoder cadence')
+end
+do
+    local f=fixture()
+    f.env.mp.observe_property=function() end
+    f.props['time-pos']=20;f.props.duration=120
+    local path='kairo-modules/system/media/watch_sync.lua'
+    if setfenv then setfenv(assert(loadfile(path)),f.env)() else assert(loadfile(path,'t',f.env))() end
+    local e={segment_seconds=1,sent_list=true,published_end=24}
+    local r={role='host',watch=true,encoder=e,watch_sync={held=true}}
+    check(not f.X.watch_sync_freeze(r),'Leave time to deliver the next segment on a slow connection')
+    e.published_end=24.75
+    check(f.X.watch_sync_freeze(r),'Keep the paused frame inside the six-segment window')
 end
 print('Watch quality checks passed: '..checks)
 

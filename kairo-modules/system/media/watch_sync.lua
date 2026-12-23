@@ -23,7 +23,8 @@ local function buffered_until(r)
     local position,duration=gn('time-pos',0),gn('duration',0)
     -- Retain enough published media for encoder restart, delivery and the
     -- guest's resume correction, leaving a segment inside the HLS window.
-    local ahead=r.encoder and r.encoder.segment_seconds==.75 and 3.5 or 2.5
+    local segment=r.encoder and r.encoder.segment_seconds
+    local ahead=segment==1 and 4.75 or segment==.75 and 3.5 or 2.5
     if duration>0 then ahead=math.min(ahead,math.max(0,duration-position-.1)) end
     return position+ahead
 end

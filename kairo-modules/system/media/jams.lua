@@ -622,7 +622,7 @@ local function apply_guest(r,command)
         mp.commandv('loadfile',paths[command.id],'append')
     elseif action=='select' and i~=pos then
         mp.commandv('playlist-play-index',i-1)
-    elseif action=='remove' and i~=pos then
+    elseif action=='remove' then
         mp.commandv('playlist-remove',i-1)
     elseif action=='move' then
         local target
@@ -780,8 +780,8 @@ local function begin_encoder(r,p,resume)
     local fps=gn('container-fps',0)
     if fps<=0 then fps=gn('estimated-vf-fps',30) end
     local plan=r.watch and X.watch_quality_plan(r,fps)
-    -- Six local segments retain 4.5 seconds, including the held frame.
-    e.segment_seconds=r.watch and (network and .5 or .75) or 1
+    -- Keep a longer window and make fewer requests on a stalled guest link.
+    e.segment_seconds=r.watch and (network and .5 or plan.constrained and 1 or .75) or 1
     local gop=plan and math.ceil(plan.gop*2*e.segment_seconds)
     -- Pace decoded Watch frames after accurate input seeking has discarded
     -- preroll. Input readrate can otherwise replay that discarded interval.
