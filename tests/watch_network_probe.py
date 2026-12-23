@@ -409,6 +409,8 @@ class SeekDiagnostics:
             "decoder_seek_count": self.number(decoded.get("decoder-seek-count")),
             "quality_mode": self.choice(quality.get("mode"), {"Auto", "High", "Balanced", "Low", "Economy"}),
             "quality_profile": self.choice(quality.get("profile"), {"high", "balanced", "low", "economy"}),
+            "video_kbps": self.number(quality.get("video_kbps")),
+            "audio_kbps": self.number(quality.get("audio_kbps")),
             "quality_reason": self.choice(quality.get("reason"), {"initial", "manual", "network", "encoding", "buffering", "recovery"}),
             "progress_state": reason,
             "baseline_reset": reset,

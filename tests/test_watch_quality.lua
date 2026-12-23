@@ -310,7 +310,13 @@ do
     local q=f.room.watch_quality;q.index=4;q.cap=576;f:plan()
     segments(f,10,0,20000,{paused=true})
     check(pressure(f,9),'Economy may still lower its measured budget when delivery remains constrained')
-    check(f:plan().video_kbps==256,'The adaptive video budget has a fixed positive lower bound')
+    local limited=f:plan()
+    check(limited.video_kbps==256,'The adaptive video budget has a fixed positive lower bound')
+    check(limited.audio_kbps==64 and limited.width<=426 and limited.height<=240 and limited.fps==24,
+        'Match resolution and audio to the lowest guest budget')
+    local manual=fixture('Economy'):plan()
+    check(manual.video_kbps==3000 and manual.audio_kbps==128 and manual.fps==30,
+        'Manual Economy keeps its normal settings')
     segments(f,25,6,10000,{paused=true})
     for t=21,40 do check(not f:guest(t,bad),'Pressure at the minimum budget must not cause endless replacement epochs') end
 end

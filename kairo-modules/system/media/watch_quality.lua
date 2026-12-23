@@ -11,6 +11,9 @@ local reasons={upload='network',encoder='encoding',guest='buffering'}
 local grace,cooldown=8,15
 local guest_window,guest_bad_seconds=12,4
 local minimum_video,mux_reserve=256,64
+-- Once Auto has stepped down through both intermediate tiers, another
+-- guest stall needs room for control messages as well as the video.
+local constrained_profile={id='economy',width=426,height=240,crf=26,video=minimum_video,audio=64,fps=24}
 
 local function number(value)
     value=tonumber(value)
@@ -77,6 +80,7 @@ end
 local function guest_budget(q,index,t)
     local media=q.media
     if not media or #media.segments<3 or media.duration<1.5 or t-(media.at or 0)>guest_window then return q.cap end
+    if index==#profiles then return minimum_video end
     local profile=profiles[index]
     local offered=media.bytes*8/(media.duration*1000)
     local rate=q.rate_at and t-q.rate_at<=2 and q.rate
@@ -89,6 +93,7 @@ function X.watch_quality_plan(r,source_fps)
     local q=state(r)
     if not q then return end
     local profile=profiles[q.index]
+    if q.index==#profiles and q.mode=='Auto' and q.cap==minimum_video then profile=constrained_profile end
     local fps=number(source_fps) or 0
     if fps<=0 or fps>1000 then fps=0 end
     local effective=profile.fps and fps>profile.fps and profile.fps or fps
