@@ -1,6 +1,7 @@
 local is_win=package.config:sub(1,1)=='\\'
 local repo='dnuow/kairo'
 local api_url='https://api.github.com/repos/'..repo..'/releases/latest'
+local mirror_api_url='https://updates.wound.jp.net/latest.json'
 
 local function label(j,e)
     return X.language_text and X.language_text(j,e) or e
@@ -254,9 +255,11 @@ function X.update_check(manual)
     next_auto_check=mp.get_time()+4*60*60
     u.state='checking';u.err=nil
     if mode~='library' and X.invalidate then X.invalidate() end
-    local args={curl_bin(),'-fsSL','--max-time','8','-H','User-Agent: KAIRO-Updater','-H','Accept: application/vnd.github+json',api_url}
+    local function fetch_release(endpoint,is_fallback)
+    local args={curl_bin(),'-fsSL','--max-time','8','-H','User-Agent: KAIRO-Updater','-H','Accept: application/vnd.github+json',endpoint}
     mp.command_native_async({name='subprocess',args=args,capture_stdout=true,capture_stderr=true,playback_only=false},function(ok,res)
         if not ok or not res or res.status~=0 or not res.stdout or res.stdout=='' then
+            if not is_fallback then fetch_release(mirror_api_url,true);return end
             next_auto_check=mp.get_time()+15*60
             u.state=manual and 'error' or 'idle'
             u.err='network'
@@ -272,6 +275,7 @@ function X.update_check(manual)
         end
         local data=utils.parse_json(res.stdout)
         if type(data)~='table' or type(data.tag_name)~='string' then
+            if not is_fallback then fetch_release(mirror_api_url,true);return end
             next_auto_check=mp.get_time()+15*60
             u.state=manual and 'error' or 'idle'
             if X.activity_log then X.activity_log('Update','Invalid update response','Missing release information','error') end
@@ -345,6 +349,8 @@ function X.update_check(manual)
         end
         if mode~='library' and X.invalidate then X.invalidate() end
     end)
+    end
+    fetch_release(api_url,false)
 end
 
 local function apply_patch(tar_path,tag,automatic)
