@@ -59,6 +59,10 @@ local function file_id(h)
     local d=data[0]
     return tostring(d.volume)..':'..tostring(d.idHigh)..':'..tostring(d.idLow),tonumber(d.attrs),tonumber(d.links)
 end
+local function unavailable(step)
+    -- Keep native request details out of player logs.
+    return nil
+end
 local function hold_directories(root)
     local handles={}
     local function close() for _,h in ipairs(handles) do k.CloseHandle(h) end end
@@ -108,10 +112,6 @@ end
 local function remove_handle(h)
     local delete=ffi.new('uint8_t[1]',1)
     return k.SetFileInformationByHandle(h,4,delete,1)~=0
-end
-local function unavailable(step)
-    -- Keep native request details out of player logs.
-    return nil
 end
 function X.tag_request_open(operation,request)
     local root=ordinary_temp(); if not root then return unavailable('root') end

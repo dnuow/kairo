@@ -9,7 +9,7 @@ local OUT=272*1024
 if type(X.tag_request_open)~='function' then return end
 local pending={}
 mp.register_event('shutdown',function()
-    for cancel in pairs(pending) do cancel();pending[cancel]=nil end
+    for cancel in pairs(pending) do pcall(cancel);pending[cancel]=nil end
 end)
 local errors={UNSUPPORTED_FORMAT=true,REMOTE_OR_UNSAFE_PATH=true,FILE_READ_ONLY=true,FILE_BUSY=true,
     STALE_FILE=true,PRESERVATION_UNVERIFIED=true,WORKER_TIMED_OUT=true,MATROSKA_FILE_TOO_LARGE=true,WRITER_UNAVAILABLE=true,REOPEN_TO_VERIFY=true}
@@ -32,7 +32,7 @@ local function call(verb,request,expect,done)
     local function finish(data,err)
         if finished then return end
         finished=true
-        if cleanup then pending[cleanup]=nil;cleanup() end
+        if cleanup then pending[cleanup]=nil;pcall(cleanup) end
         done(data,err)
     end
     local spawned,job=pcall(mp.command_native_async,{

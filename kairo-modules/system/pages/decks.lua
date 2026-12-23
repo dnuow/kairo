@@ -1145,8 +1145,8 @@ function X.draw_saved_playlists_deck()
     local rh=math.min(104,available/rows)
     local cw=X.layout.span(w-24,cols,gap)
     sel=clamp(sel,4,math.max(4,#data))
-    local count,lines,scroll_to=X.layout.grid(#items,cols,rows)
-    X.list_geometry={x=x+12,y=y+top,w=w-24,h=available,mode=mode,count=cap,columns=cols,step=cols,
+    local count,lines,scroll_to=X.layout.grid(#items,cols,rows,3)
+    X.list_geometry={x=x+12,y=y+top,w=w-24,h=available,mode=mode,count=cap,columns=cols,step=cols,fixed=3,min_sel=4,
         scroll=function(dir) scroll_to(math.floor(offset/cols)+dir) end}
     if #items==0 then
         X.empty_pane(x+12,y+top,w-24,available,'playlist',
@@ -1314,7 +1314,7 @@ function X.draw_saved_tracks_deck()
         if idx_sel<offset+1 then offset=math.max(0,idx_sel-1) elseif idx_sel>offset+count then offset=idx_sel-count end
     end
     local track_w=rw-8-X.layout.scroll_gutter(#tracks,count,8)
-    X.list_geometry={mode=mode,x=rx+4,y=list_top+shift,w=track_w,h=row_h*math.min(count,#tracks),pitch=row_h,total=#tracks,count=count,
+    X.list_geometry={mode=mode,x=rx+4,y=list_top+shift,w=track_w,h=row_h*math.min(count,#tracks),pitch=row_h,total=#tracks,count=count,fixed=3,min_sel=4,
         scroll=function(dir) offset=clamp(offset+dir,0,math.max(0,#tracks-count)) end}
     if #tracks==0 then
         X.empty_pane(rx+6,list_top,rw-12,list_h,'playlist',X.ui_text('Playlist is empty'))

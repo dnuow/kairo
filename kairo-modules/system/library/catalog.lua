@@ -1041,6 +1041,7 @@ function X.library_step()
     return 1
 end
 function X.list_capacity()
+    if mode=='library' and X.browser and X.browser.view~='servers' then return X.library_capacity() end
     local geometry=X.list_geometry
     if geometry and geometry.mode==mode and tonumber(geometry.count) then
         return math.max(1,math.floor(geometry.count))

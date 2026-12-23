@@ -21,6 +21,7 @@ function X.settings_history_keys()
     else for _,id in ipairs({'settings-undo','settings-redo','settings-redo-alt'}) do mp.remove_key_binding(id) end end
 end
 mp.add_key_binding('Ctrl+f','settings-search',function()
+    if X.editing or X.dialog or perf_report or X.context_popup or X.dropdown or X.library_popup then return end
     if mode=='font-preview' then X.font_search()
     elseif mode=='settings' or mode=='setting-search' then X.begin_settings_search()
     elseif mode=='soulseek' then X.soulseek_search_prompt() end
@@ -32,8 +33,8 @@ mp.add_key_binding('Ctrl+Shift+f','clear-search',X.clear_active_search)
 bind('menu',function() if mode=='library' then X.context_open() elseif mode=='home' then close_ui() else home() end end)
 bind('history',function() set_mode('history') end);mp.add_key_binding('Ctrl+,','settings',function() X.wake();set_mode('settings') end);bind('help',function() X.guide_open() end);bind('open',function() open_media() end);bind('url',function() X.online_prompt(false) end)
 for _,v in ipairs({'playlist','subtitles','audio'}) do local m=v;bind(m,function() set_mode(m) end) end
-bind('panel',function() if X.context_move and X.context_move('down') then return end;input_mode='keyboard';hover_id=nil;if X.collection_tab(1) then return elseif mode=='global-search' then X.global_search_prompt() elseif mode=='online-media' then X.online_deck_focus() elseif mode=='setting-search' then X.settings_search_focus() elseif mode=='settings' then settings_focus=settings_focus=='rows' and 'categories' or 'rows';dirty=true elseif mode=='library' then X.browser.focus=X.browser.focus=='nav' and 'content' or 'nav';dirty=true elseif mode=='music' then X.music_focus_queue() elseif idle() then home() elseif mode=='panel' then set_mode('clean') else set_mode('panel');panel_pinned=true end end)
-mp.add_key_binding('Shift+TAB','collection-actions-back',function() if X.context_move and X.context_move('up') then return end;if X.collection_tab(-1) then X.wake() end end)
+bind('panel',function() if X.context_move and X.context_move('down') then return end;if X.editing or X.dialog or perf_report or X.dropdown or X.library_popup then return end;input_mode='keyboard';hover_id=nil;if X.collection_tab(1) then return elseif mode=='global-search' then X.global_search_prompt() elseif mode=='online-media' then X.online_deck_focus() elseif mode=='setting-search' then X.settings_search_focus() elseif mode=='settings' then settings_focus=settings_focus=='rows' and 'categories' or 'rows';dirty=true elseif mode=='library' then X.browser.focus=X.browser.focus=='nav' and 'content' or 'nav';dirty=true elseif mode=='music' then X.music_focus_queue() elseif idle() then home() elseif mode=='panel' then set_mode('clean') else set_mode('panel');panel_pinned=true end end)
+mp.add_key_binding('Shift+TAB','collection-actions-back',function() if X.context_move and X.context_move('up') then return end;if X.editing or X.dialog or perf_report or X.dropdown or X.library_popup then return end;if X.collection_tab(-1) then X.wake() end end)
 local function focus_playback_actions(step)
     if mode=='panel' then X.wake();X.playback_focus_tab(step) end
 end
@@ -45,8 +46,8 @@ bind('back',function()
     if X.editing or X.dialog or (mode=='soulseek' and X.soulseek_cancel_search_edit()) then return end
     if perf_report then perf_report=nil;dirty=true else back() end
 end)
-bind('enter',function() if X.editing then return end;if perf_report then perf_report=nil;dirty=true else input_mode='keyboard';hover_id=nil;activate() end end)
-for _,v in ipairs({'left','right','up','down'}) do local d=v;bind(d,function() if not perf_report then move(d) end end) end
+bind('enter',function() if X.editing or X.dialog then return end;if perf_report then perf_report=nil;dirty=true else input_mode='keyboard';hover_id=nil;activate() end end)
+for _,v in ipairs({'left','right','up','down'}) do local d=v;bind(d,function() if not perf_report and not X.editing and not X.dialog then move(d) end end) end
 bind('wheel-up',function() X.wheel(-1) end);bind('wheel-down',function() X.wheel(1) end)
 bind('fullscreen',function() X.toggle_fullscreen() end)
 bind('capture',X.capture_media)
@@ -107,7 +108,7 @@ pad('START',pad_home)
 pad('MENU',pad_home)
 pad('LEFT_SHOULDER',function() X.wake();X.collection_tab(-1) end)
 pad('RIGHT_SHOULDER',function() X.wake();X.collection_tab(1) end)
-bind('end-key',function() input_mode='keyboard';hover_id=nil;if mode=='settings' then if settings_focus=='categories' then X.settings_category(#cats,'categories') else settings_row=#cats[category].rows;rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then sel=math.max(1,X.list_length());X.scroll_selection(sel,X.list_capacity(),X.list_step());dirty=true elseif mode=='home' then sel=#menu;dirty=true else local room,_,_,duration=X.watch_media();if room then X.watch_command('seek',duration or 0) else mp.commandv('seek','100','absolute-percent') end end end)
+bind('end-key',function() if X.editing or X.dialog or perf_report or X.context_popup or X.dropdown or X.library_popup then return end;input_mode='keyboard';hover_id=nil;if mode=='settings' then if settings_focus=='categories' then X.settings_category(#cats,'categories') else settings_row=#cats[category].rows;rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then local g=X.list_geometry;local total=math.max(1,X.list_length());sel=math.max(g and g.mode==mode and g.min_sel or 1,total);X.scroll_selection(total,X.list_capacity(),X.list_step());dirty=true elseif mode=='home' then sel=#menu;dirty=true elseif mode=='clean' or mode=='panel' or mode=='music' or (type(mode)=='string' and mode:match('^watch%-')) then local room,_,_,duration=X.watch_media();if room then X.watch_command('seek',duration or 0) else mp.commandv('seek','100','absolute-percent') end end end)
 local flow_hold
 local function stop_flow_hold()
     if flow_hold then flow_hold:kill();flow_hold=nil end
@@ -189,8 +190,11 @@ mp.add_key_binding(nil,'click',function(e)
             local band=tonumber(b.id:match('^eq(%d+)$'))
             X.eq_drag=band;X.eq_pointer(band,y)
         elseif X.scrollbars[b.id] and e.event=='down' then
-            local g=X.scrollbars[b.id];local top=g.y+(g.h-g.thumb)*g.position/(g.total-g.count)
-            X.scroll_drag=g;g.anchor=y>=top and y<=top+g.thumb and y-top or g.thumb/2;X.scroll_drag_to(y)
+            local g=X.scrollbars[b.id]
+            if g.total>g.count and g.h>g.thumb then
+                local top=g.y+(g.h-g.thumb)*g.position/(g.total-g.count)
+                X.scroll_drag=g;g.anchor=y>=top and y<=top+g.thumb and y-top or g.thumb/2;X.scroll_drag_to(y)
+            end
         elseif b.id=='seek' and e.event=='down' and X.seek_geometry and X.seek_geometry.duration>0 then X.drag=true;X.seek_at(x,false)
         elseif b.id:match('^plgrip%d+$') or b.id:match('^music%-track%d+%-drag$') then if e.event=='down' then b.fn(x,y) end
         else if not X.settings_search_edit then X.sound() end;b.fn(x,y) end
@@ -199,7 +203,7 @@ mp.add_key_binding(nil,'click',function(e)
     if not perf_report and mode=='clean' and not idle() then set_mode('panel');panel_pinned=true end
     dirty=true
 end,{complex=true})
-mp.add_key_binding('Alt+LEFT','library-back',function() if mode=='library' then X.browser_back() else back() end end)
+mp.add_key_binding('Alt+LEFT','library-back',function() if X.context_close then X.context_close() end;X.dropdown=nil;X.library_popup=nil;X.scroll_drag=nil;if mode=='library' then X.browser_back() else back() end end)
 mp.add_key_binding('Ctrl+d','favorite',function() if X.settings_search_edit or X.editing or X.dialog then return end;if mode=='library' then local v=X.library_rows()[sel];X.favorite(v and v.path) else X.favorite_current() end end)
 mp.add_key_binding('Ctrl+Shift+l','manage-library',function() X.open_library();X.nav_to(X.nav_index('manage')) end)
 mp.add_key_binding('Ctrl+w','close-media',X.close_media)
@@ -257,17 +261,16 @@ mp.add_key_binding(nil,'double-click',function()
     end
     X.toggle_fullscreen()
 end)
-mp.add_key_binding('PGUP','page-up',function() input_mode='keyboard';hover_id=nil;if mode=='font-preview' then X.font_page(-1) elseif mode=='settings' then if settings_focus=='categories' then X.settings_category(category-X.settings_capacity(true),'categories') else settings_row=math.max(1,settings_row-X.settings_capacity());rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then local count=X.list_capacity();sel=math.max(1,sel-count);X.scroll_selection(math.max(1,X.list_length()),count,X.list_step());dirty=true elseif not (X.watch_command and X.watch_command('chapter',-1)) then mp.commandv('add','chapter','-1') end end)
-mp.add_key_binding('PGDWN','page-down',function() input_mode='keyboard';hover_id=nil;if mode=='font-preview' then X.font_page(1) elseif mode=='settings' then if settings_focus=='categories' then X.settings_category(category+X.settings_capacity(true),'categories') else settings_row=math.min(#cats[category].rows,settings_row+X.settings_capacity());rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then local count=X.list_capacity();local total=math.max(1,X.list_length());sel=math.min(total,sel+count);X.scroll_selection(total,count,X.list_step());dirty=true elseif not (X.watch_command and X.watch_command('chapter',1)) then mp.commandv('add','chapter','1') end end)
+mp.add_key_binding('PGUP','page-up',function() if X.editing or X.dialog or perf_report or X.context_popup or X.dropdown or X.library_popup then return end;input_mode='keyboard';hover_id=nil;if mode=='font-preview' then X.font_page(-1) elseif mode=='settings' then if settings_focus=='categories' then X.settings_category(category-X.settings_capacity(true),'categories') else settings_row=math.max(1,settings_row-X.settings_capacity());rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then local g=X.list_geometry;local min_sel=g and g.mode==mode and g.min_sel or 1;local count=X.list_capacity();sel=math.max(min_sel,sel-count);X.scroll_selection(math.max(min_sel,X.list_length()),count,X.list_step());dirty=true elseif (mode=='clean' or mode=='panel' or mode=='music' or (type(mode)=='string' and mode:match('^watch%-'))) and not (X.watch_command and X.watch_command('chapter',-1)) then mp.commandv('add','chapter','-1') end end)
+mp.add_key_binding('PGDWN','page-down',function() if X.editing or X.dialog or perf_report or X.context_popup or X.dropdown or X.library_popup then return end;input_mode='keyboard';hover_id=nil;if mode=='font-preview' then X.font_page(1) elseif mode=='settings' then if settings_focus=='categories' then X.settings_category(category+X.settings_capacity(true),'categories') else settings_row=math.min(#cats[category].rows,settings_row+X.settings_capacity());rowpage(cats[category].rows) end;dirty=true elseif list_names[mode] then local g=X.list_geometry;local min_sel=g and g.mode==mode and g.min_sel or 1;local count=X.list_capacity();local total=math.max(min_sel,X.list_length());sel=math.min(total,math.max(min_sel,sel+count));X.scroll_selection(total,count,X.list_step());dirty=true elseif (mode=='clean' or mode=='panel' or mode=='music' or (type(mode)=='string' and mode:match('^watch%-'))) and not (X.watch_command and X.watch_command('chapter',1)) then mp.commandv('add','chapter','1') end end)
 
-mp.add_key_binding("Ctrl+Shift+b","bookmarks",function() if not X.editing and not X.settings_search_edit then X.bookmark_open() end end)
-mp.add_key_binding("Ctrl+Alt+b","add-bookmark",function() if not X.editing and not X.settings_search_edit then X.bookmark_quick() end end)
+mp.add_key_binding("Ctrl+Shift+b","bookmarks",function() if not X.editing and not X.dialog and not X.settings_search_edit and not perf_report then X.bookmark_open() end end)
 mp.add_key_binding('DEL','history-remove-item',function()
-    if X.context_popup or X.editing or X.settings_search_edit then return end
+    if X.context_popup or X.dropdown or X.library_popup or perf_report or X.editing or X.dialog or X.settings_search_edit then return end
     if mode=='music' then X.music_queue_edit('remove');return end
     local row=get_list(sel,sel)[sel]
     if mode=='online-media' and row then X.online_remove(row.url)
     elseif mode=='history' and row and row.history_item then X.history_remove(row.history_item)
     elseif mode=='playlist' and row and row.playlist_index~=nil then X.playlist_remove(row.playlist_index) end
 end)
-mp.add_key_binding("Ctrl+Alt+b","add-bookmark",function() if not X.editing and not X.settings_search_edit then X.bookmark_prompt() end end)
+mp.add_key_binding("Ctrl+Alt+b","add-bookmark",function() if not X.editing and not X.dialog and not X.settings_search_edit and not X.context_popup and not X.dropdown and not perf_report then X.bookmark_prompt() end end)

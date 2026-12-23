@@ -160,7 +160,7 @@ local function switch_tab(index)
 end
 
 function X.media_server_editor_tab(step)
-    if not S.edit then return end
+    if not S.edit or X.dropdown then return end
     local current=X.inline_setting and ('media-action-field-'..X.inline_setting.row.id) or X.collection_focus
     X.settings_search_finish()
     local actions={}

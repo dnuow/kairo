@@ -174,14 +174,24 @@ function L.anchor(x,y,w,h,above,left,top,right,bottom)
     return px,clamp(y+h<=bottom and y or above-h,top,math.max(top,bottom-h))
 end
 -- Fixed-pitch grids share the same row offsets for drawing, pointer and keyboard.
-function L.grid(total,cols,rows)
+function L.grid(total,cols,rows,base)
+    base=base or 0
     local count=cols*rows
     local lines=math.ceil(total/cols)
     local function scroll_to(line)
         offset=clamp(line,0,math.max(0,lines-rows))*cols
-        sel=clamp(sel,offset+1,math.max(offset+1,math.min(total,offset+count)))
+        sel=clamp(sel,base+offset+1,math.max(base+offset+1,math.min(base+total,base+offset+count)))
     end
-    if input_mode=='keyboard' then X.scroll_selection(total,count,cols) end
+    if input_mode=='keyboard' then
+        if base>0 then
+            local idx=clamp(sel-base,1,math.max(1,total))
+            if idx<=offset then offset=math.floor((idx-1)/cols)*cols end
+            if idx>offset+count then offset=math.ceil((idx-count)/cols)*cols end
+            offset=clamp(offset,0,math.max(0,math.ceil((total-count)/cols)*cols))
+        else
+            X.scroll_selection(total,count,cols)
+        end
+    end
     scroll_to(math.floor(offset/cols))
     return count,lines,scroll_to
 end

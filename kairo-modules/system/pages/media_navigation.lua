@@ -154,7 +154,7 @@ function X.context_favorite(item)
     return out
 end
 function X.favorite_remove_rows()
-    return {row('Cancel','',back),row('Confirm removal',present_location(X.favorite_selected) or '',function() local p=X.favorite_selected;if p and X.library.favorites[favorite_key(p)] and X.favorite(p) then back();back() end end)}
+    return {row('Cancel','',back),row('Confirm removal',present_location(X.favorite_selected) or '',function() local p=X.favorite_selected;if p and X.library.favorites[favorite_key(p)] and X.favorite(p) then back();if mode=='favorite-actions' then back() end end end)}
 end
 
 local ext,audio_ext=X.media_extensions,X.audio_extensions

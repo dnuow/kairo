@@ -85,11 +85,13 @@ end
 function X.restore(s)
     for _,k in ipairs({'view','folder','group','season','album','full_album','focus','nav'}) do X.browser[k]=s[k] end
     X.nav_offset=s.nav_offset or X.nav_offset
+    X.list_geometry=nil;X.scroll_drag=nil;X.dropdown=nil;X.library_popup=nil
     X.query=s.query or '';sel=s.sel or 1;offset=s.offset or 0;X.invalidate()
 end
 function X.route(view,folder,group,season,album)
     local b=X.browser;b.stack[#b.stack+1]=X.snapshot()
     b.view=view;b.folder=folder;b.group=group;b.season=season;b.album=album;b.full_album=nil;b.focus='content'
+    X.list_geometry=nil;X.scroll_drag=nil;X.dropdown=nil;X.library_popup=nil
     X.invalidate();sel=1;offset=0;anim={}
 end
 function X.reveal_library_nav(i)
@@ -101,7 +103,7 @@ function X.nav_to(i)
     b.nav=i;b.view=X.nav[i][2];b.folder=nil;b.group=nil;b.season=nil;b.album=nil;b.full_album=nil
     X.reveal_library_nav(i)
     b.focus='content';X.query='';sel=1;offset=0;X.invalidate()
-    X.collection_focus=nil
+    X.collection_focus=nil;X.list_geometry=nil;X.scroll_drag=nil;X.dropdown=nil;X.library_popup=nil
     if b.view=='search' then X.search() end
     if b.view=='servers' then X.media_servers_reload() end
 end

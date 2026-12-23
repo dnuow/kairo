@@ -369,6 +369,7 @@ function X.clear_active_search()
 end
 
 function X.search()
+    if X.editing or X.dialog or perf_report or X.context_popup or X.dropdown or X.library_popup then return end
     if mode=='home' and X.global_search_open then X.global_search_open();return end
     if mode=='settings' or mode=='setting-search' then X.begin_settings_search();return end
     if mode=='music' and X.music_queue_search_begin then X.music_queue_search_begin(true);return end

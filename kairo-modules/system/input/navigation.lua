@@ -168,8 +168,8 @@ function X.collection_tab(step)
     local favorites=mode=='favorites'
     if mode~='global-search' and not saved_tracks and not favorites and not collection_modes[mode] and not sharing and not mode:match('^media%-server')
         and not (mode=='library' and X.browser.view=='servers') then return false end
-    if X.editing or X.dialog or X.inline_setting
-        or (saved_tracks and (X.dropdown or X.track_drag)) or (favorites and X.dropdown) then return true end
+    if X.editing or X.dialog or X.inline_setting or X.dropdown
+        or (saved_tracks and X.track_drag) then return true end
     local actions={}
     for _,target in ipairs(hits) do
         local id=target.id
@@ -416,18 +416,22 @@ function move(dir)
         elseif dir=='right' and sel%2==1 then sel=sel+1
         elseif dir=='up' and sel>2 then sel=sel-2
         elseif dir=='down' and sel<=2 then sel=sel+2 end
-    elseif (mode=='favorites' or mode=='media-server-browser' or mode=='palette-presets') and X.list_geometry and X.list_geometry.mode==mode and X.list_geometry.columns then
-        local total=X.list_length()
-        local cols=X.list_geometry.columns
+    elseif list_names[mode] and X.list_geometry and X.list_geometry.mode==mode and X.list_geometry.columns then
+        local g=X.list_geometry
+        local min_sel=g.min_sel or 1
+        local total=math.max(min_sel,X.list_length())
+        local cols=g.columns
         local delta=({left=-1,right=1,up=-cols,down=cols})[dir]
-        sel=clamp(sel+delta,1,math.max(1,total))
-        X.scroll_selection(total,X.list_geometry.count,X.list_step())
+        sel=clamp(sel+delta,min_sel,total)
+        X.scroll_selection(total,g.count,X.list_step())
     elseif mode=='language-priority' then X.language_priority_move(dir)
     elseif list_names[mode] then
-        local total=math.max(1,X.list_length())
+        local g=X.list_geometry
+        local min_sel=g and g.mode==mode and g.min_sel or 1
+        local total=math.max(min_sel,X.list_length())
         local count=X.list_capacity()
         local delta=({left=-count,right=count,up=-1,down=1})[dir]
-        sel=clamp(sel+delta,1,total)
+        sel=clamp(sel+delta,min_sel,total)
         X.scroll_selection(total,count,X.list_step())
     elseif mode=='music' and (dir=='up' or dir=='down') and X.music_lyrics_focused() then
         X.music_lyric_scroll(dir=='up' and -1 or 1)

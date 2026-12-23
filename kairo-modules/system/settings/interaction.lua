@@ -541,7 +541,12 @@ function X.draw_language_priority()
     local left,top,width=x+15,y+83,w-30
     local count=math.min(total,math.max(1,math.floor((h-144)/pitch)))
     offset=clamp(offset,0,total-count);sel=clamp(sel,1,#rows)
-    X.list_geometry={mode=mode,count=count,x=left,y=top,w=width,h=count*pitch}
+    X.list_geometry={mode=mode,count=count,x=left,y=top,w=width,h=count*pitch,
+        scroll=function(d)
+            offset=clamp(offset+d,0,math.max(0,total-count))
+            sel=clamp(sel,offset+1,math.max(offset+1,math.min(total,offset+count)))
+            X.priority_action=nil
+        end}
     local hint=lp_label('上から順に優先','Languages are tried from top to bottom')
     if n==0 then hint=lp_label('自動','Auto') end
     X.label(left+4,y+64,hint,13,C.mute,4,EN,{left,y+49,left+width,y+80},false,true)

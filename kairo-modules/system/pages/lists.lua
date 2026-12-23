@@ -666,6 +666,7 @@ function X.draw_browser()
         X.draw_media_servers({left=rx,width=rw,top=y+51,footer=footer_y})
         return
     end
+    X.list_geometry=nil
     local view_name=b.view=='remove' and 'Manage library' or b.view
     for _,entry in ipairs(X.nav) do if entry[2]==b.view then view_name=entry[1] end end
     local location=b.folder and X.soulseek_cache_label and X.soulseek_cache_label(b.folder)
@@ -1566,8 +1567,7 @@ function draw_list()
     elseif list_search_show then
         X.draw_inline_search_bar('list-search',x+12,y+52,w-24,28,X.language_text('検索','SEARCH'),X.language_text('絞り込み検索…','Type to filter…'),false)
     end
-    sel=clamp(sel,1,math.max(1,#data));offset=clamp(offset,0,math.max(0,#data-count))
-    if input_mode=='keyboard' then X.scroll_selection(#data,count) end
+    sel=clamp(sel,1,math.max(1,#data))
     if toolbar then
         count=X.layout.capacity(h-68-top,58,1)
         offset=clamp(offset,actions,math.max(actions,#data-count))
@@ -1576,6 +1576,9 @@ function draw_list()
         end
         offset=clamp(offset,actions,math.max(actions,#data-count))
         rh=math.min(58,(h-68-top)/count)
+    else
+        offset=clamp(offset,0,math.max(0,#data-count))
+        if input_mode=='keyboard' then X.scroll_selection(#data,count) end
     end
     X.list_geometry={x=x+10,y=y+top,w=w-20,h=h-68-top,mode=mode,count=(mode=='shaders' or dynamic_list or toolbar or choices or results) and count or nil}
     if toolbar then

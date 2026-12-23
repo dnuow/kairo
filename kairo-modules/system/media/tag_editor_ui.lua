@@ -155,6 +155,7 @@ local function status(e,phase,detail)
     if mode=='tag-editor' then
         -- The next phase may have fewer rows. Retire the old targets before redraw.
         X.list_geometry=nil;X.scroll_drag=nil;X.scrollbars={}
+        X.collection_focus=nil;X.collection_focus_key=nil
         hits={};hover_id=nil;sel=1;offset=0
     end
     changed()
@@ -187,11 +188,13 @@ local field_aliases={
 }
 function X.tag_editor_live_title()
     local p=gp('path','')
+    if p~='' and absolute then p=absolute(p) end
     if active_tags and local_target(p) and X.key(p)==active_tags.key then
         return joined(active_tags.values.TITLE) or X.title(p)
     end
 end
 function X.tag_editor_merge_tags(p,tags,presentation)
+    if type(p)=='string' and p~='' and absolute then p=absolute(p) end
     if not active_tags or type(p)~='string' or not local_target(p) or X.key(p)~=active_tags.key then return tags end
     for _,spec in ipairs(fields) do
         local k=spec[1]
@@ -204,6 +207,7 @@ end
 local function publish(e,values)
     local key=X.key(e.path)
     local current_path=gp('path','')
+    if current_path~='' and absolute then current_path=absolute(current_path) end
     if local_target(current_path) and X.key(current_path)==key then
         active_tags={key=key,values=values}
         X.music_tag_cache=nil
@@ -250,7 +254,9 @@ function X.tag_editor_open(path)
     local e={path=p,backend=backend_for(p),phase='reading'}
     if not e.backend then return false end
     session=e
+    local reused=mode=='tag-editor'
     set_mode('tag-editor')
+    if reused then status(e,'reading') end
     inspect(e)
     return true
 end

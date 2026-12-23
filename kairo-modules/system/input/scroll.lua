@@ -20,13 +20,16 @@ function X.settings_capacity(sidebar)
 end
 function X.scroll_selection(total,count,step)
     -- A pinned toolbar participates in keyboard navigation but never scrolls with the files.
+    step=step or 1
     local g=X.list_geometry
     if g and g.mode==mode and g.fixed and g.fixed>0 then
         if sel<=g.fixed then return end
-        offset=clamp(offset,math.max(0,sel-g.fixed-count),sel-g.fixed-1)
+        local idx=sel-g.fixed
+        if idx<=offset then offset=math.floor((idx-1)/step)*step end
+        if idx>offset+count then offset=math.ceil((idx-count)/step)*step end
+        offset=clamp(offset,0,math.max(0,math.ceil((total-g.fixed-count)/step)*step))
         return
     end
-    step=step or 1
     if sel<=offset then offset=math.floor((sel-1)/step)*step end
     if sel>offset+count then offset=math.ceil((sel-count)/step)*step end
     offset=clamp(offset,0,math.max(0,math.ceil((total-count)/step)*step))
@@ -116,15 +119,17 @@ function X.scrollbar_thumb(id,left,x,y,h,top,thumb,position,idle_width)
     return pane
 end
 function X.scrollbar(id,left,x,y,h,total,count,position,setter,idle_width)
-    if total<=count or prefs.scrollbars=='Hidden' then return end
-    local thumb=math.max(22,h*count/total)
+    if total<=count or h<=4 or prefs.scrollbars=='Hidden' then return end
+    local thumb=math.min(h,math.max(22,h*count/total))
     local range=total-count
-    local top=y+(h-thumb)*clamp(position/range,0,1)
+    local span=h-thumb
+    local top=span>0 and y+span*clamp(position/range,0,1) or y
     local pane=X.scrollbar_thumb(id,left,x,y,h,top,thumb,position,idle_width)
     X.scrollbars[id]={pane=pane,id=id,y=y+shift,h=h,thumb=thumb,total=total,count=count,position=position,setter=setter}
     local hit_left=math.max(0,x-5)
     hit(id,hit_left,y,math.min(W,x+10)-hit_left,h,function(_,py)
         local g=X.scrollbars[id]
+        if not g or g.total<=g.count or g.h<=g.thumb then return end
         setter(math.floor(clamp((py-g.y-g.thumb/2)/(g.h-g.thumb),0,1)*(g.total-g.count)+.5));dirty=true
     end)
     -- A scrollbar can share padding with the row beside it. Give its grab
@@ -134,7 +139,13 @@ end
 function X.scroll_drag_to(y)
     local g=X.scroll_drag
     if not g then return end
-    local position=clamp((y-g.y-g.anchor)/(g.h-g.thumb),0,1)
+    if g.id and X.scrollbars and next(X.scrollbars)~=nil then
+        local fresh=X.scrollbars[g.id]
+        if not fresh then X.scroll_drag=nil;return end
+        if fresh~=g then fresh.anchor=g.anchor;X.scroll_drag=fresh;g=fresh end
+    end
+    if g.total<=g.count or g.h<=g.thumb then return end
+    local position=clamp((y-g.y-(g.anchor or g.thumb/2))/(g.h-g.thumb),0,1)
     g.setter(math.floor(position*(g.total-g.count)+.5));dirty=true
 end
 function X.settings_store()
@@ -154,7 +165,7 @@ function X.settings_category(i,focus)
 end
 function X.wheel(direction)
     if perf then perf.input_at=mp.get_time() end
-    if perf_report then return end
+    if perf_report or X.editing or X.dialog then return end
     if X.context_move and X.context_move(direction<0 and 'up' or 'down') then return end
     if X.dropdown then
         local d=X.dropdown;local items=d.items or {};local vis=d.vis or math.min(#items,8)

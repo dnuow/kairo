@@ -126,7 +126,7 @@ function X.bookmark_modify(p,i,name,t,remove)
 end
 function X.bookmark_actions()
     local s=X.bookmark_selected;if not s then return {} end;local b=s.item
-    return {{title=X.language_text('再生','Jump to bookmark'),sub=clock(b.time),fn=function() if media()==s.path then mp.commandv('seek',tostring(b.time),'absolute','exact');close_ui() else X.return_library=false;update_current();save_history();pending={path=s.path,pos=b.time};X.start_selection(mp.commandv('loadfile',s.path,'replace')) end end},
+    return {{title=X.language_text('再生','Jump to bookmark'),sub=clock(b.time),fn=function() if media()==s.path then mp.commandv('seek',tostring(b.time),'absolute','exact');close_ui() else X.return_library=false;update_current();save_history();pending={path=s.path,pos=b.time};if X.start_selection(mp.commandv('loadfile',s.path,'replace')) then close_ui() end end end},
     {title=X.language_text('名前変更','Rename'),sub=b.name,fn=function() X.text_input('Bookmark name',b.name==clock(b.time) and '' or b.name,function(n) if n~='' and #n<=240 and X.bookmark_modify(s.path,s.index,n:gsub('[\r\n]',' ')) then back() end end) end},
     {title=X.language_text('時刻変更','Edit timestamp'),sub=clock(b.time),fn=function() X.bookmark_edit_time(s.path,s.index,b,back) end},
     {title=X.language_text('削除','Delete bookmark'),sub=b.name,fn=function() set_mode('bookmark-delete') end}}
