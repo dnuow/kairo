@@ -445,11 +445,20 @@ function X.sync_icons(blocked,sw,sh)
             if not id then pending[#pending+1]=p end
         end
         local direct_cap=direct and 64 or (sprites and 42 or nil)
+        local used=direct and {}
+        if direct and X.canvas_thumb_slots then
+            for slot in pairs(X.canvas_thumb_slots) do
+                used[slot]=true
+                direct_cap=direct_cap-1
+            end
+        end
+        -- Leave room for up to four packed planes when the icons overflow.
+        local individual=direct and direct_cap-4 or direct_cap or icon_limit-3
         local function queue(t,x,y,w,h)
             local key=table.concat({t.file,t.offset or 0,t.pixels or 128,x,y,w,h,sw,sh,t.nh or '',t.stride or ''},':')
             local p={icon=t,key=key,x=x,y=y,w=w,h=h}
             queued=queued+1
-            if batch_path and (not direct_cap or queued>direct_cap) and queued>icon_limit-3 then overflow[#overflow+1]=p else submit(p) end
+            if batch_path and queued>individual then overflow[#overflow+1]=p else submit(p) end
         end
         for index,t in ipairs(X.icons) do
             local w=math.max(1,math.floor(t.size*sw/W+.5))
@@ -498,10 +507,10 @@ function X.sync_icons(blocked,sw,sh)
         elseif direct then
             pending,wanted={},{}
             local prev_slots=X.canvas_icon_slots or {}
-            local next_slots,used,unassigned={},{},{}
+            local next_slots,unassigned={},{}
             for _,p in ipairs(direct) do
                 local slot=prev_slots[p.key]
-                if slot and not used[slot] then
+                if slot and slot<64 and not used[slot] then
                     used[slot]=true;next_slots[p.key]=slot;p.slot=slot
                 else
                     unassigned[#unassigned+1]=p

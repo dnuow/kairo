@@ -286,7 +286,12 @@ local function upload_library_bitmap(id,key,args)
     end)
 end
 local function submit(wanted,id,key,file,off,x,y,dw,dh,nw,nh,stride)
-    if X.canvas_picture and X.canvas_picture(id,key,file,off,x,y,dw,dh,nw,nh,stride) then return end
+    if X.canvas_picture and X.canvas_picture(id,key,file,off,x,y,dw,dh,nw,nh,stride) then
+        -- Icons follow thumbnails on the same native canvas, including clipped pieces.
+        X.canvas_thumb_slots=X.canvas_thumb_slots or {}
+        X.canvas_thumb_slots[id]=true
+        return
+    end
     wanted[id]=key
     if X.shown[id]==key then return end
     local args={'overlay-add',tostring(id),tostring(x),tostring(y),file,tostring(off),'bgra',tostring(nw),tostring(nh),tostring(stride or nw*4),tostring(dw),tostring(dh)}
@@ -470,6 +475,7 @@ local function hover_frame(blocked)
     end
 end
 function X.sync_thumbs(blocked)
+    X.canvas_thumb_slots=nil
     local target,frame=hover_frame(blocked)
     local sw,sh=X.osd_w,X.osd_h;if not sw or sw<=0 or not sh or sh<=0 then return end
     local wanted,best,priority={},nil,-math.huge
