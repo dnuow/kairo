@@ -246,7 +246,8 @@ do
 end
 
 for _,case in ipairs({{watch=true,target=0,want=1},{watch=true,target=1,want=1},
-    {watch=true,target=2,want=2},{watch=false,target=0,want=1}}) do
+    {watch=true,target=2,want=2},{watch=false,target=0,want=1},
+    {watch=false,target=1,want=1,pcm='ready'},{watch=false,target=1,want=1,pcm='late'}}) do
     local f=fixture();local e=f.encoder
     f.room.watch=case.watch;f.room.url='https://fixture.invalid/host'
     e.sent={['s00000000.ts']=true,['s00000001.ts']=true,['s00000002.ts']=true}
@@ -267,6 +268,13 @@ for _,case in ipairs({{watch=true,target=0,want=1},{watch=true,target=1,want=1},
             and file:sub(-11)=='upload.m3u8')
         requests=requests+1;finish=callback;return requests
     end)
+    if case.pcm then
+        e.pcm='-s16le-44100-2.pcm'
+        f.upload(f.room)
+        f.now=f.now+.24;f.upload(f.room)
+        assert(requests==0,'AAC must not start separately while the first PCM upload retries')
+        if case.pcm=='ready' then e.pcm_sent=0 else f.now=f.now+.27 end
+    end
     f.upload(f.room)
     assert(requests==1 and published:match('#EXT%-X%-TARGETDURATION:(%d+)')==tostring(case.want),
         'Published Watch and Music target durations must be positive without changing larger values')

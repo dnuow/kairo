@@ -868,6 +868,7 @@ local function spool_read(e,name,limit)
     if data and #data<=limit then return data end
 end
 
+local upload_next
 local function upload_pcm(r,e)
     if not e.pcm or e.pcm_upload then return end
     local list=spool_read(e,'pcm.m3u8',4096)
@@ -889,6 +890,7 @@ local function upload_pcm(r,e)
                 e.pcm_upload=nil
                 if code==200 then
                     e.pcm_sent=seq;e.pcm_failures=0
+                    if e.pcm_deadline then upload_next(r) end
                     upload_pcm(r,e)
                 else
                     e.pcm_failures=(e.pcm_failures or 0)+1
@@ -904,7 +906,7 @@ local function upload_pcm(r,e)
     end
 end
 
-local function upload_next(r)
+upload_next=function(r)
     local e=r.encoder
     if not e or e.upload then return end
     local list=spool_read(e,'live.m3u8',4096)
@@ -979,6 +981,14 @@ local function upload_next(r)
             return
         end
         if priming then return end
+        -- The first playlist makes the track playable. If PCM is racing
+        -- the AAC upload, avoid opening a second decoder a poll later.
+        if not e.sent_list and e.pcm and not e.pcm_sent then
+            local now=mp.get_time()
+            e.pcm_deadline=e.pcm_deadline or now+.5
+            if now<e.pcm_deadline then return end
+        end
+        e.pcm_deadline=nil
         local manifest=utils.join_path(e.dir,e.stem..'upload.m3u8')
         local f=io.open(manifest,'wb')
         if not f then return end
