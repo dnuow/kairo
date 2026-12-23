@@ -856,7 +856,7 @@ local function make_rows(records,checkpoint)
             for i=1,#rows do if checkpoint and i%64==0 then checkpoint() end;if not rows[i].sort_key then rows[i].sort_key=X.natural(rows[i].title) end end
         end
         local desc=sort=='Title Z-A'
-        local cmp
+        local cmp,shuffle_seed,previous_first
         if b.album then
             local multi_disc=false
             for i,row in ipairs(rows) do
@@ -882,18 +882,16 @@ local function make_rows(records,checkpoint)
                 if seed==0 then seed=1 end
                 X.library_random_seed=seed
             end
+            shuffle_seed=seed
+            previous_first=X.library_shuffle_previous
+            -- Group iteration can vary between builds. Start each shuffle
+            -- from the same identities, independent of table traversal.
             for i=1,#rows do
                 if checkpoint and i%64==0 then checkpoint() end
                 local r=rows[i]
-                local id=tostring(r.art_key or r.album_key or r.folder_path or r.path or r.group or r.title or i)
-                local h=seed
-                for j=1,#id do h=(h*33+id:byte(j))%2147483647 end
-                r.rand_key=(h*1664525+1013904223)%2147483647
+                r.random_id=tostring(r.path or r.folder_path or r.art_key or r.album_key or r.group or r.title or i)
             end
-            cmp=function(a,c)
-                if a.rand_key~=c.rand_key then return a.rand_key<c.rand_key end
-                return (a.art_key or a.album_key or a.path or a.title or '')<(c.art_key or c.album_key or c.path or c.title or '')
-            end
+            cmp=function(a,c) return a.random_id<c.random_id end
         elseif view=='added' then
             cmp=function(a,c) local aa,ca=a.added or 0,c.added or 0;if aa~=ca then return aa>ca end;local na,nc=a.sort_key,c.sort_key;if na==nc then return (a.path or a.sub or '')<(c.path or c.sub or '') end;return desc and na>nc or not desc and na<nc end
         elseif sort=='Progress' then
@@ -908,6 +906,22 @@ local function make_rows(records,checkpoint)
             cmp=function(a,c) local na,nc=a.sort_key,c.sort_key;if na==nc then return (a.path or a.sub or '')<(c.path or c.sub or '') end;return na<nc end
         end
         rows=X.sort_catalog_rows(rows,cmp,checkpoint)
+        if shuffle_seed and #rows>1 then
+            -- Seeded Fisher-Yates without changing the player's global RNG.
+            local function pick(count)
+                shuffle_seed=(shuffle_seed*48271)%2147483647
+                return 1+math.floor(shuffle_seed*count/2147483647)
+            end
+            for i=#rows,2,-1 do
+                if checkpoint and i%64==0 then checkpoint() end
+                local j=pick(i)
+                rows[i],rows[j]=rows[j],rows[i]
+            end
+            if rows[1].random_id==previous_first then
+                local j=1+pick(#rows-1)
+                rows[1],rows[j]=rows[j],rows[1]
+            end
+        end
         if view=='folders' and #rows>0 then
             local only=true
             for _,row in ipairs(rows) do
@@ -922,8 +936,9 @@ end
 function X.shuffle_library_order()
     local now=math.floor((mp.get_time() or 0)*1000)
     local prev=X.library_random_seed or 0
-    local next_seed=(prev*1103515245+now+os.time()+12345)%2147483647
-    if next_seed==prev or next_seed==0 then next_seed=(prev+2654435761)%2147483647 end
+    local next_seed=(prev*48271+now+os.time()+12345)%2147483647
+    if next_seed==prev or next_seed==0 then next_seed=prev%2147483646+1 end
+    X.library_shuffle_previous=X.cache and X.cache[1] and X.cache[1].random_id
     X.library_random_seed=next_seed
     sel=1;offset=0
     if X.invalidate then X.invalidate() end

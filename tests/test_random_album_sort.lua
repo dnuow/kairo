@@ -88,3 +88,24 @@ X.browser.album = first[1].art_key:sub(7)
 X.invalidate()
 local tracks = X.library_rows()
 assert(#tracks == 2 and tracks[1].track == 1 and tracks[2].track == 2, 'tracks inside an album must stay in track order')
+
+-- Keep the clock fixed. Rapid clicks must still change the first visible album.
+X.browser.album = nil
+for _, count in ipairs({20, 2, 1}) do
+    while #X.library.files > 2 * count do table.remove(X.library.files) end
+    X.bump_index()
+    local previous = X.library_rows()
+    for i = 1, 64 do
+        X.shuffle_library_order()
+        local rows = X.library_rows()
+        assert(#rows == count and (count == 1 or rows[1].title ~= previous[1].title))
+        local seen = {}
+        for _, row in ipairs(rows) do
+            assert(not seen[row.title])
+            seen[row.title] = true
+        end
+        X.invalidate()
+        assert(titles(X.library_rows()) == titles(rows), 'Back must preserve the shuffled order')
+        previous = rows
+    end
+end
