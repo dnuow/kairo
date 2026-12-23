@@ -85,6 +85,23 @@ do
     assert(#f.calls==3,'A connected guest must continue checking for host changes')
 end
 
+do
+    local f=fixture(false)
+    local tick=upvalue(upvalue(f.X.jam_start,'join'),'guest_tick')
+    local prefer=upvalue(tick,'prefer_live')
+    f:tick(0);f:reply(1,1.4)
+    f:tick(2);f:reply(2,3.8)
+    for i=1,12 do
+        local at=4+i*.48
+        f:tick(at);f:reply(i+2,at+.04)
+        if i==6 then assert(prefer(f.room,f.now),'Repeated slow replies must renew the live audio hold') end
+    end
+    assert(not prefer(f.room,f.now),'A recovered route should allow prefetch before a short song ends')
+    f.room.live_until=60
+    f:tick(11);f:reply(15,12)
+    assert(f.room.live_until==60,'A slow poll must preserve a longer audio failure hold')
+end
+
 for _,watch in ipairs({true,false}) do
     local f=fixture(watch)
     f.state.interactive=false;f.state.status='paused'

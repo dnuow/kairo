@@ -2221,7 +2221,10 @@ local function guest_tick(r)
                 -- A delayed poll is not necessarily a clock jump. Bound
                 -- the impact of one isolated response on the music clock.
                 local rtt=r.state_roundtrip
-                if rtt>=.8 or r.slow_link then protect_live_audio(r,mp.get_time(),45) end
+                -- A slow poll can precede a route change. Renew a short hold
+                -- while replies lag so a recovered route can cache the next
+                -- song. Decoder failures and outages keep their longer hold.
+                if rtt>=.8 or r.slow_link then protect_live_audio(r,mp.get_time(),5) end
                 r.music_rtt=r.music_rtt and r.music_rtt*.7+math.min(rtt,r.music_rtt+.35)*.3 or rtt
                 if not r.native_music then
                     r.listener_ready=r.listener_ready_path and utils.file_info(r.listener_ready_path)~=nil
