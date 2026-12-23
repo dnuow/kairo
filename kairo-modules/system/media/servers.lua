@@ -46,6 +46,7 @@ local function helper_args()
     local runtime=read(path('~~/kairo-runtime.json'))
     local configured=runtime.media_helper
     local args={}
+    local bundled=false
     if type(configured)=='table' then
         for _,value in ipairs(configured) do
             if type(value)~='string' or value=='' or value:find('%z') then return end
@@ -56,10 +57,36 @@ local function helper_args()
         local executable=path('~~/kairo-modules/system/assets/'..(windows and 'kairo-jams-peer.exe' or 'kairo-jams-peer'))
         if not utils.file_info(executable) then return end
         args[1]=executable
+        bundled=true
     end
     if #args==0 then return end
     args[#args+1]='--media-request'
-    return args
+    return args,bundled
+end
+
+-- The packaged Linux helper links OpenSSL built with /usr/lib/ssl.
+-- Keep the configured trust store, or find the distribution's PEM bundle
+-- when the build-time default is missing. Leave other processes untouched.
+local function linux_ca_env()
+    if not utils.get_env_list or os.getenv('SSL_CERT_FILE') or os.getenv('SSL_CERT_DIR') then return end
+    local function bundle(file)
+        local info=utils.file_info(file)
+        return info and info.is_file and info.size and info.size>0
+    end
+    if bundle('/usr/lib/ssl/cert.pem') then return end
+    for _,file in ipairs({
+        '/etc/ssl/certs/ca-certificates.crt',
+        '/etc/pki/tls/certs/ca-bundle.crt',
+        '/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem',
+        '/etc/ssl/ca-bundle.pem',
+        '/etc/ssl/cert.pem',
+    }) do
+        if bundle(file) then
+            local env=utils.get_env_list()
+            env[#env+1]='SSL_CERT_FILE='..file
+            return env
+        end
+    end
 end
 
 -- Keep the activity log specific without copying server or provider text into it.
@@ -86,7 +113,7 @@ function X.media_server_request(request,callback)
                 math.floor((clock()-start)*1000)..' ms',level)
         end
     end
-    local args=helper_args()
+    local args,bundled=helper_args()
     if not args then report('helper missing. Update KAIRO','error');callback(nil,'Media server helper unavailable. Update KAIRO to continue.');return end
     local payload={}
     for key,value in pairs(request) do payload[key]=value end
@@ -110,7 +137,10 @@ function X.media_server_request(request,callback)
         -- An empty final entry supplies that NUL without adding a variable.
         env[#env+1]=''
         spec.env=env
-    else spec.stdin_data=body end
+    else
+        if bundled then spec.env=linux_ca_env() end
+        spec.stdin_data=body
+    end
     local job
     job=mp.command_native_async(spec,function(ok,result)
         if job and not requests[job] then return end

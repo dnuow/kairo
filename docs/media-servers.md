@@ -83,6 +83,11 @@ Open **Test connection** to check the server before saving it. KAIRO uses the
 Windows certificate chain verifier on Windows and the system OpenSSL trust
 settings on Linux. A loopback connection still checks the name in the URL.
 
+The bundled Linux helper looks for a system CA bundle under `/etc/ssl` and
+`/etc/pki` when its default `/usr/lib/ssl/cert.pem` is missing or empty.
+An explicit `SSL_CERT_FILE` or `SSL_CERT_DIR` takes precedence. This affects
+only media-server requests made by the bundled helper.
+
 - **Name mismatch** means the address is missing from the certificate. If the
   certificate covers a DNS name, use that name in the URL and keep the port
   and any reverse-proxy prefix.
@@ -93,6 +98,19 @@ settings on Linux. A loopback connection still checks the name in the URL.
   requests on Windows.
 - **Date errors** mean the certificate is outside its validity period. Check
   the device clock and the certificate dates.
+
+For a server on another computer, test the same HTTPS hostname and port
+from the computer running KAIRO. For example, replace the example host
+and port below with the Jellyfin address, including any reverse-proxy prefix.
+
+```sh
+curl -sS -o /dev/null -w 'HTTP %{http_code}\n' https://media.example:8920/System/Info/Public
+```
+
+An HTTP response confirms that curl completed the TLS handshake. If curl
+also reports a missing issuer, check the chain served by Jellyfin or its
+reverse proxy and the trusted CAs on the client. Do not use a password,
+token or private key for this check.
 
 When reporting an error, share the message. Omit URLs with query parameters,
 passwords, tokens and private keys.
