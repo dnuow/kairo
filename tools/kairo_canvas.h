@@ -66,6 +66,9 @@ struct Canvas {
     ComPtr<ID2D1Factory> factory;
     ComPtr<IDWriteFontCollection1> fonts;
     std::unordered_map<std::string,Label> labels;
+    std::unordered_map<std::string,ComPtr<IDWriteTextFormat>> formats;
+    std::unordered_map<std::string,float> widths;
+    std::string scratchKey,formatKey;
     int width{},height{},logicalW{},logicalH{};
     float sx{},sy{};
     bool shown{};
@@ -106,7 +109,7 @@ struct Canvas {
     }
     HRESULT resize(Menu& m,int sw,int sh,int lw,int lh){
         if(width==sw && height==sh && logicalW==lw && logicalH==lh) return S_OK;
-        surface.Reset();bitmap.Reset();labels.clear();retained.clear();captions.Reset();
+        surface.Reset();bitmap.Reset();labels.clear();formats.clear();widths.clear();retained.clear();captions.Reset();
         sx=float(sw)/lw;sy=float(sh)/lh;
         auto props=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET,
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
@@ -118,16 +121,29 @@ struct Canvas {
     HRESULT drawPath(View h,View path,float x,float y){
         float k=h.find("\\p7")==View::npos?1.f:1.f/64;
         brush->SetColor(ink(h,"\\1c&H","\\1a&H"));
-        // Most events are rectangular bands. Keep them off the geometry heap.
+        // Most events (including multi-subpath bevel rims) are axis-aligned
+        // rectangular bands. Keep them off the COM geometry heap.
         if(path.substr(0,2)=="m "){
-            auto v=path.substr(2);int a=number(v),b=number(v);
-            if(v.substr(0,3)==" l "){
+            auto v=path;
+            D2D1_RECT_F rects[8];
+            int count=0;
+            bool ok=true;
+            while(!v.empty() && count<8){
+                while(!v.empty() && v.front()==' ') v.remove_prefix(1);
+                if(v.empty()) break;
+                if(v.substr(0,2)!="m "){ok=false;break;}
+                v.remove_prefix(2);
+                int a=number(v),b=number(v);
+                if(v.substr(0,3)!=" l "){ok=false;break;}
                 v.remove_prefix(3);
                 int c=number(v),d=number(v),e=number(v),f=number(v),g=number(v),i=number(v);
-                if(v.empty() && b==d && c==e && f==i && a==g && c>a && f>b){
-                    dc->FillRectangle(D2D1::RectF((x+a*k)*sx,(y+b*k)*sy,(x+c*k)*sx,(y+f*k)*sy),brush.Get());
-                    return S_OK;
-                }
+                if(!(b==d && c==e && f==i && a==g && c>a && f>b)){ok=false;break;}
+                rects[count++]=D2D1::RectF((x+a*k)*sx,(y+b*k)*sy,(x+c*k)*sx,(y+f*k)*sy);
+            }
+            while(!v.empty() && v.front()==' ') v.remove_prefix(1);
+            if(ok && v.empty() && count>0){
+                for(int r=0;r<count;++r) dc->FillRectangle(rects[r],brush.Get());
+                return S_OK;
             }
         }
         ComPtr<ID2D1PathGeometry> geometry;
@@ -157,7 +173,87 @@ struct Canvas {
         return S_OK;
     }
 
-    HRESULT drawText(Menu& m,View h,View text,float x,float y,float* measure=nullptr){
+    HRESULT getFormat(Menu& m,View family,int fs,bool bold,IDWriteTextFormat** out){
+        formatKey.clear();
+        formatKey.append(family.data(),family.size());
+        formatKey.push_back('\0');
+        formatKey+=std::to_string(fs);
+        formatKey.push_back(bold?'B':'R');
+        auto fit=formats.find(formatKey);
+        if(fit!=formats.end()){*out=fit->second.Get();return S_OK;}
+        if(formats.size()>=256) formats.clear();
+        auto face=wide(family);
+        auto weight=bold?DWRITE_FONT_WEIGHT_BOLD:DWRITE_FONT_WEIGHT_NORMAL;
+        for(auto suffix:{L" Thin",L" Light",L" Medium",L" SemiBold"}){
+            auto len=wcslen(suffix);
+            if(face.size()>len && face.compare(face.size()-len,len,suffix)==0){
+                if(!bold) weight=suffix[1]=='T'?DWRITE_FONT_WEIGHT_THIN:suffix[1]=='L'?DWRITE_FONT_WEIGHT_LIGHT:
+                    suffix[1]=='M'?DWRITE_FONT_WEIGHT_MEDIUM:DWRITE_FONT_WEIGHT_SEMI_BOLD;
+                face.resize(face.size()-len);break;
+            }
+        }
+        ComPtr<IDWriteFontCollection> collection=fonts;
+        UINT32 index=0;BOOL exists=FALSE;
+        CHECK(collection->FindFamilyName(face.c_str(),&index,&exists));
+        if(!exists){
+            collection.Reset();CHECK(m.fonts->GetSystemFontCollection(&collection));
+            CHECK(collection->FindFamilyName(face.c_str(),&index,&exists));
+        }
+        float scale=.72f,baseline=0;
+        if(exists){
+            ComPtr<IDWriteFontFamily> fam;ComPtr<IDWriteFont> font;
+            CHECK(collection->GetFontFamily(index,&fam));
+            CHECK(fam->GetFirstMatchingFont(weight,DWRITE_FONT_STRETCH_NORMAL,DWRITE_FONT_STYLE_NORMAL,&font));
+            DWRITE_FONT_METRICS metrics{};font->GetMetrics(&metrics);
+            const auto lineUnits=metrics.ascent+metrics.descent;
+            if(lineUnits){
+                scale=float(metrics.designUnitsPerEm)/lineUnits;
+                baseline=fs*sy*metrics.ascent/lineUnits;
+            }
+        }
+        ComPtr<IDWriteTextFormat> format;
+        CHECK(m.fonts->CreateTextFormat(face.c_str(),collection.Get(),weight,DWRITE_FONT_STYLE_NORMAL,
+            DWRITE_FONT_STRETCH_NORMAL,std::max(1.f,fs*sy*scale),L"",&format));
+        // ASS positions a single line by its ascender and descender.
+        // DirectWrite's default line gap otherwise moves top-aligned labels.
+        if(baseline>0) CHECK(format->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM,fs*sy,baseline));
+        CHECK(format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP));
+        auto ins=formats.emplace(formatKey,std::move(format)).first;
+        *out=ins->second.Get();
+        return S_OK;
+    }
+
+    void buildTextKey(View family,int fs,bool bold,View text){
+        scratchKey.clear();
+        scratchKey.reserve(family.size()+text.size()+16);
+        scratchKey.append(family.data(),family.size());
+        scratchKey.push_back('\0');
+        scratchKey+=std::to_string(fs);
+        scratchKey.push_back(bold?'B':'R');
+        scratchKey.append(text.data(),text.size());
+    }
+
+    HRESULT measureText(Menu& m,View family,int fs,bool bold,View text,float& outWidth){
+        if(text.empty()){outWidth=0;return S_OK;}
+        if(family.size()>256 || text.size()>16384) return E_INVALIDARG;
+        buildTextKey(family,fs,bold,text);
+        auto lit=labels.find(scratchKey);
+        if(lit!=labels.end()){outWidth=lit->second.w/sx;return S_OK;}
+        auto wit=widths.find(scratchKey);
+        if(wit!=widths.end()){outWidth=wit->second/sx;return S_OK;}
+        IDWriteTextFormat* format=nullptr;
+        CHECK(getFormat(m,family,fs,bold,&format));
+        auto content=wide(text);
+        ComPtr<IDWriteTextLayout> layout;
+        CHECK(m.fonts->CreateTextLayout(content.data(),UINT32(content.size()),format,65536,4096,&layout));
+        DWRITE_TEXT_METRICS metrics{};CHECK(layout->GetMetrics(&metrics));
+        if(widths.size()>=2048) widths.clear();
+        widths.emplace(scratchKey,metrics.widthIncludingTrailingWhitespace);
+        outWidth=metrics.widthIncludingTrailingWhitespace/sx;
+        return S_OK;
+    }
+
+    HRESULT drawText(Menu& m,View h,View text,float x,float y){
         if(text.empty()) return S_OK;
         auto name=tag(h,"\\fn");
         auto n=name.find("\\fs");
@@ -166,55 +262,20 @@ struct Canvas {
         int fs=number(size);
         bool bold=value(tag(size,"\\b"))!=0;
         auto family=name.substr(0,n);
-        std::string key(family);key.push_back('\0');key+=std::to_string(fs);
-        key.push_back(bold?'B':'R');key.append(text);
-        auto it=labels.find(key);
+        buildTextKey(family,fs,bold,text);
+        auto it=labels.find(scratchKey);
         if(it==labels.end()){
-            if(labels.size()>=384) labels.clear();
+            if(labels.size()>=2048) labels.clear();
             Label l;
-            auto face=wide(family);auto content=wide(text);
-            auto weight=bold?DWRITE_FONT_WEIGHT_BOLD:DWRITE_FONT_WEIGHT_NORMAL;
-            for(auto suffix:{L" Thin",L" Light",L" Medium",L" SemiBold"}){
-                auto len=wcslen(suffix);
-                if(face.size()>len && face.compare(face.size()-len,len,suffix)==0){
-                    if(!bold) weight=suffix[1]=='T'?DWRITE_FONT_WEIGHT_THIN:suffix[1]=='L'?DWRITE_FONT_WEIGHT_LIGHT:
-                        suffix[1]=='M'?DWRITE_FONT_WEIGHT_MEDIUM:DWRITE_FONT_WEIGHT_SEMI_BOLD;
-                    face.resize(face.size()-len);break;
-                }
-            }
-            ComPtr<IDWriteFontCollection> collection=fonts;
-            UINT32 index=0;BOOL exists=FALSE;
-            CHECK(collection->FindFamilyName(face.c_str(),&index,&exists));
-            if(!exists){
-                collection.Reset();CHECK(m.fonts->GetSystemFontCollection(&collection));
-                CHECK(collection->FindFamilyName(face.c_str(),&index,&exists));
-            }
-            float scale=.72f,baseline=0;
-            if(exists){
-                ComPtr<IDWriteFontFamily> fam;ComPtr<IDWriteFont> font;
-                CHECK(collection->GetFontFamily(index,&fam));
-                CHECK(fam->GetFirstMatchingFont(weight,DWRITE_FONT_STRETCH_NORMAL,DWRITE_FONT_STYLE_NORMAL,&font));
-                DWRITE_FONT_METRICS metrics{};font->GetMetrics(&metrics);
-                const auto lineUnits=metrics.ascent+metrics.descent;
-                if(lineUnits){
-                    scale=float(metrics.designUnitsPerEm)/lineUnits;
-                    baseline=fs*sy*metrics.ascent/lineUnits;
-                }
-            }
-            ComPtr<IDWriteTextFormat> format;
-            CHECK(m.fonts->CreateTextFormat(face.c_str(),collection.Get(),weight,DWRITE_FONT_STYLE_NORMAL,
-                DWRITE_FONT_STRETCH_NORMAL,std::max(1.f,fs*sy*scale),L"",&format));
-            // ASS positions a single line by its ascender and descender.
-            // DirectWrite's default line gap otherwise moves top-aligned labels.
-            if(baseline>0) CHECK(format->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM,fs*sy,baseline));
-            CHECK(format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP));
-            CHECK(m.fonts->CreateTextLayout(content.data(),UINT32(content.size()),format.Get(),65536,4096,&l.text));
+            IDWriteTextFormat* format=nullptr;
+            CHECK(getFormat(m,family,fs,bold,&format));
+            auto content=wide(text);
+            CHECK(m.fonts->CreateTextLayout(content.data(),UINT32(content.size()),format,65536,4096,&l.text));
             DWRITE_TEXT_METRICS metrics{};CHECK(l.text->GetMetrics(&metrics));
             l.w=metrics.widthIncludingTrailingWhitespace;l.h=metrics.height;
-            it=labels.emplace(std::move(key),std::move(l)).first;
+            it=labels.emplace(scratchKey,std::move(l)).first;
         }
         auto& l=it->second;
-        if(measure){*measure=l.w/sx;return S_OK;}
         int align=value(tag(h,"\\an"),7)-1;
         float left=x*sx-l.w*(align%3)*.5f,top=y*sy-l.h*(2-align/3)*.5f;
         auto clip=tag(h,"\\clip(");
@@ -341,11 +402,10 @@ API float km_width(int sw,int sh,int lw,int lh,const wchar_t* font,const char* f
     }
     auto& c=*m.canvas;
     if(c.sx!=float(sw)/lw || c.sy!=float(sh)/lh){
-        c.labels.clear();c.sx=float(sw)/lw;c.sy=float(sh)/lh;
+        c.labels.clear();c.formats.clear();c.widths.clear();c.sx=float(sw)/lw;c.sy=float(sh)/lh;
     }
-    std::string h="\\fn";h+=family;h+="\\fs";h+=std::to_string(size);h+=bold?"\\b1":"\\b0";
     float result=-1;
-    if(FAILED(c.drawText(m,h,text,0,0,&result))) return -1;
+    if(FAILED(c.measureText(m,family,size,bold!=0,text,result))) return -1;
     return result;
 } catch(...) {return -1;}
 API HRESULT km_picture(unsigned index,int x,int y,int w,int h,int iw,int ih,int stride,

@@ -534,9 +534,37 @@ function X.split_bilingual(value)
         return b,a
     end
 end
+local ui_text_patterns={
+    {'^Indexed (%d+) media files(.*)$','件のメディアを登録済み'},
+    {'^Indexed (%d+)(.*)$','件を登録済み'},
+    {'^(%d+) files(.*)$','件のファイル'}, {'^(%d+) file(.*)$','件のファイル'},
+    {'^(%d+) tracks(.*)$','曲'}, {'^(%d+) track(.*)$','曲'},
+    {'^(%d+) media(.*)$','件のメディア'}, {'^(%d+) rows(.*)$','行'}, {'^(%d+) items(.*)$','件'},
+    {'^Season (%d+)$','シーズン'}, {'^Subtitle (%d+)$','字幕'}, {'^Chapter (%d+)$','チャプター'},
+    {'^INDEXING (%d+)(.*)$','件を登録中'}
+}
+local ui_text_prefixes={
+    {'A-B loop: A set at ','A-B リピート: A 点を設定 '},{'A-B loop: ','A-B リピート: '},
+    {'Update available: ','更新があります: '},{'KAIRO is up to date (','KAIRO は最新です ('},
+    {'Library  /  ','ライブラリ  /  '},{'Search: ','検索: '},{'Filter: ','絞り込み: '},
+    {'Grid size: ','表示サイズ: '},{'Current: ','現在: '},{'Video profile: ','映像プロファイル: '},
+    {'Quality: ','画質: '},{'Loop: ','リピート: '},{'VOL ','音量 '},{'SPEED ','速度 '},
+    {'Missing shader: ','シェーダーなし: '},{'Unavailable: ','利用不可: '},
+    {'Recording started: ','録画開始: ',true},{'Recording saved: ','録画保存: ',true},
+    {'Screenshot folder: ','保存先フォルダ: '},{'Recordings folder: ','録画先フォルダ: '},
+    {'Bookmark saved / ','ブックマークを保存しました / ',true},
+    {'Now playing: ','再生中: ',true},{'Scrobbled: ','スクロブル済み: ',true},
+    {'Connected to Last.fm: ','Last.fm に接続しました: ',true},
+    {'Could not load ','読み込めません: '},{'Invalid shortcut: ','無効なショートカット: '},{'Conflict: ','競合: '},{'yt-dlp error: ','yt-dlp エラー: '}
+}
+local ui_cache,ui_cache_lang,ui_cache_n={},nil,0
 function X.ui_text(value)
     if type(value)~='string' or value=='' then return value end
-    if value:sub(1,1)=='\1' then return value:sub(2) end
+    if value:byte(1)==1 then return value:sub(2) end
+    local lang=prefs.language
+    if lang~=ui_cache_lang then ui_cache,ui_cache_lang,ui_cache_n={},lang,0 end
+    local cached=ui_cache[value]
+    if cached then return cached end
     local e,j=value,X.translations[value]
     if not j then local found=X.translation_caps[value:upper()];if found then j=found[2] end end
     if not j then j,e=X.split_bilingual(value);e=e or value end
@@ -549,16 +577,7 @@ function X.ui_text(value)
         if device then j='既定 ('..device..')' end
     end
     if not j then
-        local patterns={
-            {'^Indexed (%d+) media files(.*)$','件のメディアを登録済み'},
-            {'^Indexed (%d+)(.*)$','件を登録済み'},
-            {'^(%d+) files(.*)$','件のファイル'}, {'^(%d+) file(.*)$','件のファイル'},
-            {'^(%d+) tracks(.*)$','曲'}, {'^(%d+) track(.*)$','曲'},
-            {'^(%d+) media(.*)$','件のメディア'}, {'^(%d+) rows(.*)$','行'}, {'^(%d+) items(.*)$','件'},
-            {'^Season (%d+)$','シーズン'}, {'^Subtitle (%d+)$','字幕'}, {'^Chapter (%d+)$','チャプター'},
-            {'^INDEXING (%d+)(.*)$','件を登録中'}
-        }
-        for _,p in ipairs(patterns) do local n,tail=value:match(p[1]);if n then
+        for _,p in ipairs(ui_text_patterns) do local n,tail=value:match(p[1]);if n then
                 tail=(tail or ''):gsub('file limit reached','件数の上限に達しました'):gsub('unavailable paths retained','見つからないパスを保持しました')
                 if p[2]=='シーズン' or p[2]=='字幕' or p[2]=='チャプター' then j=p[2]..' '..n..tail
                 else j=n..' '..p[2]..tail end
@@ -566,20 +585,7 @@ function X.ui_text(value)
             end end
     end
     if not j then
-        for _,p in ipairs({
-            {'A-B loop: A set at ','A-B リピート: A 点を設定 '},{'A-B loop: ','A-B リピート: '},
-            {'Update available: ','更新があります: '},{'KAIRO is up to date (','KAIRO は最新です ('},
-            {'Library  /  ','ライブラリ  /  '},{'Search: ','検索: '},{'Filter: ','絞り込み: '},
-            {'Grid size: ','表示サイズ: '},{'Current: ','現在: '},{'Video profile: ','映像プロファイル: '},
-            {'Quality: ','画質: '},{'Loop: ','リピート: '},{'VOL ','音量 '},{'SPEED ','速度 '},
-            {'Missing shader: ','シェーダーなし: '},{'Unavailable: ','利用不可: '},
-            {'Recording started: ','録画開始: ',true},{'Recording saved: ','録画保存: ',true},
-            {'Screenshot folder: ','保存先フォルダ: '},{'Recordings folder: ','録画先フォルダ: '},
-            {'Bookmark saved / ','ブックマークを保存しました / ',true},
-            {'Now playing: ','再生中: ',true},{'Scrobbled: ','スクロブル済み: ',true},
-            {'Connected to Last.fm: ','Last.fm に接続しました: ',true},
-            {'Could not load ','読み込めません: '},{'Invalid shortcut: ','無効なショートカット: '},{'Conflict: ','競合: '},{'yt-dlp error: ','yt-dlp エラー: '}
-        }) do
+        for _,p in ipairs(ui_text_prefixes) do
             if value:sub(1,#p[1])==p[1] then
                 local tail=value:sub(#p[1]+1)
                 local translated=not p[3] and (X.translations[tail] or (X.translation_caps[tail:upper()] or {})[2]) or tail
@@ -587,8 +593,10 @@ function X.ui_text(value)
             end
         end
     end
-    if not j then return value end
-    return X.language_text(j,e)
+    local out=j and X.language_text(j,e) or value
+    if ui_cache_n>=2048 then ui_cache,ui_cache_n={},0 end
+    ui_cache[value]=out;ui_cache_n=ui_cache_n+1
+    return out
 end
 
 

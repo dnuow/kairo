@@ -108,12 +108,13 @@ function X.cover_source(item)
         X.cover_results.directories=X.cover_cache
     end
     local path=item.path
-    local specific_video=path and item.library_preview and not item.art_key and X.media_kind(path)~='Music'
+    local kind=path and X.media_kind and X.media_kind(path)
+    local specific_video=path and item.library_preview and not item.art_key and kind~='Music'
     -- Arbitrary folder images are only useful for video collections. Music
     -- requires an explicit choice, track sidecar or recognized album cover.
     local named_only=item.named_only or item.strict_cover or item.preview_shape=='music-cover'
         or (item.art_key and item.art_key:match('^album:'))
-        or (path and X.media_kind and X.media_kind(path)=='Music')
+        or kind=='Music'
     local key=(path or '')..':'..(item.art_key or '')..(specific_video and ':video-preview' or named_only and ':named' or '')
     local now=mp.get_time();local cached=X.cover_results[key]
     if cached and now-cached.time<15 then return cached.path end
@@ -165,7 +166,10 @@ if not X.album_reader and mp.register_script_message and mp.get_script_name and 
                 end
             end
         end
-        if mode=='library' and not X.quitting then dirty=true;X.wake() end
+        if mode=='library' and not X.quitting then
+            dirty=true;X.wake()
+            if X.album_pending and #X.album_pending>0 then flush() end
+        end
     end)
     function X.wait_album(item)
         if failed or mode~='library' or not item.art_key or not item.art_key:match('^album:')

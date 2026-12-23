@@ -68,8 +68,12 @@ local function home_footer(x,y,w)
 end
 
 -- Home is a view of history. Keep the full list for replay and search.
+local hh_cache,hh_sig
 function X.home_history()
     if prefs.hide_completed_recent~='yes' then return history end
+    local h1=history[1]
+    local sig=table.concat({#history,tostring(h1),tostring(h1 and h1.pos),tostring(h1 and h1.finished),tostring(prefs.library_completed),tostring(X.index_rev or 0)},'\0')
+    if hh_cache and hh_sig==sig then return hh_cache end
     local visible={}
     local threshold=tonumber(prefs.library_completed) or 95
     for _,item in ipairs(history) do
@@ -83,6 +87,7 @@ function X.home_history()
         end
         if not finished then visible[#visible+1]=item end
     end
+    hh_cache,hh_sig=visible,sig
     return visible
 end
 

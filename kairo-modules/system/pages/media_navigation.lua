@@ -87,10 +87,15 @@ function X.favorite(p)
     end
     refresh_favorite_views();toast(old and label('お気に入りから削除','Removed from favorites') or label('お気に入りに追加','Added to favorites'));return true
 end
+local fav_paths_cache,fav_paths_sig
 function X.favorite_paths(checkpoint)
-    local paths,seen={},{}
     local favorites=X.library.favorites
-    if not next(favorites) then return paths end
+    if not next(favorites) then fav_paths_cache=nil;return {} end
+    local fav_count=0
+    for _ in pairs(favorites) do fav_count=fav_count+1 end
+    local sig=not checkpoint and table.concat({fav_count,tostring(favorites),#history,tostring(history[1]),tostring(X.index_rev or 0),#(X.library.files or {})},'\0')
+    if sig and fav_paths_cache and fav_paths_sig==sig then return fav_paths_cache end
+    local paths,seen={},{}
     local visited=0
     local function tick()
         visited=visited+1
@@ -115,7 +120,9 @@ function X.favorite_paths(checkpoint)
     for _,p in ipairs(history) do add(p.path) end
     for _,p in pairs(X.library.favorite_paths or {}) do add(p) end
     for key in pairs(favorites) do if type(key)=='string' then add(key,key) end end
-    return X.sort_catalog_rows(paths,function(a,b) return a:lower()<b:lower() end,checkpoint)
+    local sorted=X.sort_catalog_rows(paths,function(a,b) return a:lower()<b:lower() end,checkpoint)
+    if sig then fav_paths_cache,fav_paths_sig=sorted,sig end
+    return sorted
 end
 function X.favorites_open() set_mode('favorites') end
 function X.favorite_current()

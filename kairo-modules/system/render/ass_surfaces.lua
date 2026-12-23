@@ -15,8 +15,8 @@ function rect(x,y,w,h,c,a,static)
 end
 surface_cache,surface_order,surface_next={}, {},1
 local surface_count,surface_bytes=0,0
-local surface_limit=256*1024
-local surface_slots=128
+local surface_limit=1024*1024
+local surface_slots=512
 local function surface_evict(slot)
     local key=surface_order[slot];if not key then return end
     local data=surface_cache[key];if data then surface_bytes=surface_bytes-#data;surface_count=surface_count-1 end
@@ -38,25 +38,27 @@ local positioned_templates={}
 local positioned_bytes=0
 -- A full queue can exceed 230 KiB of positioned bevels in a single frame.
 -- Keep the active frame warm and still release everything on deep trim.
-local positioned_budget=512*1024
+local positioned_budget=1024*1024
 function X.surface_emit(template,px,py)
     if not template or template=='' then return end
-    local position=px..','..py
+    if px==0 and py==0 then add(template);return end
+    local pos_key=px*65536+py
     local variants=positioned_templates[template]
-    local payload=variants and variants[position]
+    local payload=variants and variants[pos_key]
     if not payload then
+        local position=px..','..py
         payload=template:gsub('\\pos%(0,0%)','\\pos('..position..')')
-        local size=#payload+#position+64+(variants and 0 or #template)
+        local size=#payload+64+(variants and 0 or #template)
         if size<=positioned_budget then
             if positioned_bytes+size>positioned_budget then
                 positioned_templates={}
                 positioned_bytes=0
                 variants=nil
-                size=#payload+#position+64+#template
+                size=#payload+64+#template
             end
             if size<=positioned_budget then
                 if not variants then variants={};positioned_templates[template]=variants end
-                variants[position]=payload
+                variants[pos_key]=payload
                 positioned_bytes=positioned_bytes+size
             end
         end
@@ -401,7 +403,7 @@ local function measure(value,size,family,weight,scale,face)
     local old=measure_keys[measure_next]
     if old then measure_cache[old]=nil end
     measure_keys[measure_next]=key
-    measure_next=measure_next%256+1
+    measure_next=measure_next%2048+1
     measure_cache[key]=width
     return width
 end
@@ -448,7 +450,7 @@ function X.fit_text(value,width,size,face,bold,plain,min_size)
     local old=fit_keys[fit_next]
     if old then fit_cache[old]=nil end
     fit_keys[fit_next]=fkey
-    fit_next=fit_next%512+1
+    fit_next=fit_next%2048+1
     fit_cache[fkey]={out_text,out_size}
     return out_text,out_size
 end

@@ -76,9 +76,20 @@ function X.readable_ink(preferred,background)
     if math.max(ink,bg)+.05>=4.5*(math.min(ink,bg)+.05) then return preferred end
     return bg>.179 and '000000' or 'FFFFFF'
 end
+local legible_cache,legible_theme,legible_count={},nil,0
+function X.clear_legible_cache()
+    legible_cache,legible_theme,legible_count={},nil,0
+end
 function X.legible(background)
+    local theme=prefs.color_theme or 'Obsidian'
+    if theme~=legible_theme then legible_cache,legible_theme,legible_count={},theme,0 end
+    local hit=legible_cache[background]
+    if hit then return hit end
     local luminance=luminance_of(background)
-    return luminance>.179 and '000000' or 'FFFFFF'
+    local ink=luminance>.179 and '000000' or 'FFFFFF'
+    if legible_count>=1024 then legible_cache,legible_count={},0 end
+    legible_cache[background]=ink;legible_count=legible_count+1
+    return ink
 end
 -- A fixed red core with a contrasting bezel. Only the halo changes on
 -- existing status refreshes, so the live signal never blinks out.

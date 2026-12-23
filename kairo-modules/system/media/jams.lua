@@ -90,16 +90,18 @@ local function download(url,file,limit,callback,track_copy)
     return start_job(args,callback)
 end
 
+local cached_ffmpeg
 local function ffmpeg()
+    if cached_ffmpeg then return cached_ffmpeg end
     local asset=read(path('~~/kairo-runtime.json'))
     local executable=asset.ffmpeg or (win and 'ffmpeg.exe' or 'ffmpeg')
-    if not win then return executable end
+    if not win then cached_ffmpeg=executable;return executable end
     -- Chocolatey's shim starts another process. mpv can stop the encoder
     -- directly when given the FFmpeg binary instead of the shim.
     local root=os.getenv('ChocolateyInstall')
     if not root then
         local program_data=os.getenv('ProgramData')
-        if not program_data then return executable end
+        if not program_data then cached_ffmpeg=executable;return executable end
         root=program_data..'/chocolatey'
     end
     root=X.path_slashes(root):gsub('/+$','')
@@ -111,13 +113,14 @@ local function ffmpeg()
             if file and file.is_file then resolved=candidate;break end
         end
     end
-    if resolved:lower()~=(root..'/bin/ffmpeg.exe'):lower() then return executable end
+    if resolved:lower()~=(root..'/bin/ffmpeg.exe'):lower() then cached_ffmpeg=executable;return executable end
     local tools=root..'/lib/ffmpeg/tools'
     for _,dir in ipairs(utils.readdir(tools,'dirs') or {}) do
         local candidate=tools..'/'..dir..'/bin/ffmpeg.exe'
         local file=utils.file_info(candidate)
-        if file and file.is_file then return candidate end
+        if file and file.is_file then cached_ffmpeg=candidate;return candidate end
     end
+    cached_ffmpeg=executable
     return executable
 end
 

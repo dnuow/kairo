@@ -1,4 +1,5 @@
 local was_opening=false
+local last_hits=nil
 function X.playback_pointer_zone(x,y)
     return x>=0 and x<=W and y>=0 and y<=H and (y<X.playback_header_height() or y>=H-X.playback_dock_height())
 end
@@ -51,7 +52,8 @@ tick=function()
         if prefs.scrollbars=='Auto-hide' and X.scrollbar_pointer_changed() then dirty=true end
         if mode=='clean' and not X.exit_scene and not idle() and prefs.auto_panel=='yes' and not (X.audio_only and (prefs.music_mode=='yes' or X.music_session)) and X.playback_pointer_zone(mx,my) then set_mode('panel') end
     end
-    if input_mode=='mouse' then
+    if input_mode=='mouse' and (moved or captured or dirty or last_hits~=hits) then
+        last_hits=hits
         local target=X.pointer_target(mx,my)
         local next_hover=target and target.id
         if captured then next_hover=X.drag and 'seek' or (X.eq_drag and ('eq'..X.eq_drag)) or X.palette_drag or X.control_drag or (X.scroll_drag and X.scroll_drag.id) end

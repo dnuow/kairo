@@ -163,7 +163,7 @@ local function audio_files(files,prefix)
             local ext=X.library_audio_extension(name)
             local filename=prefix and folder=='' and (prefix..'\\'..name) or file.filename
             if ext and not seen[filename] then
-                output[#output+1]={filename=filename,size=file.size,name=name,ext=ext,
+                output[#output+1]={filename=filename,filename_lower=filename:lower(),size=file.size,name=name,ext=ext,
                     duration=type(file.length)=='number' and file.length>0 and file.length<604800 and file.length or nil}
                 seen[filename]=true
             end
@@ -182,7 +182,8 @@ local function terms(text)
     return words
 end
 local function matches_words(file,required,excluded)
-    local path=file.filename:lower()
+    local path=file.filename_lower or file.filename:lower()
+    file.filename_lower=path
     for _,word in ipairs(required) do
         if not path:find(word,1,true) then return false end
     end
@@ -305,8 +306,16 @@ local function poll_search(job)
         if job~=S.search then return end
         if err or type(data)~='table' then search_failed(err);return end
         if type(data.responses)=='table' then
-            S.results=group_results(data.responses)
-            filter_results()
+            local count=#data.responses
+            local files_total=0
+            for _,resp in ipairs(data.responses) do
+                if type(resp)=='table' and type(resp.files)=='table' then files_total=files_total+#resp.files end
+            end
+            if count~=job.last_resp_count or files_total~=job.last_files_total then
+                job.last_resp_count,job.last_files_total=count,files_total
+                S.results=group_results(data.responses)
+                filter_results()
+            end
         end
         S.searching=not data.isComplete and mp.get_time()<job.until_time
         S.search_status=S.searching and 'Searching Soulseek…' or (#S.results==0 and 'No audio matches' or nil)

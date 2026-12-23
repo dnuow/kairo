@@ -1614,98 +1614,109 @@ do
 end
 
 
+local pt_patterns={
+    {'^(%d+) files(.*)$','arquivos'},
+    {'^(%d+) tracks(.*)$','faixas'},
+    {'^(%d+) track(.*)$','faixa'},
+    {'^(%d+) file(.*)$','arquivo'},
+    {'^(%d+) media(.*)$','mídias'},
+    {'^(%d+) rows(.*)$','linhas'},
+    {'^(%d+) items(.*)$','itens'},
+    {'^Indexed (%d+) media files(.*)$','arquivos indexados'},
+    {'^Indexed (%d+)(.*)$','indexados'},
+    {'^INDEXING (%d+)(.*)$','INDEXANDO'},
+    {'^Season (%d+)$','Temporada'},
+    {'^Subtitle (%d+)$','Legenda'},
+    {'^Chapter (%d+)$','Capítulo'},
+}
+local pt_prefixes={
+    {'Library  /  ','Biblioteca  /  '},
+    {'Search: ','Busca: '},
+    {'Filter: ','Filtro: '},
+    {'Grid size: ','Grade: '},
+    {'Quality: ','Qualidade: '},
+    {'Loop: ','Repetição: '},
+    {'A-B loop: ','Repetição A-B: '},
+    {'Update available: ','Atualização disponível: '},
+    {'Update to ','Atualizar para '},
+    {'Restart to finish (','Reinicie para concluir ('},
+    {'KAIRO is up to date (','KAIRO está atualizado ('},
+    {'Downloading update ','Baixando atualização '},
+    {'Updated to ','Atualizado para '},
+    {'Open chapter ','Abrir capítulo '},
+    {'Current: ','Atual: '},
+    {'Video profile: ','Perfil de vídeo: '},
+    {'Recording started: ','Gravação iniciada: ',true},
+    {'Recording saved: ','Gravação salva: ',true},
+    {'Screenshot folder: ','Pasta de capturas: '},
+    {'Recordings folder: ','Pasta de gravações: '},
+    {'Bookmark saved / ','Marcador salvo / ',true},
+    {'Now playing: ','Reproduzindo: ',true},
+    {'Scrobbled: ','Scrobblado: ',true},
+    {'Connected to Last.fm: ','Conectado ao Last.fm: ',true},
+    {'SPEED ','VEL '},
+    {'Missing shader: ','Shader ausente: '},
+    {'Unavailable: ','Indisponível: '},
+    {'Invalid shortcut: ','Atalho inválido: '},
+    {'Conflict: ','Conflito: '},
+    {'yt-dlp error: ','Erro do yt-dlp: '},
+    {'Add: ','Adicionar: '},
+    {'Could not load ','Não foi possível carregar '},
+}
+local pt_cache,pt_cache_n,pt_cache_help={},0,false
 function X.pt_text(value)
     if type(value)~='string' or value=='' then return value end
-    if value:sub(1,1)=='\1' then return value:sub(2) end
+    if value:byte(1)==1 then return value:sub(2) end
+    local help_loaded=X.portuguese_help_text~=nil
+    if help_loaded~=pt_cache_help then pt_cache,pt_cache_n,pt_cache_help={},0,help_loaded end
+    local cached=pt_cache[value]
+    if cached then return cached end
+    local function store(res)
+        if pt_cache_n>=2048 then pt_cache,pt_cache_n={},0 end
+        pt_cache[value]=res;pt_cache_n=pt_cache_n+1
+        return res
+    end
     local hit=X.translations_pt[value] or X.translations_pt_caps[value:upper()]
-    if hit then return hit end
+    if hit then return store(hit) end
     local _,english=X.split_bilingual(value)
-    if english then return X.pt_text(english) end
+    if english then return store(X.pt_text(english)) end
     if X.portuguese_help_text then
         local help=X.portuguese_help_text(value)
-        if help then return help end
+        if help then return store(help) end
     end
     local shortcut=value:match('^Default shortcut: (.-)%. Select to edit in input%.conf; enter an empty value to unbind%. Core navigation is protected%. Reset removes editor overrides%.$')
-    if shortcut then return 'Atalho padrão: '..shortcut..'. Selecione para editar em input.conf; deixe em branco para remover. A navegação básica é protegida. Redefinir remove as alterações do editor.' end
+    if shortcut then return store('Atalho padrão: '..shortcut..'. Selecione para editar em input.conf; deixe em branco para remover. A navegação básica é protegida. Redefinir remove as alterações do editor.') end
     local minimum,maximum,step=value:match('^(.-) to (.-) %(step (.-)%)$')
-    if minimum then return minimum..' a '..maximum..' (passo '..step..')' end
+    if minimum then return store(minimum..' a '..maximum..' (passo '..step..')') end
     local category=value:match('^Reset only settings listed in (.-)%. Shared options also change wherever shown%.$')
-    if category then return 'Redefinir apenas as configurações de '..X.pt_text(category)..'. As opções compartilhadas também mudam onde forem exibidas.' end
+    if category then return store('Redefinir apenas as configurações de '..X.pt_text(category)..'. As opções compartilhadas também mudam onde forem exibidas.') end
     local updated=value:match('^Updated to (.-) — restarting…$')
-    if updated then return 'Atualizado para '..updated..' — reiniciando…' end
+    if updated then return store('Atualizado para '..updated..' — reiniciando…') end
     local missing_shader=value:match('^Missing shader: (.-) / reinstall the full package$')
-    if missing_shader then return 'Shader ausente: '..missing_shader..' / reinstale o pacote completo' end
+    if missing_shader then return store('Shader ausente: '..missing_shader..' / reinstale o pacote completo') end
     local loop_start=value:match('^A%-B loop: A set at (.+)$')
-    if loop_start then return 'Repetição A-B: ponto A em '..loop_start end
+    if loop_start then return store('Repetição A-B: ponto A em '..loop_start) end
     local history_count=value:match('^Clear all (%d+) playback history entries%?$')
-    if history_count then return 'Apagar os '..history_count..' itens do histórico de reprodução?' end
+    if history_count then return store('Apagar os '..history_count..' itens do histórico de reprodução?') end
     local unavailable=value:match('^(%d+) entries currently unavailable; disconnected drives can appear missing$')
-    if unavailable then return unavailable..' '..X.translations_pt['entries currently unavailable; disconnected drives can appear missing'] end
+    if unavailable then return store(unavailable..' '..X.translations_pt['entries currently unavailable; disconnected drives can appear missing']) end
     local device=value:match('^Default %((.-)%)$')
-    if device then return 'Padrão ('..device..')' end
-    local patterns={
-        {'^(%d+) files(.*)$','arquivos'},
-        {'^(%d+) tracks(.*)$','faixas'},
-        {'^(%d+) track(.*)$','faixa'},
-        {'^(%d+) file(.*)$','arquivo'},
-        {'^(%d+) media(.*)$','mídias'},
-        {'^(%d+) rows(.*)$','linhas'},
-        {'^(%d+) items(.*)$','itens'},
-        {'^Indexed (%d+) media files(.*)$','arquivos indexados'},
-        {'^Indexed (%d+)(.*)$','indexados'},
-        {'^INDEXING (%d+)(.*)$','INDEXANDO'},
-        {'^Season (%d+)$','Temporada'},
-        {'^Subtitle (%d+)$','Legenda'},
-        {'^Chapter (%d+)$','Capítulo'},
-    }
-    for _,p in ipairs(patterns) do
+    if device then return store('Padrão ('..device..')') end
+    for _,p in ipairs(pt_patterns) do
         local n,tail=value:match(p[1])
         if n then
             tail=(tail or ''):gsub('file limit reached','limite de arquivos atingido'):gsub('unavailable paths retained','caminhos indisponíveis mantidos')
-            if p[2]=='Temporada' or p[2]=='Legenda' or p[2]=='Capítulo' or p[2]=='INDEXANDO' then return p[2]..' '..n..tail end
-            return n..' '..p[2]..tail
+            if p[2]=='Temporada' or p[2]=='Legenda' or p[2]=='Capítulo' or p[2]=='INDEXANDO' then return store(p[2]..' '..n..tail) end
+            return store(n..' '..p[2]..tail)
         end
     end
-    for _,p in ipairs({
-        {'Library  /  ','Biblioteca  /  '},
-        {'Search: ','Busca: '},
-        {'Filter: ','Filtro: '},
-        {'Grid size: ','Grade: '},
-        {'Quality: ','Qualidade: '},
-        {'Loop: ','Repetição: '},
-        {'A-B loop: ','Repetição A-B: '},
-        {'Update available: ','Atualização disponível: '},
-        {'Update to ','Atualizar para '},
-        {'Restart to finish (','Reinicie para concluir ('},
-        {'KAIRO is up to date (','KAIRO está atualizado ('},
-        {'Downloading update ','Baixando atualização '},
-        {'Updated to ','Atualizado para '},
-        {'Open chapter ','Abrir capítulo '},
-        {'Current: ','Atual: '},
-        {'Video profile: ','Perfil de vídeo: '},
-        {'Recording started: ','Gravação iniciada: ',true},
-        {'Recording saved: ','Gravação salva: ',true},
-        {'Screenshot folder: ','Pasta de capturas: '},
-        {'Recordings folder: ','Pasta de gravações: '},
-        {'Bookmark saved / ','Marcador salvo / ',true},
-        {'Now playing: ','Reproduzindo: ',true},
-        {'Scrobbled: ','Scrobblado: ',true},
-        {'Connected to Last.fm: ','Conectado ao Last.fm: ',true},
-        {'SPEED ','VEL '},
-        {'Missing shader: ','Shader ausente: '},
-        {'Unavailable: ','Indisponível: '},
-        {'Invalid shortcut: ','Atalho inválido: '},
-        {'Conflict: ','Conflito: '},
-        {'yt-dlp error: ','Erro do yt-dlp: '},
-        {'Add: ','Adicionar: '},
-        {'Could not load ','Não foi possível carregar '},
-    }) do
+    for _,p in ipairs(pt_prefixes) do
         if value:sub(1,#p[1])==p[1] then
             local tail=value:sub(#p[1]+1)
-            return p[2]..(not p[3] and (X.translations_pt[tail] or X.translations_pt_caps[tail:upper()]) or tail)
+            return store(p[2]..(not p[3] and (X.translations_pt[tail] or X.translations_pt_caps[tail:upper()]) or tail))
         end
     end
-    return value
+    return store(value)
 end
 
 function X.language_text(japanese,english)

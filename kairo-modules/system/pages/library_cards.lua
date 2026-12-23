@@ -200,21 +200,25 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
         local hot=hover_id==id or hover_id==action_id
         if jumped and anim then anim[id]=nil end
         local a=tween(id,(sel_here or hot) and 1 or 0)
-        local key=panel_key and table.concat({panel_key,cx,cy,cw,ch},':')
-        if key and surface_cache[key] then add(surface_cache[key])
+        local key=panel_key and table.concat({panel_key,cw,ch},':')
+        local px,py=math.floor(cx+.5),math.floor(cy+shift+.5)
+        if key and surface_cache[key] then X.surface_emit(surface_cache[key],px,py)
         else
+            local saved_shift=shift
+            if key then shift=0 end
+            local ox,oy=key and 0 or cx,key and 0 or cy
             local first=key and #layers
             if cards then
-                bevel(cx,cy,cw,ch,mix(C.panel,C.chrome,.34),mix(C.deep,C.panel,.52),'satin')
+                bevel(ox,oy,cw,ch,mix(C.panel,C.chrome,.34),mix(C.deep,C.panel,.52),'satin')
             elseif options or gallery then
-                X.shadow(cx,cy,cw,ch,.65)
-                rect(cx-1,cy-1,cw+2,ch+2,C.black,'54')
-                bevel(cx,cy,cw,ch,mix(C.panel,C.chrome,.29),mix(C.deep,C.panel,.52),'compact')
+                X.shadow(ox,oy,cw,ch,.65)
+                rect(ox-1,oy-1,cw+2,ch+2,C.black,'54')
+                bevel(ox,oy,cw,ch,mix(C.panel,C.chrome,.29),mix(C.deep,C.panel,.52),'compact')
             else
-                X.shadow(cx,cy,cw,ch,.38)
-                bevel(cx,cy,cw,ch,mix(C.panel,C.chrome,.38),mix(C.deep,C.panel,.16),'compact')
+                X.shadow(ox,oy,cw,ch,.38)
+                bevel(ox,oy,cw,ch,mix(C.panel,C.chrome,.38),mix(C.deep,C.panel,.16),'compact')
             end
-            if key then surface_store(key,first) end
+            if key then shift=saved_shift;X.surface_store_template(key,first,px,py) end
         end
         if a>.01 then X.hover_coat(cx,cy,cw,ch,shine,highlight,a*.88,C.jade) end
 
@@ -252,10 +256,22 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
             local base=mix(C.deep,highlight,a*.82)
             -- Carry the same caption fade through server and local Library cards.
             local fade=math.min(24,math.floor(full_h*.38))
-            for n=1,fade do
-                local t=n/fade
-                local alpha=math.floor(255*(1-t*t*(3-2*t))+.5)
-                rect(cx+2,cy+full_h-fade+n-1,cw-4,1,base,string.format('%02X',alpha))
+            local fw=math.floor(cw-4+.5)
+            local fx,fy=math.floor(cx+2+.5),math.floor(cy+full_h-fade+shift+.5)
+            local fkey=a<=.01 and table.concat({'cardfade',fw,fade,base,prefs.color_theme or ''},':')
+            if fkey and surface_cache[fkey] then
+                X.surface_emit(surface_cache[fkey],fx,fy)
+            else
+                local saved_shift=shift
+                if fkey then shift=0 end
+                local first=fkey and #layers
+                local ox,oy=fkey and 0 or (cx+2),fkey and 0 or (cy+full_h-fade)
+                for n=1,fade do
+                    local t=n/fade
+                    local alpha=math.floor(255*(1-t*t*(3-2*t))+.5)
+                    rect(ox,oy+n-1,fw,1,base,string.format('%02X',alpha))
+                end
+                if fkey then shift=saved_shift;X.surface_store_template(fkey,first,fx,fy) end
             end
             rect(cx+2,cy+full_h,cw-4,footer_h-2,base)
             local inset=gallery and 4 or pad

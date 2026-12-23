@@ -59,7 +59,8 @@ function X.font_options()
 end
 function X.update_font_options()
     if X.font_scan_state=='Ready' and X.resolve_family then for key,aliases in pairs(default_aliases) do resolved_defaults[key]=X.resolve_family(aliases) or 'Original' end end
-    for _,key in ipairs(X.font_roles) do local r=X.setting_specs and X.setting_specs[key];if r then r.values=X.font_options() end end
+    local opts=X.font_options()
+    for _,key in ipairs(X.font_roles) do local r=X.setting_specs and X.setting_specs[key];if r then r.values=opts end end
     if X.search_index_reset then X.search_index_reset() end
 end
 local function scan_fonts_ffi()
