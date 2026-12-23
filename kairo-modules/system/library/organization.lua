@@ -152,6 +152,16 @@ function X.context_rows(popup_mode)
             end
             action('Play album',r.artist..' / '..r.album,function() queue_album(true) end)
             action('Queue album',r.artist..' / '..r.album,function() queue_album(false) end)
+            if not remote and X.tag_editor_open_album and X.tag_editor_available(r.path) and X.track_has_album(r.path) then
+                action(X.language_text('アルバムタグを編集','Edit album tags'),r.album,function()
+                    local page=mode
+                    X.index_records(function()
+                        if mode~=page or X.context~=r then return end
+                        local album=X.library_album_for_track(r.path)
+                        if album then X.tag_editor_open_album(album.members,album.title) end
+                    end)
+                end)
+            end
         end
         if remote and (X.library.server_media or {})[r.path] then
             action('Remove from library','Keep the original media on the server',function() X.media_server_library_remove(r.path) end)
@@ -180,6 +190,12 @@ function X.context_rows(popup_mode)
         end
         action(is_album and 'Play album' or 'Play collection','',function() X.collection_queue(r,true) end)
         action(is_album and 'Queue album' or 'Queue collection','',function() X.collection_queue(r,false) end)
+        if is_album and not remote and r.members and r.members[1] and X.tag_editor_open_album
+            and X.tag_editor_available(r.members[1]) then
+            action(X.language_text('アルバムタグを編集','Edit album tags'),r.title,function()
+                if X.context==r then X.tag_editor_open_album(r.members,r.title) end
+            end)
+        end
     end
     if r.folder_path and not remote and X.share_selection then
         action('Share folder','Review media in this folder and its subfolders',function() X.share_selection({r.folder_path},true) end)

@@ -106,6 +106,18 @@ local function run()
     local music=X.context_music_queue_local(row)
     local music_open=assert(find(music,'Open album'))
     assert(music_open.enabled() and find(music,'Open in folder'))
+    local original_room=X.jam_room
+    local jam={role='host',watch=false}
+    X.jam_room=function() return jam end
+    local hosted=X.context_music_queue_local(row)
+    assert(find(hosted,'Play').enabled() and find(hosted,'Move down').enabled())
+    jam={role='guest',watch=false}
+    assert(not find(hosted,'Play').enabled() and #X.context_music_queue_local(row)==0)
+    X.jam_room=original_room
+    local code=string.rep('a',32)..'/'..string.rep('b',48)
+    assert(X.jam_web_invite('https://relay.wound.jp.net/api/jams/'..code)=='https://relay.wound.jp.net/#join='..code)
+    assert(X.jam_web_invite('KJ2-test')=='KJ2-test')
+    assert(X.jam_web_invite('https://custom.invalid/api/jams/'..code)=='https://custom.invalid/api/jams/'..code)
     table.remove(queue,1)
     assert(not music_open.enabled())
     X.music_queue_data=queue_data

@@ -31,6 +31,29 @@ end
 local function run()
     wait_until(function() return X.tag_editor_backend end)
     local file=os.getenv('KAIRO_TAG_SAMPLE')
+    if os.getenv('KAIRO_TAG_CASE')=='album' then
+        local other=file..'.second.flac'
+        X.context={title='Compilation',members={file,other,file},art_key='album:compilation'}
+        local action
+        for _,row in ipairs(X.context_rows(true)) do
+            if row.title=='Edit album tags' then action=row end
+        end
+        assert(action,'Missing album menu entry').fn()
+        wait_until(function() return #X.tag_editor_rows()==5 end)
+        local rows=X.tag_editor_rows()
+        assert(rows[3].value=='Mixed values')
+        rows[1].fn()
+        X.inline_setting.text='Compilation'
+        rows[4].fn()
+        X.inline_setting.text='2024-02-29'
+        button('Review changes')
+        assert(#X.tag_editor_rows()==2)
+        button('Save tags')
+        wait_until(function() return #X.tag_editor_buttons()>0 end)
+        assert(X.tag_editor_buttons()[1][2]=='Done')
+        assert(X.library.media[X.key(other)].album=='Compilation')
+        return
+    end
     assert(X.tag_editor_open(file))
     wait_until(function() return #X.tag_editor_rows()==8 end)
     local rows=X.tag_editor_rows()
@@ -140,6 +163,11 @@ class TagEditor(unittest.TestCase):
             probe_reply = subprocess.check_output([str(writer), 'probe'], timeout=10)
             self.assertEqual(json.loads(probe_reply)['status'], 'READY', probe_reply)
             original = sample.read_bytes()
+            if case == 'album':
+                other = Path(str(sample)+'.second.flac')
+                subprocess.run([FFMPEG, '-v', 'error', '-i', str(sample), '-c', 'copy',
+                                '-metadata', 'title=Second', '-metadata', 'artist=Guest',
+                                '-metadata', 'track=2', str(other)], check=True, timeout=10)
             def audio():
                 return subprocess.check_output([FFMPEG, '-v', 'error', '-i', str(sample),
                                                 '-f', 's16le', '-'], timeout=10)
@@ -174,7 +202,15 @@ class TagEditor(unittest.TestCase):
                     timeout=10))['format']['tags']
                 tags = {k.lower():v for k,v in tags.items()}
                 self.assertEqual((tags['title'], tags['artist'], tags['date']),
-                                 ('Edited', 'Artist', '2024-02-29'))
+                                 ('Original' if case == 'album' else 'Edited', 'Artist', '2024-02-29'))
+                if case == 'album':
+                    self.assertEqual(tags['album'], 'Compilation')
+                    second = json.loads(subprocess.check_output(
+                        [str(probe), '-v', 'error', '-show_entries', 'format_tags', '-of', 'json', str(other)],
+                        timeout=10))['format']['tags']
+                    second = {k.lower():v for k,v in second.items()}
+                    self.assertEqual(tuple(second[k] for k in ('album','date','track','title','artist')),
+                                     ('Compilation','2024-02-29','2','Second','Guest'))
 
     def lock_during_save(self, proc, sample, original):
         import time
@@ -201,3 +237,6 @@ class TagEditor(unittest.TestCase):
 
     def test_review_save_and_readback(self):
         self.exercise('save')
+
+    def test_album_shared_fields_preserve_track_metadata(self):
+        self.exercise('album')

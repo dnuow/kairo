@@ -309,6 +309,12 @@ function X.mouse_context(force_menu)
         if ok and open_pointer_menu(x,y,rows) and searching then X.settings_search_finish() end
         return true
     end
+    if (mode=='jams' or mode=='watch-together' or mode=='music') and X.jam_room and X.room_overview_context_actions then
+        local r=X.jam_room()
+        if r and (mode~='music' or not r.watch) then
+            return open_pointer_menu(x,y,X.room_overview_context_actions(r,mode))
+        end
+    end
     -- The visible video canvas is a media target, but menu whitespace is not.
     if not target and (mode=='clean' or mode=='panel') and not X.music_visualizer_full then
         return open_pointer_menu(x,y,X.context_playback())

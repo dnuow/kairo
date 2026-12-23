@@ -4,6 +4,12 @@ Music **Jams** and **Watch Together** have separate lobbies. To share music, ope
 
 Jams uses Iroh. Iroh tries a direct connection first and uses its relay when needed. Windows users can set `KAIRO_JAMS_DIRECT=0` before starting KAIRO to use the outbound relay without opening UDP listeners on the local network. The Windows and Linux x86-64 packages include the transport. Neither player needs an account, a relay URL, or port forwarding. [Iroh public hosting](https://www.iroh.computer/services/hosting)
 
+## Invite someone in a browser
+
+In **Music Jams** or **Watch Together**, choose **Host on web**, then **Copy invite**. Your friend opens the link and presses **Join**. They can also paste it into [Jams & Watch Together](https://relay.wound.jp.net/) or KAIRO. A regular `KJ2-` invite needs the desktop player. Start a web room if your guest only has a browser.
+
+Web rooms send playback, room details, shared queue titles and artwork through the hosted relay. Everyone with the link has guest access. Send it privately and end the room when you finish. The browser follows the host's playback and has its own volume control. Use the desktop player for interactive queue controls. Choose the regular **Start Jam** option for original track sharing and lossless playback.
+
 ## Music Jams
 
 The host controls playback by default. With **Interactive** on, guests can also pause, resume, seek, and change tracks from Music. They can select a track to play, drag or remove tracks in the shared queue, and open the Library with **Add track**. Select a local track to play it for everyone after upload. **Add to queue** keeps the current song playing. **Back to Jam** returns to Music. Moving the current track preserves playback. Removing it advances to the next track when one is available. When a guest queues a local track, KAIRO sends the source audio to the host without re-encoding it. It joins the shared queue once the transfer completes and can then play even if the guest leaves. Copies stay outside the Library and are removed when the Jam ends or the active track finishes.

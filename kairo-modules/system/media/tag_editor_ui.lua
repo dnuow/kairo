@@ -9,9 +9,13 @@ local fields={
 }
 local fields_by_key={}
 for _,f in ipairs(fields) do fields_by_key[f[1]]=f end
+local album_fields={fields[3],fields[4],fields[2],fields[7],fields[8]}
 local session,active_tags
 local closing=false
 local portuguese={
+    ['Edit album tags']='Editar tags do álbum',['Mixed values']='Valores diferentes',
+    ['Apply to all tracks?']='Aplicar a todas as faixas?',['Verified']='Verificadas',
+    ['Tracks']='Faixas',['Reopen album']='Reabrir álbum',
     ['Review changes']='Revisar alterações',['Save tags']='Salvar tags',['Retry']='Tentar de novo',
     ['Undo']='Desfazer',['Clear']='Limpar',['Discard changes?']='Descartar alterações?',
     ['Keep editing']='Continuar editando',['Discard']='Descartar',['Open in folder']='Abrir na pasta',
@@ -160,9 +164,10 @@ local function status(e,phase,detail)
     end
     changed()
 end
-local function guarded_backend(e)
-    return session==e and e.path==local_target(e.path) and X.tag_editor_available(e.path)
-        and e.backend==backend_for(e.path) and not closing
+local function guarded_backend(e,file)
+    file=file or e
+    return session==e and file.path==local_target(file.path) and X.tag_editor_available(file.path)
+        and file.backend==backend_for(file.path) and not closing
 end
 local function same_list(a,b)
     if #a~=#b then return false end
@@ -204,7 +209,7 @@ function X.tag_editor_merge_tags(p,tags,presentation)
     end
     return tags
 end
-local function publish(e,values)
+local function publish(e,values,defer)
     local key=X.key(e.path)
     local current_path=gp('path','')
     if current_path~='' and absolute then current_path=absolute(current_path) end
@@ -222,9 +227,127 @@ local function publish(e,values)
     cached.track=X.album_number(joined(values.TRACKNUMBER))
     cached.disc=X.album_number(joined(values.DISCNUMBER))
     X.library.media[key]=cached
+    if defer then return true end
     if X.bump_index then X.bump_index() end
     if X.invalidate then X.invalidate() end
     return not X.save_library or X.save_library(true)==true
+end
+
+-- Inspect every member before offering a write. Keep individual snapshots
+-- and file tokens, even when the shared value looks identical.
+function X.tag_editor_open_album(paths,title)
+    if closing or type(paths)~='table' or #paths==0 then return false end
+    if session and (session.phase=='saving' or session.phase=='verifying') then return false end
+    local e={files={},paths={},title=title,phase='reading',mixed={},changes={},fields=album_fields}
+    local seen={}
+    for _,p in ipairs(paths) do
+        local path=local_target(p)
+        if not path then toast(problem('UNSUPPORTED'));return false end
+        local key=X.key(path)
+        if not seen[key] then
+            seen[key]=true
+            e.paths[#e.paths+1]=path
+            e.files[#e.files+1]={path=path}
+        end
+    end
+    session=e
+    e.path=e.paths[1]
+    set_mode('tag-editor')
+    status(e,'reading')
+    local function read(i)
+        if session~=e or closing or e.phase~='reading' then return end
+        local f=e.files[i]
+        if not f then
+            e.path=e.paths[1];e.values={}
+            for _,spec in ipairs(album_fields) do
+                local key=spec[1]
+                e.values[key]=e.mixed[key] and {} or e.files[1].values[key]
+            end
+            status(e,'editing');return
+        end
+        e.path=f.path;e.index=i;changed()
+        f.backend=backend_for(f.path)
+        if not f.backend or not guarded_backend(e,f) then status(e,'blocked',problem('UNSUPPORTED'));return end
+        local function done(reply,err)
+            if session~=e or e.phase~='reading' or e.index~=i or f.token then return end
+            f.values=field_values(reply)
+            if not f.values or not valid_token(reply.file_token) or reply.edit_block then
+                status(e,'blocked',problem(err or reply and reply.edit_block));return
+            end
+            f.token=reply.file_token
+            for _,spec in ipairs(album_fields) do
+                local k=spec[1]
+                if not same_list(f.values[k],e.files[1].values[k]) then e.mixed[k]=true end
+            end
+            mp.add_timeout(0,function() read(i+1) end)
+        end
+        if not pcall(f.backend.inspect,f.path,done) then done(nil,'UNSUPPORTED') end
+    end
+    read(1)
+    return true
+end
+
+local function save_album(e)
+    local verified=0
+    local function finish(err)
+        local ok=true
+        if verified>0 then
+            if X.bump_index then X.bump_index() end
+            if X.invalidate then X.invalidate() end
+            if X.save_library then ok=X.save_library(true) end
+        end
+        local note=tr('確認済み','Verified')..' '..verified..' / '..#e.files
+        if err then note=note..' · '..err
+        elseif not ok then note=note..' · '..tr('ライブラリを更新できません','Library could not be saved') end
+        if not err then
+            for k,op in pairs(e.changes) do e.values[k]=op.clear and {} or {op.value} end
+            e.changes={};e.mixed={};e.path=e.paths[1]
+            for _,spec in ipairs(album_fields) do
+                local k=spec[1]
+                for _,f in ipairs(e.files) do
+                    if not same_list(f.values[k],e.values[k]) then e.mixed[k]=true;break end
+                end
+            end
+        end
+        status(e,err and 'error' or 'saved',note);toast(note)
+    end
+    local function write_next(i)
+        if session~=e or closing then return end
+        local f=e.files[i]
+        if not f then finish();return end
+        e.path=f.path;e.index=i
+        if not guarded_backend(e,f) or X.scan_busy then finish(problem('FILE_CHANGED'));return end
+        status(e,'saving')
+        local list={}
+        for _,spec in ipairs(album_fields) do
+            local key=spec[1];local op=e.changes[key]
+            if op and not same_list(f.values[key],op.clear and {} or {op.value}) then
+                list[#list+1]={key=key,clear=op.clear==true,value=op.value}
+            end
+        end
+        f.changes=e.changes
+        local function readback(reply)
+            if session~=e or e.index~=i or e.phase~='verifying' or f.done then return end
+            local values=field_values(reply)
+            if not guarded_backend(e,f) or not values or not valid_token(reply.file_token)
+                or not verify_values(f,values) or not pcall(publish,f,values,true) then
+                finish(problem('READBACK'));return
+            end
+            f.done=true;f.values=values;verified=verified+1
+            mp.add_timeout(0,function() write_next(i+1) end)
+        end
+        local function applied(result,err)
+            if session~=e or e.index~=i or e.phase~='saving' then return end
+            if result~='COMMITTED_EXACT_BYTES' and not (type(result)=='table' and result.status=='COMMITTED_EXACT_BYTES') then
+                finish(problem(err));return
+            end
+            status(e,'verifying')
+            if not pcall(f.backend.inspect,f.path,readback) then readback(nil) end
+        end
+        if #list==0 then applied('COMMITTED_EXACT_BYTES')
+        elseif not pcall(f.backend.commit,f.path,f.token,list,applied) then applied(nil,'READBACK') end
+    end
+    write_next(1)
 end
 if mp.register_event then
     mp.register_event('start-file',function() active_tags=nil end)
@@ -277,15 +400,16 @@ local function edit(e,key,input)
             or tr('値を入力してください。消去には「消去」を使ってください。','Enter a value. Use the explicit Clear action to remove a tag.')
         toast(message);return false
     end
-    if same_list(e.values[key],{input}) then e.changes[key]=nil else e.changes[key]={value=input} end
+    if not (e.mixed and e.mixed[key]) and same_list(e.values[key],{input}) then e.changes[key]=nil else e.changes[key]={value=input} end
     changed();return true
 end
 local function save(e)
     if mode~='tag-editor' or session~=e or e.phase~='review' then return end
-    if not guarded_backend(e) then status(e,'error',problem('FILE_CHANGED'));return end
+    if not e.files and not guarded_backend(e) then status(e,'error',problem('FILE_CHANGED'));return end
     if X.scan_busy then
         toast(tr('ライブラリのスキャン完了後に保存してください。','Wait for Library indexing to finish, then save.'));return
     end
+    if e.files then return save_album(e) end
     local list={}
     for _,spec in ipairs(fields) do
         local key=spec[1]
@@ -340,9 +464,10 @@ end
 local function begin_field(e,i,draft)
     if session~=e or e.phase~='editing' or mode~='tag-editor' then return end
     if not finish_field() then return end
-    local spec=fields[i];local key=spec[1]
+    local available=e.fields or fields
+    local spec=available[i];local key=spec[1]
     sel=i;X.collection_focus=nil
-    X.scroll_selection(#fields,X.list_capacity(),1)
+    X.scroll_selection(#available,X.list_capacity(),1)
     local initial=display(e,key)
     local function commit(value)
         if value==initial then return true end
@@ -354,7 +479,7 @@ local function begin_field(e,i,draft)
     local input=X.inline_setting
     if input then
         input.on_tab=function(step)
-            if finish_field() then begin_field(e,(i-1+step)%#fields+1) end
+            if finish_field() then begin_field(e,(i-1+step)%#available+1) end
         end
     end
 end
@@ -363,10 +488,11 @@ function X.tag_editor_rows()
     local e=session
     local rows={}
     if not e or not e.values then return rows end
-    for i,spec in ipairs(fields) do
+    for i,spec in ipairs(e.fields or fields) do
         local key=spec[1]
         if e.phase~='review' or e.changes[key] then
-            rows[#rows+1]={spec=spec,title=tr(spec[2],spec[3]),value=display(e,key),
+            local mixed=e.mixed and e.mixed[key] and tr('複数の値','Mixed values')
+            rows[#rows+1]={spec=spec,title=tr(spec[2],spec[3]),mixed=mixed,value=not e.changes[key] and mixed or display(e,key),
                 fn=e.phase=='editing' and function() begin_field(e,i) end or nil}
         end
     end
@@ -410,6 +536,8 @@ function X.tag_editor_buttons()
             add('変更を確認','Review changes',function()
                 if finish_field() and next(e.changes) then status(e,'review') end
             end,true,not next(e.changes) and not X.inline_setting)
+        elseif e.files and phase~='reading' then
+            add('アルバムを開き直す','Reopen album',function() X.tag_editor_open_album(e.paths,e.title) end,true)
         elseif phase=='error' or phase=='blocked' or phase=='saved' then
             add(phase=='saved' and 'タグを編集' or '再試行',phase=='saved' and 'Edit tags' or 'Retry',function()
                 if not X.tag_editor_open(e.path) then toast(problem('FILE_CHANGED')) end
@@ -421,6 +549,7 @@ end
 
 local function message(e)
     if e.detail then return e.detail end
+    if e.files and e.phase=='review' then return tr('すべての曲に適用しますか？','Apply to all tracks?') end
     if e.phase=='discard' then return tr('変更を破棄しますか？','Discard changes?') end
     if e.phase=='review' then return tr('このファイルに変更を保存しますか？','Save changes to this file?') end
     if e.phase=='reading' then return tr('ファイルのタグを確認中…','Reading embedded tags…') end
@@ -438,7 +567,7 @@ local function draw_field(e,row,i,x,y,w,h)
     local hot=active or (input_mode=='keyboard' and not X.collection_focus and sel==i and row.fn) or hover_id=='row'..i
     local ink=hot and C.jade or C.pearl
     local label=math.min(142,math.floor(w*.29))
-    local action=row.fn and (op or #e.values[key]>0) and math.min(70,math.floor(w*.17)) or 0
+    local action=row.fn and (op or row.mixed or #e.values[key]>0) and math.min(70,math.floor(w*.17)) or 0
     local left=x+label
     local width=w-label-(action>0 and action+5 or 0)
     X.label(x+3,y+h/2,row.title,12,op and C.jade or ink,4,EN,{x,y,left-6,y+h},false,true)
@@ -449,7 +578,7 @@ local function draw_field(e,row,i,x,y,w,h)
         local value=row.value~='' and row.value or op and tr('保存時に消去','Clear on save') or tr('未設定','Not set')
         if e.phase=='review' then
             local half=math.floor(width/2)
-            X.label(left+9,y+h/2,joined(e.values[key]) or '—',12,C.mute,4,'KAIRO_MEDIA_EN',{left+4,y,left+half-5,y+h},false,true)
+            X.label(left+9,y+h/2,row.mixed or joined(e.values[key]) or '—',12,C.mute,4,'KAIRO_MEDIA_EN',{left+4,y,left+half-5,y+h},false,true)
             rect(left+half,y+3,1,h-6,C.line)
             left=left+half;width=width-half
         end
@@ -486,6 +615,12 @@ function X.draw_tag_editor()
     local wide=w>=700 and height>=285
     local file=X.basename(e.path)
     local format=(file:match('%.([%w]+)$') or ''):upper()
+    if e.files then
+        format=tr('曲','Tracks')..' '..#e.files
+        if e.phase=='editing' or e.phase=='review' or e.phase=='saved' or e.phase=='discard' then
+            file=format..'  /  '..(e.title or tr('アルバムタグ','Edit album tags'))
+        else file=e.index..' / '..#e.files..'   '..file end
+    end
     local note=message(e)
     local blocked=e.phase=='blocked' or e.phase=='error' or e.phase=='retry'
     local color=blocked and C.amber or C.jade

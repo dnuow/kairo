@@ -441,9 +441,15 @@ end
 -- never captured indexes, and re-check edges, visibility and role on activation.
 function X.context_music_queue_local(row)
     local id=row and row.id
-    if id==nil or X.context_room_busy() then return {} end
+    local host=X.jam_room and X.jam_room()
+    if host and (host.role~='host' or host.watch) then return {} end
+    local function same_queue()
+        if host then return X.jam_room()==host and host.role=='host' and not host.watch end
+        return not X.context_room_busy()
+    end
+    if id==nil or not same_queue() then return {} end
     local function state()
-        if mode~='music' or X.context_room_busy() or X.music_queue_drag then return nil end
+        if mode~='music' or not same_queue() or X.music_queue_drag then return nil end
         local rows=X.music_queue_data()
         for i,item in ipairs(rows) do
             if item.id==id then return item,i,#rows end
@@ -1405,7 +1411,10 @@ function X.draw_music()
                 if not target or not X.context_attach then return end
                 if guest then
                     X.context_attach(target,function()
-                        if not row_current() or X.music_queue_drag or guest.state.revision~=revision then return {} end
+                        -- Polls replace the snapshot even when the queue did not change.
+                        if X.music_queue_drag or guest.state.revision~=revision or X.music_queue_offset~=off then return {} end
+                        local item=X.music_queue_data()[i]
+                        if not item or item.id~=v.id then return {} end
                         return X.jam_guest_context_actions(guest,v.id)
                     end)
                 elseif X.context_music_queue_local then

@@ -29,6 +29,7 @@ local function status_text(status,watch,guest)
 end
 
 local function copy_invite(value)
+    if X.jam_web_invite then value=X.jam_web_invite(value) end
     local function done(ok)
         if ok then toast(tr('招待リンクをコピーしました','Invite copied'))
         else X.text_input(tr('招待をコピー','Copy invite'),value,function() end,false) end
@@ -708,11 +709,14 @@ function X.draw_jams()
             lobby_card(row,i,cx+(stacked and 0 or (i-1)*(card_w+gap)),
                 cy+(stacked and (i-1)*(card_h+gap) or 0),card_w,card_h,stacked,watch)
         end
-        back_button(left,foot,120)
-        if watch and X.setting_specs and X.setting_specs.watch_quality then
-            local qw=math.min(192,width-130)
-            quality_button(nil,left+width-qw,foot,qw,36)
-        end
+        local quality=watch and X.setting_specs and X.setting_specs.watch_quality
+        local bw=math.min(120,math.floor(width*.22))
+        local qw=quality and math.min(192,math.floor(width*.36)) or 0
+        local ww=math.min(208,width-bw-qw-14)
+        back_button(left,foot,bw)
+        room_key('jam-web-host',left+bw+7,foot,ww,36,'ウェブで共有','Host on web',
+            function() lobby_action(function() X.jam_start_web(watch) end) end,'link')
+        if quality then quality_button(nil,left+width-qw,foot,qw,36) end
     elseif switching then
         empty_message(left,top,width,foot-top-12,'現在のセッションを終了してから続行します','End the current session before starting another.')
         local cancel_w=math.min(140,math.floor(width*.27))

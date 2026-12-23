@@ -2347,6 +2347,17 @@ local function join(r)
     repaint()
 end
 
+local web_relay='https://relay.wound.jp.net'
+function X.jam_web_invite(value)
+    local base,id,key=tostring(value):match('^(.-)/api/jams/([%w_-]+)/([%w_-]+)$')
+    if base==web_relay and token(id) and token(key) then return web_relay..'/#join='..id..'/'..key end
+    return value
+end
+
+function X.jam_start_web(watch)
+    X.jam_start(web_relay,watch)
+end
+
 function X.jam_start(relay,watch)
     if room or opening then return end
     if watch and not X.jam_video_available(true) then
@@ -2363,7 +2374,10 @@ function X.jam_start(relay,watch)
         request(local_base..prefix..'/rooms','POST',{},function(code,data)
             if opening~=attempt then return end
             if code~=201 or type(data)~='table' or not token(data.room) or not token(data.host) or not token(data.guest) then
-                open_failed(attempt,'ジャムを開始できません','Could not start Jam');return
+                local reason=code==429 and 'Too many rooms started. Try again in a minute.'
+                    or code==503 and 'Relay full. Try again later.'
+                    or base and 'Could not reach the room relay' or 'Could not start Jam'
+                open_failed(attempt,'ルームを開始できません',reason);return
             end
             local url=local_base..prefix..'/'..data.room..'/'
             local long=peer and (invite_prefix..peer.ticket..'.'..data.room..'.'..data.guest) or url..data.guest
@@ -2379,6 +2393,8 @@ end
 function X.jam_join(invite,watch)
     if room or opening then return end
     local text=tostring(invite or ''):match('^%s*(.-)%s*$')
+    local addr,room_id,key=text:match('^(.-)/#join=([%w_-]+)/([%w_-]+)$')
+    if addr==web_relay then text=web_relay..prefix..'/'..room_id..'/'..key end
     local ticket,id,guest=text:match('^kairo%-jam:v1:([a-z0-9]+)%.([%w_%-]+)%.([%w_%-]+)$')
     local short=text:match('^KJ2%-[%w_-]+$') and #text>=70 and #text<=100
     local base
