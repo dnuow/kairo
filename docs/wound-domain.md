@@ -8,7 +8,14 @@ KAIRO supports three optional Cloudflare Workers on `wound.jp.net`. None of them
 2. Update your domain registrar's nameservers to the two nameservers Cloudflare gives you, and wait for the zone status to show **Active**.
 3. You do **not** need to create manual A/CNAME DNS records for the worker subdomains — `custom_domain = true` in each `wrangler*.toml` automatically provisions DNS + TLS certificates on deploy.
 
-## 2. Deploy the Workers (via Wrangler CLI)
+## 2. Deploy the Workers
+
+### Option A: One-click deploy via GitHub Actions (no Node.js / Wrangler needed locally)
+1. In Cloudflare Dashboard → **My Profile → API Tokens → Create Token** using the **Edit Cloudflare Workers** template (include `Account: Workers Scripts: Edit`, `Account: Workers KV Storage: Edit`, and `Zone: Workers Routes: Edit` for `wound.jp.net`).
+2. In your GitHub repo **Settings → Secrets and variables → Actions**, add a repository secret named **`CLOUDFLARE_API_TOKEN`**.
+3. Open **Actions → Deploy wound.jp.net Cloudflare Workers → Run workflow** (choose `release/0.8.5` or `main`).
+
+### Option B: Local Wrangler CLI
 
 Install Node.js 20+ if needed, authenticate Wrangler once (`npx wrangler login`), then run from `tools/jams-worker/`:
 

@@ -1,0 +1,66 @@
+name: Build Windows native helpers
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['build/windows-helpers-*']
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  build:
+    if: github.repository == 'dnuow/kairo' || (github.repository == 'dnuow/kairo-dev-0618' && github.event.repository.private == true)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Preserve source bytes
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Setup MSVC x64 Native Tools
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build kairo-menu.dll
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          pwsh -File tools/build_menu.ps1
+          Get-Item kairo-modules/system/assets/kairo-menu.dll | Select-Object Name,Length
+      - name: Download verified Zig 0.13.0 and build kairo-drag.exe
+        shell: python {0}
+        run: |
+          import hashlib, os, subprocess, sys, urllib.request, zipfile
+          from pathlib import Path
+          url = 'https://ziglang.org/download/0.13.0/zig-windows-x86_64-0.13.0.zip'
+          expected = 'd859994725ef9402381e557c60bb57497215682e355204d754ee3df75ee3c158'
+          temp = Path(os.environ['RUNNER_TEMP']) / 'zig'
+          temp.mkdir(parents=True, exist_ok=True)
+          archive = temp / 'zig-0.13.0.zip'
+          urllib.request.urlretrieve(url, archive)
+          digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+          if digest != expected:
+              raise SystemExit(f'Zig SHA-256 mismatch: {digest}')
+          with zipfile.ZipFile(archive) as zf:
+              zf.extractall(temp)
+          zig = temp / 'zig-windows-x86_64-0.13.0' / 'zig.exe'
+          subprocess.run([sys.executable, 'tools/build_drag.py', '--zig', str(zig)], check=True)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kairo-windows-helpers
+          path: |
+            kairo-modules/system/assets/kairo-menu.dll
+            kairo-modules/system/assets/kairo-drag.exe
+            kairo-modules/system/assets/kairo-drag.build.json
+          if-no-files-found: error
+          retention-days: 7

@@ -23,33 +23,35 @@
       "sha256": "b801c8d677ef9701149e05cf98f28b82a56832dd67c94d96d36d25d063b1b353"
     },
     "kairo-jams-peer": {
-      "bytes": 12167496,
+      "bytes": 26036656,
       "mode": "0755",
-      "sha256": "5648dbfa7f724f0ffdacab0b3b95103bb0f34e859af82e5c16d40dd9241110cd"
+      "sha256": "62a243905e7185d4a1fc29ebd9fdb1f515d9be24cb91188bd96faf9d7325751c"
     }
   },
   "libc": [
     "glibc",
-    "2.39"
+    "2.35"
   ],
   "platform": "linux-x86_64",
-  "python": "3.12.3",
+  "python": "3.12.16",
   "source_files": {
     ".github/workflows/build-jams-peer.yml": "f0f58c19b3132fc8fa070deeb12437766f06be263f5102b9f29d84808fae1dbe",
     "tools/build_jams_peer.py": "f5468ff65ce270d1e6e3ad3b603012d4d44d0623f6ac8c1fb126f17a6ce78806",
     "tools/jams-worker/relay.mjs": "b368344ae3786a13a6dd89dbdc14ec460c3939ea91f4365361317962ce0d8415",
     "tools/kairo_jam_relay.py": "5ed1b3165f0688d9a2e5bc698f1cf976d98f2e945e0c4322417cb2124a59117d",
     "tools/kairo_jams_peer.py": "0ca6ba2810145b6d3c4c379b66d52a3bd79c2a289a452ce328401935faad0d4a",
-    "tools/kairo_media_proxy.py": "915dd0435d4de62063a4da223eac66fef2a51ae57768514557c44e6e0507781e",
+    "tools/kairo_media_proxy.py": "c10229078bffda6575032e26e25fc0f44b2f88b00862a5931f1a02455fec1b0d",
     "tools/kairo_media_servers.py": "454d772de5756d5074c2cee9c2f50c489768f7d508e98e83ac0714fb78db30b5",
-    "tools/kairo_transfers.py": "37d47c2b6fd88f6c040dc24ea41827b41cfe826e391962922233086be5227901"
+    "tools/kairo_transfers.py": "084725e882e0299947388d4076b2089bba903ee62254614a82005523abfc5edd"
   },
   "source_repository": "dnuow/kairo",
-  "source_revision": "1aabf24f846c0b2dc7d050c197c1e8b9cd3bd744",
-  "source_tree": "2da45f437b362096f907c2a93b6eaaa5d885c215",
+  "source_revision": "7f0b6ab67ca0b7991ae2b5a9beca26de4065de2e",
+  "source_tree": "7e465f59e7e15f4713c8b5ef0556f85fd4941a5c",
   "transport": {
     "archive": "dumbpipe-v0.40.3-linux-x86_64.tar.gz",
     "sha256": "c6677ab6fc621daa2e6f72a5c35673719455673a06e2c9fe6501c66dfdb5d445",
     "version": "v0.40.3"
-  }
+  },
+  "workflow_attempt": "1",
+  "workflow_run": "51304771114"
 }
