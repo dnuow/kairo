@@ -451,7 +451,7 @@ return {
     ["The status identifies an available update or the current result. Installation follows the supported update path for your platform and installation variant."]="O estado informa se há uma atualização ou o resultado atual. A instalação segue o método compatível com a plataforma e a variante instalada.",
     ["Checks GitHub at startup and every four hours. Same-version refreshes require confirmation even when idle installation is on."]="Verifica o GitHub ao iniciar e a cada quatro horas. Atualizações da mesma versão exigem confirmação mesmo com a instalação automática ativada.",
     ["This opens the destination without starting or stopping a recording."]="Abre o destino sem iniciar nem interromper uma gravação.",
-    ["Title is alphabetical; Episode uses parsed episode ordering; Progress and Recently watched depend on recorded playback data."]="Título usa ordem alfabética; Episódio usa a numeração identificada; Progresso e Vistos recentemente dependem dos dados de reprodução salvos.",
+    ["Title is alphabetical; Episode uses parsed episode ordering; Progress and Recently watched depend on recorded playback data; Random shuffles the view and can be reshuffled anytime."]="Título usa ordem alfabética; Episódio usa a numeração identificada; Progresso e Vistos recentemente dependem dos dados de reprodução salvos; Aleatório embaralha a visualização e pode ser reembaralhado a qualquer momento.",
     ["Toggle audio mute."]="Ativar ou desativar o silêncio do áudio.",
     ["Toggle comparison with original video processing."]="Alternar a comparação com o processamento original do vídeo.",
     ["Toggle fullscreen playback."]="Alternar a reprodução em tela cheia.",

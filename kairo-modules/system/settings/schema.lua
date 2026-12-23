@@ -29,7 +29,7 @@ local function randomize_theme()
 end
 local yn={'no','yes'}
 X.library_layout_setting=ui('表示形式','Library layout','library_layout',{'Cards','Gallery','Tiles','List','Details','Cover flow'},'Cards')
-X.library_sort_setting=ui('並び順','Sort order','library_sort',{'Title','Title Z-A','Episode','Progress','Recently watched'},'Title')
+X.library_sort_setting=ui('並び順','Sort order','library_sort',{'Title','Title Z-A','Episode','Progress','Recently watched','Random'},'Title')
 X.library_preview_setting=ui('プレビューサイズ','Preview size','library_preview_size',{'Extra Dense','Dense','Compact','Small','Medium','Large','Extra Large'},'Small')
 cats={
  {j='映像',e='Video',rows={
@@ -563,13 +563,18 @@ function X.setting_apply(r,new)
     if r.k=='color_theme' and new=='Random' then return X.roll_palette() end
     local old=getval(r)
     if tostring(old)==tostring(new) then
+        if r==X.library_sort_setting and new=='Random' and X.shuffle_library_order then
+            X.shuffle_library_order()
+            return true
+        end
         -- The selected value may be different in another running window.
         if r.ui or r.persist and stored[r.k]~=nil then return save_prefs(r) end
         return true
     end
     local entries={{row=r,before=old,after=new}}
     if not apply_settings(entries,true) then return false end
-    if mode=='library' and r==X.library_sort_setting then sel=1;offset=0 end
+    if r==X.library_sort_setting and new=='Random' and X.shuffle_library_order then X.shuffle_library_order()
+    elseif mode=='library' and r==X.library_sort_setting then sel=1;offset=0 end
     X.setting_record(entries)
     return true
 end

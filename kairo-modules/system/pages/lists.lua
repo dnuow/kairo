@@ -745,8 +745,10 @@ function X.draw_browser()
         end
     else
         local sort_w=clamp(math.floor(rw*.22),80,126)
+        local shuffle_w=(not b.album and prefs.library_sort=='Random') and 25 or 0
         local dens_w=clamp(math.floor(rw*.14),58,84)
-        local dens_x=rx+rw-dens_w-(b.album and 0 or sort_w+5)
+        local sort_x=rx+rw-sort_w-(shuffle_w>0 and shuffle_w+4 or 0)
+        local dens_x=rx+rw-dens_w-(b.album and 0 or sort_w+5+(shuffle_w>0 and shuffle_w+4 or 0))
         local function toolbar_face(id,bx,bw,active)
             local a=tween(id,(active or focused(id,false)) and 1 or 0)
             local sink=X.press_feedback(id)>.35 and 1 or 0
@@ -852,7 +854,15 @@ function X.draw_browser()
             end
         end
         if not b.album then
-            selector('sort',rx+rw-sort_w,sort_w,X.ui_text(prefs.library_sort),X.library_sort_setting)
+            selector('sort',sort_x,sort_w,X.ui_text(prefs.library_sort),X.library_sort_setting)
+            if shuffle_w>0 then
+                local sx=rx+rw-shuffle_w
+                local ink,mid=toolbar_face('sort-shuffle',sx,shuffle_w,false)
+                if not (X.ui_icon and X.ui_icon('shuffle',sx+math.floor(shuffle_w/2),mid,14,ink=='000000',ink)) then
+                    X.label(sx+shuffle_w/2,mid,'↻',12,ink,5,EN,{sx,controls,sx+shuffle_w,controls+21})
+                end
+                hit('sort-shuffle',sx,controls,shuffle_w,21,function() X.shuffle_library_order() end)
+            end
         end
     end
 

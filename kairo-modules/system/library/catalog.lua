@@ -834,7 +834,10 @@ local function make_rows(records,checkpoint)
             g.value=g.count..' '..unit..(g.server_name and '  ·  '..g.server_name or '  >')
         end
 
-        for i=1,#rows do if checkpoint and i%64==0 then checkpoint() end;if not rows[i].sort_key then rows[i].sort_key=X.natural(rows[i].title) end end
+        local random_sort=sort=='Random' and not b.album and view~='added'
+        if not random_sort then
+            for i=1,#rows do if checkpoint and i%64==0 then checkpoint() end;if not rows[i].sort_key then rows[i].sort_key=X.natural(rows[i].title) end end
+        end
         local desc=sort=='Title Z-A'
         local cmp
         if b.album then
@@ -855,6 +858,25 @@ local function make_rows(records,checkpoint)
                 end
             end
             cmp=X.album_track_less
+        elseif random_sort then
+            local seed=X.library_random_seed
+            if not seed then
+                seed=(os.time()+math.floor((mp.get_time() or 0)*1000))%2147483647
+                if seed==0 then seed=1 end
+                X.library_random_seed=seed
+            end
+            for i=1,#rows do
+                if checkpoint and i%64==0 then checkpoint() end
+                local r=rows[i]
+                local id=tostring(r.art_key or r.album_key or r.folder_path or r.path or r.group or r.title or i)
+                local h=seed
+                for j=1,#id do h=(h*33+id:byte(j))%2147483647 end
+                r.rand_key=(h*1664525+1013904223)%2147483647
+            end
+            cmp=function(a,c)
+                if a.rand_key~=c.rand_key then return a.rand_key<c.rand_key end
+                return (a.art_key or a.album_key or a.path or a.title or '')<(c.art_key or c.album_key or c.path or c.title or '')
+            end
         elseif view=='added' then
             cmp=function(a,c) local aa,ca=a.added or 0,c.added or 0;if aa~=ca then return aa>ca end;local na,nc=a.sort_key,c.sort_key;if na==nc then return (a.path or a.sub or '')<(c.path or c.sub or '') end;return desc and na>nc or not desc and na<nc end
         elseif sort=='Progress' then
@@ -880,10 +902,23 @@ local function make_rows(records,checkpoint)
     return rows
 end
 
+function X.shuffle_library_order()
+    local now=math.floor((mp.get_time() or 0)*1000)
+    local prev=X.library_random_seed or 0
+    local next_seed=(prev*1103515245+now+os.time()+12345)%2147483647
+    if next_seed==prev or next_seed==0 then next_seed=(prev+2654435761)%2147483647 end
+    X.library_random_seed=next_seed
+    sel=1;offset=0
+    if X.invalidate then X.invalidate() end
+    dirty=true
+end
+
 local function projection_key()
     local b=X.browser
     return table.concat({b.view or '',b.folder or '',b.group or '',b.season or '',b.album or '',
-        X.query or '',prefs.library_sort or '',X.library_active_filter() or '',prefs.music_library_view or '',
+        X.query or '',prefs.library_sort or '',
+        prefs.library_sort=='Random' and tostring(X.library_random_seed or 0) or '',
+        X.library_active_filter() or '',prefs.music_library_view or '',
         prefs.language or '',tostring(prefs.library_completed)},'\0')
 end
 function X.library_rows()
