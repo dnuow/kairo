@@ -1,0 +1,51 @@
+name: Deploy wound.jp.net Cloudflare Workers
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy_relay:
+        description: Deploy relay.wound.jp.net (Jams / Watch Together relay)
+        type: boolean
+        default: true
+      deploy_updates:
+        description: Deploy updates.wound.jp.net (cached release check mirror)
+        type: boolean
+        default: true
+      deploy_art:
+        description: Deploy art.wound.jp.net (requires KV namespace ID in wrangler.art.toml)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.repository == 'dnuow/kairo'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Deploy relay.wound.jp.net
+        if: inputs.deploy_relay
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          workingDirectory: tools/jams-worker
+          command: deploy -c wrangler.toml
+      - name: Deploy updates.wound.jp.net
+        if: inputs.deploy_updates
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          workingDirectory: tools/jams-worker
+          command: deploy -c wrangler.updates.toml
+      - name: Deploy art.wound.jp.net
+        if: inputs.deploy_art
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          workingDirectory: tools/jams-worker
+          command: deploy -c wrangler.art.toml
