@@ -109,6 +109,21 @@ local function run()
     local original_room=X.jam_room
     local jam={role='host',watch=false}
     X.jam_room=function() return jam end
+    jam.transport={};jam.invite='KJ2-test'
+    local offer=assert(find(X.room_overview_context_actions(jam,'music'),'Switch to web'))
+    assert(offer.enabled())
+    offer.fn()
+    assert(c.mode=='jam-switch')
+    X.jam_rows()[1].fn()
+    assert(c.mode=='music' and X.jam_room()==jam)
+    local start_web,requested=X.jam_start_web
+    X.jam_start_web=function(watch,previous) requested=previous;assert(watch==false) end
+    offer.fn()
+    X.jam_rows()[2].fn()
+    assert(requested==jam and c.mode=='music')
+    X.jam_start_web=start_web
+    jam.transport=nil
+    assert(not find(X.room_overview_context_actions(jam,'music'),'Switch to web'))
     local hosted=X.context_music_queue_local(row)
     assert(find(hosted,'Play').enabled() and find(hosted,'Move down').enabled())
     jam={role='guest',watch=false}

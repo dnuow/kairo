@@ -179,7 +179,7 @@ end
 local function open_failed(attempt,j,e,transport_error)
     if opening~=attempt then return end
     stop_opening()
-    if attempt.watch and not transport_error then j='ルームに接続できません';e='Could not connect to the room' end
+    if attempt.watch and not transport_error and not attempt.web then j='ルームに接続できません';e='Could not connect to the room' end
     X.activity_log(attempt.watch and 'Watch Together' or 'Jams',e)
     toast(X.language_text(j,e))
 end
@@ -2354,12 +2354,13 @@ function X.jam_web_invite(value)
     return value
 end
 
-function X.jam_start_web(watch)
-    X.jam_start(web_relay,watch)
+function X.jam_start_web(watch,previous)
+    if previous and (previous~=room or previous.role~='host' or not previous.transport or previous.watch~=watch) then return end
+    X.jam_start(web_relay,watch,previous)
 end
 
-function X.jam_start(relay,watch)
-    if room or opening then return end
+function X.jam_start(relay,watch,previous)
+    if room~=previous or opening then return end
     if watch and not X.jam_video_available(true) then
         toast(X.language_text('動画を開いてください','Open a video first'));return
     end
@@ -2368,11 +2369,10 @@ function X.jam_start(relay,watch)
     if override~='' and not base then
         toast(X.language_text('HTTPS リレー URL が必要です','Enter an HTTPS relay URL'));return
     end
-    local attempt={watch=watch==true}
+    local attempt={watch=watch==true,web=base==web_relay,previous=previous}
     opening=attempt;repaint()
     local function create(local_base,peer)
         request(local_base..prefix..'/rooms','POST',{},function(code,data)
-            if opening~=attempt then return end
             if code~=201 or type(data)~='table' or not token(data.room) or not token(data.host) or not token(data.guest) then
                 local reason=code==429 and 'Too many rooms started. Try again in a minute.'
                     or code==503 and 'Relay full. Try again later.'
@@ -2382,9 +2382,30 @@ function X.jam_start(relay,watch)
             local url=local_base..prefix..'/'..data.room..'/'
             local long=peer and (invite_prefix..peer.ticket..'.'..data.room..'.'..data.guest) or url..data.guest
             local invite=type(data.invite)=='string' and data.invite:match('^KJ2%-[%w_-]+$') and data.invite or long
-            opening=nil
-            join({id=data.room,role='host',url=url..data.host,share_key=data.guest,invite=invite,transport=attempt.transport,
-                interactive=false,revision=0,epoch=0,ack=0,watch=watch,allow_direct=peer~=nil,accept_pcm=data.accept_pcm==true})
+            if local_base==web_relay and token(data.web) and #data.web==22 then
+                invite=web_relay..'/#'..data.web
+            end
+            local function activate(result)
+                if opening~=attempt or room~=previous or previous and previous.watch~=watch or result~=200 then
+                    if base then request(url..data.host..'/close','POST',{},function() end) end
+                    open_failed(attempt,'ルームを開始できません',result==503 and 'Video rooms are full. Try again later.' or 'Could not start the web room')
+                    return
+                end
+                opening=nil
+                if previous then X.jam_leave() end
+                join({id=data.room,role='host',url=url..data.host,share_key=data.guest,invite=invite,transport=attempt.transport,
+                    interactive=false,revision=0,epoch=0,ack=0,watch=watch,allow_direct=peer~=nil,accept_pcm=data.accept_pcm==true})
+                if previous then
+                    X.jam_open(watch)
+                    toast(X.language_text('ウェブに切替済み。新しい招待をコピーしてください','Web room ready. Copy the new invite.'))
+                end
+            end
+            -- Reserve capacity before ending an existing Iroh session. Video
+            -- rooms have a separate limit checked on the first state update.
+            if attempt.web and (watch or previous) and opening==attempt then
+                request(url..data.host..'/state','POST',{revision=1,epoch='',status='waiting',
+                    interactive=false,queue={},media_kind=watch and 'video' or nil},activate)
+            else activate(200) end
         end)
     end
     if base then create(base) else open_transport(attempt,'host',nil,create) end
@@ -2398,13 +2419,17 @@ function X.jam_join(invite,watch)
     local ticket,id,guest=text:match('^kairo%-jam:v1:([a-z0-9]+)%.([%w_%-]+)%.([%w_%-]+)$')
     local short=text:match('^KJ2%-[%w_-]+$') and #text>=70 and #text<=100
     local base
-    if not short and not ticket then
+    local web=text:match('^https://relay%.wound%.jp%.net/#([%w_-]+)$')
+    if web and #web==22 then
+        base,id,guest=web_relay,'web',web
+    elseif not short and not ticket then
         base,id,guest=text:match('^(.-)/api/jams/([%w_%-]+)/([%w_%-]+)$');base=base_url(base)
     end
-    if not short and (not (base or valid_ticket(ticket)) or not token(id) or not token(guest)) then
+    local web_link=base==web_relay and id=='web' and web and #web==22
+    if not short and not web_link and (not (base or valid_ticket(ticket)) or not token(id) or not token(guest)) then
         toast(X.language_text('招待リンクを確認してください',watch and 'Check the room invite link' or 'Check the Jam invite link'));return
     end
-    local attempt={watch=watch==true}
+    local attempt={watch=watch==true,web=base==web_relay}
     opening=attempt;repaint()
     listener_serial=listener_serial+1
     local listener=string.format('member-%d-%d-%d',utils.getpid(),os.time(),listener_serial)
@@ -2423,7 +2448,13 @@ function X.jam_join(invite,watch)
             request(url..'/state','GET',nil,function(code,state)
                 if opening~=attempt then return end
                 if code~=200 or type(state)~='table' or type(state.queue)~='table' then
-                    if code~=404 and mp.get_time()<deadline then mp.add_timeout(.65,verify)
+                    if attempt.web and code==404 then
+                        open_failed(attempt,'ルームが終了したか、招待が無効です','The room has ended or the invite is invalid.')
+                    elseif attempt.web and code==429 then
+                        open_failed(attempt,'しばらくしてから再試行してください','Too many requests. Try again in a minute.')
+                    elseif attempt.web then
+                        open_failed(attempt,'ウェブルームに接続できません','Could not connect to the web room')
+                    elseif code~=404 and mp.get_time()<deadline then mp.add_timeout(.65,verify)
                     else open_failed(attempt,'ジャムに参加できません','Could not join Jam') end
                     return
                 end
@@ -2566,6 +2597,7 @@ end
 function X.jam_leave(restore)
     if not room then return end
     local r=room
+    if opening and opening.previous==r then stop_opening() end
     local hosting=r.role=='host'
     finish(r,hosting,restore)
     if hosting then

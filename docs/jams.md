@@ -6,7 +6,9 @@ Jams uses Iroh. Iroh tries a direct connection first and uses its relay when nee
 
 ## Invite someone in a browser
 
-In **Music Jams** or **Watch Together**, choose **Host on web**, then **Copy invite**. Your friend opens the link and presses **Join**. They can also paste it into [Jams & Watch Together](https://relay.wound.jp.net/) or KAIRO. A regular `KJ2-` invite needs the desktop player. Start a web room if your guest only has a browser.
+In **Music Jams** or **Watch Together**, choose **Host on web**, then **Copy invite**. Your friend opens the link and presses **Join**. They can also paste it into [Jams & Watch Together](https://relay.wound.jp.net/) or KAIRO. A regular `KJ2-` invite needs the desktop player.
+
+Already hosting an Iroh room? Choose **Switch to web** in the room, confirm, then **Copy invite**. Your local playback and queue continue. Guests must rejoin with the new link. Canceling before the switch keeps the Iroh room open.
 
 Web rooms send playback, room details, shared queue titles and artwork through the hosted relay. Everyone with the link has guest access. Send it privately and end the room when you finish. The browser follows the host's playback and has its own volume control. Use the desktop player for interactive queue controls. Choose the regular **Start Jam** option for original track sharing and lossless playback.
 

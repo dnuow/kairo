@@ -7,7 +7,7 @@ list_names['watch-secondary']={'共有第二字幕','Shared secondary subtitles'
 list_names['watch-queue']={'共有キュー','Shared queue'}
 list_names['watch-source-confirm']={'共有リンクを開く','OPEN SHARED LINK'}
 
-local switch_action
+local switch_action,web_switch
 local quality_picker={}
 local places={
     current={'再生中','Now playing'},past={'再生済み','Played'},
@@ -39,7 +39,7 @@ end
 
 X.copy_share_invite=copy_invite
 function X.jam_open(watch)
-    switch_action=nil
+    switch_action=nil;web_switch=nil
     set_mode(watch==true and 'watch-together' or 'jams')
 end
 
@@ -67,7 +67,7 @@ local function lobby_action(fn)
         toast(tr('接続が完了するまでお待ちください','Wait for the current connection'));return
     end
     if r then
-        switch_action=fn
+        switch_action=fn;web_switch=nil
         set_mode('jam-switch')
     else fn() end
 end
@@ -76,9 +76,28 @@ local function make_row(j,e,fn)
     return {j=j,e=e,fn=fn}
 end
 
+local function offer_web(r)
+    local current,opening=X.jam_room()
+    if current~=r or opening or r.role~='host' or not r.transport then return end
+    switch_action=nil
+    web_switch={room=r,watch=r.watch}
+    set_mode('jam-switch')
+end
+
 function X.jam_rows()
     local r,opening,watch=view_room()
     if mode=='jam-switch' then
+        if web_switch then
+            local choice=web_switch
+            return {
+                make_row('取消','Cancel',function() web_switch=nil;back() end),
+                make_row('ウェブに切替','Switch to web',function()
+                    if web_switch~=choice then return end
+                    web_switch=nil;back()
+                    X.jam_start_web(choice.watch,choice.room)
+                end),
+            }
+        end
         return {
             make_row('取消','Cancel',function() switch_action=nil;back() end),
             make_row('終了して続行','End session and continue',function()
@@ -650,6 +669,10 @@ function X.room_overview_context_actions(room,page)
             return room.role=='host' and room.invite==invite
                 and not (room.watch and room.guest_videos and room.video_invite)
         end,function() copy_invite(invite) end)
+        if room.transport then
+            add('ウェブに切替','Switch to web',function() return room.role=='host' and room.transport end,
+                function() offer_web(room) end)
+        end
     end
     return items
 end
@@ -668,13 +691,14 @@ function X.draw_jams()
     local x,y=frame(w,h,j,e)
     local left,width=x+12,w-24
     local top,foot=y+56,y+h-46
-    if r and not switching then
+    if r and not switching and not opening then
         local state=r.state or {}
         local count=r.role=='host' and r.guest_count or state.guest_count
         display(left,top,width,88,state.track and state.track.title,playback_status(r),r,count)
         top=top+96
         local originals=r.transport and X.share_room
-        local n=1+(originals and 1 or 0)+(r.role=='host' and 1 or 0)+(r.native_music and 1 or 0)
+        local web=r.role=='host' and r.transport
+        local n=1+(originals and 1 or 0)+(r.role=='host' and 1 or 0)+(r.native_music and 1 or 0)+(web and 1 or 0)
         local cell=math.floor(X.layout.span(width,n,7))
         local cursor=left
         local function tool(id,j,e,fn,glyph)
@@ -686,6 +710,7 @@ function X.draw_jams()
                 function() X.share_room(r) end,r.role=='host' and 'send-media' or 'receive-media')
         end
         if r.role=='host' then
+            if web then tool('jam-web-switch','ウェブに切替','Switch to web',function() offer_web(r) end,'link') end
             tool('jam-switch-media',watch and '音楽ジャムに切替' or '一緒に観る',
                 watch and 'Switch to Jam' or 'Watch Together',X.jam_switch_media,watch and 'music' or 'chapter')
         end
@@ -718,7 +743,11 @@ function X.draw_jams()
             function() lobby_action(function() X.jam_start_web(watch) end) end,'link')
         if quality then quality_button(nil,left+width-qw,foot,qw,36) end
     elseif switching then
-        empty_message(left,top,width,foot-top-12,'現在のセッションを終了してから続行します','End the current session before starting another.')
+        if web_switch then
+            empty_message(left,top,width,foot-top-12,'現在のルームを終了します。新しい招待で再参加してください。','This ends the Iroh room. Guests must rejoin using the new link.')
+        else
+            empty_message(left,top,width,foot-top-12,'現在のセッションを終了してから続行します','End the current session before starting another.')
+        end
         local cancel_w=math.min(140,math.floor(width*.27))
         row_button(rows[1],1,left,foot,cancel_w,36)
         row_button(rows[2],2,left+cancel_w+8,foot,width-cancel_w-8,36,.2)
