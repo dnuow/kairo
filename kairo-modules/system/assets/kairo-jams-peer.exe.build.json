@@ -6,7 +6,8 @@
     "pyinstaller": "6.22.3",
     "pyinstaller-hooks-contrib": "2026.11",
     "pywin32-ctypes": "0.2.3",
-    "setuptools": "84.2.1"
+    "setuptools": "84.2.1",
+    "truststore": "0.10.5"
   },
   "files": {
     "jams-licenses/SOURCE.txt": {
@@ -24,10 +25,15 @@
       "mode": "0666",
       "sha256": "b801c8d677ef9701149e05cf98f28b82a56832dd67c94d96d36d25d063b1b353"
     },
+    "jams-licenses/truststore-LICENSE.txt": {
+      "bytes": 1086,
+      "mode": "0666",
+      "sha256": "33be7b7e8fa4fd19b1760e1a8ed8a668bdab852c91b692dd41424bcb725a9fca"
+    },
     "kairo-jams-peer.exe": {
-      "bytes": 12591773,
+      "bytes": 12639933,
       "mode": "0777",
-      "sha256": "32c15668a3bfa6858fabf5e85fdb699dfc481058aea45155e9ccdb8c5066b463"
+      "sha256": "2b646d413543af7a869c119669e34634b0725f70ad012ff8efb0d3568cd53fcc"
     }
   },
   "libc": [
@@ -37,23 +43,23 @@
   "platform": "windows-x86_64",
   "python": "3.12.10",
   "source_files": {
-    ".github/workflows/build-jams-peer.yml": "f0f58c19b3132fc8fa070deeb12437766f06be263f5102b9f29d84808fae1dbe",
-    "tools/build_jams_peer.py": "f5468ff65ce270d1e6e3ad3b603012d4d44d0623f6ac8c1fb126f17a6ce78806",
+    ".github/workflows/build-jams-peer.yml": "ab02fc1a9482d506f980e23aa24f5d41ac79f5d780dacbcf3a1afe2a6a95af78",
+    "tools/build_jams_peer.py": "ad1d1617fcb8aa202b85f82543ca53d7382a8444309321f3344d11045b56316e",
     "tools/jams-worker/relay.mjs": "b368344ae3786a13a6dd89dbdc14ec460c3939ea91f4365361317962ce0d8415",
     "tools/kairo_jam_relay.py": "5ed1b3165f0688d9a2e5bc698f1cf976d98f2e945e0c4322417cb2124a59117d",
     "tools/kairo_jams_peer.py": "0ca6ba2810145b6d3c4c379b66d52a3bd79c2a289a452ce328401935faad0d4a",
     "tools/kairo_media_proxy.py": "c10229078bffda6575032e26e25fc0f44b2f88b00862a5931f1a02455fec1b0d",
-    "tools/kairo_media_servers.py": "454d772de5756d5074c2cee9c2f50c489768f7d508e98e83ac0714fb78db30b5",
+    "tools/kairo_media_servers.py": "7c5a9817ffb7471e3a83593429e4fe150f39db7de29cd1fc396862eef827d999",
     "tools/kairo_transfers.py": "084725e882e0299947388d4076b2089bba903ee62254614a82005523abfc5edd"
   },
   "source_repository": "dnuow/kairo",
-  "source_revision": "7f0b6ab67ca0b7991ae2b5a9beca26de4065de2e",
-  "source_tree": "7e465f59e7e15f4713c8b5ef0556f85fd4941a5c",
+  "source_revision": "7b962ab7d10eb53dc9ca3f01ace627dd6457a0ed",
+  "source_tree": "c375e345a8527bd1f1ad885f17159fbdd2f43383",
   "transport": {
     "archive": "dumbpipe-v0.40.3-windows-x86_64.zip",
     "sha256": "9dfb34cd7f5a453e6e13c33b03965de47eaaf31329347010dea8b14db0b02627",
     "version": "v0.40.3"
   },
   "workflow_attempt": "1",
-  "workflow_run": "51304771114"
+  "workflow_run": "51319369769"
 }
