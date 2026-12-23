@@ -100,3 +100,10 @@ jobs:
             "https://api.cloudflare.com/client/v4/accounts/854583f1a3819822d40f3684186e6159/workers/domains" \
             --header "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
             | jq '.result[] | {hostname, service, enabled, certificate_id, zone_id}'
+          for hostname in relay.wound.jp.net updates.wound.jp.net art.wound.jp.net; do
+            echo "DNS records for ${hostname}"
+            curl --fail-with-body --silent --show-error \
+              "https://api.cloudflare.com/client/v4/zones/a138863e5542c5ba6cbc5813782855ed/dns_records?name=${hostname}" \
+              --header "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+              | jq '.result[] | {type, name, content, proxied, ttl}'
+          done
