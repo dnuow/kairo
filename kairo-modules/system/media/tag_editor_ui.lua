@@ -152,7 +152,11 @@ end
 local function status(e,phase,detail)
     if session~=e then return end
     e.phase=phase;e.detail=detail
-    if mode=='tag-editor' then sel=1;offset=0 end
+    if mode=='tag-editor' then
+        -- The next phase may have fewer rows. Retire the old targets before redraw.
+        X.list_geometry=nil;X.scroll_drag=nil;X.scrollbars={}
+        hits={};hover_id=nil;sel=1;offset=0
+    end
     changed()
 end
 local function guarded_backend(e)
@@ -531,7 +535,8 @@ function X.draw_tag_editor()
             offset=clamp(v,0,#rows-count);sel=clamp(sel,offset+1,offset+count);changed()
         end
         offset=clamp(offset,0,#rows-count)
-        X.list_geometry={mode=mode,count=count,step=1,scroll=function(d) scroll_to(offset+d) end}
+        X.list_geometry={mode=mode,x=left,y=top+head+shift,w=width,h=space,
+            count=count,step=1,scroll=function(d) scroll_to(offset+d) end}
         for n=1,count do
             local i=offset+n
             draw_field(e,rows[i],i,left,top+head+(n-1)*pitch,width-(scroll and 12 or 0),pitch-4)
