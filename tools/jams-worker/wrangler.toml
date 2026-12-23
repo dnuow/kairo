@@ -2,7 +2,7 @@ name = "kairo-jams"
 main = "relay.mjs"
 compatibility_date = "2026-12-10"
 account_id = "854583f1a3819822d40f3684186e6159"
-workers_dev = false
+workers_dev = true
 preview_urls = false
 
 routes = [
