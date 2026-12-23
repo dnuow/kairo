@@ -6,11 +6,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 import socket
+import ssl
 from pathlib import Path
 import tempfile
 import threading
 import unittest
 from unittest import mock
+from urllib.error import URLError
 from urllib.parse import parse_qs, unquote, urlsplit
 import xml.etree.ElementTree as ET
 
@@ -537,6 +539,41 @@ class MediaServers(unittest.TestCase):
                 self.assertEqual(self.fixture.calls[-1]["query"]["Recursive"], ["true"])
                 self.assertEqual({row["title"] for row in result["items"]}, {"Track " + str(i) for i in range(601)})
                 self.assertNotIn(self.fixture.token, json.dumps(result))
+
+    def test_jellyfin_tls_errors_are_specific_and_private(self):
+        source = dict(type="jellyfin", url="https://localhost:8920/?token=hidden", username="listener",
+                      password="private-password")
+        cases = {
+            62: "name mismatch", 64: "name mismatch", 0x800B010F: "name mismatch",
+            9: "not valid yet", 10: "expired", 0x800B0101: "certificate dates",
+            18: "Self-signed", 0x800B0109: "Untrusted", 20: "issuer unavailable",
+            0x800B010A: "issuer unavailable", 23: "revoked", 26: "server authentication",
+            9999: "Error code 9999",
+        }
+        for code, hint in cases.items():
+            error = ssl.SSLCertVerificationError("private-host.example")
+            error.verify_code = code
+            with self.subTest(code=code), mock.patch("tools.kairo_media_servers.media_opener") as opener:
+                opener.return_value.open.side_effect = URLError(error) if code != 64 else error
+                result = self.call("test", source=source)
+                self.assertFalse(result["ok"])
+                self.assertIn(hint, result["error"])
+                self.assertNotRegex(json.dumps(result), "private|hidden|localhost|listener")
+                opener.return_value.open.assert_called_once()
+
+    def test_media_tls_context_reaches_loopback_and_remote_https(self):
+        from tools.kairo_media_servers import media_opener
+        from urllib.request import HTTPSHandler, Request
+        context = ssl.create_default_context()
+        with mock.patch("tools.kairo_media_servers._media_tls_context", return_value=context):
+            for url in ("https://localhost:8920/", "https://media.example/"):
+                opener = media_opener(url)
+                handler, = [h for h in opener.handlers if isinstance(h, HTTPSHandler)]
+                with mock.patch.object(handler, "do_open") as send:
+                    handler.https_open(Request(url))
+                    self.assertIs(send.call_args.kwargs["context"], context)
+                    self.assertTrue(context.check_hostname)
+                    self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
 
     def test_localhost_login_bypasses_proxy_preserves_host_and_uses_ipv4(self):
         url = self.fixture.base.replace("127.0.0.1", "localhost") + "/jelly/"

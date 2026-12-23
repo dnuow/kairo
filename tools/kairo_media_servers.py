@@ -19,6 +19,7 @@ import shutil
 import selectors
 import socket
 import ssl
+import sys
 import tempfile
 import time
 from urllib.error import HTTPError, URLError
@@ -250,13 +251,66 @@ class _LocalHandler(HTTPHandler, HTTPSHandler):
         return self.do_open(_LocalHTTP, req)
 
     def https_open(self, req):
-        return self.do_open(_LocalHTTPS, req)
+        return self.do_open(_LocalHTTPS, req, context=self._context)
+
+
+def _media_tls_context():
+    # Use Windows chain building (including cached and missing intermediates)
+    # only for media requests. Other platforms keep urllib's default verifier.
+    if sys.platform != "win32":
+        return None
+    # An explicit PEM bundle selects OpenSSL. Windows otherwise reports the
+    # system trust error even when the private chain passes but the name fails.
+    if os.environ.get("SSL_CERT_FILE"):
+        try:
+            context = ssl.create_default_context()
+            context.load_verify_locations(cafile=os.environ["SSL_CERT_FILE"])
+        except OSError:
+            raise MediaError("Cannot read the CA certificates in SSL_CERT_FILE. Check the PEM file.") from None
+    else:
+        try:
+            import truststore
+        except ImportError:
+            if getattr(sys, "frozen", False):
+                raise MediaError("Windows certificate support is missing. Update KAIRO.") from None
+            return None
+        context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.set_alpn_protocols(["http/1.1"])
+    return context
 
 
 def media_opener(url, *handlers):
-    if urlsplit(url).hostname in {"localhost", "127.0.0.1", "::1"}:
-        return build_opener(ProxyHandler({}), _LocalHandler(), *handlers)
+    parsed = urlsplit(url)
+    context = _media_tls_context() if parsed.scheme == "https" else None
+    if parsed.hostname in {"localhost", "127.0.0.1", "::1"}:
+        return build_opener(ProxyHandler({}), _LocalHandler(context=context), *handlers)
+    if context is not None:
+        return build_opener(HTTPSHandler(context=context), *handlers)
     return build_opener(*handlers)
+
+
+def certificate_error(exc):
+    # Only translate verification codes. Provider messages may include private hostnames.
+    code = getattr(exc, "verify_code", None)
+    if code in (62, 64, 0x800B010F):
+        return "TLS name mismatch. Use the hostname on the certificate in the server URL."
+    if code == 9:
+        return "TLS certificate is not valid yet. Check the device clock and start date."
+    if code == 10:
+        return "TLS certificate expired. Check the device clock and renew the certificate."
+    if code == 0x800B0101:
+        return "TLS certificate expired or not yet valid. Check the clock and certificate dates."
+    if code == 18:
+        return "Self-signed TLS certificate. Use a certificate trusted by this device."
+    if code in (19, 27, 0x800B0109):
+        return "Untrusted TLS certificate. Check that this device trusts the issuing CA."
+    if code in (2, 20, 21, 0x800B010A):
+        return "TLS issuer unavailable. Check the server certificate chain and trusted CAs."
+    if code in (23, 0x800B010C):
+        return "TLS certificate revoked. Ask the server owner to replace it."
+    if code in (26, 0x800B0110):
+        return "TLS certificate is not valid for server authentication."
+    return "TLS certificate verification failed." + (f" Error code {code}." if isinstance(code, int) else "")
 
 
 class RestrictedRedirect(HTTPRedirectHandler):
@@ -287,9 +341,9 @@ def request_url(url, method="GET", headers=None, body=None, maximum=MAX_BODY):
             raise MediaError("The server or media item was not found. Check the address and refresh.", 404) from None
         raise MediaError("The server could not complete the request (HTTP %d)." % exc.code, exc.code) from None
     except (URLError, OSError, ValueError, http.client.HTTPException) as exc:
-        reason = getattr(exc, "reason", exc)
+        reason = exc.reason if isinstance(exc, URLError) else exc
         if isinstance(reason, ssl.SSLCertVerificationError):
-            raise MediaError("TLS certificate verification failed. Check the hostname and certificate.") from None
+            raise MediaError(certificate_error(reason)) from None
         if isinstance(reason, ssl.SSLError):
             raise MediaError("TLS handshake failed. Check the HTTPS port and server settings.") from None
         if isinstance(reason, socket.gaierror):
@@ -1538,6 +1592,10 @@ def handle_request(request):
         if exc.status in AUTH_HTTP_STATUSES:
             return {"ok": False, "error": AUTH_ERROR, "http_status": exc.status}
         return {"ok": False, "error": str(exc)}
-    except (OSError, ValueError, TypeError, KeyError, OverflowError, AttributeError, http.client.HTTPException):
+    except (OSError, ValueError, TypeError, KeyError, OverflowError, AttributeError, http.client.HTTPException) as exc:
+        # Streaming downloads bypass request_url.
+        reason = exc.reason if isinstance(exc, URLError) else exc
+        if isinstance(reason, ssl.SSLCertVerificationError):
+            return {"ok": False, "error": certificate_error(reason)}
         return {"ok": False, "error": "The media-server request could not be completed. Check the connection and try again."}
 

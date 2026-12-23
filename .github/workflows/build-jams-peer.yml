@@ -48,8 +48,11 @@ jobs:
           import subprocess
           import sys
 
+          packages = ['pyinstaller==' + os.environ['PYINSTALLER_VERSION']]
+          if os.name == 'nt':
+              packages.append('truststore==0.10.5')
           subprocess.run([sys.executable, '-m', 'pip', 'install', '--disable-pip-version-check',
-                          'pyinstaller==' + os.environ['PYINSTALLER_VERSION']], check=True)
+                          *packages], check=True)
           output = Path(os.environ['RUNNER_TEMP']) / 'peer-output'
           subprocess.run([sys.executable, 'tools/build_jams_peer.py', '--output', str(output)], check=True)
       - name: Record the source and built files
@@ -112,7 +115,7 @@ jobs:
               raise RuntimeError('The Linux helper is not executable')
           dependencies = {}
           for name in ('pyinstaller', 'pyinstaller-hooks-contrib', 'altgraph', 'packaging',
-                       'setuptools', 'pefile', 'pywin32-ctypes'):
+                       'setuptools', 'pefile', 'pywin32-ctypes', 'truststore'):
               try:
                   dependencies[name] = importlib.metadata.version(name)
               except importlib.metadata.PackageNotFoundError:

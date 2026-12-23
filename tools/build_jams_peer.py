@@ -203,6 +203,10 @@ def main():
     (notices / "SOURCE.txt").write_text(f"Dumbpipe {TAG}\n{REPO}/tree/{TAG}\n", encoding="utf-8")
     metadata = []
     if system == "Windows":
+        import importlib.metadata
+        trust = importlib.metadata.distribution("truststore")
+        license_file = next(p for p in trust.files if str(p).endswith(".dist-info/licenses/LICENSE"))
+        shutil.copyfile(trust.locate_file(license_file), notices / "truststore-LICENSE.txt")
         version = (ROOT.parent / "VERSION").read_text().strip()
         major, minor, patch = map(int, version.split("."))
         values = (major, minor, patch, 0)
