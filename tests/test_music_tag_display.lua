@@ -19,4 +19,8 @@ tags.artist='A;B'
 X.jam_music_media=function() return {},tags end
 rows=X.music_details_rows()
 assert(#rows==4 and rows[2].sub=='A, B' and tags.artist=='A;B')
+tags.artist='';tags.album='  '
+rows=X.music_details_rows()
+assert(rows[1].sub=='First; Second' and rows[2].sub=='—' and rows[3].sub=='—')
+assert(tags.artist=='' and tags.album=='  ')
 print('Music list tags use readable separators without changing stored metadata')

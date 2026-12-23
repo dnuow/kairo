@@ -657,14 +657,22 @@ function X.settings_layout(w,h,cat,capacity)
     else X.layout.split(g.panes,12,86,w-32,h-150,14,side,0) end
     g.sidebar,g.rows,g.preview=g.panes[1],g.panes[2],preview>0 and g.panes[3] or nil
     local room=g.rows.w
-    g.stacked=narrow and (not cat or room<m.label+140) and X.portrait_layout
-    g.control=g.stacked and math.min(250,room*.72) or math.min(192,math.max(112,room*.43))
-    if narrow and not g.stacked then g.control=clamp(room-m.label,128,math.min(224,room*.46)) end
+    -- Search spans categories. Reserve a stable label column while typing
+    -- instead of forcing all results below their labels in tall windows.
+    local label=narrow and (cat and m.label or math.ceil(208*scale)+56)
+    g.stacked=X.portrait_layout and room<label+140
+    g.control=g.stacked and room-36 or math.min(192,math.max(112,room*.43))
+    if narrow and not g.stacked then g.control=clamp(room-label,128,math.min(224,room*.46)) end
     g.count,g.nav=capacity,capacity
     if X.portrait_layout then
         local dual=prefs.language=='JP / EN' or prefs.language=='EN / JP'
         local pitch=math.max(dual and 46 or 0,prefs.density=='Compact' and 35 or 46)*math.max(1,scale)
-        if not g.stacked then g.count=math.max(3,math.floor(g.rows.h/pitch)) end
+        if g.stacked then
+            -- Leave the control its full height even at smaller text scales.
+            g.count=math.min(capacity,math.max(3,math.floor(g.rows.h/(36+32*scale))))
+        else
+            g.count=math.max(3,math.floor(g.rows.h/pitch))
+        end
         g.nav=math.min(#cats,math.max(3,math.floor(g.sidebar.h/pitch)))
     end
     if not X.portrait_layout and prefs.language~='JP / EN' and prefs.language~='EN / JP' then
@@ -743,9 +751,9 @@ draw_settings=function()
         X.divider(rx+4,by+sh-pad,rw-8)
         if focus and not r.keybind then X.focus_ring(rx,by,rw,sh-pad) end
         local top=prefs.density=='Compact' and 3 or 7
-        if not stacked and not filtering then
+        if not stacked or dual then
             local block=X.pair_height(prefs.density=='Compact' and 13 or 14,dual)
-            top=math.max(1,math.floor((sh-pad-block)/2))
+            top=math.max(1,math.floor((sh-pad-(stacked and ch+4 or 0)-block)/2))
         end
         -- Use the same fit, baseline and weight before and after opening a dropdown.
         local label_bottom=stacked and cy-ch/2-1 or by+sh-3

@@ -407,7 +407,10 @@ local function inspect_room_modes(r)
                 end
                 local details=X.music_details_rows()
                 for i,key in ipairs({'title','artist','album'}) do
-                    assert(details[i].sub==(r.state.track and r.state.track[key] or '—'),
+                    local value=r.state.track and r.state.track[key]
+                    if key=='artist' then value=X.music_tag_list(value) end
+                    local expected=value and value:find('%S') and value or '—'
+                    assert(details[i].sub==expected,
                         'Guest details must use the shared track metadata: '..key)
                 end
                 assert((music['jam-music-toggle']~=nil)==(X.jam_can_control(r) and true or false),
