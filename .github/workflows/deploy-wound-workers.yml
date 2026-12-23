@@ -12,7 +12,7 @@ on:
         type: boolean
         default: true
       deploy_art:
-        description: Deploy art.wound.jp.net (requires KV namespace ID in wrangler.art.toml)
+        description: Deploy art.wound.jp.net (provisions the KV namespace automatically)
         type: boolean
         default: false
 
