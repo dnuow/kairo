@@ -2,7 +2,7 @@
 -- while the user's queue and display preferences remain local.
 local active,restoring,retired
 local tracked={'speed','aid','sid','secondary-sid','sub-delay','secondary-sub-delay',
-    'sub-visibility','secondary-sub-visibility','sub-pos','secondary-sub-pos','keep-open','idle'}
+    'sub-visibility','secondary-sub-visibility','sub-pos','secondary-sub-pos','keep-open','idle','demuxer-lavf-format'}
 local subtitle_properties={sub_visibility='sub-visibility',secondary_sub_visibility='secondary-sub-visibility',
     sub_delay='sub-delay',secondary_sub_delay='secondary-sub-delay',sub_pos='sub-pos',secondary_sub_pos='secondary-sub-pos'}
 
@@ -202,10 +202,10 @@ local function subtitles_apply(s)
         if not text then subtitle_remove(s,role);put(s,key,'no')
         elseif not previous or previous.text~=text or previous.host_id~=track.id then
             local uri='memory://'..text
-            local format=gp('demuxer-lavf-format','')
-            mp.set_property('demuxer-lavf-format',layout and 'ass' or 'webvtt')
+            local format=gp('file-local-options/demuxer-lavf-format','')
+            mp.set_property('file-local-options/demuxer-lavf-format',layout and 'ass' or 'webvtt')
             local ok=mp.commandv('sub-add',uri,'auto',track.title or 'Subtitles',track.lang or '')
-            mp.set_property('demuxer-lavf-format',format)
+            mp.set_property('file-local-options/demuxer-lavf-format',format)
             if ok then
                 local id
                 for _,item in ipairs(mp.get_property_native('track-list') or {}) do
@@ -530,6 +530,7 @@ function X.watch_playback_update(r,received)
         s.video_seen=nil
         s.delivery=nil;s.samples=nil;s.sample_at=nil;s.refill_start=nil;s.empty_at=nil
         s.output_missing=nil;s.output_retry=nil
+        if s.direct and s.url and s.url~=url then s.previous=s.url;s.previous_until=mp.get_time()+2 end
         s.epoch=epoch;s.url=url;s.direct=direct;s.original=original;s.item=item;s.loading=true;s.loaded=false;s.retry_at=nil
         r.caption_status=nil;r.watch_health=nil
         s.roles={};s.expected={pause=true};s.ignore_seek=mp.get_time()+1;s.pending_seek=nil

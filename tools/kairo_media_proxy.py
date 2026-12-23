@@ -296,6 +296,8 @@ class MediaProxy:
                 scoped = cookie_request.get_header("Cookie")
                 if scoped:
                     explicit = request.get_header("Cookie")
+                    if explicit:
+                        request.remove_header("Cookie")
                     request.add_unredirected_header("Cookie", (explicit + "; " if explicit else "") + scoped)
             try:
                 response = opener.open(request, timeout=timeout)

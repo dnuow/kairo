@@ -1,5 +1,6 @@
 """Original media over an existing Iroh peer. Only local files control publication."""
 from concurrent.futures import CancelledError, ThreadPoolExecutor
+import errno
 import hashlib
 import hmac
 import http.client
@@ -762,8 +763,22 @@ class Download:
                     if os.name == "nt":
                         os.rename(self.temp, dest)
                     else:
-                        os.link(self.temp, dest)
-                        self.temp.unlink()
+                        try:
+                            os.link(self.temp, dest)
+                            self.temp.unlink()
+                        except OSError as err:
+                            if err.errno not in (errno.EPERM, errno.EOPNOTSUPP, errno.EXDEV):
+                                raise
+                            fd = os.open(dest, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+                            os.close(fd)
+                            try:
+                                os.replace(self.temp, dest)
+                            except OSError:
+                                try:
+                                    dest.unlink()
+                                except OSError:
+                                    pass
+                                raise
                     self.forget()
                     self.temp = None
                     self.result["path"] = str(dest)

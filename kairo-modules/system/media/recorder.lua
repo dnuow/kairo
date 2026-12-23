@@ -147,7 +147,9 @@ end
 function X.record_stop(silent)
     if not X.recording then return end
     local r=X.recording
-    local end_pos=mp.get_property_number('time-pos',r.start_pos) or r.start_pos
+    local live_pos=mp.get_property_number('time-pos')
+    local fallback=(tonumber(r.start_pos) or 0)+math.max(0,mp.get_time()-(r.started or mp.get_time()))
+    local end_pos=live_pos or r.last_pos or fallback
     if rec_timer then rec_timer:kill();rec_timer=nil end
     X.recording=nil
     dirty=true
@@ -187,17 +189,23 @@ function X.record_start()
     local start_pos=mp.get_property_number('time-pos',0) or 0
     local local_src=current_local_file()
     if local_src then
-        X.recording={mode='ffmpeg',src=local_src,start_pos=start_pos,ext=ext,path=out,name=name,started=mp.get_time()}
+        X.recording={mode='ffmpeg',src=local_src,start_pos=start_pos,last_pos=start_pos,ext=ext,path=out,name=name,started=mp.get_time()}
     else
         local ok=mp.set_property('stream-record',out)
         if not ok then
             toast(label('録画を開始できません','Could not start recording'))
             return
         end
-        X.recording={mode='stream',start_pos=start_pos,ext=ext,path=out,name=name,started=mp.get_time()}
+        X.recording={mode='stream',start_pos=start_pos,last_pos=start_pos,ext=ext,path=out,name=name,started=mp.get_time()}
     end
     if rec_timer then rec_timer:kill() end
-    rec_timer=mp.add_periodic_timer(1,function() if X.recording then dirty=true end end)
+    rec_timer=mp.add_periodic_timer(.25,function()
+        if X.recording then
+            local pos=mp.get_property_number('time-pos')
+            if pos then X.recording.last_pos=pos end
+            dirty=true
+        end
+    end)
     toast(label('録画開始: '..name,'Recording started: '..name))
     dirty=true
 end

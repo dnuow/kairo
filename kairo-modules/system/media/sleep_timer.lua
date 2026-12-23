@@ -46,7 +46,7 @@ end
 local function update()
     if not active or not solo() then return end
     if not active.left and remaining()<=0 then finish()
-    elseif mode=='sleep-timer' or mode=='settings' then refresh() end
+    elseif mode=='sleep-timer' or mode=='settings' or mode=='music-media-options' then refresh() end
 end
 
 -- Prefer the indexed release (including server IDs and multi-disc grouping).
@@ -64,7 +64,10 @@ end
 local function start_item()
     active.audio=X.audio_file()
     active.ended=false
-    active.last=false
+    local pos=gn('playlist-pos',-1)
+    local total=gn('playlist-count',0)
+    active.pos=pos
+    active.last=pos>=0 and total>0 and pos+1>=total
     if active.kind=='albums' then active.album=active.audio and album() or nil end
 end
 local function count()
@@ -83,7 +86,8 @@ end
 mp.register_event('file-loaded',function()
     if not X.sleep_counting() or not solo() then return end
     local previous=active.ended and active.album
-    local wrapped=active.last and gn('playlist-pos',-1)==0
+    local pos=gn('playlist-pos',-1)
+    local wrapped=(active.last and pos==0) or (active.pos and pos>=0 and pos<=active.pos and gp('loop-playlist','no')~='no')
     start_item()
     if previous and (wrapped or previous~=active.album) then count() end
 end)

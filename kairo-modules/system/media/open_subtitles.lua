@@ -56,14 +56,19 @@ function X.subtitle_rows(secondary,utilities)
         if setopt(key,'auto') then if not secondary then setopt('sub-visibility','yes');X.return_to_playback_panel() end end;dirty=true
     end,gp(key)=='auto' and 'SELECTED' or '')
     row('Disabled','Disable '..(secondary and 'secondary' or 'primary')..' subtitles',function() if setopt(key,'no') and not secondary then X.return_to_playback_panel() end;dirty=true end,gp(key)=='no' and 'SELECTED' or '')
+    local active_primary=tostring(gp('current-tracks/sub/id',''))
     for _,v in ipairs(tracks) do
         local id=v.id
         local detail=X.track_summary(v)..(v.external and '' or ' / '..X.ui_text('Embedded'))
         local title=v.title or v['external-filename'] and X.basename(v['external-filename']) or 'Subtitle '..id
         row(title,detail,function()
-            if secondary and tostring(id)==gp('sid') then toast('Choose a different track for secondary subtitles');return end
+            local is_primary=tostring(id)==gp('sid') or (gp('sid')=='auto' and (tostring(id)==active_primary or v.selected and v['main-selection']==0))
+            if secondary and is_primary then toast('Choose a different track for secondary subtitles');return end
             if not secondary and tostring(id)==gp('secondary-sid') then setopt('secondary-sid','no') end
-            if setopt(key,id) then setopt('sub-visibility','yes');if not secondary then X.return_to_playback_panel() end end;dirty=true
+            if setopt(key,id) then
+                setopt(secondary and 'secondary-sub-visibility' or 'sub-visibility','yes')
+                if not secondary then X.return_to_playback_panel() end
+            end;dirty=true
         end,(gp(key)==tostring(id) or (not secondary and gp(key)=='auto' and v.selected)) and 'SELECTED' or tostring(id));rows[#rows].raw_title=true
     end
     if #tracks==0 then row('No subtitle tracks detected',idle() and 'Open media, or load an external subtitle while playing' or 'This file has no detected subtitle tracks',function() toast('Use Load external subtitle to add a track') end) end

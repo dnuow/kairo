@@ -538,7 +538,10 @@ function get_list(first,last)
     elseif mode=='import-confirm' then return X.import_rows()
     elseif mode=='sync-confirm' then return X.github_sync_rows()
     elseif mode=='sync-resume' then return X.sync_resume_rows()
-    elseif mode=='music-media-options' then return X.music_option_rows or {}
+    elseif mode=='music-media-options' then
+        local rows=X.music_option_rows or {}
+        if X.sleep_status then for _,r in ipairs(rows) do if r.sleep_status then r.sub=X.sleep_status() end end end
+        return rows
     elseif mode=='sleep-timer' then return X.sleep_rows()
     elseif mode=='music-details' then return X.music_details_rows()
     elseif mode=='profiles' then return X.profile_rows()

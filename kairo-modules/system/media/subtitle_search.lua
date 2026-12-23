@@ -89,7 +89,7 @@ local function attach(s,name,data)
     local written=f and f:write(data)
     if f and not f:close() then written=nil end
     if not written then os.remove(file);failure(s,tr('保存できません','Could not save subtitle'),s.retry);return end
-    local ok=mp.commandv('sub-add',file,'auto',name,s.source[3])
+    local ok=mp.commandv('sub-add',file,s.secondary and 'cached' or 'auto',name,s.source[3])
     local id
     if ok then
         for _,track in ipairs(mp.get_property_native('track-list') or {}) do

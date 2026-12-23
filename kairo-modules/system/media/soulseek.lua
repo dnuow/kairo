@@ -227,6 +227,7 @@ function X.soulseek_filter(format,free_slot)
     S.format=format;S.free_slot=free_slot
     filter_results()
     offset=0
+    S.align_selection=true
     repaint()
 end
 

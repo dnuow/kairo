@@ -7,10 +7,35 @@ function X.add_folder()
     end)
 end
 local windows_paths=package.config:sub(1,1)=='\\'
+local function normalize_segments(s)
+    if not s:find('/./',1,true) and not s:find('/../',1,true) and not s:find('//',2,true)
+        and not s:match('/%.%.?$') then return s end
+    local prefix,rest='',''
+    if s:match('^//') then prefix='//';rest=s:sub(3)
+    elseif s:match('^%a:/') then prefix=s:sub(1,3);rest=s:sub(4)
+    elseif s:sub(1,1)=='/' then prefix='/';rest=s:sub(2)
+    else rest=s end
+    local parts={}
+    for seg in rest:gmatch('[^/]+') do
+        if seg=='.' then
+        elseif seg=='..' then
+            if #parts>0 and parts[#parts]~='..' then parts[#parts]=nil
+            elseif prefix=='' then parts[#parts+1]='..' end
+        else parts[#parts+1]=seg end
+    end
+    local joined=prefix..table.concat(parts,'/')
+    return joined=='' and prefix or joined
+end
 function X.key(p)
     if p:match('^kairo%-media://') then return p end
-    if windows_paths then return (p:gsub('\\','/'):gsub('/+$',''):lower()) end
-    return (p:gsub('/+$',''))
+    if windows_paths then
+        local s=p:gsub('\\','/')
+        if not s:match('^%a[%w+.-]*://') then s=normalize_segments(s) end
+        return (s:gsub('/+$',''):lower())
+    end
+    local s=p
+    if not s:match('^%a[%w+.-]*://') then s=normalize_segments(s) end
+    return (s:gsub('/+$',''))
 end
 
 -- Pre-revision indexes stored lowercase keys. Move only unambiguous records.

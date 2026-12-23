@@ -844,7 +844,7 @@ function X.music_media_options(p,title,ready)
     end
     if absolute(gp('path',''))==p then
         if not X.context_room_busy() then
-            rows[#rows+1]={title='Sleep timer',sub=X.sleep_status(),fn=X.sleep_open}
+            rows[#rows+1]={title='Sleep timer',sub=X.sleep_status(),sleep_status=true,fn=X.sleep_open}
         end
         rows[#rows+1]={title='Media information',sub='Codec, tracks and rendering',fn=function()
             back()
@@ -1336,7 +1336,7 @@ function X.draw_music()
             return guest and v.current or local_playing and v.display_index==index+1
         end
         local function can_remove(v,active)
-            return (guest and editable and v.place~='unavailable') or (not guest and not active)
+            return not active and (not guest or editable and v.place~='unavailable')
         end
         local shared_remove=false
         for_each_song(function(i,moving)

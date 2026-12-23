@@ -97,6 +97,9 @@ function X.jam_send_layouts(r,file,ffmpeg)
     r.caption_status=r.host_caption and 'Rendered by host' or nil
     for _,role in ipairs({'primary','secondary'}) do
         local bank=banks[role]
+        if role=='primary' and bank and r.host_caption and (bank.sent or bank.extracting or bank.failed) then
+            bank.sent=nil;bank.extracting=nil;bank.layout=nil;bank.tries=0;bank.attempts=0;bank.failed=nil
+        end
         if role=='primary' and bank and not r.host_caption then r.caption_status='Text subtitles' end
         local track=bank and (role~='primary' or not r.host_caption) and selected(role)
         if track and track.id==bank.id and (track.codec=='ass' or track.codec=='ssa') then

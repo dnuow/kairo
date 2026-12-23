@@ -35,7 +35,7 @@ end
 
 function X.watch_sync_keybindings()
     local r=X.jam_room and X.jam_room()
-    local enabled=r and r.watch and r.role=='host' and (mode=='clean' or mode=='panel' or mode:match('^watch%-'))
+    local enabled=r and r.watch and r.role=='host' and r.watch_sync and (mode=='clean' or mode=='panel' or mode:match('^watch%-'))
     if (enabled and true or false)==(X.watch_host_keys and true or false) then return end
     X.watch_host_keys=enabled and true or false
     for _,key in ipairs({'SPACE','p'}) do

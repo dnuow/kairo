@@ -220,7 +220,13 @@ local function browse_request(force)
         S.total=tonumber(data.total)
         S.search_scope=data.search_scope or search_scope()
         S.page_offset=tonumber(data.offset) or S.page_offset or 0
-        sel=clamp(sel,1,math.max(1,#S.items))
+        if S.pending_sel~=nil then
+            sel=clamp(S.pending_sel,1,math.max(1,#S.items))
+            offset=math.max(0,S.pending_scroll or 0)
+            S.pending_sel,S.pending_scroll=nil,nil
+        else
+            sel=clamp(sel,1,math.max(1,#S.items))
+        end
     end
     local cached=pages[key]
     page_age=page_age+1
@@ -325,7 +331,8 @@ function X.media_servers_back()
     S.container=state.container;S.container_kind=state.container_kind;S.query=state.query;S.heading=state.heading;S.page_offset=state.page_offset
     S.page_history=state.page_history or {}
     S.search_scope=search_scope()
-    S.items={};S.search_draft=nil;sel=state.selected;offset=state.scroll;X.collection_focus=nil
+    S.items={};S.search_draft=nil;sel=state.selected;offset=state.scroll
+    S.pending_sel=state.selected;S.pending_scroll=state.scroll;X.collection_focus=nil
     browse_request()
     return true
 end

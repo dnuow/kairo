@@ -348,7 +348,8 @@ local function switch_page(target)
     if mode==transfer_page then back() end
     if mode~=search_page and mode~=target then back() end
     if target==downloads_page then X.soulseek_open_downloads()
-    elseif target==connection_page then set_mode(connection_page);X.soulseek_check_connection() end
+    elseif target==connection_page then set_mode(connection_page);X.soulseek_check_connection()
+    elseif target==search_page and mode~=search_page then set_mode(search_page) end
 end
 local function disabled_control(x,y,w,h,text,sz)
     bevel(x,y,w,h,mix(C.deep,C.panel,.36),C.line,1)

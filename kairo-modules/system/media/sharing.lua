@@ -1025,7 +1025,12 @@ function X.sharing_rows()
             else row(rows,s.error or 'Select files to share','Only supported audio and video can be shared') end
             if not s.video_room then row(rows,'Add another file','Select a file below to include or exclude it',function()
                 X.file_dialog('Add media','Media|*.*',false,function(file)
-                    if file and file~='' and view==s then paths[#paths+1]=file;review(paths,false) end
+                    if file and file~='' and view==s then
+                        local all={}
+                        for _,item in ipairs(s.files or {}) do all[#all+1]=item.path end
+                        all[#all+1]=file
+                        review(all,false)
+                    end
                 end)
             end,nil,'add') end
             rows.first_file=#rows+1

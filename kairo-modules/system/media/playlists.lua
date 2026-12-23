@@ -123,6 +123,11 @@ function X.pick_playlist(paths)
 end
 local function load_tracks(items,replace)
     if #items==0 then toast('Playlist is empty');return end
+    if X.jam_music_media and X.jam_music_media() and X.jam_queue_tracks then
+        local paths={}
+        for _,v in ipairs(items) do paths[#paths+1]=v.path end
+        return X.jam_queue_tracks(paths,replace)
+    end
     for i,v in ipairs(items) do
         if not mp.commandv('loadfile',v.path,i==1 and replace and 'replace' or 'append') then toast('Could not load '..v.title);return end
         if i==1 and replace then X.start_selection(true) end

@@ -235,17 +235,18 @@ end
 -- a landing page and that page supplies a short-lived JPEG link.
 local function backup_art(job,file,prior)
     local curl=package.config:sub(1,1)=='\\' and 'curl.exe' or 'curl'
+    local sink=package.config:sub(1,1)=='\\' and 'NUL' or '/dev/null'
     local function failed() finish_upload(job,nil,'Backup artwork unavailable') end
     local function resolve(id,until_time)
         local page='https://tmpfiles.org/'..id..'/cover.jpg'
         upload_command(job,{curl,'--disable','-fsS','-m','8','--max-filesize','32768',page},function(ok,res)
             local stamp,key=(ok and res and res.status==0 and res.stdout or ''):match(
-                'href="https://tmpfiles%.org/dl/(%d+)%.(%x+)/'..id..'/cover%.jpg"')
+                'href="https://tmpfiles%.org/dl/(%d+)%.(%x+)/'..id:gsub('%-','%%-')..'/cover%.jpg"')
             if not key or #key>96 or #stamp>11 or tonumber(stamp)<=os.time()+60 then failed();return end
             local url='https://tmpfiles.org/dl/'..stamp..'.'..key..'/'..id..'/cover.jpg'
             local image=utils.file_info(job.jpg)
             if not image then failed();return end
-            upload_command(job,{curl,'--disable','-fsS','-m','8','--max-filesize','524288','-o',job.jpg,
+            upload_command(job,{curl,'--disable','-fsS','-m','8','--max-filesize','524288','-o',sink,
                 '-w','%{http_code} %{content_type} %{size_download}',url},function(success,response)
                 local size=success and response and response.status==0 and response.stdout:match('^200 image/jpeg (%d+)%s*$')
                 if not size or tonumber(size)~=image.size then failed();return end
@@ -786,7 +787,7 @@ function X.discord_tick(now)
     if signature~=X.discord_signature or math.abs(pos-predicted)>3 then
         X.discord_signature=signature;X.discord_position=pos;X.discord_time=now
         local function limit(s) local n=0;local out={};for ch in tostring(s):gmatch('[%z\1-\127\194-\244][\128-\191]*') do if n+#ch>124 then break end;n=n+#ch;out[#out+1]=ch end;return table.concat(out) end
-        local act={type=kind=='music' and 2 or 3,details=limit(details~='' and details or title~='' and title or (kind=='music' and 'Music' or 'Video')),state=limit(state),instance=false};if image then local ltext=kind=='music' and (album~='' and album or title) or title;if ltext~='' and (ltext==act.details or act.state:find(ltext,1,true)) then ltext=nil end;act.assets={large_image=image,large_text=ltext and limit(ltext) or nil} end
+        local act={type=kind=='music' and 2 or 3,details=limit(details~='' and details or title~='' and title or (kind=='music' and 'Music' or 'Video')),state=limit(state),instance=false};if image then local ltext=kind=='music' and (album~='' and album or title) or title;if ltext~='' and (ltext==act.details or act.state:find(ltext,1,true)) then ltext=nil end;ltext=ltext and limit(ltext) or nil;if ltext and #ltext<2 then ltext=nil end;act.assets={large_image=image,large_text=ltext} end
         if #act.details<2 then act.details=act.details..' ' end;if #act.state<2 then act.state=paused and 'Paused' or kind=='music' and 'Listening' or 'Watching' end
         if paused then act.state=limit('Paused / '..act.state) elseif dur>0 then act.timestamps={start=os.time()-math.floor(pos/math.max(.25,speed)),['end']=os.time()+math.ceil(math.max(0,dur-pos)/math.max(.25,speed))} end
         X.discord_activity=act

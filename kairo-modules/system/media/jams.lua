@@ -619,7 +619,7 @@ local function apply_guest(r,command)
         mp.commandv('loadfile',paths[command.id],'append')
     elseif action=='select' and i~=pos then
         mp.commandv('playlist-play-index',i-1)
-    elseif action=='remove' then
+    elseif action=='remove' and i~=pos then
         mp.commandv('playlist-remove',i-1)
     elseif action=='move' then
         local target

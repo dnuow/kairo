@@ -188,7 +188,7 @@ function X.draw_profiles()
             local limit=bottom-32
             X.divider(rx+12,sy,right_w-24)
             sy=sy+4
-            if sy+80+40<=limit then
+            if sy+80+45<=limit then
                 row('scale',label('拡大','Upscaler'),'default')
                 row('dscale',label('縮小','Downscaler'),'default')
                 row('cscale',label('色差','Chroma'),'Auto')
