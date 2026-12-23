@@ -77,6 +77,26 @@ Saved secrets are masked in the editor. Leaving a saved secret unchanged retains
 it; clearing its field removes it. Removing a connection removes its saved sign-in
 without deleting anything from the server.
 
+## HTTPS connection errors
+
+Open **Test connection** to check the server before saving it. KAIRO uses the
+Windows certificate chain verifier on Windows and the system OpenSSL trust
+settings on Linux. A loopback connection still checks the name in the URL.
+
+- **Name mismatch** means the address is missing from the certificate. If the
+  certificate covers a DNS name, use that name in the URL and keep the port
+  and any reverse-proxy prefix.
+- **Untrusted certificate or missing issuer** means KAIRO could not build a
+  trusted chain. Check that the server sends its intermediate certificates.
+  For a private CA, verify the CA with the server administrator before trusting
+  it. An explicit `SSL_CERT_FILE` selects OpenSSL with a PEM bundle for media
+  requests on Windows.
+- **Date errors** mean the certificate is outside its validity period. Check
+  the device clock and the certificate dates.
+
+When reporting an error, share the message. Omit URLs with query parameters,
+passwords, tokens and private keys.
+
 ## Tunnels and remote access
 
 A reachable HTTP or HTTPS tunnel address works in the server URL field. KAIRO

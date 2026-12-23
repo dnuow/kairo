@@ -2029,6 +2029,18 @@ for e,j in pairs({
     ['Update mpv to use media servers.']='Atualize o mpv para usar servidores de mídia.',
     ['Media server request failed. Check the server address and connection.']='Falha na requisição ao servidor de mídia. Confira o endereço e a conexão.',
     ['Media server helper returned an invalid response.']='O componente de servidores de mídia retornou uma resposta inválida.',
+    ['TLS name mismatch. Use the hostname on the certificate in the server URL.']='Nome TLS incorreto. Use na URL o nome do servidor que consta no certificado.',
+    ['TLS certificate is not valid yet. Check the device clock and start date.']='O certificado TLS ainda não é válido. Confira o relógio e o início da validade.',
+    ['TLS certificate expired. Check the device clock and renew the certificate.']='Certificado TLS expirado. Confira o relógio e renove o certificado.',
+    ['TLS certificate expired or not yet valid. Check the clock and certificate dates.']='Certificado TLS fora da validade. Confira o relógio e as datas do certificado.',
+    ['Self-signed TLS certificate. Use a certificate trusted by this device.']='Certificado TLS autoassinado. Use um certificado confiável para este dispositivo.',
+    ['Untrusted TLS certificate. Check that this device trusts the issuing CA.']='Certificado TLS não confiável. Confira se o dispositivo confia na autoridade emissora.',
+    ['TLS issuer unavailable. Check the server certificate chain and trusted CAs.']='Emissor TLS não encontrado. Confira a cadeia de certificados e as autoridades confiáveis.',
+    ['TLS certificate revoked. Ask the server owner to replace it.']='Certificado TLS revogado. Peça ao administrador do servidor que o substitua.',
+    ['TLS certificate is not valid for server authentication.']='Certificado TLS inválido para autenticação de servidor.',
+    ['TLS handshake failed. Check the HTTPS port and server settings.']='Falha na negociação TLS. Confira a porta HTTPS e as configurações do servidor.',
+    ['Windows certificate support is missing. Update KAIRO.']='Falta o suporte a certificados do Windows. Atualize o KAIRO.',
+    ['Cannot read the CA certificates in SSL_CERT_FILE. Check the PEM file.']='Não foi possível ler os certificados de SSL_CERT_FILE. Confira o arquivo PEM.',
     ['Media server request failed.']='Falha na requisição ao servidor de mídia.',
 }) do X.translations_pt[e]=j;X.translations_pt_caps[e:upper()]=j end
 

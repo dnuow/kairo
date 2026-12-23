@@ -104,7 +104,7 @@ For a suspected false positive, report the antivirus product, detection name, af
 Build on each target platform with Python 3.10+ and PyInstaller. The builder verifies a pinned Dumbpipe archive and includes it in the executable. No separate Python or Iroh installation is needed on a packaged player's machine. Hosting requires FFmpeg with AAC audio and H.264 video encoding, shipped with Windows Full or available on the player's PATH. Website playback uses mpv's normal URL support, including yt-dlp where required.
 
 ```sh
-python -m pip install pyinstaller==6.22.3
+python -m pip install pyinstaller==6.22.3 "truststore==0.10.5; sys_platform == 'win32'"
 python tools/build_jams_peer.py --output /path/to/output
 ```
 

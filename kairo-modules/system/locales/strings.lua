@@ -1454,6 +1454,18 @@ for e,j in pairs({
     ['Update mpv to use media servers.']='メディアサーバーを使うには mpv を更新してください。',
     ['Media server request failed. Check the server address and connection.']='メディアサーバーへのリクエストに失敗しました。アドレスと接続を確認してください。',
     ['Media server helper returned an invalid response.']='メディアサーバー機能から無効な応答が返されました。',
+    ['TLS name mismatch. Use the hostname on the certificate in the server URL.']='TLS 証明書の名前が一致しません。証明書に記載されたホスト名を URL に使ってください。',
+    ['TLS certificate is not valid yet. Check the device clock and start date.']='TLS 証明書はまだ有効ではありません。端末の時計と有効期間の開始日を確認してください。',
+    ['TLS certificate expired. Check the device clock and renew the certificate.']='TLS 証明書の期限が切れています。端末の時計を確認し、証明書を更新してください。',
+    ['TLS certificate expired or not yet valid. Check the clock and certificate dates.']='TLS 証明書の有効期間外です。時計と証明書の有効期間を確認してください。',
+    ['Self-signed TLS certificate. Use a certificate trusted by this device.']='自己署名の TLS 証明書です。この端末で信頼されている証明書を使用してください。',
+    ['Untrusted TLS certificate. Check that this device trusts the issuing CA.']='TLS 証明書が信頼されていません。この端末が発行元の認証局を信頼しているか確認してください。',
+    ['TLS issuer unavailable. Check the server certificate chain and trusted CAs.']='TLS 証明書の発行元が見つかりません。証明書チェーンと信頼済みの認証局を確認してください。',
+    ['TLS certificate revoked. Ask the server owner to replace it.']='TLS 証明書が失効しています。サーバー管理者に交換を依頼してください。',
+    ['TLS certificate is not valid for server authentication.']='この TLS 証明書はサーバー認証に使用できません。',
+    ['TLS handshake failed. Check the HTTPS port and server settings.']='TLS 接続に失敗しました。HTTPS ポートとサーバー設定を確認してください。',
+    ['Windows certificate support is missing. Update KAIRO.']='Windows 証明書のサポートがありません。KAIRO を更新してください。',
+    ['Cannot read the CA certificates in SSL_CERT_FILE. Check the PEM file.']='SSL_CERT_FILE の認証局証明書を読み込めません。PEM ファイルを確認してください。',
     ['Media server request failed.']='メディアサーバーへのリクエストに失敗しました。',
 }) do X.translations[e]=j end
 

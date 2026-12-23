@@ -62,6 +62,18 @@ local function helper_args()
     return args
 end
 
+-- Keep the activity log specific without copying server or provider text into it.
+local tls_causes={
+    ['tls name mismatch']='TLS hostname mismatch',
+    ['tls certificate is not valid yet']='TLS certificate not yet valid',
+    ['tls certificate expired']='TLS certificate expired',
+    ['tls certificate expired or not yet valid']='TLS certificate outside validity period',
+    ['self-signed tls certificate']='self-signed TLS certificate',
+    ['untrusted tls certificate']='untrusted TLS certificate',
+    ['tls issuer unavailable']='TLS issuer unavailable',
+    ['tls certificate revoked']='TLS certificate revoked',
+    ['tls certificate is not valid for server authentication']='wrong TLS certificate usage',
+}
 function X.media_server_request(request,callback)
     local clock=mp.get_time or os.clock
     local start=clock()
@@ -115,7 +127,8 @@ function X.media_server_request(request,callback)
             local error_text=type(data.error)=='string' and data.error:lower() or ''
             local status=data.http_status
             local code=(status==401 or status==403) and tostring(status) or error_text:match('http%s*(%d%d%d)')
-            local cause=(code=='401' or code=='403' or error_text:find('sign[%- ]in')) and 'denied. Check sign-in and access'
+            local cause=tls_causes[error_text:match('^([^.]+)%.')]
+                or (code=='401' or code=='403' or error_text:find('sign[%- ]in')) and 'denied. Check sign-in and access'
                 or error_text:find('dns lookup') and 'DNS lookup failed. Check hostname'
                 or error_text:find('certificate') and 'TLS certificate rejected. Check hostname and trust'
                 or error_text:find('tls handshake') and 'TLS handshake failed. Check HTTPS port'
