@@ -276,6 +276,8 @@ function checkedSubtitles(data) {
 class Room {
     host = secret(32);
     guest = secret(24);
+    web = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))))
+        .replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
     state = { status: "waiting", epoch: "", revision: 0, interactive: false, queue: [] };
     commands = [];
     guests = new Map();
@@ -475,7 +477,19 @@ export class JamsRelay extends DurableObject {
                 const id = secret(16);
                 const room = new Room(now);
                 this.rooms.set(id, room);
-                return reply(201, { room: id, host: room.host, guest: room.guest });
+                return reply(201, { room: id, host: room.host, guest: room.guest, web: room.web });
+            }
+            // Match a guest-only capability against the bounded live room set.
+            // The same request serves the media, with no link resolver or redirect.
+            if (route[0] === "web") {
+                if (route[1]?.length !== 22 || !TOKEN.test(route[1])) throw new Invalid(404);
+                for (const [id, room] of this.rooms) {
+                    if (equal(route[1], room.web)) {
+                        route[0] = id;
+                        route[1] = room.guest;
+                        break;
+                    }
+                }
             }
             const [id, key, action, epoch, name] = route;
             const room = this.rooms.get(id);

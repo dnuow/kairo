@@ -55,6 +55,14 @@ async function exercise() {
         + numbers.map(number => '#EXTINF:1.000,\ns' + String(number).padStart(8, '0') + '.ts\n').join('');
     const room = await create();
     check((await publish(room, state)).status === 200, 'Video state rejected');
+    const web = root + 'web/' + room.web;
+    check(/^[a-zA-Z0-9_-]{22}$/.test(room.web), 'Invalid short invite');
+    const snapshot = await (await relay.fetch(new Request(web + '/state'))).json();
+    check(snapshot.track.title === 'Video' && !snapshot.host && !snapshot.web, 'Web invite should read guest state');
+    check((await relay.fetch(new Request(web + '/close', {method:'POST'}))).status === 404,
+        'Web invite obtained host permissions');
+    check((await relay.fetch(new Request(root + 'web/' + room.web.slice(1) + '/state'))).status === 404,
+        'Truncated web invite accepted');
 
     phase('guest video permission and invite');
     const offer = video => relay.fetch(new Request(room.guestUrl + '/queue', {method:'POST',
@@ -146,6 +154,9 @@ async function exercise() {
     check(bytes(room) + bytes(second) + bytes(third) <= 64 * 1024 * 1024,
         'Retained segments exceed the global byte budget');
     check(relay.mediaUploads === 0, 'Capacity rejection leaked the upload slot');
+    check((await relay.fetch(new Request(web + '/audio/2/live.m3u8'))).status === 200, 'Playlist inaccessible by invite');
+    check((await relay.fetch(new Request(room.hostUrl + '/close', {method:'POST'}))).ok, 'Close failed');
+    check((await relay.fetch(new Request(web + '/state'))).status === 404, 'Closed room still reachable by invite');
     phase('complete');
     console.log('Worker upload race, timeout recovery and protected segment budgets passed');
 }
