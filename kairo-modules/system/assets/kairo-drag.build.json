@@ -49,13 +49,13 @@
   "normalization": "PE COFF timestamp set to zero",
   "output": "kairo-modules/system/assets/kairo-drag.exe",
   "output_bytes": 6656,
-  "output_sha256": "9f48c84735b91b201831764eba25c7eaaaa3d2d3b5d6117226605360690b3dc8",
+  "output_sha256": "98fd77b6501a23e25f39823082ea7cf2a0fac90ca98726d7c44ea1283962cb76",
   "source_sha256": {
-    "VERSION": "cf6a05db55c83ecdf0b3323be40d441e20f4bbd3860a3f4104a9dab70fbae161",
+    "VERSION": "a92b0248b8baacfaf54e8d59caaca7d5e6b9a0a25ee140c81ea973b4ae25142f",
     "kairo-modules/system/assets/drag.c": "b17b95a546d7b7b7e5e500930b689784a6506e699c2ea4121b52c9e0fc8c48f4",
     "tools/build_drag.py": "b3b430f6fc796b119c80b6e45a659b700c0c56c98aa46485cd7727ecd1e85baa",
     "tools/build_tray.py": "4fb3dd53e3fdffc4cd2537340e85ffeb2f22929748ffd495b0b42cab5e48005f"
   },
   "target": "x86_64-windows-gnu",
-  "version": "0.8.4"
+  "version": "0.8.5"
 }
