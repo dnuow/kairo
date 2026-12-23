@@ -97,6 +97,7 @@ local shared = {
     previous = true,
     read = true,
     catalog_revision = true,
+    sync_prefs_baseline = true,
     recent = true,
     rect = true,
     remember = true,

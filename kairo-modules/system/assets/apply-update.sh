@@ -6,16 +6,18 @@ payload_root=''
 archive=''
 config=''
 expected=''
+minimum=''
 require_closed=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --payload|--archive|--config-dir|--expected-version)
+        --payload|--archive|--config-dir|--expected-version|--minimum-version)
             [ "$#" -ge 2 ] && [ -n "$2" ] || fail "$1 needs a value"
             case "$1" in
                 --payload) payload_root="$2" ;;
                 --archive) archive="$2" ;;
                 --config-dir) config="$2" ;;
                 --expected-version) expected="${2#v}" ;;
+                --minimum-version) minimum="${2#v}" ;;
             esac
             shift ;;
         --require-closed) require_closed=1 ;;
@@ -29,6 +31,7 @@ if { [ -z "$payload_root" ] && [ -z "$archive" ]; } || { [ -n "$payload_root" ] 
     fail 'Supply exactly one --payload directory or --archive file'
 fi
 if [ -n "$expected" ]; then [[ "$expected" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'Invalid expected version'; fi
+if [ -n "$minimum" ]; then [[ "$minimum" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'Invalid minimum version'; fi
 config="$(cd "$config" && pwd -P)"
 closed_check() {
     if [ "$require_closed" -eq 1 ]; then
@@ -66,7 +69,7 @@ validate_payload() {
         [ -f "$incoming/.kairo-system-bridge" ] && [ "$(tr -d '\r\n' < "$incoming/.kairo-system-bridge")" = "$version" ] || fail 'Invalid legacy migration marker'
     fi
     local modules=()
-    mapfile -t modules < <(sed -n '/^local modules = {/,/^}/p' "$loader" | sed -n "s/^[[:space:]]*'\([^']*\)'.*/\1/p")
+    mapfile -t modules < <(sed -n '/^local modules = {/,/^}/p' "$loader" | sed 's/--.*$//' | grep -oE "'[^']+'" | tr -d "'")
     [ "${#modules[@]}" -gt 0 ] || fail 'No readable loader module inventory'
     for module in "${modules[@]}"; do
         [[ "$module" =~ ^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$ ]] || fail 'Invalid loader module path'
@@ -185,6 +188,20 @@ else
     cp -a -- "$incoming" "$stage/payload/kairo-modules/system"
 fi
 validate_payload "$stage/payload"
+# Never downgrade below the minimum requested version or the installed release.
+floor="$minimum"
+installed_boot="$config/kairo-modules/system/core/bootstrap.lua"
+if [ -f "$installed_boot" ]; then
+    installed_ver="$(sed -n "s/^KAIRO_VERSION[[:space:]]*=[[:space:]]*['\"]\([0-9][0-9.]*\)['\"].*$/\1/p" "$installed_boot")"
+    if [[ "$installed_ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        if [ -z "$floor" ] || [ "$(printf '%s\n' "$floor" "$installed_ver" | sort -V | tail -n 1)" = "$installed_ver" ]; then
+            floor="$installed_ver"
+        fi
+    fi
+fi
+if [ -n "$floor" ] && [ "$(printf '%s\n' "$version" "$floor" | sort -V | tail -n 1)" != "$version" ]; then
+    fail '[OLDER_BUILD] The installed build is newer than this patch.'
+fi
 # Read only the version and numeric timestamp from generated build metadata.
 build_time() {
     local metadata="$1/build-info.json" v

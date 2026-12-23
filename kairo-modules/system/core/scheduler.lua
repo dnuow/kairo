@@ -224,12 +224,7 @@ mp.add_timeout(.15,function()
     for _,k in ipairs(X.profile_keys) do X.profile_original[k]=gp(k) end
     if prefs.av_profile~='Original' then X.profile(prefs.av_profile) end
     X.palette_apply();if prefs.sounds=='yes' then X.sound_start() end;X.normalize_apply();if prefs.eq_enabled=='yes' then X.apply_eq() end
-    for p in pairs(type(prefs.kairo_shaders)=='table' and prefs.kairo_shaders or {}) do
-        if utils.file_info(p) then
-            local present=false;for _,v in ipairs(mp.get_property_native('glsl-shaders') or {}) do if X.key(path(v))==X.key(p) then present=true end end
-            if not present then mp.commandv('change-list','glsl-shaders','append',p) end
-        end
-    end
+    if X.apply_shader_choices then X.apply_shader_choices() end
     collectgarbage('step',160)
 end)
 

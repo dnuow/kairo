@@ -687,12 +687,17 @@ function Invoke-KairoUpdate([string]$Payload, [string]$TarArchive, [string]$Conf
         $currentInfo = Join-Path $config 'kairo-modules/system/build-info.json'
         $nextInfo = Join-Path $incoming.Module 'build-info.json'
         if ([IO.File]::Exists($currentInfo) -and [IO.File]::Exists($nextInfo)) {
+            $oldEpoch = [long]0; $newEpoch = [long]0; $oldVer = ''; $newVer = ''
             try {
                 $oldBuild = [IO.File]::ReadAllText($currentInfo) | ConvertFrom-Json
                 $newBuild = [IO.File]::ReadAllText($nextInfo) | ConvertFrom-Json
+                if ($oldBuild -and $oldBuild.PSObject.Properties['version']) { $oldVer = [string]$oldBuild.version }
+                if ($newBuild -and $newBuild.PSObject.Properties['version']) { $newVer = [string]$newBuild.version }
+                if ($oldBuild -and $oldBuild.PSObject.Properties['source_epoch']) { $oldEpoch = [long]$oldBuild.source_epoch }
+                if ($newBuild -and $newBuild.PSObject.Properties['source_epoch']) { $newEpoch = [long]$newBuild.source_epoch }
             } catch { throw '[BUILD_INFO] Cannot compare the installed and downloaded builds.' }
-            if ($oldBuild.version -eq $incoming.Version -and $newBuild.version -eq $incoming.Version -and
-                [long]$newBuild.source_epoch -gt 0 -and [long]$newBuild.source_epoch -lt [long]$oldBuild.source_epoch) {
+            if ($oldVer -eq $incoming.Version -and $newVer -eq $incoming.Version -and
+                $newEpoch -gt 0 -and $oldEpoch -gt 0 -and $newEpoch -lt $oldEpoch) {
                 throw '[OLDER_BUILD] The installed build is newer than this patch.'
             }
         }

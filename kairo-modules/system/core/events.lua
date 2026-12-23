@@ -233,7 +233,7 @@ mp.observe_property('volume','number',function(_,value)
     if volume_timer then volume_timer:kill() end
     volume_timer=mp.add_timeout(.6,function()
         volume_timer=nil
-        if not X.quitting then save_prefs() end
+        if not X.quitting then save_prefs({k='volume'}) end
     end)
 end)
 

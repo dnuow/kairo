@@ -55,7 +55,7 @@ local function update_blocked()
     if not is_win then return false end
     local room,opening
     if X.jam_room then room,opening=X.jam_room() end
-    return room or opening or X.sharing_active and X.sharing_active()
+    return room or opening or X.tray_session~=nil or X.sharing_active and X.sharing_active()
         or X.server_proxy_active and X.server_proxy_active()
 end
 
@@ -365,9 +365,10 @@ local function apply_patch(tar_path,tag,automatic)
             end
             dirty=true;return
         end
+        local ver=tostring(tag):gsub('^v','')
         local rt=read(path('~~/kairo-runtime.json'))
-        if type(rt)=='table' then
-            rt.version=tostring(tag):gsub('^v','')
+        if type(rt)=='table' and rt.version~=ver then
+            rt.version=ver
             write(path('~~/kairo-runtime.json'),rt)
         end
         u.state='updated'
@@ -502,8 +503,14 @@ function X.update_install(automatic)
                 toast(label('インストーラーを起動しています…','Launching KAIRO updater…'))
                 dirty=true
                 local args=u.setup_fallback and {dst} or {dst,'/SILENT','/CLOSEAPPLICATIONS','/RESTARTAPPLICATIONS'}
-                mp.command_native_async({name='subprocess',args=args,detach=true,playback_only=false},function()
-                    if u.setup_fallback then u.state='available';dirty=true end
+                mp.command_native_async({name='subprocess',args=args,detach=true,playback_only=false},function(ok,res)
+                    if u.setup_fallback or not ok or not res or res.status~=0 then
+                        if u.state=='installing' then u.state='available';dirty=true end
+                    else
+                        mp.add_timeout(15,function()
+                            if u.state=='installing' and not X.quitting then u.state='available';dirty=true end
+                        end)
+                    end
                 end)
             end
             if expected then verify_patch_digest(dst,expected,launch) else launch(true) end

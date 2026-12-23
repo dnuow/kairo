@@ -115,6 +115,7 @@ local valid_theme=false
 for _,v in ipairs(theme_names) do if prefs.color_theme==v then valid_theme=true end end
 if not valid_theme then prefs.color_theme=release_ui_defaults.color_theme end
 prefs.icon_pack=nil;prefs.detailed_icons=nil;prefs.icon_theme=nil
+if sync_prefs_baseline then sync_prefs_baseline(prefs,stored) end
 function save_prefs(edit)
     local intent
     if edit then intent={section=edit.ui and 'ui' or 'options',key=edit.k} end

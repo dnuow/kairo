@@ -99,7 +99,9 @@ local function poll(s,finishing)
             elseif not (X.watch_command and X.watch_command(c=='b' and 'prev' or 'next')) then
                 mp.commandv(c=='b' and 'playlist-prev' or 'playlist-next','weak')
             end
-        elseif c=='q' then X.quitting=true;mp.commandv('quit-watch-later') end
+        elseif c=='q' then
+            if X.quit then X.quit() else X.quitting=true;mp.commandv('quit-watch-later') end
+        end
     end
 end
 function X.tray_start(from_native_minimize)
@@ -158,4 +160,14 @@ if windows then
         end
     end)
     X.tray_bindings()
+    if mp.register_event then
+        mp.register_event('shutdown',function()
+            local s=X.tray_session
+            if not s then return end
+            X.tray_session=nil
+            if s.timer then s.timer:kill() end
+            if s.id and mp.abort_async_command then mp.abort_async_command(s.id) end
+            if s.mail then os.remove(s.mail) end
+        end)
+    end
 end

@@ -17,17 +17,26 @@ local function valid(raw)
         if type(value)=='table' then return value end
     end
 end
-local local_prefs
+local local_prefs,initial_prefs
+function sync_prefs_baseline(ui,options)
+    if not local_prefs then return end
+    local clean={}
+    for k,v in pairs(ui or {}) do
+        if k~='_builtin_palettes' and k~='_builtin_theme_names' then clean[k]=v end
+    end
+    local encoded=utils.format_json({ui=clean,options=options or {}})
+    if encoded then local_prefs=encoded end
+end
 function read(p)
     local raw=contents(p)
     local value=valid(raw)
     if generation[p]==nil and not p:find('%.sending%-') then
         generation[p]=token(raw);verified[p]=value~=nil
-        if p==pp and value then local_prefs=raw end
+        if p==pp and value then local_prefs=raw;initial_prefs=raw end
     end
     value=value or valid(contents(p..'.bak'))
     if p==pp and not value and not raw and generation[p]==false then
-        local_prefs='{"ui":{},"options":{}}'
+        local_prefs='{"ui":{},"options":{}}';initial_prefs=false
     end
     value=value or {}
     -- Resolve bundled tools from the current profile even after a drive change.
@@ -201,10 +210,15 @@ function write(p,d,encoded,intent,retried)
     if p==pp then
         submitted=bytes
         if raw and local_prefs then
-            local merged=reconcile_prefs(local_prefs,raw,bytes,intent)
-            if not merged then return save_failed(p,'File changed in another session') end
-            bytes=merged
-            matches=true
+            if initial_prefs and raw==initial_prefs then
+                local disk,wanted=valid(raw),valid(bytes)
+                if disk and wanted and same_value(wanted,disk) then bytes=raw end
+            else
+                local merged=reconcile_prefs(local_prefs,raw,bytes,intent)
+                if not merged then return save_failed(p,'File changed in another session') end
+                bytes=merged
+                matches=true
+            end
         end
     end
     -- Re-read the current generation before accepting a format-only rewrite.
