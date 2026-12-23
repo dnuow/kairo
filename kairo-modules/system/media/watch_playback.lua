@@ -302,6 +302,11 @@ local function apply_state(s,force)
     if changed then s.applied_epoch=state.epoch;s.last_correction=nil end
     local live=state.track and state.track.live==true
     local drift=not live and position and target-position or 0
+    local aligned=position and math.abs(drift)<=.08 and not s.pending_seek and not gb('seeking',false)
+    if s.held_target and (not paused or changed or target~=s.held_target or aligned) then
+        if s.seek_offset then mp.set_property('file-local-options/hr-seek-demuxer-offset',s.seek_offset) end
+        s.held_target=nil;s.seek_offset=nil;s.preroll=nil
+    end
     local resumed=s.applied_pause==true and not paused
     if changed or paused or live then s.resume_settle_until=nil end
     if changed or paused or live or position and math.abs(drift)<=.1 then
@@ -314,10 +319,19 @@ local function apply_state(s,force)
     if not live and (force or changed or correction)
         and (force or now>=(s.resume_settle_until or 0) or math.abs(drift)>2)
         and (force or changed or s.resume_correction and math.abs(drift)>.1 or paused and math.abs(drift)>.08 or math.abs(drift)>1.1)
-        and (not s.last_correction or now-s.last_correction>(paused and .2 or 1)) then
+        and (not s.last_correction or now-s.last_correction>(s.preroll==4 and 2 or paused and .2 or 1)) then
         -- A resume correction may need a later refill to retain its reserve.
         -- Keep it pending only until that correction or normal playback aligns.
+        -- After the HLS window slides, FFmpeg can keep landing on the next
+        -- segment. Decode from earlier without moving the requested frame.
+        local held=paused and not s.direct and not live and gb('seekable',false)
+        if held and s.held_target==target and drift<-.08 and correction then
+            s.seek_offset=s.seek_offset or gp('hr-seek-demuxer-offset','0')
+            s.preroll=math.min(4,(s.preroll or 0)+math.max(1.5,-drift))
+            mp.set_property('file-local-options/hr-seek-demuxer-offset',tostring(math.max(s.preroll,tonumber(s.seek_offset) or 0)))
+        end
         if seek_source(s,correction or target) then
+            if held then s.held_target=target end
             if s.resume_correction and not s.direct then s.resume_settle_until=now+4 end
             s.resume_correction=nil
         end
@@ -534,6 +548,7 @@ function X.watch_playback_update(r,received)
         s.epoch=epoch;s.url=url;s.direct=direct;s.original=original;s.item=item;s.loading=true;s.loaded=false;s.retry_at=nil
         r.caption_status=nil;r.watch_health=nil
         s.roles={};s.expected={pause=true};s.ignore_seek=mp.get_time()+1;s.pending_seek=nil
+        s.held_target=nil;s.seek_offset=nil;s.preroll=nil
         r.listen_epoch=epoch;r.listener=true
         local title=state.track and state.track.title or 'Watch Together'
         -- A held file frame can be in the first entry of a refilled manifest.

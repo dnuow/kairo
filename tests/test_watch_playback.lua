@@ -345,6 +345,23 @@ do
         'Refill must reach the authoritative paused frame without resuming or reloading the stream')
 end
 
+do
+    local f=fixture();f:load();f.now=12
+    local key='file-local-options/hr-seek-demuxer-offset'
+    f.props['hr-seek-demuxer-offset']=.25
+    f.room.state.status='paused';f.room.state.clock.paused=true
+    f.room.state.clock.presentation_position=38625
+    f.props['time-pos']=9
+    f.X.watch_playback_update(f.room,true)
+    assert(f.props['time-pos']==6.625 and f.props[key]==nil)
+    f.props['time-pos']=6.75;f.now=12.3
+    f.X.watch_playback_update(f.room,true)
+    assert(f.props['time-pos']==6.625 and f.props.pause and tonumber(f.props[key])>=1.5,
+        'An overshot HLS pause must decode earlier while retaining the exact shared frame')
+    f.now=12.6;f.X.watch_playback_update(f.room,true)
+    assert(tonumber(f.props[key])==.25,'Settling on the frame restores the previous seek offset')
+end
+
 for _,observed in ipairs({{jump=.469,buffer=.958333},{jump=1.115,buffer=1.333333}}) do
     local f=fixture();f:load();f.now=12
     f.room.state.status='buffering';f.room.state.clock.paused=true
