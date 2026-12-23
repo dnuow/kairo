@@ -419,7 +419,7 @@ class Room {
             const text = new TextDecoder().decode(data);
             const lines = text.trimEnd().split(/\r?\n/);
             const segments = lines.filter(line => line && !line.startsWith("#"));
-            const tag = /^#(?:EXTM3U|EXT-X-(?:VERSION|TARGETDURATION|MEDIA-SEQUENCE):[0-9]+|EXTINF:[0-9]+(?:\.[0-9]+)?,)$/;
+            const tag = /^#(?:EXTM3U|EXT-X-DISCONTINUITY|EXT-X-(?:VERSION|TARGETDURATION|MEDIA-SEQUENCE):[0-9]+|EXTINF:[0-9]+(?:\.[0-9]+)?,)$/;
             if (lines[0] !== "#EXTM3U" || !segments.length || segments.length > 6
                 || lines.some(line => line.startsWith("#") ? !tag.test(line) : !this.segments.has(line))) {
                 throw new Invalid(400);

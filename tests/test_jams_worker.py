@@ -107,8 +107,16 @@ async function exercise() {
         check((await put(room, '2', 's' + String(number).padStart(8, '0') + '.ts', large)).status === 200,
             'Valid large video segment rejected');
     }
-    const published = manifest([0, 1, 2, 3]);
-    check((await put(room, '2', 'live.m3u8', published)).status === 200, 'Valid playlist rejected');
+    const initial = manifest([0, 1]);
+    check((await put(room, '2', 'live.m3u8', initial)).status === 200, 'Valid playlist rejected');
+    // FFmpeg resumes a frozen Watch encoder with +append_list in the same epoch.
+    const marker = '#EXT-X-DISCONTINUITY';
+    const published = initial + marker + '\n' + manifest([2, 3]).split('\n').slice(4).join('\n');
+    check((await put(room, '2', 'live.m3u8', published)).status === 200, 'Resumed playlist rejected');
+    for (const tag of [marker + ':1', '#EXT-X-KEY:METHOD=NONE']) {
+        check((await put(room, '2', 'live.m3u8', published.replace(marker, tag))).status === 400,
+            'Unexpected playlist tag accepted');
+    }
     check((await put(room, '2', 's00000004.ts', large)).status === 503,
         'An upload exceeded the per-room media budget');
     const retained = await relay.fetch(new Request(room.guestUrl + '/audio/2/live.m3u8'));
