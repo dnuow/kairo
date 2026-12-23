@@ -67,14 +67,15 @@ X.info_next=1
 function X.cached_info(file)
     local now=mp.get_time()
     local cached=X.info_cache[file]
-    if cached and now-cached.time<2 then return cached.info end
+    local ttl=(X.cache_dir and file:sub(1,#X.cache_dir)==X.cache_dir) and 30 or 2
+    if cached and now-cached.time<ttl then return cached.info end
     return X.store_info(file,utils.file_info(file),now)
 end
 function X.store_info(file,info,now)
     if not X.info_cache[file] then
         local old=X.info_keys[X.info_next]
         if old then X.info_cache[old]=nil;X.thumb_state[old]=nil end
-        X.info_keys[X.info_next]=file;X.info_next=X.info_next%512+1
+        X.info_keys[X.info_next]=file;X.info_next=X.info_next%4096+1
     end
     X.info_cache[file]={time=now,info=info};return info
 end

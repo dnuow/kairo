@@ -41,7 +41,10 @@ mp.observe_property('playlist','none',function()
     X.music_queue_cache=nil
     X.playlist_view=nil
     X.search_queue=nil
-    if shuffled_ids and not shuffle_matches(mp.get_property_native('playlist') or {}) then shuffled_ids=nil end
+    if shuffled_ids then
+        local count=gn('playlist-count',0)
+        if count~=#shuffled_ids or not shuffle_matches(mp.get_property_native('playlist') or {}) then shuffled_ids=nil end
+    end
     if mode=='music' or mode=='playlist' then
         dirty=true
         if X.wake then X.wake('background') end
@@ -114,15 +117,34 @@ local function upgrade_dj_tags()
     if dj_checked or prefs.library_read_tags=='no' or X.scan_busy or not X.scan_tags
         or not X.library or not X.library.files or #X.library.files==0 then return end
     dj_checked=true
+    local files=X.library.files
     local pending={}
-    for _,file in ipairs(X.library.files) do
-        local m=X.library.media and X.library.media[X.key(file)]
-        if (not m or not m.dj_read) and X.library_audio_extension(file) then pending[#pending+1]=file end
+    local function finish()
+        if #pending>0 and not X.scan_busy then
+            X.scan_busy=true
+            if not X.scan_tags(pending,#pending,'Music tags refreshed',false,true) then X.scan_busy=false end
+        end
     end
-    if #pending>0 then
-        X.scan_busy=true
-        if not X.scan_tags(pending,#pending,'Music tags refreshed',false,true) then X.scan_busy=false end
+    if #files<=512 or not mp.add_timeout then
+        for _,file in ipairs(files) do
+            local m=X.library.media and X.library.media[X.key(file)]
+            if (not m or not m.dj_read) and X.library_audio_extension(file) then pending[#pending+1]=file end
+        end
+        finish();return
     end
+    local i=1
+    local function step()
+        if X.quitting or X.scan_busy then return end
+        local stop=mp.get_time()+.004
+        while i<=#files do
+            local file=files[i];i=i+1
+            local m=X.library.media and X.library.media[X.key(file)]
+            if (not m or not m.dj_read) and X.library_audio_extension(file) then pending[#pending+1]=file end
+            if i%128==0 and mp.get_time()>=stop then mp.add_timeout(0,step);return end
+        end
+        finish()
+    end
+    mp.add_timeout(0,step)
 end
 
 local function clean(value)
@@ -400,7 +422,7 @@ mp.register_event('file-loaded',function()
         if X.wake then X.wake() end
     end
 end)
-mp.add_periodic_timer(2,continue_music)
+mp.add_periodic_timer(2,function() if prefs.music_auto_dj=='yes' then continue_music() end end)
 
 -- Move the playlist cursor at the start of the blend. The incoming song
 -- stays mpv's main input, so its clock, EQ, volume and pause remain native.

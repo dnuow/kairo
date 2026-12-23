@@ -902,11 +902,11 @@ local function search_results(q,checkpoint)
         visited=visited+1
         if checkpoint and visited%64==0 then checkpoint() end
     end
-    local reading=X.reading_query and X.reading_query(q)
+    local reading=X.reading_query and X.reading_query(q,checkpoint)
     local function matches(text,record)
         for _,term in ipairs(terms) do if not text:find(term,1,true) then
             if record and record.literal_search then return false end
-            return reading and X.reading_matches(text,reading,record)
+            return reading and X.reading_matches(text,reading,record,checkpoint)
         end end
         return true
     end

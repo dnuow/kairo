@@ -64,15 +64,22 @@ local function reading_dictionary(checkpoint)
     return dict
 end
 
+local parsed_buckets={}
 local function lookup(run,i,ch,checkpoint)
-    local bucket=reading_dictionary(checkpoint)[ch]
-    if not bucket then return nil end
+    local raw=reading_dictionary(checkpoint)[ch]
+    if not raw then return nil end
+    local map=parsed_buckets[ch]
+    if not map then
+        map={}
+        for suffix,val in raw:gmatch(' ([^ :]*):([^ ]+)') do map[suffix]=val end
+        parsed_buckets[ch]=map
+    end
     for j=math.min(#run,i+35),i+2,-3 do
-        local _,last=bucket:find(' '..run:sub(i+3,j)..':',1,true)
-        if last then return bucket:match('([^ ]+)',last+1),j+1 end
+        local val=map[run:sub(i+3,j)]
+        if val then return val,j+1 end
     end
 end
-local count=0
+local cache_keys,cache_next={},1
 local function reading(run,checkpoint)
     if cache[run] then return cache[run] end
     local i,parts=1,{}
@@ -99,8 +106,11 @@ local function reading(run,checkpoint)
         end
     end
     local text=table.concat(out)
-    if count>=24000 then cache={};count=0 end
-    cache[run]=text;count=count+1
+    local old=cache_keys[cache_next]
+    if old then cache[old]=nil end
+    cache_keys[cache_next]=run
+    cache_next=cache_next%24000+1
+    cache[run]=text
     return text
 end
 local function fold(s)
@@ -152,6 +162,6 @@ function X.reading_matches(text,q,record,checkpoint)
     return true
 end
 function X.unload_readings()
-    dict=nil;loading=nil;cache={};count=0
+    dict=nil;loading=nil;parsed_buckets={};cache={};cache_keys={};cache_next=1
     last_query,last_reading,term_query,terms=nil,nil,nil,nil
 end

@@ -229,8 +229,6 @@ local function read_native_flac(entry)
         if info.mtime>=os.time()-1 then signature=recent end
     end
     tags.fingerprint=signature
-    local encoded=utils.format_json(tags)
-    if not encoded or not utils.parse_json(encoded) then return end
     return tags
 end
 
@@ -935,71 +933,77 @@ function X.toggle_folder_monitor(resume)
             queue={};cursor=1
             for _,root in ipairs(X.library.roots) do queue[#queue+1]={root,root,0} end
         end
-        local item=queue[cursor]
-        if not item then queue=nil;mp.add_timeout(30,poll);return end
-        cursor=cursor+1
-        local dir,root,depth=item[1],item[2],item[3]
-        local configured=false
-        for _,path in ipairs(X.library.roots) do if path==root then configured=true;break end end
-        local recursive=prefs.library_recursive=='yes'
-        if configured and (depth==0 or recursive) then
-            local info=utils.file_info(dir)
-            local entry=stamps[dir]
-            if info and info.is_dir then
-                if not entry or entry.time~=info.mtime or entry.recursive~=recursive then
-                    if not scan or scan.dir~=dir or scan.time~=info.mtime or scan.recursive~=recursive then
-                        local names=utils.readdir(dir,'files')
-                        local dirs=recursive and utils.readdir(dir,'dirs') or {}
-                        if names then
-                            scan={dir=dir,time=info.mtime,recursive=recursive,names=names,dirs=dirs,files={},next=1}
-                        else scan=nil end
-                    end
-                    if scan then
-                        -- A flat music folder can have tens of thousands of
-                        -- names. Yield during filtering, not just between folders.
-                        local last=math.min(#scan.names,scan.next+511)
-                        for i=scan.next,last do
-                            local name=scan.names[i]
-                            if media_exts[name:lower():match('%.([^%.]+)$')] then
-                                local file=utils.join_path(dir,name)
-                                if not known[X.key(file)] then scan.files[#scan.files+1]=file end
+        local budget=mp.get_time()+.004
+        local dirs_done=0
+        while dirs_done<16 do
+            local item=queue[cursor]
+            if not item then queue=nil;mp.add_timeout(30,poll);return end
+            cursor=cursor+1
+            dirs_done=dirs_done+1
+            local dir,root,depth=item[1],item[2],item[3]
+            local configured=false
+            for _,path in ipairs(X.library.roots) do if path==root then configured=true;break end end
+            local recursive=prefs.library_recursive=='yes'
+            if configured and (depth==0 or recursive) then
+                local info=utils.file_info(dir)
+                local entry=stamps[dir]
+                if info and info.is_dir then
+                    if not entry or entry.time~=info.mtime or entry.recursive~=recursive then
+                        if not scan or scan.dir~=dir or scan.time~=info.mtime or scan.recursive~=recursive then
+                            local names=utils.readdir(dir,'files')
+                            local dirs=recursive and utils.readdir(dir,'dirs') or {}
+                            if names then
+                                scan={dir=dir,time=info.mtime,recursive=recursive,names=names,dirs=dirs,files={},next=1}
+                            else scan=nil end
+                        end
+                        if scan then
+                            -- A flat music folder can have tens of thousands of
+                            -- names. Yield during filtering, not just between folders.
+                            local last=math.min(#scan.names,scan.next+511)
+                            for i=scan.next,last do
+                                local name=scan.names[i]
+                                if media_exts[name:lower():match('%.([^%.]+)$')] then
+                                    local file=utils.join_path(dir,name)
+                                    if not known[X.key(file)] then scan.files[#scan.files+1]=file end
+                                end
+                            end
+                            if last<#scan.names then
+                                scan.next=last+1
+                                cursor=cursor-1
+                                mp.add_timeout(.01,poll);return
+                            end
+                            local files=scan.files
+                            entry={time=info.mtime,children=scan.dirs,recursive=recursive}
+                            stamps[dir]=entry
+                            if #files>0 then
+                                if X.library_add_downloads(root,files,'New media added to Library',known) then
+                                    for _,file in ipairs(files) do known[X.key(file)]=true end
+                                    revision,index=X.index_rev,#catalog+1
+                                else
+                                    stamps[dir]=nil
+                                end
                             end
                         end
-                        if last<#scan.names then
-                            scan.next=last+1
-                            cursor=cursor-1
-                            mp.add_timeout(.01,poll);return
-                        end
-                        local files=scan.files
-                        entry={time=info.mtime,children=scan.dirs,recursive=recursive}
-                        stamps[dir]=entry
-                        if #files>0 then
-                            if X.library_add_downloads(root,files,'New media added to Library',known) then
-                                for _,file in ipairs(files) do known[X.key(file)]=true end
-                                revision,index=X.index_rev,#catalog+1
-                            else
-                                stamps[dir]=nil
+                    end
+                    if recursive and entry and depth<32 then
+                        local first=item[4] or 1
+                        local last=math.min(#entry.children,first+511)
+                        for i=first,last do
+                            local child=entry.children[i]
+                            if child~='.' and child~='..' and #queue<50000 then
+                                queue[#queue+1]={utils.join_path(dir,child),root,depth+1}
                             end
                         end
-                    end
-                end
-                if recursive and entry and depth<32 then
-                    local first=item[4] or 1
-                    local last=math.min(#entry.children,first+511)
-                    for i=first,last do
-                        local child=entry.children[i]
-                        if child~='.' and child~='..' and #queue<50000 then
-                            queue[#queue+1]={utils.join_path(dir,child),root,depth+1}
+                        if last<#entry.children and #queue<50000 then
+                            item[4]=last+1;cursor=cursor-1
                         end
                     end
-                    if last<#entry.children and #queue<50000 then
-                        item[4]=last+1;cursor=cursor-1
-                    end
-                end
-            else stamps[dir]=nil end
+                else stamps[dir]=nil end
+            end
+            scan=nil
+            if mp.get_time()>=budget then break end
         end
-        scan=nil
-        mp.add_timeout(.025,poll)
+        mp.add_timeout(.015,poll)
     end
     mp.add_timeout(0,poll)
 end

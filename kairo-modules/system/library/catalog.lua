@@ -195,8 +195,21 @@ function X.remember_tags()
     if not X.library.added[key] then X.library.added[key]=os.time();changed=true;index_changed=true end
     if not changed then return end
     X.library.media[key]=cached
-    -- Cover presence is not a sort key. Keep the album and search indexes hot.
-    if index_changed then X.bump_index() else X.cover_results={} end
+    -- Patch an existing record in place when album grouping is unchanged;
+    -- only rebuild the full index if album/artist membership changed.
+    if index_changed then
+        local existing=X.records_by_key and X.records_by_key[key]
+        if existing and (cached.album or '')==(existing.album or '') and (cached.artist or '')==(existing.artist or '') then
+            if cached.title and cached.title~='' then existing.title=cached.title end
+            if cached.year then existing.year=cached.year end
+            if cached.track then existing.track=cached.track end
+            if cached.disc then existing.disc=cached.disc end
+            existing.added=X.library.added[key] or existing.added
+            existing.hay=nil;existing.search_hay=nil;existing.reading=nil
+        else
+            X.bump_index()
+        end
+    else X.cover_results={} end
     X.invalidate()
     X.pending_tags=X.pending_tags or {}
     X.pending_tags[key]=true
@@ -726,17 +739,21 @@ local function make_rows(records,checkpoint)
             g.count=g.count+1
             if rec.added>g.added then g.added=rec.added end
         end
+        local sort=prefs.library_sort
+        local filter=X.library_active_filter()
+        local view=b.view
+        local need_history=view=='progress' or sort=='Recently watched' or sort=='Progress'
+            or filter=='Watched' or filter=='Unwatched' or filter=='In progress'
         local history_progress={}
-        for i=1,#history do local entry=history[i];if entry.path then local k=X.key(entry.path);if not history_progress[k] then history_progress[k]=entry end end end
+        if need_history then
+            for i=1,#history do local entry=history[i];if entry.path then local k=X.key(entry.path);if not history_progress[k] then history_progress[k]=entry end end end
+        end
         local progress_map=X.library.progress
         local fav_map=X.library.favorites
-        local filter=X.library_active_filter()
         local query=(X.query or ''):lower():match('^%s*(.-)%s*$')
-        local reading=query~='' and X.reading_query and X.reading_query(query)
-        local sort=prefs.library_sort
+        local reading=query~='' and X.reading_query and X.reading_query(query,checkpoint)
         local completed_pct=tonumber(prefs.library_completed) or 95
         local track_label=X.ui_text('Track')
-        local view=b.view
         local folder_key=b.folder and X.key(b.folder) or nil
         local folder_prefix=folder_key and (folder_key..'/') or nil
         local folder_norm_len=b.folder and (#(X.path_slashes(b.folder):gsub('/+$',''))+2) or 0
@@ -760,7 +777,7 @@ local function make_rows(records,checkpoint)
             elseif folder_key and rec.key~=folder_key and rec.key:sub(1,#folder_prefix)~=folder_prefix then ok=false end
 
             if ok and query~='' then
-                if not search_hay(rec):find(query,1,true) and not (reading and X.reading_matches(rec.hay,reading,rec)) then ok=false end
+                if not search_hay(rec):find(query,1,true) and not (reading and X.reading_matches(rec.hay,reading,rec,checkpoint)) then ok=false end
             end
 
             if ok then

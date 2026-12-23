@@ -83,11 +83,24 @@ function X.inside(p,root)
     local a,b=X.key(p),X.key(root)
     return a==b or a:sub(1,#b+1)==b..'/'
 end
+local hist_map,hist_len,hist_head
 function X.progress(p)
-    local v=X.library.progress[X.key(p)]
+    local key=X.key(p)
+    local v=X.library.progress[key]
     if v then return v end
-    for _,h in ipairs(history) do if X.key(h.path)==X.key(p) then return h end end
-    return {}
+    local n=#history
+    local head=history[1]
+    if not hist_map or hist_len~=n or hist_head~=head then
+        hist_map,hist_len,hist_head={},n,head
+        for i=1,n do
+            local h=history[i]
+            if h and h.path then
+                local hk=X.key(h.path)
+                if not hist_map[hk] then hist_map[hk]=h end
+            end
+        end
+    end
+    return hist_map[key] or {}
 end
 function X.capture_progress(done)
     if prefs.library_progress~='yes' then return end

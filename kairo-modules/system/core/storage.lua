@@ -27,7 +27,17 @@ function sync_prefs_baseline(ui,options)
     local encoded=utils.format_json({ui=clean,options=options or {}})
     if encoded then local_prefs=encoded end
 end
+local runtime_cache
 function read(p)
+    local is_runtime=p:match('[/\\]kairo%-runtime%.json$')~=nil
+    if is_runtime and runtime_cache and runtime_cache.path==p then
+        local info=utils.file_info and utils.file_info(p)
+        if info and info.size==runtime_cache.size and info.mtime==runtime_cache.mtime then
+            local copy={}
+            for k,v in pairs(runtime_cache.value) do copy[k]=v end
+            return copy
+        end
+    end
     local raw=contents(p)
     local value=valid(raw)
     if generation[p]==nil and not p:find('%.sending%-') then
@@ -40,20 +50,29 @@ function read(p)
     end
     value=value or {}
     -- Resolve bundled tools from the current profile even after a drive change.
-    if value.variant=='portable' and p:match('[/\\]kairo%-runtime%.json$') then
+    if value.variant=='portable' and is_runtime then
         local root=p:match('^(.*[/\\])portable_config[/\\]kairo%-runtime%.json$')
         if root then value.mpv=root..'mpv.exe';value.ffmpeg=root..'ffmpeg.exe' end
+    end
+    if is_runtime and raw then
+        local info=utils.file_info and utils.file_info(p)
+        if info then
+            local saved={}
+            for k,v in pairs(value) do saved[k]=v end
+            runtime_cache={path=p,size=info.size,mtime=info.mtime,value=saved}
+        end
     end
     return value
 end
 
 local is_win=package.config:sub(1,1)=='\\'
 local has_ffi,ffi=pcall(require,'ffi')
-local acquire,atomic_move
+local acquire,atomic_move,atomic_replace
 if has_ffi and is_win then
     ffi.cdef[[
         int __stdcall MultiByteToWideChar(unsigned int,unsigned long,const char*,int,unsigned short*,int);
         int __stdcall MoveFileExW(const unsigned short*,const unsigned short*,unsigned long);
+        int __stdcall ReplaceFileW(const unsigned short*,const unsigned short*,const unsigned short*,unsigned long,void*,void*);
         void* __stdcall CreateMutexA(void*,int,const char*);
         unsigned long __stdcall WaitForSingleObject(void*,unsigned long);
         int __stdcall ReleaseMutex(void*);
@@ -92,6 +111,10 @@ if has_ffi and is_win then
         local from,to=wide(source),wide(dest)
         return from and to and kernel.MoveFileExW(from,to,9)~=0
     end
+    atomic_replace=function(dest,source,backup)
+        local d,s,b=wide(dest),wide(source),wide(backup)
+        return d and s and b and kernel.ReplaceFileW(d,s,b,0x2,nil,nil)~=0
+    end
     acquire=function(wait_ms)
         local h=kernel.CreateMutexA(nil,0,'Local\\KAIRO-JSON-write-v1')
         if h==nil then return end
@@ -129,6 +152,7 @@ end
 
 local function replace(p,tmp,raw,backup_current)
     if backup_current then
+        if atomic_replace and raw and atomic_replace(p,tmp,p..'.bak') then return true end
         local backup=tmp..'.backup'
         local saved=stage(backup,raw) and atomic_move(backup,p..'.bak')
         os.remove(backup)

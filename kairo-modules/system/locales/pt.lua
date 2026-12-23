@@ -1732,9 +1732,9 @@ local search_accents={
     ['\204\128']='',['\204\129']='',['\204\130']='',['\204\131']='',['\204\136']='',
 }
 function X.search_text_key(value)
-    return (tostring(value or ''):lower():gsub('[\194-\244][\128-\191]+',function(character)
-        return search_accents[character] or character
-    end))
+    local s=tostring(value or ''):lower()
+    if not s:find('[\194-\244]') then return s end
+    return (s:gsub('[\194-\244][\128-\191]+',search_accents))
 end
 
 local orig_ui_text=X.ui_text

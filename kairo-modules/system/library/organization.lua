@@ -59,6 +59,7 @@ function X.track_has_album(p)
     end
     if X.media_kind(p,key)~='Music' then return false end
     if (X.library.server_media or {})[p] then return true end
+    if (X.library.media and X.library.media[key]) or (X.library.added and X.library.added[key]) then return true end
     for _,file in ipairs(X.library.files) do if file==p then return true end end
     for _,file in ipairs(X.library.files) do if X.key(file)==key then return true end end
     return false
@@ -347,10 +348,32 @@ function X.choose_cover(key)
         if file then X.library.artwork[key]=file;X.cover_cache={};X.thumb_paths={};X.save_library();X.invalidate();toast('Cover updated') end
     end)
 end
+local cleanup_job
 function X.cleanup_review()
-    local missing={}
-    for _,p in ipairs(X.library.files) do if not utils.file_info(p) then missing[#missing+1]=p end end
-    X.cleanup_missing=missing;set_mode('cleanup')
+    local files=X.library.files or {}
+    if #files<=256 or not mp.add_timeout then
+        local missing={}
+        for _,p in ipairs(files) do if not utils.file_info(p) then missing[#missing+1]=p end end
+        X.cleanup_missing=missing;set_mode('cleanup')
+        return
+    end
+    local job={index=1,missing={}}
+    cleanup_job=job
+    toast(X.language_text('ライブラリを確認中…','Checking library files…'))
+    local function step()
+        if cleanup_job~=job or X.quitting then return end
+        local stop=mp.get_time()+.004
+        while job.index<=#files do
+            local p=files[job.index];job.index=job.index+1
+            if not utils.file_info(p) then job.missing[#job.missing+1]=p end
+            if job.index%16==0 and mp.get_time()>=stop then
+                mp.add_timeout(0,step);return
+            end
+        end
+        cleanup_job=nil
+        X.cleanup_missing=job.missing;set_mode('cleanup')
+    end
+    mp.add_timeout(0,step)
 end
 function X.cleanup_rows()
     local n=#(X.cleanup_missing or {})

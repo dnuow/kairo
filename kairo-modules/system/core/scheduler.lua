@@ -214,7 +214,7 @@ mp.add_periodic_timer(.5,function()
     end
 end)
 X.refresh_clock()
-mp.add_periodic_timer(15,function() update_current();if current then save_history() end;if X.progress_dirty then X.save_progress() end end)
+mp.add_periodic_timer(60,function() update_current();if current then save_history() end;if X.progress_dirty then X.save_progress() end end)
 set_mode(idle() and 'home' or 'clean')
 
 mp.add_timeout(2,function()
@@ -242,7 +242,9 @@ function X.trim_memory(deep)
         if X.release_cover_grid then X.release_cover_grid() end
         if X.unload_readings then X.unload_readings() end
         X.cache=nil
-        if deep or #X.library.files>20000 or mp.get_time()-(X.library_viewed_at or 0)>60 then
+        local lib=rawget(X,'library')
+        local idle_lib=mp.get_time()-(X.library_viewed_at or 0)
+        if lib and (idle_lib>300 or (#lib.files>50000 and idle_lib>60)) then
             if X.release_search_projection then X.release_search_projection() end
             X.row_job=nil;X.records=nil;X.records_by_key=nil;X.records_rev=nil;X.records_source=nil;X.video_index=nil;X.album_index=nil
             X.cover_results={};X.cover_cache={}
