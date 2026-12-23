@@ -2,8 +2,6 @@
 
 ## Ready for testing
 
-On Windows, Home loads its controls and recent titles before fetching artwork. Closing soon after starting a track saves pending metadata without rewriting a large library.
-
-Discord music presence defaults to `{title}` on the first line and `{artist} / {album}` on the second. The album stays visible with cover art. Existing custom formats are preserved.
-
-Soulseek now filters results as you type. **Include** requires all entered words in a track’s folder path or filename. **Exclude** hides matches containing any of those words. For example, search for `Halozy`, include `Eliminate Anthem`, and exclude `remix live`. Clear either field to update the results without repeating the search.
+- **Random sort order & anytime reshuffle:** Choose **Random** in the Library sort menu to shuffle albums and media grids, keep the order while inspecting an album, and reshuffle anytime via the shuffle button or by re-selecting **Random**.
+- **Large-library & UI performance overhaul:** Fixed `trim_memory()` accidentally loading `kairo-library.json` during playback, added atomic `ReplaceFileW` backup rotation, O(1) album/progress lookups, sliced missing-file cleanup and Auto DJ tag checks, fast CJK reading lookup tables, ~30× faster `X.ui_text`, cached deck lists and position-independent Library card templates, stable GPU icon slots, and multi-rect Direct2D bevels + cached `IDWriteTextFormat` in `kairo_canvas.h`.
+- **Stability & bug fixes:** Tag Editor scroll/focus/cleanup fixes, scrollbar short-pane safety, Saved Playlists & History 2D grid navigation, `MBTN_BACK` fix, modal input isolation, multi-window volume/migration reconciliation, Windows tray & Linux updater hardening, Watch Together HLS format leak & transport fixes, Sleep Timer Repeat-All & live status fixes, secondary subtitle fixes, Discord RPC fixes, Soulseek/Media Server/Recorder fixes, and Media Proxy/Transfer helper fixes.

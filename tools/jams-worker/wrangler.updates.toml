@@ -1,0 +1,9 @@
+name = "kairo-updates"
+main = "updates.mjs"
+compatibility_date = "2026-12-10"
+workers_dev = true
+preview_urls = false
+
+routes = [
+  { pattern = "updates.wound.jp.net", custom_domain = true }
+]

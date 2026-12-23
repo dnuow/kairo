@@ -1,0 +1,14 @@
+name = "kairo-art"
+main = "art.mjs"
+compatibility_date = "2026-12-10"
+workers_dev = true
+preview_urls = false
+
+routes = [
+  { pattern = "art.wound.jp.net", custom_domain = true }
+]
+
+# Bind a Cloudflare KV namespace named ART before deploying:
+# [[kv_namespaces]]
+# binding = "ART"
+# id = "<your-kv-namespace-id>"
