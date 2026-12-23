@@ -340,7 +340,7 @@ local views = {
         'draw_saved_tracks_deck',
     },
     ['pages/music'] = {
-        'music_back','music_geometry','music_tags','normalize_lyrics',
+        'music_back','music_geometry','music_tags','music_tag_list','normalize_lyrics',
         'parse_lrc','music_lyrics','music_queue_data','select_music_pane',
         'music_focus_queue','music_queue_key','music_queue_activate','music_queue_action',
         'music_queue_drag_update','music_queue_drop','music_queue_edit','music_queue_confirm_clear',

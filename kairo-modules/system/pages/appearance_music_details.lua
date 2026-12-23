@@ -26,27 +26,27 @@ function X.draw_theme_preview(x,y,w,h)
 end
 function X.music_details_rows()
     local guest,track,_,duration=X.jam_music_media()
-    if guest then
-        track=track or {}
-        local rows={}
-        for _,spec in ipairs({{'title','Title'},{'artist','Artist'},{'album','Album'}}) do
-            rows[#rows+1]={title=spec[2],sub=track[spec[1]] or '—',fn=function() end}
-        end
-        rows[#rows+1]={title='Duration',sub=duration and duration>0 and clock(duration) or '—',fn=function() end}
-        return rows
-    end
-    local file=gp('path','')
-    local tags=X.music_tags()
-    local media=X.cd_tags and X.cd_tags(file) or X.media_server_metadata and X.media_server_metadata(file) or {}
     local rows={}
     local function field(label,...)
         local value
         for i=1,select('#',...) do
             local candidate=select(i,...)
+            if label=='Artist' or label=='Genre' or label=='Composer' then candidate=X.music_tag_list(candidate) end
             if candidate and tostring(candidate):find('%S') then value=tostring(candidate);break end
         end
         rows[#rows+1]={title=label,sub=value or '—',fn=function() end}
     end
+    if guest then
+        track=track or {}
+        field('Title',track.title)
+        field('Artist',track.artist)
+        field('Album',track.album)
+        field('Duration',duration and duration>0 and clock(duration))
+        return rows
+    end
+    local file=gp('path','')
+    local tags=X.music_tags()
+    local media=X.cd_tags and X.cd_tags(file) or X.media_server_metadata and X.media_server_metadata(file) or {}
     local title=(X.tag_editor_live_title and X.tag_editor_live_title()) or gp('media-title','')
     field('Title',tags.title,not title:find('://',1,true) and title,not file:find('://',1,true) and gp('filename/no-ext',''))
     field('Artist',tags.artist,tags.album_artist,tags.albumartist)

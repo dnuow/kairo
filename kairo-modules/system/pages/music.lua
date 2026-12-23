@@ -45,6 +45,17 @@ function X.music_geometry()
     return {guest_row=guest_row,tabs_y=tabs_y,pad=pad,top=top,bottom=bottom,dock=dock,left=left,art=art,infoh=infoh,qx=qx,qy=qy,qw=qw,qe=qe,
         ly=ly,lh=lyricH,viewport=viewport,vx=qx,vy=vy,vw=qw,vh=vh}
 end
+-- Format list tags only at display time. Keep the original metadata for
+-- editing, searches, album matching and sharing.
+function X.music_tag_list(value)
+    if type(value)~='string' or not value:find(';',1,true) then return value end
+    local parts={}
+    for part in value:gmatch('[^;]+') do
+        local text=part:match('^%s*(.-)%s*$')
+        if text~='' then parts[#parts+1]=text end
+    end
+    return table.concat(parts,', ')
+end
 function X.music_tags()
     local now=mp.get_time();local p=gp('path','');local cache=X.music_tag_cache
     if cache and cache.path==p and now-cache.at<.5 then return cache.tags end
@@ -1059,7 +1070,7 @@ function X.draw_music()
     local tags=guest and (track or {}) or X.music_tags()
     local loaded=guest and track~=nil or not guest and not idle() and X.audio_only
     local title=loaded and (tags.title or gp('media-title','')) or X.language_text('楽曲を選択','Choose a track')
-    local artist=loaded and (tags.artist or X.language_text('不明なアーティスト','Unknown artist')) or ''
+    local artist=loaded and (X.music_tag_list(tags.artist) or X.language_text('不明なアーティスト','Unknown artist')) or ''
     local album=loaded and (tags.album or '') or ''
     local pos,dur,paused
     if guest then
@@ -1459,6 +1470,10 @@ function X.draw_music()
                     artist=provider or 'Web'
                 end
                 detail=artist and album and artist..' · '..album or artist or album
+            end
+            if artist and artist:find(';',1,true) then
+                artist=X.music_tag_list(artist)
+                detail=album and artist..' · '..album or artist
             end
             local stamp,endpad
             if shared_remove then
