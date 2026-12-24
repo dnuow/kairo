@@ -9,6 +9,8 @@
 #include <dwrite_3.h>
 #include <dxgi1_4.h>
 #include <algorithm>
+#include <unordered_map>
+#include <vector>
 #pragma comment(lib,"dwrite.lib")
 using Microsoft::WRL::ComPtr;
 #define API extern "C" __declspec(dllexport)
@@ -66,7 +68,9 @@ struct Metrics {
 namespace canvas { struct Canvas; }
 struct Menu {
     std::shared_ptr<canvas::Canvas> canvas;
-    ComPtr<IDCompositionVisual2> pictures[64];
+    struct Picture { ComPtr<IDCompositionVisual2> visual; ComPtr<IDCompositionSurface> surface; int w{},h{}; };
+    Picture pictures[64];
+    std::vector<unsigned char> picScratch;
     bool picturesDirty{};
     Metrics stats{};
     Cell cells[64];
@@ -110,12 +114,14 @@ struct Menu {
     int width{},height{};
     struct Tile { unsigned key{}, bytes{}; unsigned long long used{}; ComPtr<ID2D1Bitmap1> image; };
     Tile tiles[192];
+    std::unordered_map<unsigned,int> tileIndex;
     std::unique_ptr<unsigned[]> reduced;
     void trim(unsigned extra) {
         while(stats.bytes+extra>stats.limit && stats.bytes) {
             Tile* oldest=nullptr;
             for(auto& t:tiles) if(t.key && (!oldest || t.used<oldest->used)) oldest=&t;
             if(!oldest) break;
+            tileIndex.erase(oldest->key);
             stats.bytes-=oldest->bytes;
             *oldest=Tile{};
         }
@@ -204,11 +210,16 @@ API HRESULT km_patch(int sw,int sh,int x,int y,int w,int h,int l,int t,int r,int
 }
 API HRESULT km_tile(unsigned key,int x,int y,int dw,int dh,int w,int h,const void* data) {
     if(!menu || (dw && !menu->dc) || !key || w<=0 || h<=0 || w>512 || h>512) return E_INVALIDARG;
-    auto* slot=&menu->tiles[0];
-    for(auto& tile:menu->tiles) {
-        if(tile.key==key) { slot=&tile; break; }
-        if(tile.used<slot->used) slot=&tile;
+    int idx=0;
+    auto found=menu->tileIndex.find(key);
+    if(found!=menu->tileIndex.end()) {
+        idx=found->second;
+    } else {
+        for(int i=1;i<192;++i) {
+            if(menu->tiles[i].used<menu->tiles[idx].used) idx=i;
+        }
     }
+    auto* slot=&menu->tiles[idx];
     // Keep half-resolution copies for dense album cards. A larger view
     // upgrades the entry on demand. Never reduce icons or non-square tiles.
     const bool compactTile=w==384 && h==384 && dw<=192 && dh<=192;
@@ -230,6 +241,7 @@ API HRESULT km_tile(unsigned key,int x,int y,int dw,int dh,int w,int h,const voi
             w=h=192;
         }
         unsigned bytes=unsigned(w*h)*4;
+        if(tile.key) menu->tileIndex.erase(tile.key);
         menu->stats.bytes-=tile.bytes;
         tile=Menu::Tile{};
         menu->trim(bytes);
@@ -238,6 +250,7 @@ API HRESULT km_tile(unsigned key,int x,int y,int dw,int dh,int w,int h,const voi
         CHECK(context->CreateBitmap(D2D1::SizeU(w,h),data,4*w,&props,&tile.image));
         tile.key=key;
         tile.bytes=bytes;
+        menu->tileIndex[key]=idx;
         menu->stats.bytes+=bytes;
         menu->stats.uploads++;
         if(!dw) menu->stats.prefetched++;
@@ -345,7 +358,7 @@ API HRESULT km_entry(int width,int height,unsigned color,int ms,int classic) {
     if(m.entry) {
         CHECK(m.scene->RemoveVisual(m.entry.Get()));
         m.entry.Reset();
-        CHECK(m.desktop->Commit());
+        if(!ms) return m.desktop->Commit();
     }
     if(!ms) return S_OK;
     if(ms!=-1 || width<1 || height<1) return E_INVALIDARG;

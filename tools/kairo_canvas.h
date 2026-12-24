@@ -20,6 +20,14 @@ static int number(View& v,int fallback=0){
     if(r.ec!=std::errc{} || n < -2000000 || n > 2000000) return fallback;
     v.remove_prefix(r.ptr-v.data());return n;
 }
+static float fnumber(View& v,float fallback=0){
+    while(!v.empty() && (v.front()==' ' || v.front()==',')) v.remove_prefix(1);
+    if(v.empty()) return fallback;
+    float n;
+    auto r=std::from_chars(v.data(),v.data()+v.size(),n);
+    if(r.ec!=std::errc{} || !std::isfinite(n) || n < -2000000.f || n > 2000000.f) return fallback;
+    v.remove_prefix(r.ptr-v.data());return n;
+}
 static int value(View v,int fallback=0){return number(v,fallback);}
 static unsigned hex(View v,int digits,unsigned fallback=0){
     unsigned n=0;
@@ -244,11 +252,12 @@ struct Canvas {
         IDWriteTextFormat* format=nullptr;
         CHECK(getFormat(m,family,fs,bold,&format));
         auto content=wide(text);
-        ComPtr<IDWriteTextLayout> layout;
-        CHECK(m.fonts->CreateTextLayout(content.data(),UINT32(content.size()),format,65536,4096,&layout));
-        DWRITE_TEXT_METRICS metrics{};CHECK(layout->GetMetrics(&metrics));
-        if(widths.size()>=2048) widths.clear();
-        widths.emplace(scratchKey,metrics.widthIncludingTrailingWhitespace);
+        Label l;
+        CHECK(m.fonts->CreateTextLayout(content.data(),UINT32(content.size()),format,65536,4096,&l.text));
+        DWRITE_TEXT_METRICS metrics{};CHECK(l.text->GetMetrics(&metrics));
+        l.w=metrics.widthIncludingTrailingWhitespace;l.h=metrics.height;
+        if(labels.size()>=2048) labels.clear();
+        labels.emplace(scratchKey,std::move(l));
         outWidth=metrics.widthIncludingTrailingWhitespace/sx;
         return S_OK;
     }
@@ -328,7 +337,7 @@ struct Canvas {
             auto body=line.substr(split+1);
             auto pos=tag(h,"\\pos(");
             if(pos.empty()) return E_INVALIDARG;
-            float x=float(number(pos)),y=float(number(pos));
+            float x=fnumber(pos),y=fnumber(pos);
             if(h.find("\\fn")!=View::npos){CHECK(drawText(m,h,body,x,y));}
             else if(body.size()>=5 && body.substr(body.size()-5)=="{\\p0}"){
                 CHECK(drawPath(h,body.substr(0,body.size()-5),x,y));
@@ -412,42 +421,54 @@ API HRESULT km_picture(unsigned index,int x,int y,int w,int h,int iw,int ih,int 
                        const wchar_t* file,int offset) try {
     if(!menu || !menu->canvas || index>=64) return S_FALSE;
     auto& m=*menu;
-    auto& layer=m.pictures[index];
+    auto& slot=m.pictures[index];
     if(!file){
-        if(layer){CHECK(m.root->RemoveVisual(layer.Get()));layer.Reset();m.picturesDirty=true;}
+        if(slot.visual){CHECK(m.root->RemoveVisual(slot.visual.Get()));slot={};m.picturesDirty=true;}
         return S_OK;
     }
     if(w<1||h<1||iw<1||ih<1||iw>4096||ih>4096||stride<iw*4||stride>65536||
        stride*ih>33554432||w>4096||h>4096||w*h>4194304||offset<0) return S_FALSE;
-    auto bytes=std::make_unique<unsigned char[]>(size_t(stride)*ih);
+    const size_t need=size_t(stride)*ih;
+    if(m.picScratch.size()<need) m.picScratch.resize(need);
+    auto* bytes=m.picScratch.data();
     FILE* f=nullptr;_wfopen_s(&f,file,L"rb");
     if(!f) return S_FALSE;
     bool ok=fseek(f,offset,SEEK_SET)==0;
-    for(int row=0;ok && row<ih;++row){
-        ok=fread(bytes.get()+size_t(stride)*row,4,iw,f)==size_t(iw);
-        if(stride>iw*4 && row+1<ih)ok=ok && fseek(f,stride-iw*4,SEEK_CUR)==0;
+    if(ok && stride==iw*4){
+        ok=fread(bytes,4,size_t(iw)*ih,f)==size_t(iw)*ih;
+    }else{
+        for(int row=0;ok && row<ih;++row){
+            ok=fread(bytes+size_t(stride)*row,4,iw,f)==size_t(iw);
+            if(stride>iw*4 && row+1<ih)ok=ok && fseek(f,stride-iw*4,SEEK_CUR)==0;
+        }
     }
     fclose(f);
     if(!ok) return S_FALSE;
-    ComPtr<IDCompositionSurface> surface;
-    CHECK(m.desktop->CreateSurface(w,h,DXGI_FORMAT_B8G8R8A8_UNORM,DXGI_ALPHA_MODE_PREMULTIPLIED,&surface));
+    bool created=false;
+    if(!slot.surface || slot.w!=w || slot.h!=h){
+        slot.surface.Reset();
+        CHECK(m.desktop->CreateSurface(w,h,DXGI_FORMAT_B8G8R8A8_UNORM,DXGI_ALPHA_MODE_PREMULTIPLIED,&slot.surface));
+        slot.w=w;slot.h=h;created=true;
+    }
     POINT p{};ComPtr<ID2D1DeviceContext> dc;
-    CHECK(surface->BeginDraw(nullptr,IID_PPV_ARGS(&dc),&p));
+    CHECK(slot.surface->BeginDraw(nullptr,IID_PPV_ARGS(&dc),&p));
     auto props=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
         D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
     ComPtr<ID2D1Bitmap1> bitmap;
-    auto hr=dc->CreateBitmap(D2D1::SizeU(iw,ih),bytes.get(),stride,props,&bitmap);
+    auto hr=dc->CreateBitmap(D2D1::SizeU(iw,ih),bytes,stride,props,&bitmap);
     if(SUCCEEDED(hr)){
         dc->SetUnitMode(D2D1_UNIT_MODE_PIXELS);
         dc->Clear(D2D1::ColorF(0u,0.f));
         dc->DrawBitmap(bitmap.Get(),D2D1::RectF(float(p.x),float(p.y),float(p.x+w),float(p.y+h)),1.f,
             D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
     }
-    dc.Reset();CHECK(surface->EndDraw());CHECK(hr);
-    if(!layer){
-        CHECK(m.desktop->CreateVisual(&layer));CHECK(m.root->AddVisual(layer.Get(),TRUE,nullptr));
+    dc.Reset();CHECK(slot.surface->EndDraw());CHECK(hr);
+    if(!slot.visual){
+        CHECK(m.desktop->CreateVisual(&slot.visual));CHECK(m.root->AddVisual(slot.visual.Get(),TRUE,nullptr));
+        created=true;
     }
-    CHECK(layer->SetContent(surface.Get()));CHECK(layer->SetOffsetX(float(x)));CHECK(layer->SetOffsetY(float(y)));
+    if(created) CHECK(slot.visual->SetContent(slot.surface.Get()));
+    CHECK(slot.visual->SetOffsetX(float(x)));CHECK(slot.visual->SetOffsetY(float(y)));
     m.picturesDirty=true;return S_OK;
 } catch(...) {return E_OUTOFMEMORY;}
 API HRESULT km_pictures_end(){

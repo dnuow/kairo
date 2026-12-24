@@ -364,7 +364,7 @@ class Room {
             ...(state.media_kind === 'video' ? { watch_feedback: this.watchFeedback(now) } : {}) };
     }
 
-    edit({ action, id, revision, position, settings, video }) {
+    edit({ action, id, revision, position, before, settings, video }) {
         const { interactive, revision: current, queue } = this.state;
         if (action === "youtube" || action === "local_video") {
             if (this.state.media_kind !== "video" || !this.state.guest_videos) throw new Invalid(403);
@@ -406,8 +406,25 @@ class Room {
             return;
         }
         const index = queue.findIndex(row => row.id === id);
-        if (!["add", "up", "down"].includes(action) || index < 0 || queue[index].place === "unavailable") {
+        if (!["add", "up", "down", "move", "select", "remove"].includes(action) || index < 0 || queue[index].place === "unavailable") {
             throw new Invalid(400);
+        }
+        if (action === "select" || action === "remove") {
+            if (action === "select" && queue[index].place === "current") throw new Invalid(400);
+            this.commands.push({ sequence: ++this.sequence, revision, id, action });
+            return;
+        }
+        if (action === "move") {
+            const command = { sequence: ++this.sequence, revision, id, action };
+            if (before !== undefined) {
+                if (!isInteger(before, 1, Number.MAX_SAFE_INTEGER) || before === id
+                    || !queue.some(row => row.id === before && row.place !== "unavailable")) {
+                    throw new Invalid(400);
+                }
+                command.before = before;
+            }
+            this.commands.push(command);
+            return;
         }
         const adjacent = queue[index + (action === "up" ? -1 : 1)];
         if (action !== "add" && (queue[index].place !== "next" || adjacent?.place !== "next")) {
@@ -421,7 +438,7 @@ class Room {
             const text = new TextDecoder().decode(data);
             const lines = text.trimEnd().split(/\r?\n/);
             const segments = lines.filter(line => line && !line.startsWith("#"));
-            const tag = /^#(?:EXTM3U|EXT-X-DISCONTINUITY|EXT-X-(?:VERSION|TARGETDURATION|MEDIA-SEQUENCE):[0-9]+|EXTINF:[0-9]+(?:\.[0-9]+)?,)$/;
+            const tag = /^#(?:EXTM3U|EXT-X-DISCONTINUITY|EXT-X-(?:VERSION|TARGETDURATION|MEDIA-SEQUENCE|DISCONTINUITY-SEQUENCE):[0-9]+|EXTINF:[0-9]+(?:\.[0-9]+)?,)$/;
             if (lines[0] !== "#EXTM3U" || !segments.length || segments.length > 6
                 || lines.some(line => line.startsWith("#") ? !tag.test(line) : !this.segments.has(line))) {
                 throw new Invalid(400);

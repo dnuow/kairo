@@ -72,31 +72,34 @@ API HRESULT km_transition_hz(int w,int h,const RECT* boxes,int count,int ms,int 
         }
         if(!b.layer) available=&b;
     }
-    if(changed) CHECK(m.desktop->Commit());
-    if(!ms) return S_OK;
+    if(!ms) {
+        if(changed) CHECK(m.desktop->Commit());
+        return S_OK;
+    }
+    auto flush_if=[&](HRESULT hr){ if(changed) m.desktop->Commit(); return hr; };
     if(!available || !boxes || count<1 || count>16 || ms<1 || ms>2000 ||
        w<=0 || h<=0 || w>8192 || h>8192 || w*h>8847360 || IsIconic(m.hwnd) ||
-       !IsWindowVisible(m.hwnd) || km_ready(w,h)!=S_OK) return S_FALSE;
+       !IsWindowVisible(m.hwnd) || km_ready(w,h)!=S_OK) return flush_if(S_FALSE);
     unsigned area=0;
     for(int i=0;i<count;++i) {
         auto& r=boxes[i];
         if(r.left<0 || r.top<0 || r.right>w || r.bottom>h ||
-           r.right<=r.left || r.bottom<=r.top) return E_INVALIDARG;
+           r.right<=r.left || r.bottom<=r.top) return flush_if(E_INVALIDARG);
         area+=(r.right-r.left)*(r.bottom-r.top);
     }
-    if(area>4194304) return S_FALSE;
+    if(area>4194304) return flush_if(S_FALSE);
     auto prepared=std::move(m.prepared);
     ClientFrame fresh;
     const bool cached=prepared && prepared->width==w && prepared->height==h &&
         InterlockedCompareExchange(&prepared->ready,0,0)==1;
     bool retained=m.canvas && m.canvas->shown && m.canvas->width==w && m.canvas->height==h;
-    if(kind!=Press && !retained && !cached && !fresh.read(m.hwnd,w,h)) return S_FALSE;
+    if(kind!=Press && !retained && !cached && (kind==Focus || kind==Popup || !fresh.read(m.hwnd,w,h))) return flush_if(S_FALSE);
     auto& frame=cached ? *prepared : fresh;
     // A minimized or protected swap chain can return a blank surface.
     auto pixels=static_cast<unsigned*>(frame.pixels);
     bool populated=kind==Press || retained;
     for(int i=0;i<w*h && !populated;i+=113) populated=(pixels[i]&0xffffffu)!=0;
-    if(!populated || km_ready(w,h)!=S_OK) return S_FALSE;
+    if(!populated || km_ready(w,h)!=S_OK) return flush_if(S_FALSE);
     ComPtr<IDCompositionVisual2> group;
     CHECK(m.desktop->CreateVisual(&group));
     for(int i=0;i<count;++i) {
@@ -180,7 +183,7 @@ API HRESULT km_loader(float x,float y,float sx,float sy,unsigned ink,unsigned mu
     if(m.loader) {
         CHECK(m.scene->RemoveVisual(m.loader.Get()));
         m.loader.Reset();
-        CHECK(m.desktop->Commit());
+        if(!sx) return m.desktop->Commit();
     }
     if(!sx) return S_OK;
     if(sx<=0 || sy<=0 || sx>20 || sy>20) return E_INVALIDARG;

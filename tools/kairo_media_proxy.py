@@ -18,12 +18,12 @@ import threading
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit
-from urllib.request import HTTPRedirectHandler, ProxyHandler as UrllibProxyHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler as UrllibProxyHandler, Request, build_opener
 
 if __package__:
-    from .kairo_media_servers import AUTH_ERROR, AUTH_HTTP_STATUSES, Client, MediaError, handle_request, http_url, media_opener, origin
+    from .kairo_media_servers import AUTH_ERROR, AUTH_HTTP_STATUSES, Client, MediaError, _media_tls_context, handle_request, http_url, media_opener, origin
 else:
-    from kairo_media_servers import AUTH_ERROR, AUTH_HTTP_STATUSES, Client, MediaError, handle_request, http_url, media_opener, origin
+    from kairo_media_servers import AUTH_ERROR, AUTH_HTTP_STATUSES, Client, MediaError, _media_tls_context, handle_request, http_url, media_opener, origin
 
 
 MAX_MANIFEST = 8 * 1024 * 1024
@@ -42,8 +42,17 @@ SAFE_ERROR = "The media server could not provide this stream. Refresh the server
 
 
 class ProxyError(Exception):
-    def __init__(self, status=502):
+    def __init__(self, status=502, message=None):
         self.status = status
+        self.message = message
+
+
+def _safe_tls_message(error):
+    return isinstance(error, str) and (
+        "TLS " in error
+        or error.startswith("Cannot read the CA certificates")
+        or error.startswith("Windows certificate support is missing")
+    )
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -175,6 +184,9 @@ class MediaProxy:
             status = result.get("http_status")
             if type(status) is int and status in AUTH_HTTP_STATUSES:
                 raise ProxyError(status)
+            error = result.get("error")
+            if _safe_tls_message(error):
+                raise ProxyError(502, error)
         if not isinstance(result, dict) or result.get("ok") is not True:
             raise ProxyError()
         target = http_url(result.get("url"))
@@ -274,10 +286,9 @@ class MediaProxy:
             cookies, upstream_proxy = self.cookies, self.upstream_proxy
         credentials = origin(target) == credential_origin
         visited = set()
-        handlers = [NoRedirect()]
+        base_handlers = [NoRedirect()]
         if upstream_proxy is not None:
-            handlers.append(UrllibProxyHandler({"http": upstream_proxy, "https": upstream_proxy}))
-        opener = build_opener(*handlers) if upstream_proxy is not None else media_opener(target, *handlers)
+            base_handlers.append(UrllibProxyHandler({"http": upstream_proxy, "https": upstream_proxy}))
         for attempt in range(6):
             timeout = TIMEOUT if deadline is None else min(5, deadline - time.monotonic())
             if timeout <= 0:
@@ -285,6 +296,11 @@ class MediaProxy:
             if target in visited:
                 raise ProxyError()
             visited.add(target)
+            if upstream_proxy is not None:
+                context = _media_tls_context() if urlsplit(target).scheme == "https" else None
+                opener = build_opener(HTTPSHandler(context=context), *base_handlers) if context is not None else build_opener(*base_handlers)
+            else:
+                opener = media_opener(target, *base_handlers)
             headers = {"User-Agent": "Kairo/0.6", "Accept": "*/*", "Accept-Encoding": "identity"}
             if credentials:
                 headers.update(saved)
@@ -789,6 +805,10 @@ def serve_proxy(request, owner_watch):
     except (ProxyError, MediaError, OSError, ValueError, TypeError) as exc:
         if isinstance(exc, (ProxyError, MediaError)) and exc.status in AUTH_HTTP_STATUSES:
             return {"ok": False, "error": AUTH_ERROR}
+        if isinstance(exc, ProxyError) and _safe_tls_message(exc.message):
+            return {"ok": False, "error": exc.message}
+        if isinstance(exc, MediaError) and _safe_tls_message(str(exc)):
+            return {"ok": False, "error": str(exc)}
         return {"ok": False, "error": SAFE_ERROR}
     finally:
         for name, handler in previous_signals.items():
