@@ -46,8 +46,11 @@ function X.surface_emit(template,px,py)
     local variants=positioned_templates[template]
     local payload=variants and variants[pos_key]
     if not payload then
-        local position=px..','..py
-        payload=template:gsub('\\pos%(0,0%)','\\pos('..position..')')
+        -- Card borders, shadows and fade strips each have their own local
+        -- position. Translate every layer, including negative rim offsets.
+        payload=template:gsub('\\pos%((%-?%d+),(%-?%d+)%)',function(x,y)
+            return '\\pos('..(px+tonumber(x))..','..(py+tonumber(y))..')'
+        end)
         local size=#payload+64+(variants and 0 or #template)
         if size<=positioned_budget then
             if positioned_bytes+size>positioned_budget then

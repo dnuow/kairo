@@ -1,6 +1,9 @@
 name: Player regressions
 on:
   push:
+    # Refresh tags refer to commits tested on the release branch.
+    branches: ['**']
+    tags-ignore: ['v*-candidate-*', 'v*-original-*']
     # A packaging-only push reuses the player code already tested on main.
     paths-ignore: ['docs/**', '**.md', '.github/workflows/verify-packages.yml', '.github/workflows/windows-packages.yml']
   pull_request:
@@ -48,6 +51,7 @@ jobs:
             return false
   regressions:
     needs: revision
+    timeout-minutes: 40
     if: always() && !cancelled() && needs.revision.outputs.reuse != 'true'
     strategy:
       fail-fast: false
@@ -74,7 +78,13 @@ jobs:
         run: |
           choco install mpvio ffmpeg -y --no-progress
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Join-Path $env:ChocolateyInstall 'lib/mpvio.install/tools' >> $env:GITHUB_PATH
+          # Test the player directly. Timing out the mpv.com launcher can
+          # leave mpv.exe holding the runner's output pipe open.
+          $mpvTools = Join-Path $env:ChocolateyInstall 'lib/mpvio.install/tools'
+          $player = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'mpv-test')
+          Copy-Item -LiteralPath (Join-Path $mpvTools 'mpv.exe') -Destination $player.FullName
+          Get-ChildItem -LiteralPath $mpvTools -File -Filter '*.dll' | Copy-Item -Destination $player.FullName
+          $player.FullName >> $env:GITHUB_PATH
           $mediaExecutables = @(Get-ChildItem (Join-Path $env:ChocolateyInstall 'lib/ffmpeg/tools') -Filter ffmpeg.exe -File -Recurse)
           if ($mediaExecutables.Count -ne 1) { throw 'Expected one installed FFmpeg executable' }
           # Use the executable directly so terminating a fixture also closes its log.

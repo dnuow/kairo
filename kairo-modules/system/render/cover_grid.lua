@@ -87,7 +87,7 @@ local function disable(result)
     return false
 end
 local function enabled()
-    if failed or jit.os~='Windows' or prefs.menu_gpu~='yes' or X.resize_until
+    if X.player_overlay or failed or jit.os~='Windows' or prefs.menu_gpu~='yes' or X.resize_until
         or perf_report or gp('current-vo','')~='gpu-next' then return false end
     if not native then
         if not declared then ffi.cdef[[
@@ -297,7 +297,7 @@ gpu_grid=function(list,key,left,top,w,h,kind)
     return true
 end
 function X.menu_gpu_icons(list,sw,sh)
-    if #list==0 or #list>42 then return false end
+    if X.player_overlay or #list==0 or #list>42 then return false end
     local keys={'icons',sw,sh}
     local left,top,right,bottom=sw,sh,0,0
     for i,p in ipairs(list) do
@@ -379,6 +379,7 @@ local function color(c)
 end
 local font
 local function device_ready()
+    if X.player_overlay then return false end
     if ready==nil then
         ready=false
         if not enabled() then return end

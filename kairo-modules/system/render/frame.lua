@@ -102,8 +102,14 @@ render=function(now,sw,sh)
     if X.resize_until and now>=X.resize_until then X.resize_until=nil;X.resize_w,X.resize_h=nil,nil end
     local is_idle=X.idle_sample
     if is_idle==nil or dirty or not active_animation then is_idle=idle() end
+    -- A window capture can see mpv's video without the separate Windows
+    -- composition layer. Keep the controls in the same frame as the song,
+    -- including when Esc hides the visualizer behind another page.
+    X.player_overlay=prefs.menu_gpu=='yes' and not is_idle and X.audio_only
+        and (X.visualizer_owned~=nil or (X.media_server_active and X.media_server_active(X.playing)~=nil))
+    local gpu=prefs.menu_gpu=='yes' and not X.player_overlay
     X.plane_split=nil
-    X.retain_controls=prefs.menu_gpu=='yes' and X.menu_gpu_stats and not resizing
+    X.retain_controls=gpu and X.menu_gpu_stats and not resizing
         and not perf_report and not X.library_popup and not X.dropdown and not X.context_popup
     X.retain_cards=X.retain_controls and mode=='library' and X.upload_cover_grid and prefs.thumbnails=='yes'
     X.menu_gpu_used=false;X.meter_used=false
@@ -112,7 +118,7 @@ render=function(now,sw,sh)
     if (is_idle and mode~='clean') or X.full_app_presentation() then rect(0,0,W,H,X.theme_background(),nil,true) end
     X.frame_time=now;X.frame_idle=is_idle
     X.frame_bounds=nil;X.blend_press=nil
-    local gpu_motion=X.blend_controls and prefs.menu_gpu=='yes' and prefs.motion_style=='Fluid'
+    local gpu_motion=X.blend_controls and gpu and prefs.motion_style=='Fluid'
         and not resizing and not perf_report and X.motion_ms()>0
     local can_blend=gpu_motion
         and last_overlay_mode==mode and mode~='clean' and not X.open_pending and not X.music_entering
@@ -316,7 +322,7 @@ render=function(now,sw,sh)
     end
     -- Submit the independent native grid before waking mpv for the ASS
     -- update. Otherwise the next property query can wait behind presentation.
-    local grid_first=mode=='library' and prefs.menu_gpu=='yes' and X.menu_gpu_active=='covers'
+    local grid_first=mode=='library' and gpu and X.menu_gpu_active=='covers'
         and not resizing and not perf_report and not X.popup_image_bounds
     local native_scene,native_changed
     if X.compose_canvas then native_scene,native_changed=X.compose_canvas(payload,foreground,sw,sh) end
