@@ -1,4 +1,13 @@
 X.cache_index=read(path('~~/kairo-cache-index.json'))
+if type(X.cache_index)=='table' and next(X.cache_index) and X.cache_size==nil then
+    local total=0
+    for _,entry in pairs(X.cache_index) do
+        if type(entry)=='table' then total=total+(tonumber(entry.size) or 0) end
+    end
+    X.cache_size=total
+end
+local hex_to_byte={}
+for b=0,255 do hex_to_byte[string.format('%02x',b)]=string.char(b) end
 X.preview_seeks=read(path('~~/kairo-preview-seeks.json'))
 if type(X.preview_seeks)~='table' then X.preview_seeks={} end
 X.thumb_serial=0
@@ -12,8 +21,13 @@ local function no_embedded(item,info)
 end
 function X.thumb_path(item)
     if item.server_art then
-        local key=table.concat({item.server_art.source,item.server_art.address or '',item.server_art.cover,item.preview_shape},':')
-        return utils.join_path(X.cache_dir,'thumb-'..X.hash('server-cover:'..key)..'.bgra')
+        local token='server-cover:'..tostring(item.server_art.source)..':'..tostring(item.server_art.address or '')..':'..tostring(item.server_art.cover)..':'..tostring(item.preview_shape)
+        if X.thumb_paths[token] then return X.thumb_paths[token] end
+        local p=utils.join_path(X.cache_dir,'thumb-'..X.hash(token)..'.bgra')
+        local slot=X.thumb_paths.slot or 1
+        if X.thumb_paths[slot] then X.thumb_paths[X.thumb_paths[slot]]=nil end
+        X.thumb_paths[slot]=token;X.thumb_paths.slot=slot%2048+1
+        X.thumb_paths[token]=p;return p
     end
     local artwork=not item.stream_art_key and X.cover_source and X.cover_source(item)
     local music=item.preview_shape=='music-cover'
@@ -159,7 +173,7 @@ function X.make_thumb(item,p)
             job.input=job.temp..'.'..result.extension
             local file=io.open(job.input,'wb')
             if not file then return done(false) end
-            local written=file:write((hex:gsub('(%x%x)',function(pair) return string.char(tonumber(pair,16)) end)))
+            local written=file:write((hex:lower():gsub('%x%x',hex_to_byte)))
             local closed=file:close()
             if not written or not closed then return done(false) end
             X.thumbnail_process({path=job.input,still_image=true,preview_shape=item.preview_shape,server_cover=true},

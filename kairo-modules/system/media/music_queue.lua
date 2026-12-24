@@ -268,9 +268,46 @@ local function dj_rank(source,seed,recent)
             albums[a..'\n'..clean(tags.album)]=true
         end
     end
+    local clean_m,clean_n={},0
+    local tempo_m,tempo_n={},0
+    local pitch_m,pitch_n={},0
+    local year_m,year_n={},0
+    local function clean_cached(v)
+        if type(v)~='string' then return '' end
+        local c=clean_m[v]
+        if c~=nil then return c end
+        c=clean(v)
+        if clean_n<1024 then clean_m[v]=c;clean_n=clean_n+1 end
+        return c
+    end
+    local function tempo_cached(v)
+        if v==nil then return nil end
+        local c=tempo_m[v]
+        if c~=nil then return c or nil end
+        c=tempo(v)
+        if tempo_n<512 then tempo_m[v]=c or false;tempo_n=tempo_n+1 end
+        return c
+    end
+    local function pitch_cached(v)
+        if type(v)~='string' then return nil end
+        local c=pitch_m[v]
+        if c~=nil then return c or nil end
+        c=pitch(v)
+        if pitch_n<256 then pitch_m[v]=c or false;pitch_n=pitch_n+1 end
+        return c
+    end
+    local function year_cached(m,row)
+        local raw=m.originaldate or row.year or m.year
+        if raw==nil then return nil end
+        local c=year_m[raw]
+        if c~=nil then return c or nil end
+        c=tonumber(tostring(raw):match('^([12]%d%d%d)'))
+        if year_n<512 then year_m[raw]=c or false;year_n=year_n+1 end
+        return c
+    end
     return function(row,id)
         local m=media[id] or row
-        local a,b=clean(row.artist),clean(row.album)
+        local a,b=clean_cached(row.artist),clean_cached(row.album)
         local same=a~='' and a~='unknown artist' and a~='various artists' and a==artist
         local styles,sg=style_score(m.style)
         local genres,gs=genre_score(m.genre)
@@ -279,27 +316,27 @@ local function dj_rank(source,seed,recent)
         local score=14*styles+7*genres+4*moods
         if styles==0 and genres==0 and sg+gs>0 then score=score+6 end
         if not linked and style_n+genre_n>0 and (m.style or m.genre) then score=score-6 end
-        local speed=bpm and tempo(m.bpm)
+        local speed=bpm and tempo_cached(m.bpm)
         if speed then
             local ratio=math.max(speed,bpm)/math.min(speed,bpm)
             local diff=math.min(ratio-1,math.abs(ratio*.5-1)+.045)
             score=score+math.max(-4,8-55*diff)*math.min(confidence,tempo_weight(speed))
         end
-        local tone=key and pitch(m.musical_key)
+        local tone=key and pitch_cached(m.musical_key)
         if tone then
             local delta=(tone-key)%12
             local harmony=delta==0 and 4 or (delta==5 or delta==7) and 3 or delta==6 and -2 or 0
-            score=score+harmony*((uncertain or clean(m.key_confidence)=='low') and .25 or 1)
+            score=score+harmony*((uncertain or clean_cached(m.key_confidence)=='low') and .25 or 1)
         end
         local duration=tonumber(m.duration)
         if duration and duration>0 and duration<45 then score=score-9 end
-        local era=date and year(m,row)
+        local era=date and year_cached(m,row)
         if era then score=score+math.max(0,3-math.abs(date-era)/4) end
         if same then
             score=score+(sparse and 10 or -3)
             if b~='' and b==album then score=score-(sparse and 3 or 6) end
-            if title~='' and title==clean(row.title) then score=score-35 end
-        elseif owner~='' and owner~='various artists' and owner==clean(m.albumartist) then
+            if title~='' and title==clean_cached(row.title) then score=score-35 end
+        elseif owner~='' and owner~='various artists' and owner==clean_cached(m.albumartist) then
             score=score+(sparse and 7 or 3)
         elseif sparse and b~='' and b~='unknown album' and b==album then
             score=score+5

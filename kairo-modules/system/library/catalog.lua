@@ -88,6 +88,10 @@ function X.media_kind(p,key)
     key=key or X.key(p)
     local o=X.library.overrides[key]
     if o and o.kind and o.kind~='Auto' then return o.kind end
+    if X.records_by_key and X.records_source==X.library.files and X.records_rev==(X.index_rev or 0) then
+        local rec=X.records_by_key[key]
+        if rec and rec.kind then return rec.kind end
+    end
     local ext=p:lower():match('%.([^%.\\/]+)$') or ''
     if audio_extensions[ext] then return 'Music' end
     local _,ep=X.metadata(p,key)
@@ -600,6 +604,11 @@ local function folder_location(root)
     end
     return title,root
 end
+local function current_filter_key(b,view,filter,query,completed_pct,need_history)
+    return table.concat({view or '',b.folder or '',b.group or '',tostring(b.season or ''),b.album or '',
+        query,filter or '',prefs.music_library_view or '',prefs.language or '',tostring(completed_pct),
+        need_history and '1' or '0',tostring(X.index_rev or 0)},'\0')
+end
 local function make_rows(records,checkpoint)
     local b=X.browser;local rows,groups={},{}
     local function action(title,sub,fn,value) rows[#rows+1]={title=title,sub=sub,fn=fn,value=value or ''} end
@@ -679,9 +688,17 @@ local function make_rows(records,checkpoint)
                 action(label,busy and X.ui_text('Import in progress') or X.ui_text('Media servers'),
                     function() X.route('manage',id,'Remove server items') end,X.ui_text('Remove')..'  >')
             end
+            local dir_counts={}
+            for i=1,#records do
+                if checkpoint and i%64==0 then checkpoint() end
+                local dk=records[i].dir_key
+                if dk then dir_counts[dk]=(dir_counts[dk] or 0)+1 end
+            end
             for _,root in ipairs(X.library.roots) do
                 local r=root;local rk=X.key(r);local prefix=rk..'/';local count=0
-                for i=1,#records do if checkpoint and i%64==0 then checkpoint() end; local k=records[i].key;if k==rk or k:sub(1,#prefix)==prefix then count=count+1 end end
+                for dk,n in pairs(dir_counts) do
+                    if dk==rk or dk:sub(1,#prefix)==prefix then count=count+n end
+                end
                 local title,location=folder_location(r)
                 action(title,location,function() X.route('root',r) end,count..' files  >')
                 rows[#rows].folder_path=r
@@ -744,20 +761,30 @@ local function make_rows(records,checkpoint)
         local view=b.view
         local need_history=view=='progress' or sort=='Recently watched' or sort=='Progress'
             or filter=='Watched' or filter=='Unwatched' or filter=='In progress'
-        local history_progress={}
-        if need_history then
-            for i=1,#history do local entry=history[i];if entry.path then local k=X.key(entry.path);if not history_progress[k] then history_progress[k]=entry end end end
-        end
         local progress_map=X.library.progress
         local fav_map=X.library.favorites
         local query=(X.query or ''):lower():match('^%s*(.-)%s*$')
-        local reading=query~='' and X.reading_query and X.reading_query(query,checkpoint)
         local completed_pct=tonumber(prefs.library_completed) or 95
+        local hist=history or {}
+        local fkey=current_filter_key(b,view,filter,query,completed_pct,need_history)
+        local fc=X.library_filtered_cache
+        local reuse_filtered=fc and fc.key==fkey and fc.records==records and fc.n==#records
+            and fc.progress==progress_map and fc.fav==fav_map
+            and (not need_history or (fc.hn==#hist and fc.h1==hist[1] and fc.h1_pos==(hist[1] and hist[1].pos)))
+        if reuse_filtered then
+            for i=1,#fc.rows do rows[i]=fc.rows[i] end
+        else
+        local history_progress={}
+        if need_history then
+            for i=1,#hist do local entry=hist[i];if entry.path then local k=X.key(entry.path);if not history_progress[k] then history_progress[k]=entry end end end
+        end
+        local reading=query~='' and X.reading_query and X.reading_query(query,checkpoint)
         local track_label=X.ui_text('Track')
         local folder_key=b.folder and X.key(b.folder) or nil
         local folder_prefix=folder_key and (folder_key..'/') or nil
         local folder_norm_len=b.folder and (#(X.path_slashes(b.folder):gsub('/+$',''))+2) or 0
         local album_mode=(view=='albums' or view=='artists' or (view=='music' and prefs.music_library_view~='Tracks')) and not b.album
+        local child_folders={}
 
         for i=1,#records do
             if checkpoint and i%64==0 then checkpoint() end
@@ -805,15 +832,21 @@ local function make_rows(records,checkpoint)
                     elseif view=='folders' and rec.dir_key~=folder_key then
                         local child=rec.norm:sub(folder_norm_len):match('^([^/]+)/')
                         if child then
-                            local sub_folder=utils.join_path(b.folder,child)
-                            local fk=X.key(sub_folder)
-                            local g=groups[fk]
+                            local fk=child_folders[child]
+                            local g=fk and groups[fk]
                             if g then g.members[#g.members+1]=rec.path;g.count=g.count+1;if rec.added>g.added then g.added=rec.added end
                             else
-                                local title,location=folder_location(sub_folder)
-                                bucket(fk,title,location,function() X.route('folders',sub_folder) end,rec,dur,'folder:'..fk)
-                                groups[fk].folder_card=true
-                                groups[fk].folder_path=sub_folder
+                                local sub_folder=utils.join_path(b.folder,child)
+                                fk=X.key(sub_folder)
+                                child_folders[child]=fk
+                                g=groups[fk]
+                                if g then g.members[#g.members+1]=rec.path;g.count=g.count+1;if rec.added>g.added then g.added=rec.added end
+                                else
+                                    local title,location=folder_location(sub_folder)
+                                    bucket(fk,title,location,function() X.route('folders',sub_folder) end,rec,dur,'folder:'..fk)
+                                    groups[fk].folder_card=true
+                                    groups[fk].folder_path=sub_folder
+                                end
                             end
                         end
                     elseif view=='artists' and not b.group then
@@ -849,6 +882,11 @@ local function make_rows(records,checkpoint)
             if checkpoint then checkpoint() end
             local unit=(g.art_key and g.art_key:match('^album:')) and (g.count==1 and 'track' or 'tracks') or (g.count==1 and 'file' or 'files')
             g.value=g.count..' '..unit..(g.server_name and '  ·  '..g.server_name or '  >')
+        end
+        local snap={}
+        for i=1,#rows do snap[i]=rows[i] end
+        X.library_filtered_cache={key=fkey,records=records,n=#records,progress=progress_map,fav=fav_map,
+            hn=#hist,h1=hist[1],h1_pos=hist[1] and hist[1].pos,rows=snap}
         end
 
         local random_sort=sort=='Random' and not b.album and view~='added'
@@ -977,7 +1015,14 @@ function X.library_rows()
             for i,file in ipairs(members) do records[i]=X.records_by_key[X.key(file)] end
         end
     end
-    if #records<1000 then X.refresh_rows=nil;X.cache=make_rows(records);return X.cache end
+    local fc=X.library_filtered_cache
+    local sort=prefs.library_sort
+    local filter=X.library_active_filter()
+    local view=b.view
+    local need_history=view=='progress' or sort=='Recently watched' or sort=='Progress'
+        or filter=='Watched' or filter=='Unwatched' or filter=='In progress'
+    local fkey=fc and current_filter_key(b,view,filter,(X.query or ''):lower():match('^%s*(.-)%s*$'),tonumber(prefs.library_completed) or 95,need_history)
+    if #records<1000 or (fc and fc.key==fkey and fc.records==records and fc.n==#records and #fc.rows<1000) then X.refresh_rows=nil;X.cache=make_rows(records);return X.cache end
     -- Only reuse a completed projection during a refresh of the same view.
     if X.refresh_rows and (X.refresh_rows.key~=projection_key() or X.refresh_rows.records~=records) then X.refresh_rows=nil end
     if not X.row_job then

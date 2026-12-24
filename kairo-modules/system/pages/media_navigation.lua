@@ -967,17 +967,31 @@ local function search_results(q,checkpoint)
     end
     -- Ctrl+K always searches UI commands first. The Library switch controls
     -- all media sources, including files also found in history or the queue.
-    for ci,cat in ipairs(cats) do
-        for ri,s in ipairs(cat.rows) do
-            if not s.system_only then
-                local c,n=ci,ri
-                local description=X.descriptions[s.e] or ''
-                put(X.language_text(s.j,s.e),X.language_text(cat.j,cat.e),function()
-                    set_mode('settings');X.settings_category(c,'rows');settings_row=n
-                    rowpage(cats[c].rows);dirty=true
-                end,'Setting','setting:'..ci..':'..ri,
-                    table.concat({s.e,cat.e,cat.j,s.j,X.ui_text(s.e),X.ui_text(cat.e),description,X.ui_text(description)},' '))
+    local sc=X.global_settings_search_cache
+    if not sc or sc.lang~=prefs.language or sc.cats~=cats then
+        local entries={}
+        for ci,cat in ipairs(cats) do
+            local cat_label=X.language_text(cat.j,cat.e)
+            local cat_ui=X.ui_text(cat.e)
+            for ri,s in ipairs(cat.rows) do
+                if not s.system_only then
+                    local description=X.descriptions[s.e] or ''
+                    local hay=X.search_text_key(table.concat({s.e,cat.e,cat.j,s.j,X.ui_text(s.e),cat_ui,description,X.ui_text(description)},' '))
+                    entries[#entries+1]={ci=ci,ri=ri,title=X.language_text(s.j,s.e),sub=cat_label,
+                        key='setting:'..ci..':'..ri,hay=hay,literal_search=not hay:find('[\227-\233]')}
+                end
             end
+        end
+        sc={lang=prefs.language,cats=cats,entries=entries}
+        X.global_settings_search_cache=sc
+    end
+    for _,e in ipairs(sc.entries) do
+        if matches(e.hay,e) then
+            local c,n=e.ci,e.ri
+            put(e.title,e.sub,function()
+                set_mode('settings');X.settings_category(c,'rows');settings_row=n
+                rowpage(cats[c].rows);dirty=true
+            end,'Setting',e.key,e.hay,true)
         end
     end
     if not include_library or #results>=limit then trim();return results end

@@ -712,9 +712,18 @@ local function safe_folder_name(name)
         and not name:match('[. ]$')
 end
 
+local jobs_disk_cache
 local function external_destination(dir,name)
     local occupied={}
-    for _,list in ipairs({jobs,read(jobs_file)}) do
+    local disk_jobs
+    local info=utils.file_info(jobs_file)
+    if info and jobs_disk_cache and jobs_disk_cache.mtime==info.mtime and jobs_disk_cache.size==info.size then
+        disk_jobs=jobs_disk_cache.data
+    else
+        disk_jobs=read(jobs_file)
+        if info then jobs_disk_cache={mtime=info.mtime,size=info.size,data=disk_jobs} end
+    end
+    for _,list in ipairs({jobs,disk_jobs}) do
         for _,job in ipairs(list) do
             if type(job)=='table' and type(job.folder)=='string' then occupied[X.key(job.folder)]=true end
         end
@@ -967,6 +976,8 @@ local function ready_tracks(job,state)
     end
     -- slskd can report success just before it moves the file. Match each
     -- completed track by name and size, and skip ambiguous collision names.
+    local verified=job.verified_ready
+    if type(verified)~='table' then verified={};job.verified_ready=verified end
     for _,file in ipairs(state.files or {}) do
         local name=file.local_name
         local key=windows and name:lower() or name
@@ -976,10 +987,16 @@ local function ready_tracks(job,state)
                 file.local_status='Downloaded names conflict'
             elseif X.library_audio_extension(name) then
                 local filename=job.folder..'/'..name
-                local info=utils.file_info(filename)
-                if info and info.is_file and info.size==file.size then
+                if verified[file.remote]==filename then
                     file.local_status=nil
                     ready[#ready+1]={path=filename,remote=file.remote}
+                else
+                    local info=utils.file_info(filename)
+                    if info and info.is_file and info.size==file.size then
+                        verified[file.remote]=filename
+                        file.local_status=nil
+                        ready[#ready+1]={path=filename,remote=file.remote}
+                    end
                 end
             end
         end
@@ -1014,17 +1031,19 @@ local function refresh_downloads()
         end
     end
     local origin,selected=mode,S.transfer
-    local index=1
+    local index,changed=1,false
     S.download_poll=true
     local function step()
         if not downloads_visible() or X.quitting or c~=S.config or mode~=origin or selected~=S.transfer then
             S.download_poll=false
+            if changed then repaint() end
             if not X.quitting and downloads_visible() then download_timer=mp.add_timeout(0,refresh_downloads) end
             return
         end
         local job=list[index]
         if not job then
             S.download_poll=false
+            if changed then repaint() end
             if #list>0 then download_timer=mp.add_timeout(3,refresh_downloads) end
             return
         end
@@ -1059,7 +1078,7 @@ local function refresh_downloads()
                         state.failed>0 and 'warn' or 'info')
                 end
             end
-            S.download_status[job.id]=state;repaint()
+            S.download_status[job.id]=state;changed=true
             step()
         end)
     end

@@ -57,8 +57,25 @@ local function start_job(args,callback)
     end)
 end
 
+local curl_bin
+local function resolve_curl()
+    if curl_bin then return curl_bin end
+    if win then
+        local sysroot=os.getenv('SystemRoot')
+        if sysroot and sysroot~='' then
+            local candidate=sysroot..'\\System32\\curl.exe'
+            local info=utils and utils.file_info and utils.file_info(candidate)
+            if info and info.is_file then curl_bin=candidate;return curl_bin end
+        end
+        curl_bin='curl.exe'
+    else
+        curl_bin='curl'
+    end
+    return curl_bin
+end
+
 local function request(url,method,data,callback,listener,timeout)
-    local curl=win and 'curl.exe' or 'curl'
+    local curl=resolve_curl()
     local args={curl,'--disable','--silent','--globoff','--max-time',tostring(timeout or 5),'--connect-timeout','3',
         '--proto',url:match('^https:') and '=https' or '=http','--request',method,
         '--write-out','\n%{http_code}'}
@@ -80,7 +97,7 @@ local function request(url,method,data,callback,listener,timeout)
 end
 
 local function download(url,file,limit,callback,track_copy)
-    local curl=win and 'curl.exe' or 'curl'
+    local curl=resolve_curl()
     local args={curl,'--disable','--fail','--silent','--max-time',track_copy and '240' or '5',
         '--max-filesize',tostring(limit),'--output',file}
     if type(track_copy)=='number' and track_copy>0 then
@@ -524,12 +541,28 @@ local function playback_snapshot(r)
     return state,source,id
 end
 
+local playlist_observed,playlist_dirty=false,true
+local function mark_playlist_dirty() playlist_observed=true;playlist_dirty=true end
+if mp and mp.observe_property then
+    mp.observe_property('playlist','native',mark_playlist_dirty)
+    mp.observe_property('playlist-pos','number',mark_playlist_dirty)
+    mp.observe_property('playlist-count','number',mark_playlist_dirty)
+end
+
 local function snapshot(r,publishing)
     local pos=gn('playlist-pos',-1)+1
+    local count=publishing and gn('playlist-count',0) or 0
+    if publishing and playlist_observed and not playlist_dirty then
+        local c=r.snap_cache
+        if c and c.pos==pos and c.count==count and c.interactive==r.interactive
+            and c.watch==r.watch and c.index_rev==(X.index_rev or 0)
+            and c.meta_rev==(X.online_meta_rev or 0) and c.playing==X.playing then
+            return c.queue,c.paths,c.indices,c.pl,c.pos
+        end
+    end
     local first=math.max(1,pos-math.floor(MAX_QUEUE/4))
     -- Only publication needs a window. Guest edits still use one complete
     -- playlist snapshot for revision, indices and insertion bounds.
-    local count=publishing and gn('playlist-count',0) or 0
     local pl
     if count>MAX_QUEUE then
         pl={}
@@ -569,6 +602,14 @@ local function snapshot(r,publishing)
     if signature~=r.queue_signature then
         r.queue_signature=signature
         r.revision=r.revision+1
+    end
+    if publishing then
+        playlist_dirty=false
+        r.snap_cache={pos=pos,count=count,interactive=r.interactive,watch=r.watch,
+            index_rev=X.index_rev or 0,meta_rev=X.online_meta_rev or 0,playing=X.playing,
+            queue=queue,paths=paths,indices=indices,pl=pl}
+    else
+        r.snap_cache=nil
     end
     return queue,paths,indices,pl,pos
 end

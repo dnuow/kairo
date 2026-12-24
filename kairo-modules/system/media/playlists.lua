@@ -12,11 +12,18 @@ local function track_tag(value,unknown)
     return value
 end
 
+local subtitle_cache,subtitle_count,subtitle_rev,subtitle_lib={},0,nil,nil
 function X.saved_playlist_track_subtitle(p)
     if type(p)~='string' or p=='' then return '' end
+    local library=X.library
+    local rev=X.index_rev or 0
+    if subtitle_rev~=rev or subtitle_lib~=library then
+        subtitle_cache,subtitle_count,subtitle_rev,subtitle_lib={},0,rev,library
+    end
+    local cached_sub=subtitle_cache[p]
+    if cached_sub~=nil then return cached_sub end
     -- Never substitute inferred folder names or "Unknown artist" from X.tags.
     -- Read actual cached metadata only for rows that the renderer paints.
-    local library=X.library
     local uri=p:match('^%a[%w+.-]*://')
     local tags,overrides
     if uri then
@@ -30,14 +37,22 @@ function X.saved_playlist_track_subtitle(p)
     end
     local artist=track_tag(overrides and overrides.artist,'Unknown artist') or track_tag(tags and tags.artist,'Unknown artist')
     local album=track_tag(overrides and overrides.album,'Unknown album') or track_tag(tags and tags.album,'Unknown album')
-    if artist and album then return artist..' - '..album end
-    if artist or album then return artist or album end
-    -- A URL has no local filename; only show its last path segment, never
-    -- its authority, query, or fragment.
-    local tail=uri and p:match('^%a[%w+.-]*://[^/?#]*(/[^?#]*)') or (not uri and p)
-    if not tail then return '' end
-    local filename=tail:gsub('\\','/'):gsub('/+$',''):match('([^/]+)$')
-    return filename and not filename:match('^%a:$') and (filename:gsub('%c',' ')) or ''
+    local out
+    if artist and album then out=artist..' - '..album
+    elseif artist or album then out=artist or album
+    else
+        -- A URL has no local filename; only show its last path segment, never
+        -- its authority, query, or fragment.
+        local tail=uri and p:match('^%a[%w+.-]*://[^/?#]*(/[^?#]*)') or (not uri and p)
+        if not tail then out=''
+        else
+            local filename=tail:gsub('\\','/'):gsub('/+$',''):match('([^/]+)$')
+            out=filename and not filename:match('^%a:$') and (filename:gsub('%c',' ')) or ''
+        end
+    end
+    if subtitle_count>=512 then subtitle_cache,subtitle_count={},0 end
+    subtitle_cache[p]=out;subtitle_count=subtitle_count+1
+    return out
 end
 
 local function save(change)
