@@ -134,15 +134,21 @@ function X.timeline_position(now)
     if X.watch_media then local room,_,position=X.watch_media();if room then return position or 0 end end
     local pos=gn('time-pos',0)
     local a=X.timeline_anchor
-    if not a or gb('pause',false) or gb('paused-for-cache',false) or gb('seeking',false) or idle() then return pos end
+    local obs=X.obs_prop
+    local paused=obs and obs('pause',false,gb) or gb('pause',false)
+    local pfc=obs and obs('paused-for-cache',false,gb) or gb('paused-for-cache',false)
+    local seeking=obs and obs('seeking',false,gb) or gb('seeking',false)
+    if not a or paused or pfc or seeking or idle() then return pos end
     now=now or mp.get_time();local elapsed=now-a.at
     if elapsed<0 or elapsed>.15 then return pos end
-    local dur=gn('duration',0);if dur<=0 then return pos end
-    return clamp(math.max(pos,a.pos+elapsed*math.max(0,gn('speed',1))),0,dur)
+    local dur=(X.play_duration and X.play_duration>0) and X.play_duration or gn('duration',0);if dur<=0 then return pos end
+    local speed=obs and obs('speed',1,gn) or gn('speed',1)
+    return clamp(math.max(pos,a.pos+elapsed*math.max(0,speed)),0,dur)
 end
 function X.timeline_frame(now,sw)
     if X.queue_meter_tick then X.queue_meter_tick(now) end
-    if (mode~='panel' and mode~='music') or idle() or gb('pause',false) or X.drag then X.timeline_visual=nil;return end
+    local paused=X.obs_prop and X.obs_prop('pause',false,gb) or gb('pause',false)
+    if (mode~='panel' and mode~='music') or idle() or paused or X.drag then X.timeline_visual=nil;return end
     local g=X.seek_geometry
     if not g then return end
     local pos=X.timeline_position(now)
@@ -183,7 +189,8 @@ function X.timeline_changed()
     else
         X.timeline_anchor={pos=X.play_pos,at=now}
     end
-    if gb('pause',false) or gb('seeking',false) or not X.seek_geometry then dirty=true end
+    local obs=X.obs_prop
+    if (obs and obs('pause',false,gb) or gb('pause',false)) or (obs and obs('seeking',false,gb) or gb('seeking',false)) or not X.seek_geometry then dirty=true end
     X.wake('timeline')
 end
 
@@ -223,7 +230,7 @@ end)
 mp.add_timeout(.15,function()
     for _,k in ipairs(X.profile_keys) do X.profile_original[k]=gp(k) end
     if prefs.av_profile~='Original' then X.profile(prefs.av_profile) end
-    X.palette_apply();if prefs.sounds=='yes' then X.sound_start() end;X.normalize_apply();if prefs.eq_enabled=='yes' then X.apply_eq() end
+    if prefs.sounds=='yes' then X.sound_start() end;X.normalize_apply();if prefs.eq_enabled=='yes' then X.apply_eq() end
     if X.apply_shader_choices then X.apply_shader_choices() end
     collectgarbage('step',160)
 end)

@@ -161,7 +161,33 @@ mp.observe_property('focused','bool',function(_,focused)
     -- A modal field must still own Ctrl+V when the user returns from another app.
     if mode~='text-entry' and X.settings_search_finish then X.settings_search_finish() end
 end)
-mp.observe_property('track-list','native',function()
+local observed,observed_set={},{}
+X.observed=observed;X.observed_set=observed_set
+function X.obs_prop(k,default,fn)
+    if observed_set[k] then
+        local v=observed[k]
+        if v~=nil then return v end
+        return default
+    end
+    return fn(k,default)
+end
+function X.track_list()
+    if observed_set['track-list'] then return observed['track-list'] or {} end
+    return mp.get_property_native('track-list') or {}
+end
+for _,spec in ipairs({
+    {'current-vo','string'},{'chapter-list','native'},{'ab-loop-a','native'},{'ab-loop-b','native'},
+    {'video-params','native'},{'audio-params','native'},{'audio-codec-name','string'},
+    {'loop-file','string'},{'loop-playlist','string'},{'seeking','bool'},{'volume-max','number'},
+}) do
+    local k=spec[1]
+    mp.observe_property(k,spec[2],function(_,v)
+        observed[k]=v;observed_set[k]=true
+    end)
+end
+
+mp.observe_property('track-list','native',function(_,v)
+    observed['track-list']=v;observed_set['track-list']=true
     if X.watch_native_guest and X.watch_native_guest() then X.audio_only=X.room_music_guest and X.room_music_guest() or false
     elseif X.media_loaded and not idle() and not X.visualizer_owned then
         local audio=X.audio_file();if audio and not X.audio_only then X.audio_only=true;if prefs.music_mode=='yes' and (mode=='clean' or mode=='panel') then set_mode('music') end elseif not audio then X.audio_only=false end
@@ -186,6 +212,7 @@ mp.observe_property('eof-reached','bool',function(_,reached)
     if reached then X.cancel_menu_pause() end
 end)
 mp.observe_property('paused-for-cache','bool',function(_,v)
+    observed['paused-for-cache']=v;observed_set['paused-for-cache']=true
     if v and X.shader_guard_reset then X.shader_guard_reset() end
     if X.history_candidate then X.history_candidate.at=nil end
     if v then buffer_since=buffer_since or mp.get_time()
@@ -237,7 +264,7 @@ mp.observe_property('volume','number',function(_,value)
     end)
 end)
 
-for _,key in ipairs({'pause','volume','speed','mute','fullscreen','window-maximized','sub-delay','audio-delay'}) do mp.observe_property(key,'native',function(k,v) if k=='pause' or k=='speed' then if X.history_candidate then X.history_candidate.at=nil end;X.timeline_anchor=nil;X.timeline_visual=nil elseif k=='fullscreen' or k=='window-maximized' then local now=mp.get_time();X.window_transition=now+.25;X.active_until=math.max(X.active_until or 0,now+.30) end;if k~='window-maximized' then playback_osd(k,v) end;dirty=true;if X.wake then X.wake((k=='fullscreen' or k=='window-maximized') and 'resize' or 'background') end end) end
+for _,key in ipairs({'pause','volume','speed','mute','fullscreen','window-maximized','sub-delay','audio-delay'}) do mp.observe_property(key,'native',function(k,v) observed[k]=v;observed_set[k]=true;if k=='pause' or k=='speed' then if X.history_candidate then X.history_candidate.at=nil end;X.timeline_anchor=nil;X.timeline_visual=nil elseif k=='fullscreen' or k=='window-maximized' then local now=mp.get_time();X.window_transition=now+.25;X.active_until=math.max(X.active_until or 0,now+.30) end;if k~='window-maximized' then playback_osd(k,v) end;dirty=true;if X.wake then X.wake((k=='fullscreen' or k=='window-maximized') and 'resize' or 'background') end end) end
 
 mp.register_event('video-reconfig',function() if X.processing_media_loaded then X.processing_media_loaded() end end)
 

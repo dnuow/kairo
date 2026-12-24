@@ -38,9 +38,13 @@ local function bevel_render_local(w,h,top,bottom,depth,profile,corner_shade)
         end
     end
     local gtop=depth and depth>=1 and X.layout.raised_light(top,strength) or top
-    local saved_shift=shift;shift=0
-    X.finished_gradient(0,0,w,h,gtop,bottom)
-    shift=saved_shift
+    if X.grad_render_local then
+        X.grad_render_local(w,h,gtop,bottom)
+    else
+        local saved_shift=shift;shift=0
+        X.finished_gradient(0,0,w,h,gtop,bottom)
+        shift=saved_shift
+    end
     if strength==0 then return end
 
     local function rim(inset,hi_strength,lo_strength,segs)
@@ -114,9 +118,12 @@ function bevel(x,y,w,h,top,bottom,depth,opacity,corner_shade)
         end
         return
     end
-    local key='b5:'..iw..':'..ih..':'..top..':'..bottom..':'..tostring(depth)..':'..tostring(prefs.bevel_strength)..':'..prefs.gradient_quality..':'..prefs.material..':'..prefs.color_theme
-    if corner_shade then key=key..':corners:'..corner_shade end
-    local template=surface_cache[key]
+    local key
+    if not X.resize_until then
+        key='b5:'..iw..':'..ih..':'..top..':'..bottom..':'..tostring(depth)..':'..tostring(prefs.bevel_strength)..':'..prefs.gradient_quality..':'..prefs.material..':'..prefs.color_theme
+        if corner_shade then key=key..':corners:'..corner_shade end
+    end
+    local template=key and surface_cache[key] or nil
     if template~=nil then X.surface_emit(template,px,py);return end
     local first=#layers
     bevel_render_local(iw,ih,top,bottom,profile and profile.depth or depth,profile,corner_shade)

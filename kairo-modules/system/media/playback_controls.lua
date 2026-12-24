@@ -9,9 +9,14 @@ function X.panel_margin(m)
     if m=='panel' then return X.playback_dock_height()/H end
     return X.music_geometry and X.music_geometry().dock/H or .22
 end
+local last_margin_sig
 function X.apply_video_margins(m)
-    local bottom=X.panel_margin(m)
     local vis_active=prefs.visualizer~='Off' and X.visualizer_owned~=nil and X.audio_only
+    local sig=tostring(m)..'\0'..tostring(W)..'\0'..tostring(H)..'\0'..(X.narrow_playback and '1' or '0')..'\0'
+        ..tostring(prefs.panel_mode)..'\0'..tostring(prefs.panel_height)..'\0'..(vis_active and '1' or '0')..'\0'
+        ..(X.music_visualizer_full and '1' or '0')..'\0'..tostring(X.palette_revision or 0)..'\0'..tostring(X.video_margins~=nil)
+    if sig==last_margin_sig then return end
+    local bottom=X.panel_margin(m)
     local viewport=m=='music' and vis_active and X.music_geometry and X.music_geometry().viewport
     local full_visualizer=vis_active and m=='clean' and X.music_visualizer_full
     local margins={bottom=bottom,top=m=='panel' and prefs.panel_mode~='Overlay' and X.playback_header_height()/H or 0,left=0,right=0}
@@ -24,6 +29,9 @@ function X.apply_video_margins(m)
     X.video_margins=margins
     X.visualizer_uses_deep_background=not not (viewport or full_visualizer)
     X.apply_theme_background()
+    last_margin_sig=tostring(m)..'\0'..tostring(W)..'\0'..tostring(H)..'\0'..(X.narrow_playback and '1' or '0')..'\0'
+        ..tostring(prefs.panel_mode)..'\0'..tostring(prefs.panel_height)..'\0'..(vis_active and '1' or '0')..'\0'
+        ..(X.music_visualizer_full and '1' or '0')..'\0'..tostring(X.palette_revision or 0)..'\0true'
 end
 function X.finish_close_media(target)
     if target=='server' then X.open_library(true)

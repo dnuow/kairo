@@ -163,7 +163,7 @@ local function moving_video(track)
     return track.type=='video' and not track.image and not track.albumart
 end
 function X.playing_video_track()
-    for _,track in ipairs(mp.get_property_native('track-list') or {}) do
+    for _,track in ipairs(X.track_list and X.track_list() or mp.get_property_native('track-list') or {}) do
         if track.selected and moving_video(track) then return true end
     end
     return false
@@ -183,7 +183,7 @@ function X.prepare_music_output(file)
 end
 function X.audio_file()
     local audio,video=false,false
-    for _,t in ipairs(mp.get_property_native('track-list') or {}) do
+    for _,t in ipairs(X.track_list and X.track_list() or mp.get_property_native('track-list') or {}) do
         if t.type=='audio' then audio=true end
         if moving_video(t) then video=true end
     end
@@ -243,7 +243,7 @@ end
 function X.visualizer_apply()
     if not X.audio_only or prefs.music_mode=='no' and not X.music_session and mode~='music' or prefs.visualizer=='Off' then X.visualizer_restore();dirty=true;return end
     local aid=gn('aid') or (X.visualizer_owned and X.visualizer_input)
-    if not aid then for _,t in ipairs(mp.get_property_native('track-list') or {}) do if t.type=='audio' then aid=t.id;break end end end
+    if not aid then for _,t in ipairs(X.track_list and X.track_list() or mp.get_property_native('track-list') or {}) do if t.type=='audio' then aid=t.id;break end end end
     if not aid then return end
     local old=gp('lavfi-complex','')
     if old~='' and old~=X.visualizer_owned then toast('Visualizer skipped: a custom audio/video graph is active');return end

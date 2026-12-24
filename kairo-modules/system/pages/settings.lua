@@ -618,7 +618,7 @@ function X.draw_choice_dropdown(fx,fy,fw,fh)
         end}
     end
     dd_hits[#dd_hits+1]={id='dd-backdrop',x=0,y=0,w=W,h=H,fn=function() X.dropdown=nil;dirty=true end}
-    for i=#dd_hits,1,-1 do table.insert(hits,1,dd_hits[i]) end
+    hits=dd_hits
 end
 local function text_span(item,size)
     local a,b,f,g=names(item.j,item.e)

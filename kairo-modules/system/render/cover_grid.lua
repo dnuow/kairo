@@ -92,8 +92,9 @@ local function disable(result)
     return false
 end
 local function enabled()
+    local vo=X.obs_prop and X.obs_prop('current-vo','',gp) or gp('current-vo','')
     if X.player_overlay or failed or jit.os~='Windows' or prefs.menu_gpu~='yes' or X.resize_until
-        or perf_report or gp('current-vo','')~='gpu-next' then return false end
+        or perf_report or vo~='gpu-next' then return false end
     if not native then
         if not declared then ffi.cdef[[
             typedef struct {unsigned hits,uploads,prefetched,panels,hovers,submits,bytes,limit,built,reused,prepared;} KMMetrics;

@@ -1180,9 +1180,20 @@ function X.draw_music()
     end
     local received=guest and guest.listener_ready and guest.audio_info
     if (received or not guest and loaded) and g.infoh>=112 then
-        local ap=received or mp.get_property_native('audio-params') or {}
-        local kbps=received and received.kbps or math.floor(gn('audio-bitrate',0)/1000)
-        local format=received and received.codec or (gp('audio-codec-name','') or ''):upper()
+        local obs=X.obs_prop
+        local ap=received or (obs and obs('audio-params',nil,mp.get_property_native) or mp.get_property_native('audio-params')) or {}
+        local kbps=received and received.kbps
+        if not kbps then
+            local now=X.frame_time or (mp and mp.get_time and mp.get_time())
+            local b=X.music_bitrate_sample
+            if not now or not b or b.file~=file or now-b.at>=1 then
+                kbps=math.floor(gn('audio-bitrate',0)/1000)
+                if now then X.music_bitrate_sample={file=file,at=now,kbps=kbps} end
+            else
+                kbps=b.kbps
+            end
+        end
+        local format=received and received.codec or (obs and obs('audio-codec-name','',gp) or gp('audio-codec-name','') or ''):upper()
         if received and guest.native_audio and guest.native_audio.pcm then
             format=({s16le='PCM 16-bit',s32le='PCM 32-bit',floatle='PCM Float'})[guest.native_audio.pcm] or 'PCM'
         end
@@ -1650,7 +1661,10 @@ function X.draw_music()
         can_stop and function() if not idle() then X.close_media('music') end end or nil,nil,not can_stop)
     icon_button('music-next',transport_left+3*transport_step,cy,size,size,'transport-next','次へ','Next',
         can_play and function() transport_track(1) end or nil,nil,not can_play)
-    local repeatlabel=gp('loop-file','no')=='inf' and 'Repeat 1' or gp('loop-playlist','no')=='inf' and 'Repeat all' or 'Repeat off'
+    local obs=X.obs_prop
+    local loop_file=obs and obs('loop-file','no',gp) or gp('loop-file','no')
+    local loop_pl=obs and obs('loop-playlist','no',gp) or gp('loop-playlist','no')
+    local repeatlabel=loop_file=='inf' and 'Repeat 1' or loop_pl=='inf' and 'Repeat all' or 'Repeat off'
     icon_button('music-repeat',p,cy,size,size,repeatlabel=='Repeat 1' and 'repeat-one' or 'repeat',repeatlabel=='Repeat 1' and '1曲リピート' or repeatlabel=='Repeat all' and '全曲リピート' or 'リピートなし',repeatlabel,X.music_repeat,repeatlabel~='Repeat off')
     local can_shuffle=count>1
     local shuffle=can_shuffle and X.music_shuffle_active()
@@ -1660,9 +1674,10 @@ function X.draw_music()
     icon_button('music-favorite',p+2*(size+gap),cy,size,size,favorite and 'favorite-on' or 'favorite-off',favorite and '登録解除' or 'お気に入り',favorite and 'Unfavorite' or 'Favorite',X.favorite_current,favorite)
     icon_button('music-bookmark',p+3*(size+gap),cy,size,size,'bookmark-add','クイック追加','Quick bookmark',X.bookmark_quick)
     end
-    local vx=W-p-math.min(148,W*.25);local vw=W-p-vx;local volume=gn('volume',70);local maximum=math.max(1,gn('volume-max',100));X.control_geometry={}
-    local labelw=math.min(63,vw*.48);local railx=vx+labelw;local railw=math.max(10,vw-labelw);local step=math.max(13,math.min(16,size/2));local speed=gn('speed',1)
-    local muted=gb('mute',false)
+    local obs=X.obs_prop
+    local vx=W-p-math.min(148,W*.25);local vw=W-p-vx;local volume=obs and obs('volume',70,gn) or gn('volume',70);local maximum=math.max(1,obs and obs('volume-max',100,gn) or gn('volume-max',100));X.control_geometry={}
+    local labelw=math.min(63,vw*.48);local railx=vx+labelw;local railw=math.max(10,vw-labelw);local step=math.max(13,math.min(16,size/2));local speed=obs and obs('speed',1,gn) or gn('speed',1)
+    local muted=obs and obs('mute',false,gb) or gb('mute',false)
     local audio_off=not guest and X.music_audio_off and X.music_audio_off(file)
     local function slider(id,y,label,property,value,min,max)
         local color=id=='volume-control' and (muted or audio_off) and C.amber or C.pearl

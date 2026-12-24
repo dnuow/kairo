@@ -140,11 +140,23 @@ local function online_recent_context(source,entry,url)
     end
     return provider,current
 end
+local online_rows_cache
 function X.online_rows()
-    local out,seen={},{}
     local source=(X.online and X.online.history) or {}
+    local hist=history or {}
+    local c=online_rows_cache
+    if c and c.source==source and c.sn==#source and c.s1==source[1] and c.s_last==source[#source]
+        and c.hist==hist and c.hn==#hist and c.h1==hist[1] and c.h1_title==(hist[1] and hist[1].title) then
+        local same=true
+        for i=1,#source do
+            local v=source[i]
+            if c.items[i]~=v or (type(v)=='table' and c.titles[i]~=v.title) then same=false;break end
+        end
+        if same then return c.rows end
+    end
+    local out,seen={},{}
     local played_titles={}
-    for _,item in ipairs(history or {}) do if item.web and item.title~=item.path then played_titles[item.path]=item.title end end
+    for _,item in ipairs(hist) do if item.web and item.title~=item.path then played_titles[item.path]=item.title end end
     local function push(url,title,entry)
         if type(url)~='string' or not url:match('^https?://') then return end
         local k=url
@@ -155,9 +167,13 @@ function X.online_rows()
             title=(type(title)=='string' and title~='' and title) or played_titles[url] or online_host(url),
             tag=online_source_tag(url),context=context,export_valid=current}
     end
-    for _,v in ipairs(source) do
-        if type(v)=='table' then push(v.url,v.title,v) elseif type(v)=='string' then push(v,nil,v) end
+    local items,titles={},{}
+    for i,v in ipairs(source) do
+        items[i]=v
+        if type(v)=='table' then titles[i]=v.title;push(v.url,v.title,v) elseif type(v)=='string' then push(v,nil,v) end
     end
+    online_rows_cache={source=source,sn=#source,s1=source[1],s_last=source[#source],hist=hist,hn=#hist,h1=hist[1],
+        h1_title=hist[1] and hist[1].title,items=items,titles=titles,rows=out}
     return out
 end
 function X.online_deck_focus()
@@ -538,13 +554,23 @@ function X.draw_playlist_deck()
     X.role_soft(x+10,y+h-44,w-20,{{'戻る','Back',function() if X.playlist_remove_mode then X.playlist_remove_mode=nil;dirty=true else back() end end,false,'nav'},{'プレイリスト','Playlists',function() set_mode('saved-playlists') end,false,'nav'},{'ファイル追加','Add files',function() open_media('queue') end,false,'primary'},{'URL 追加','Add URL',function() X.online_prompt(true) end,false,'primary',icon='link'}})
 end
 
+local fav_rows_cache
 function X.favorites_rows()
     X.fav_filter=X.fav_filter or 'All'
     local all_paths=X.favorite_paths and X.favorite_paths() or {}
+    local q=tostring(X.query or ''):lower():match('^%s*(.-)%s*$')
+    local hist=history or {}
+    local c=fav_rows_cache
+    if c and ((#all_paths==0 and c.empty) or (#all_paths>0 and c.paths==all_paths))
+        and c.filter==X.fav_filter and c.q==q and c.rev==(X.index_rev or 0)
+        and c.meta_rev==(X.online_meta_rev or 0) and c.lang==prefs.language
+        and c.fav_meta==(X.library and X.library.favorite_metadata)
+        and c.hn==#hist and c.h1==hist[1] then
+        return c.rows,c.counts
+    end
     local stream_titles=X.saved_stream_titles()
     local counts={All=0,Music=0,Videos=0,Online=0}
     local filtered={}
-    local q=tostring(X.query or ''):lower():match('^%s*(.-)%s*$')
     for _,p in ipairs(all_paths) do
         local is_web=p:match('^https?://')~=nil
         local meta=X.favorite_saved_metadata(p)
@@ -562,6 +588,9 @@ function X.favorites_rows()
             filtered[#filtered+1]=item
         end
     end
+    fav_rows_cache={paths=all_paths,empty=#all_paths==0,filter=X.fav_filter,q=q,rev=X.index_rev or 0,
+        meta_rev=X.online_meta_rev or 0,lang=prefs.language,fav_meta=X.library and X.library.favorite_metadata,
+        hn=#hist,h1=hist[1],rows=filtered,counts=counts}
     return filtered,counts
 end
 

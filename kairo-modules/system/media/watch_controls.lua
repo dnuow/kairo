@@ -55,7 +55,7 @@ local function catalog(kind,entries)
 end
 
 function X.jam_watch_state()
-    local entries=mp.get_property_native('track-list') or {}
+    local entries=X.track_list and X.track_list() or mp.get_property_native('track-list') or {}
     local state={audio_tracks=catalog('audio',entries),subtitle_tracks=catalog('sub',entries)}
     for key,property in pairs(properties) do
         if booleans[key] then state[key]=gb(property,true)

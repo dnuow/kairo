@@ -12,9 +12,11 @@ end
 local function entries(p)
     local out={};if type(X.bookmarks[p])=='table' then for _,b in ipairs(X.bookmarks[p]) do if type(b)=='table' and type(b.name)=='string' and type(b.time)=='number' and b.time>=0 and b.time<math.huge then out[#out+1]=b end end end;return out
 end
+local bm_rev,bm_rows_cache,bm_markers_cache=0,nil,nil
 local function save(p,rows)
     local old=X.bookmarks[p];X.bookmarks[p]=rows
     if not write(bookmark_file,X.bookmarks) then X.bookmarks[p]=old;toast('Bookmark could not be saved');return false end
+    bm_rev=bm_rev+1;bm_rows_cache=nil;bm_markers_cache=nil
     if #rows==0 and X.online_media_url(p) then X.online_cleanup() end
     X.invalidate();dirty=true;return true
 end
@@ -59,6 +61,14 @@ function X.bookmark_open() set_mode('bookmarks') end
 function X.bookmark_rows()
     local current_path=media()
     local scope=current_path and (X.bm_scope or 'current') or 'all'
+    local cur_title=current_path and X.online_media_url(current_path) and gp('media-title') or nil
+    local hist=history or {}
+    local c=bm_rows_cache
+    if c and c.rev==bm_rev and c.store==X.bookmarks and c.path==current_path and c.scope==scope
+        and c.cur_title==cur_title and c.idx_rev==(X.index_rev or 0) and c.meta_rev==(X.online_meta_rev or 0)
+        and c.hn==#hist and c.h1==hist[1] and (scope~='current' or c.list==X.bookmarks[current_path]) then
+        return c.rows,c.cur,c.scope
+    end
     local paths={}
     if scope=='current' then paths[1]=current_path
     else for file in pairs(X.bookmarks) do paths[#paths+1]=file end;table.sort(paths) end
@@ -68,7 +78,7 @@ function X.bookmark_rows()
         local url=X.online_media_url(file)
         local title
         if url then
-            local stored=file==current_path and gp('media-title') or X.favorite_saved_metadata(url).title
+            local stored=file==current_path and cur_title or X.favorite_saved_metadata(url).title
             title=X.saved_stream_title(url,stored,stream_titles)
         else title=(X.tags(file) or {}).title or X.title(file) end
         for index,mark in ipairs(entries(file)) do
@@ -118,7 +128,11 @@ function X.bookmark_rows()
             rows[#rows+1]=row
         end
     end
-    return rows,current_path or '',scope
+    local cur=current_path or ''
+    bm_rows_cache={rev=bm_rev,store=X.bookmarks,path=current_path,scope=scope,cur_title=cur_title,
+        idx_rev=X.index_rev or 0,meta_rev=X.online_meta_rev or 0,hn=#hist,h1=hist[1],
+        list=current_path and X.bookmarks[current_path] or nil,rows=rows,cur=cur}
+    return rows,cur,scope
 end
 function X.bookmark_modify(p,i,name,t,remove)
     local a={};for j,b in ipairs(entries(p)) do if j~=i then a[#a+1]=b elseif not remove then a[#a+1]={name=name or b.name,time=t or b.time} end end
@@ -136,5 +150,11 @@ function X.bookmark_delete_rows()
     return {{title=X.language_text('取消','Cancel'),sub=s.item.name,fn=back},{title=X.language_text('削除する','Confirm deletion'),sub=s.item.name,fn=function() if (not s.valid or s.valid()) and X.bookmark_modify(s.path,s.index,nil,nil,true) then back();if mode=='bookmark-actions' then back() end end end}}
 end
 function X.bookmark_markers()
-    local p=media();return p and entries(p) or {}
+    local p=media();if not p then return {} end
+    local raw=X.bookmarks[p]
+    local c=bm_markers_cache
+    if c and c.rev==bm_rev and c.store==X.bookmarks and c.path==p and c.raw==raw then return c.list end
+    local list=entries(p)
+    bm_markers_cache={rev=bm_rev,store=X.bookmarks,path=p,raw=raw,list=list}
+    return list
 end

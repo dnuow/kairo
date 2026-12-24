@@ -1938,24 +1938,36 @@ function X.draw_file_browser()
     X.section_face(x+10,y+52,side,26)
     txt(x+21,y+65,X.language_text('場所・ピン留め','Locations & pins'),13,C.pearl,4,EN)
 
-    local locations={};local seen={}
-    local function add_loc(label,p,kind,art)
-        if p and p~='' and not seen[X.key(p)] then
-            seen[X.key(p)]=true;locations[#locations+1]={label=browser_display_name(p,label),path=p,kind=kind or 'folder',art=art}
+    local pins=prefs.pinned_folders or {}
+    local lib_roots=(X.library and X.library.roots) or {}
+    local loc_cache=b.locations_cache
+    local slsk_dir=X.soulseek and X.soulseek.cache_dir or ''
+    local locations
+    if loc_cache and loc_cache.lang==prefs.language and loc_cache.pins==pins and loc_cache.pn==#pins
+        and loc_cache.roots==lib_roots and loc_cache.rn==#lib_roots and loc_cache.broots==b.roots
+        and loc_cache.slsk==slsk_dir then
+        locations=loc_cache.items
+    else
+        locations={};local seen={}
+        local function add_loc(label,p,kind,art)
+            if p and p~='' and not seen[X.key(p)] then
+                seen[X.key(p)]=true;locations[#locations+1]={label=browser_display_name(p,label),path=p,kind=kind or 'folder',art=art}
+            end
         end
-    end
-    for _,p in ipairs(prefs.pinned_folders or {}) do add_loc(X.basename(p),p,'pin') end
-    local user_home=os.getenv('USERPROFILE') or os.getenv('HOME');add_loc(X.language_text('ホーム','Home'),user_home,'folder')
-    if user_home then
-        for _,n in ipairs({'Videos','Music','Downloads','Documents'}) do
-            local full=utils.join_path(user_home,n);local info=X.cached_info(full)
-            if info and info.is_dir then add_loc(X.ui_text(n),full,'folder',location_art[n]) end
+        for _,p in ipairs(pins) do add_loc(X.basename(p),p,'pin') end
+        local user_home=os.getenv('USERPROFILE') or os.getenv('HOME');add_loc(X.language_text('ホーム','Home'),user_home,'folder')
+        if user_home then
+            for _,n in ipairs({'Videos','Music','Downloads','Documents'}) do
+                local full=utils.join_path(user_home,n);local info=X.cached_info(full)
+                if info and info.is_dir then add_loc(X.ui_text(n),full,'folder',location_art[n]) end
+            end
         end
+        for _,p in ipairs(X.system_drives and X.system_drives() or b.roots or {}) do
+            if p:gsub('\\','/'):match('^%a:/?$') then add_loc(p:gsub('[\\/]+$',''),p,'drive') end
+        end
+        for _,p in ipairs(lib_roots) do add_loc(X.basename(p),p,'folder') end
+        b.locations_cache={lang=prefs.language,pins=pins,pn=#pins,roots=lib_roots,rn=#lib_roots,broots=b.roots,slsk=slsk_dir,items=locations}
     end
-    for _,p in ipairs(X.system_drives and X.system_drives() or b.roots or {}) do
-        if p:gsub('\\','/'):match('^%a:/?$') then add_loc(p:gsub('[\\/]+$',''),p,'drive') end
-    end
-    for _,p in ipairs(X.library.roots or {}) do add_loc(X.basename(p),p,'folder') end
 
     local nav_count=math.max(1,math.floor((h-146)/26))
     -- Share bitmap slots with the file pane. Keep sidebar spacing stable
@@ -1986,23 +1998,30 @@ function X.draw_file_browser()
     if not b.dir then
         X.label(rx+12,y+66,X.language_text('ドライブとフォルダ','Drives and folders'),13,C.pearl,4,EN,{rx+2,y+52,rx+rw-path_btn_w-4,y+80})
     else
-        local crumbs={{name=X.language_text('ドライブ','Drives'),path=false}}
-        local dir=b.dir:gsub('\\','/');local base='';local tail=dir
-        local drive=dir:match('^%a:');local unc=dir:match('^(//[^/]+/[^/]+)')
-        if drive then base=drive..'/';tail=dir:sub(#base+1);crumbs[#crumbs+1]={name=drive,path=base}
-        elseif unc then base=unc;tail=dir:sub(#unc+1);crumbs[#crumbs+1]={name=unc,path=unc}
-        elseif dir:sub(1,1)=='/' then base='/';tail=dir:sub(2);crumbs[#crumbs+1]={name='/',path=base} end
-        for part in tail:gmatch('[^/]+') do base=base:gsub('/+$','')..'/'..part;crumbs[#crumbs+1]={name=part,path=base} end
-        local managed=X.soulseek_cache_label and X.soulseek_cache_label(b.dir)
-        if managed then
-            -- Don't reconstruct the private parent directory in breadcrumbs.
-            local visible={crumbs[1]}
-            for i=2,#crumbs do
-                local c=crumbs[i]
-                local _,safe=X.soulseek_cache_label(c.path)
-                if safe then c.name=safe;visible[#visible+1]=c end
+        local cc=b.crumbs_cache
+        local crumbs,managed
+        if cc and cc.dir==b.dir and cc.lang==prefs.language and cc.slsk==slsk_dir then
+            crumbs,managed=cc.crumbs,cc.managed
+        else
+            crumbs={{name=X.language_text('ドライブ','Drives'),path=false}}
+            local dir=b.dir:gsub('\\','/');local base='';local tail=dir
+            local drive=dir:match('^%a:');local unc=dir:match('^(//[^/]+/[^/]+)')
+            if drive then base=drive..'/';tail=dir:sub(#base+1);crumbs[#crumbs+1]={name=drive,path=base}
+            elseif unc then base=unc;tail=dir:sub(#unc+1);crumbs[#crumbs+1]={name=unc,path=unc}
+            elseif dir:sub(1,1)=='/' then base='/';tail=dir:sub(2);crumbs[#crumbs+1]={name='/',path=base} end
+            for part in tail:gmatch('[^/]+') do base=base:gsub('/+$','')..'/'..part;crumbs[#crumbs+1]={name=part,path=base} end
+            managed=X.soulseek_cache_label and X.soulseek_cache_label(b.dir)
+            if managed then
+                -- Don't reconstruct the private parent directory in breadcrumbs.
+                local visible={crumbs[1]}
+                for i=2,#crumbs do
+                    local c=crumbs[i]
+                    local _,safe=X.soulseek_cache_label(c.path)
+                    if safe then c.name=safe;visible[#visible+1]=c end
+                end
+                crumbs=visible
             end
-            crumbs=visible
+            b.crumbs_cache={dir=b.dir,lang=prefs.language,slsk=slsk_dir,crumbs=crumbs,managed=managed}
         end
         local edge=rx+rw-path_btn_w-12
         local cursor=rx+8

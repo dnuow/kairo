@@ -51,18 +51,20 @@ function X.surface_emit(template,px,py)
         payload=template:gsub('\\pos%((%-?%d+),(%-?%d+)%)',function(x,y)
             return '\\pos('..(px+tonumber(x))..','..(py+tonumber(y))..')'
         end)
-        local size=#payload+64+(variants and 0 or #template)
-        if size<=positioned_budget then
-            if positioned_bytes+size>positioned_budget then
-                positioned_templates={}
-                positioned_bytes=0
-                variants=nil
-                size=#payload+64+#template
-            end
+        if not X.resize_until then
+            local size=#payload+64+(variants and 0 or #template)
             if size<=positioned_budget then
-                if not variants then variants={};positioned_templates[template]=variants end
-                variants[pos_key]=payload
-                positioned_bytes=positioned_bytes+size
+                if positioned_bytes+size>positioned_budget then
+                    positioned_templates={}
+                    positioned_bytes=0
+                    variants=nil
+                    size=#payload+64+#template
+                end
+                if size<=positioned_budget then
+                    if not variants then variants={};positioned_templates[template]=variants end
+                    variants[pos_key]=payload
+                    positioned_bytes=positioned_bytes+size
+                end
             end
         end
     end
@@ -73,7 +75,7 @@ function X.surface_store_template(key,first,px,py)
     local template=last>first and table.concat(layers,'\n',first+1,last) or ''
     for i=last,first+1,-1 do layers[i]=nil end
     if template~='' then X.surface_emit(template,px,py) end
-    if #template>surface_limit then return end
+    if not key or X.resize_until or #template>surface_limit then return end
     surface_evict(surface_next)
     surface_order[surface_next]=key;surface_cache[key]=template
     surface_count=surface_count+1;surface_bytes=surface_bytes+#template
@@ -135,6 +137,7 @@ local function grad_render_local(w,h,a,b,steps,opacity)
     end
     if previous then band(n,previous) end
 end
+X.grad_render_local=grad_render_local
 local function grad_translucent_abs(px,py,iw,ih,a,b,steps,qop)
     local alpha=string.format('%02X',math.floor((100-clamp(qop,0,100))*2.55+.5))
     if alpha=='FF' then return end
@@ -172,8 +175,8 @@ function X.finished_gradient(x,y,w,h,a,b,steps,opacity,continuous)
     if iw<=0 or ih<=0 then return end
     local qop=opacity and opacity<100 and (continuous and opacity or math.floor(opacity/12.5+.5)*12) or nil
     if qop then grad_translucent_abs(px,py,iw,ih,a,b,steps,qop);return end
-    local key='g3:'..tostring(prefs.material)..':'..iw..':'..ih..':'..a..':'..b..':'..tostring(steps)..':'..tostring(qop)..':'..prefs.gradient_quality..':'..prefs.color_theme
-    local template=surface_cache[key]
+    local key=not X.resize_until and ('g3:'..tostring(prefs.material)..':'..iw..':'..ih..':'..a..':'..b..':'..tostring(steps)..':'..tostring(qop)..':'..prefs.gradient_quality..':'..prefs.color_theme) or nil
+    local template=key and surface_cache[key] or nil
     if template~=nil then X.surface_emit(template,px,py);return end
     local first=#layers
     grad_render_local(iw,ih,a,b,steps,qop)
@@ -217,13 +220,23 @@ end
 
 -- Fade the light into the material, preserving the existing base gradient.
 function X.panel_light(x,y,w,h)
+    local px,py=math.floor(x+.5),math.floor(y+shift+.5)
+    local iw,ih=math.floor(x+w+.5)-px,math.floor(y+shift+h+.5)-py
+    if iw<=0 or ih<=0 then return end
     local strength=X.layout.finish().edge
     local tint=mix(C.jade,C.pearl,.28)
-    for i=0,h-1 do
-        local alpha=255-math.floor(68*strength*(1-i/h)^2+.5)
+    local key=not X.resize_until and ('pl:'..iw..':'..ih..':'..tint..':'..tostring(strength)) or nil
+    local template=key and surface_cache[key] or nil
+    if template~=nil then X.surface_emit(template,px,py);return end
+    local first=#layers
+    local saved_shift=shift;shift=0
+    for i=0,ih-1 do
+        local alpha=255-math.floor(68*strength*(1-i/ih)^2+.5)
         if alpha>=255 then break end
-        rect(x,y+i,w,1,tint,string.format('%02X',alpha))
+        rect(0,i,iw,1,tint,string.format('%02X',alpha))
     end
+    shift=saved_shift
+    X.surface_store_template(key,first,px,py)
 end
 function X.optical_sheen(x,y,w,h,strength)
     local s=clamp(tonumber(strength) or 1,0,2)
@@ -376,7 +389,7 @@ function X.clear_measure_cache(keep_renderer)
     measure_cache={};measure_keys={};measure_next=1;measure_marker={}
     fit_cache={};fit_keys={};fit_next=1
 end
-local function measure(value,size,family,weight,scale,face)
+local function measure(value,size,family,weight,scale,face,no_cache)
     if value=='' then return 0 end
     if scale then size=font_size(size,scale,face) end
     local signature=family..'\0'..size..(weight and 'b' or 'r')
@@ -403,11 +416,13 @@ local function measure(value,size,family,weight,scale,face)
             width=width+size*ratio
         end
     end
-    local old=measure_keys[measure_next]
-    if old then measure_cache[old]=nil end
-    measure_keys[measure_next]=key
-    measure_next=measure_next%2048+1
-    measure_cache[key]=width
+    if not no_cache then
+        local old=measure_keys[measure_next]
+        if old then measure_cache[old]=nil end
+        measure_keys[measure_next]=key
+        measure_next=measure_next%2048+1
+        measure_cache[key]=width
+    end
     return width
 end
 function X.text_width(value,size,face,bold)
@@ -424,18 +439,19 @@ function X.fit_text(value,width,size,face,bold,plain,min_size)
     local text=tostring(value or '')
     if not plain then text=X.ui_text(text) end
     width=math.max(0,width or 0)
-    local minimum=math.min(size,min_size or math.max(9+math.floor(2*X.readability()+.5),math.floor(size*.83)))
+    local rd=X.readability()
+    local minimum=math.min(size,min_size or math.max(9+math.floor(2*rd+.5),math.floor(size*.83)))
     local family,weight=X.font_face(face,bold)
     local scale=face~=THIN and clamp(tonumber(prefs.text_scale) or 100,80,120) or 100
     update_viewport()
-    local fkey=table.concat({text,math.floor(width*10+.5),size,minimum,family,weight and 1 or 0,scale,X.readability(),face==THIN and 1 or face=='KAIRO_TIMER' and 2 or 0},'\0')
+    local fkey=text..'\0'..math.floor(width*10+.5)..'\0'..size..'\0'..minimum..'\0'..family..'\0'..(weight and '1' or '0')..'\0'..scale..'\0'..rd..'\0'..(face==THIN and '1' or face=='KAIRO_TIMER' and '2' or '0')
     local fcached=fit_cache[fkey]
     if fcached then return fcached[1],fcached[2] end
     local out_text,out_size=text,size
     local cur_w=measure(text,out_size,family,weight,face~=THIN and scale,face)
     while out_size>minimum and cur_w>width do
         out_size=out_size-1
-        cur_w=measure(text,out_size,family,weight,face~=THIN and scale,face)
+        cur_w=measure(text,out_size,family,weight,face~=THIN and scale,face,true)
     end
     if cur_w>width then
         local ellipsis='…'
@@ -445,7 +461,7 @@ function X.fit_text(value,width,size,face,bold,plain,min_size)
             local points=X.text_boundaries(text);local lo,hi,best=1,#points,1
             while lo<=hi do
                 local mid=math.floor((lo+hi)/2)
-                if measure(text:sub(1,points[mid])..ellipsis,out_size,family,weight,face~=THIN and scale,face)<=width then best=mid;lo=mid+1 else hi=mid-1 end
+                if measure(text:sub(1,points[mid])..ellipsis,out_size,family,weight,face~=THIN and scale,face,true)<=width then best=mid;lo=mid+1 else hi=mid-1 end
             end
             out_text=text:sub(1,points[best]):gsub('%s+$','')..ellipsis
         end

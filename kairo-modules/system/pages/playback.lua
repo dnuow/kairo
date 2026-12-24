@@ -14,10 +14,15 @@ function X.seek_at(x,final)
     end
     X.seek_target(value,final)
 end
+local cache_state_sample
+local function native_prop(k)
+    if X.obs_prop then return X.obs_prop(k,nil,mp.get_property_native) end
+    return mp.get_property_native(k)
+end
 function X.timeline_thumb(time,x,y)
     if prefs.timeline_preview~='yes' or prefs.thumbnails~='yes' then return end
     local abs_p=X.timeline_media_key(gp('path'))
-    if not abs_p or not mp.get_property_native('video-params') or X.audio_only then return end
+    if not abs_p or not native_prop('video-params') or X.audio_only then return end
     if X.timeline_sheet_start and (not X.timeline_sheet or X.timeline_sheet.media~=abs_p) then X.timeline_sheet_start() end
     if not X.timeline_sheet and abs_p:match('^https?://') then return end
     local sf,soff,sw0,sh0,sstr
@@ -105,7 +110,8 @@ end
 
 draw_panel=function()
     local h=X.playback_dock_height();local y=H-h
-    local duration,pos=gn('duration',0),X.timeline_position();local paused=gb('pause',false)
+    local obs=X.obs_prop
+    local duration,pos=gn('duration',0),X.timeline_position();local paused=obs and obs('pause',false,gb) or gb('pause',false)
     local guest,track,watch_pos,watch_duration
     if X.watch_media then guest,track,watch_pos,watch_duration=X.watch_media() end
     X.panel_hit_guest=guest and true or false
@@ -170,7 +176,17 @@ draw_panel=function()
     if not show then X.timer_text(tx,y+5,clock(pos)..' / '..clock(duration),10,C.pearl,7,nil,outline) end
     local progress=clamp(value/math.max(1,duration),0,1)
     X.closed_track(tx,sy,tw,9,0,false)
-    local cache=not guest and mp.get_property_native('demuxer-cache-state') or {}
+    local cache={}
+    if not guest then
+        local now=X.frame_time or (mp and mp.get_time and mp.get_time())
+        if not now or not cache_state_sample or cache_state_sample.path~=X.playing or now-cache_state_sample.at>=.25 then
+            local val=mp.get_property_native('demuxer-cache-state') or {}
+            if now then cache_state_sample={path=X.playing,at=now,value=val} end
+            cache=val
+        else
+            cache=cache_state_sample.value
+        end
+    end
     for _,r in ipairs(cache['seekable-ranges'] or {}) do
         if duration>0 then
             local a=clamp((r.start or 0)/duration,0,1);local b=clamp((r['end'] or 0)/duration,0,1)
@@ -180,13 +196,13 @@ draw_panel=function()
     X.track_fill(tx,sy,tw,9,progress)
     local chapters
     if not guest and prefs.timeline_chapters=='yes' and duration>0 then
-        chapters=mp.get_property_native('chapter-list') or {}
+        chapters=native_prop('chapter-list') or {}
         for _,c in ipairs(chapters) do rect(tx+2+(tw-5)*clamp((c.time or 0)/duration,0,1),sy+2,1,5,C.mute) end
     end
     if not guest and prefs.timeline_bookmarks~='no' and duration>0 then for _,b in ipairs(X.bookmark_markers()) do rect(tx+2+(tw-5)*clamp(b.time/duration,0,1),sy+2,2,5,C.amber) end end
     if not guest and duration>0 then
-        local la=mp.get_property_native('ab-loop-a')
-        local lb=mp.get_property_native('ab-loop-b')
+        local la=native_prop('ab-loop-a')
+        local lb=native_prop('ab-loop-b')
         if type(la)=='number' then
             local ax=tx+2+(tw-4)*clamp(la/duration,0,1)
             if type(lb)=='number' and lb>la then
@@ -207,7 +223,7 @@ draw_panel=function()
         if not guest and prefs.timeline_preview=='yes' and prefs.thumbnails=='yes' then X.timeline_thumb(time,px,py) end
         local chapter=''
         if not guest then
-            chapters=chapters or mp.get_property_native('chapter-list') or {}
+            chapters=chapters or native_prop('chapter-list') or {}
             for _,c in ipairs(chapters) do if (c.time or 0)<=time then chapter=c.title or '' end end
         end
         X.playback_surface(px-3,y-44,150,40,C.chrome,C.deep,math.max(70,opacity))
@@ -243,7 +259,7 @@ draw_panel=function()
         {'ff','ff',seekable and function() relative_seek(step) end},
         {'next','next',controllable and function() advance(1) end}}
     for i,b in ipairs(buttons) do X.transport_button('transport-'..b[1],cluster_x+(i-1)*(btn_w+space),bottom_y,btn_w,bh,b[2],b[3]) end
-    local actions={{'audio','audio',function() set_mode('audio') end},{'subtitles','subtitle',function() set_mode('subtitles') end},{'chapters','chapters',not guest and function() set_mode('chapters') end},{'fullscreen',gb('fullscreen',false) and 'windowed' or 'fullscreen',function() X.toggle_fullscreen() end},{'info','info',function() set_mode('media-info') end},{'bookmark-add','bookmark-add',not guest and X.bookmark_quick},{'favorite','favorite',not guest and X.favorite_current},{'close','close',guest and X.jam_leave or X.close_media}}
+    local actions={{'audio','audio',function() set_mode('audio') end},{'subtitles','subtitle',function() set_mode('subtitles') end},{'chapters','chapters',not guest and function() set_mode('chapters') end},{'fullscreen',(obs and obs('fullscreen',false,gb) or gb('fullscreen',false)) and 'windowed' or 'fullscreen',function() X.toggle_fullscreen() end},{'info','info',function() set_mode('media-info') end},{'bookmark-add','bookmark-add',not guest and X.bookmark_quick},{'favorite','favorite',not guest and X.favorite_current},{'close','close',guest and X.jam_leave or X.close_media}}
     for i,b in ipairs(actions) do X.transport_button('panel-'..b[1],action_x+(i-1)*(btn_w+space),bottom_y,btn_w,bh,b[2],b[3]) end
     local hint
     local action_focus=hover_id or (input_mode=='keyboard' and X.collection_focus)
@@ -264,7 +280,7 @@ draw_panel=function()
         txt(W-15,y+5,status,10,C.pearl,9,EN,nil,false,false,outline)
     elseif watching and room.waiting_for_guest then
         txt(W-15,y+5,X.language_text('ゲストの準備待ち…','Waiting for guest…'),10,C.pearl,9,EN,nil,false,false,outline)
-    elseif gb('mute',false) then
+    elseif obs and obs('mute',false,gb) or gb('mute',false) then
         X.label(W-15,y+4,X.language_text('消音','Muted'),10,C.amber,9,EN,info_clip,false,true,outline)
     elseif duration>0 and not narrow then
         X.label(W-15,y+4,'−'..clock(math.max(0,duration-value)),10,C.mute,9,NUM,info_clip,false,true,outline)

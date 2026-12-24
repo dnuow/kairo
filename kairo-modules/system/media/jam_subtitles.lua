@@ -25,7 +25,7 @@ local function selected(role)
     local name=role=='primary' and 'sid' or 'secondary-sid'
     local id=mp.get_property_number(name)
     if not id or id<=0 then return end
-    for _,track in ipairs(mp.get_property_native('track-list') or {}) do
+    for _,track in ipairs(X.track_list and X.track_list() or mp.get_property_native('track-list') or {}) do
         if track.type=='sub' and track.id==id then return track end
     end
 end

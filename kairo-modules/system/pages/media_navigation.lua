@@ -492,6 +492,7 @@ local function cache_online_meta(url,entry)
         end)
         for i=1,#keys-128 do X.online.metadata[keys[i]]=nil end
     end
+    X.online_meta_rev=(X.online_meta_rev or 0)+1
     online_save()
     dirty=true
     X.wake('background')
@@ -656,17 +657,28 @@ function X.online_display(url,fallback,request)
     return title,art
 end
 
+local recent_cache
 function X.recent_entries(filter,query,first,last,source,preview)
     source=source or history
     filter=filter or 'All'
     query=tostring(query or ''):lower():match('^%s*(.-)%s*$')
-    local rows,counts={},{All=0,Music=0,Videos=0,Online=0}
-    local resolve=filter=='Music' or filter=='Videos'
-    local now=os.time()
     -- Home already knows the unfiltered count. Avoid looking up stream
     -- metadata and progress for cards outside its preview.
     local window=first and filter=='All' and query==''
     preview=preview and window
+    if not window then
+        local c=recent_cache
+        local head=source[1]
+        if c and c.source==source and c.n==#source and c.head==head
+            and c.head_pos==(head and head.pos) and c.head_title==(head and head.title)
+            and c.filter==filter and c.query==query and c.rev==(X.index_rev or 0)
+            and c.meta_rev==(X.online_meta_rev or 0) and c.library==X.library then
+            return c.rows,c.counts
+        end
+    end
+    local rows,counts={},{All=0,Music=0,Videos=0,Online=0}
+    local resolve=filter=='Music' or filter=='Videos'
+    local now=os.time()
     for index=window and first or 1,window and math.min(last,#source) or #source do
         local item=source[index]
         local p=item.path or ''
@@ -700,6 +712,12 @@ function X.recent_entries(filter,query,first,last,source,preview)
                 rows[#rows+1]={item=item,is_web=web,is_server=server,kind=kind,title=title,progress=progress}
             end
         end
+    end
+    if not window then
+        local head=source[1]
+        recent_cache={source=source,n=#source,head=head,head_pos=head and head.pos,head_title=head and head.title,
+            filter=filter,query=query,rev=X.index_rev or 0,meta_rev=X.online_meta_rev or 0,library=X.library,
+            rows=rows,counts=counts}
     end
     return rows,counts
 end

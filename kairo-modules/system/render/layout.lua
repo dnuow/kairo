@@ -27,13 +27,19 @@ function X.resize_check(sw,sh,now)
     end
     return true
 end
+local last_layout_sw,last_layout_sh,last_layout_mode,last_layout_scale,last_layout_w,last_layout_h
 function layout(sw,sh)
     if not sw then sw,sh=mp.get_osd_size() end
     if not sw or sw<=0 or not sh or sh<=0 then return false end
+    local scale_pref=prefs.ui_scale
+    if sw==last_layout_sw and sh==last_layout_sh and mode==last_layout_mode and scale_pref==last_layout_scale
+        and W==last_layout_w and H==last_layout_h and X.osd_w==sw and X.osd_h==sh then
+        X.apply_video_margins(mode);return true
+    end
     X.osd_w=sw;X.osd_h=sh
     local a=sw/sh
     X.portrait_layout=a<1.30
-    local scale=clamp(tonumber(prefs.ui_scale) or 100,80,120)/100
+    local scale=clamp(tonumber(scale_pref) or 100,80,120)/100
     local width=math.max(960,540*a)
     if X.portrait_layout and not (mode=='music' and a>=1.18 and sw>=760) then width=math.max(660,960*a/1.55) end
     -- Use native-sized controls in modest windows. The smallest canvas still
@@ -42,6 +48,7 @@ function layout(sw,sh)
     W=math.ceil(math.max(560,420*a,preferred))
     H=math.floor(W/a+.5)
     X.narrow_playback=mode=='panel' and (sw<600 or X.portrait_layout or W<800)
+    last_layout_sw,last_layout_sh,last_layout_mode,last_layout_scale,last_layout_w,last_layout_h=sw,sh,mode,scale_pref,W,H
     X.apply_video_margins(mode);return true
 end
 function X.full_app_presentation()

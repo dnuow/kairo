@@ -641,7 +641,7 @@ local function apply_guest(r,command)
 end
 
 local function local_stream_index(kind)
-    for _,track in ipairs(mp.get_property_native('track-list') or {}) do
+    for _,track in ipairs(X.track_list and X.track_list() or mp.get_property_native('track-list') or {}) do
         if track.type==kind and track.selected and not track.external and not track.image and not track.albumart
             and type(track['ff-index'])=='number' then return track['ff-index'] end
     end
@@ -654,7 +654,7 @@ local function host_caption(p)
         not p:lower():match('%.mkv$') or p:find("['%c]") or p:match('^[/\\][/\\]') or
         not (p:match('^/') or p:match('^%a:[/\\]')) then return end
     local ordinal=0
-    for _,t in ipairs(mp.get_property_native('track-list') or {}) do
+    for _,t in ipairs(X.track_list and X.track_list() or mp.get_property_native('track-list') or {}) do
         if t.type=='sub' and not t.external then
             if t.id==gn('sid',0) and (t.codec=='ass' or t.codec=='ssa') then
                 local file=win and p:gsub('\\','/') or p
