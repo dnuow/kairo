@@ -5,7 +5,7 @@ local function clear_front()
     if front then front:remove();front=nil end
 end
 local mode_switches=0
-local last_overlay_mode=nil
+local last_overlay_mode,last_player_overlay=nil,nil
 local pending_old_overlays={}
 local function flush_old_overlays()
     for i=#pending_old_overlays,1,-1 do
@@ -33,10 +33,10 @@ local function swap_osd_overlay_seamless(payload)
     mp.add_timeout(.05,flush_old_overlays)
 end
 local function scene_shift(line,d)
-    return line:gsub('\\pos%((%-?%d+),(%-?%d+)%)',function(x,y) return '\\pos('..x..','..(tonumber(y)+d)..')' end):gsub('\\clip%((%-?%d+),(%-?%d+),(%-?%d+),(%-?%d+)%)',function(x,y,r,b) return '\\clip('..x..','..(tonumber(y)+d)..','..r..','..(tonumber(b)+d)..')' end)
+    return line:gsub('\\pos%((%-?%d+%.?%d*),(%-?%d+%.?%d*)%)',function(x,y) return '\\pos('..x..','..(tonumber(y)+d)..')' end):gsub('\\clip%((%-?%d+),(%-?%d+),(%-?%d+),(%-?%d+)%)',function(x,y,r,b) return '\\clip('..x..','..(tonumber(y)+d)..','..r..','..(tonumber(b)+d)..')' end)
 end
 local function scene_y(line)
-    local _,y=line:match('\\pos%((%-?%d+),(%-?%d+)%)');y=tonumber(y) or 0
+    local _,y=line:match('\\pos%((%-?%d+%.?%d*),(%-?%d+%.?%d*)%)');y=tonumber(y) or 0
     local p=line:match('\\p(%d+)}m ');local _,dy=line:match('}m (%-?%d+) (%-?%d+)')
     return y+(dy and tonumber(dy)/(2^math.max(0,(tonumber(p) or 1)-1)) or 0)
 end
@@ -107,6 +107,15 @@ render=function(now,sw,sh)
     -- including when Esc hides the visualizer behind another page.
     X.player_overlay=prefs.menu_gpu=='yes' and not is_idle and X.audio_only
         and (X.visualizer_owned~=nil or (X.media_server_active and X.media_server_active(X.playing)~=nil))
+    if X.player_overlay~=last_player_overlay then
+        last_player_overlay=X.player_overlay
+        if X.clear_measure_cache then X.clear_measure_cache(true) end
+        if X.player_overlay then
+            if X.clear_blends then X.clear_blends() end
+            if X.prime_motion then X.prime_motion(false) end
+            if X.music_entry_layer then X.music_entry_layer(0) end
+        end
+    end
     local gpu=prefs.menu_gpu=='yes' and not X.player_overlay
     X.plane_split=nil
     X.retain_controls=gpu and X.menu_gpu_stats and not resizing

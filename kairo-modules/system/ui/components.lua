@@ -283,12 +283,12 @@ function X.choice_arrow(cx,cy,ink,open)
     polygon(cx,cy,{-4,-d,-3,-d,0,2*d,3,-d,4,-d,0,3*d},ink)
 end
 
-function X.button_face(id,x,y,w,h,focus,opacity,minimum_highlight,profile,highlight_scale)
+function X.button_face(id,x,y,w,h,focus,opacity,minimum_highlight,profile,highlight_scale,amount)
     if profile then
-        local fg,sink=X.action_key_face(id,x,y,w,h,focus,false,profile)
+        local fg,sink=X.action_key_face(id,x,y,w,h,focus,false,profile,amount)
         return fg,fg,sink
     end
-    local a=tween(id,focused(id,focus) and 1 or 0)
+    local a=amount~=nil and amount or tween(id,focused(id,focus) and 1 or 0)
     local press=X.settings_search_edit and 0 or X.press_feedback(id)
     local sink=press>.35 and 1 or 0
     local fg,sub=X.key_face(x,y+sink,w,h-sink,math.max(minimum_highlight or 0,a*(highlight_scale or 1)),opacity)
@@ -317,8 +317,8 @@ function X.micro_key_face(id,x,y,w,h,focus,profile,selected)
     local light,base=X.layout.surface(top,bottom)
     return X.legible(mix(light,base,X.layout.surface_position(.5,h))),sink
 end
-function X.action_key_face(id,x,y,w,h,focus,primary,profile)
-    local a=tween(id,focused(id,focus) and 1 or 0)
+function X.action_key_face(id,x,y,w,h,focus,primary,profile,amount)
+    local a=amount~=nil and amount or tween(id,focused(id,focus) and 1 or 0)
     local press=X.settings_search_edit and 0 or X.press_feedback(id)
     local sink=press>.35 and 1 or 0
     local base_top=primary and mix(C.chrome,C.jade,.29) or mix(C.chrome,C.pearl,.08)
@@ -422,7 +422,8 @@ end
 function button(id,x,y,w,h,j,e,fn,focus,index,depth,opacity,minimum_highlight,icon_name,profile)
     -- Retain the original ASS drawing verbatim. Icon registration, presses
     -- and focus interpolation must still run on every frame.
-    local amount=math.max(minimum_highlight or 0,tween(id,focused(id,focus) and 1 or 0))
+    local raw=tween(id,focused(id,focus) and 1 or 0)
+    local amount=math.max(minimum_highlight or 0,raw)
     local sink=not X.settings_search_edit and X.press_feedback(id)>.35 and 1 or 0
     local key
     -- Avoid evicting settled buttons with transient shades and positions.
@@ -438,7 +439,7 @@ function button(id,x,y,w,h,j,e,fn,focus,index,depth,opacity,minimum_highlight,ic
     else
         local first=key and #layers
         local fg,sub
-        if profile then fg,sub,sink=X.button_face(id,x,y,w,h,focus,opacity,minimum_highlight,profile)
+        if profile then fg,sub,sink=X.button_face(id,x,y,w,h,focus,opacity,minimum_highlight,profile,nil,raw)
         else fg,sub=X.key_face(x,y+sink,w,h-sink,amount,opacity) end
         button_labels(x,y,w,h,j,e,fg,sub,sink,opacity,icon_name)
         if key then surface_store(key,first) end

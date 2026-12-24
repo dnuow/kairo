@@ -182,13 +182,13 @@ function X.draw_cards(data,rx,y,rw,h,top_y,options)
     local normal=X.legible(C.deep)
     local muted=mix(normal,C.deep,.20)
     local panel_key=surface_cache and not X.resize_until and table.concat({'card',layout,C.line,C.panel,C.deep,C.black,C.chrome,C.edge,
-        prefs.color_theme,prefs.material or 'Metallic',prefs.bevel_strength or 50,prefs.gradient_quality,shift or 0},':')
+        prefs.color_theme,prefs.material or 'Metallic',prefs.bevel_strength or 50,prefs.gradient_quality},':')
     -- Keep the original frame, bevels and font metrics at every scroll speed.
     -- Only captions and controls above this plane need to change on a page jump.
     local captions=not options and X.retain_cards and {} or nil
     local style=captions and table.concat({layout,prefs.language or '',prefs.text_scale or 100,
         X.font_face('KAIRO_MEDIA_EN',false),X.font_face(NUM,false),prefs.font_weight or '',
-        prefs.color_theme or '',shift or 0,rows>=3 and 1 or 0},':')
+        prefs.color_theme or '',X.osd_w or 0,X.osd_h or 0,X.readability and X.readability() or '',shift or 0,rows>=3 and 1 or 0},':')
     for j=1,cols*rows do local i=offset+j;local v=data[i];if v then
         local column=(j-1)%cols;local row=math.floor((j-1)/cols)
         local cx,cw=X.layout.cell(rx,rw,cols,gap,column)

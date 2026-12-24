@@ -205,7 +205,7 @@ function X.jam_guest_context_actions(room,id)
         command('下に移動','Move down',function() return move_allowed(1) end,'down'),
         command('共有キューから削除','Remove from shared queue',function()
             local row=resolve()
-            return editable(row) and row.place~='current'
+            return editable(row)
         end,'remove'),
         copy_title_action(resolve),
     }

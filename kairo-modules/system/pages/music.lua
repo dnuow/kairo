@@ -224,12 +224,29 @@ function X.music_queue_data()
         -- A room poll replaces the queue snapshot. Reuse its filtered rows for
         -- the transport, pointer handling and animation frames between polls.
         local snapshot=room.state.queue
+        local rev=room.state.revision
         local cache=room.view_queue
-        if cache and cache.source==snapshot and cache.q==q then
-            return cache.rows,cache.index,cache.movable
+        if cache and cache.q==q then
+            if cache.source==snapshot then
+                return cache.rows,cache.index,cache.movable
+            end
+            -- Polls replace the snapshot table even when the queue is unchanged.
+            -- Preserve row table identity so clicks between poll and render stay valid.
+            if rev~=nil and cache.revision==rev and cache.count==#snapshot then
+                local same=true
+                for i=1,#snapshot do
+                    local a,b=snapshot[i],cache.snapshot[i]
+                    if not b or a.id~=b.id or a.place~=b.place or a.title~=b.title then same=false;break end
+                end
+                if same then
+                    cache.source=snapshot
+                    return cache.rows,cache.index,cache.movable
+                end
+            end
         end
-        local rows,index,movable={},-1,0
+        local rows,index,movable,snap={},-1,0,{}
         for i,row in ipairs(snapshot) do
+            snap[i]={id=row.id,place=row.place,title=row.title}
             local active=row.place=='current'
             if active then index=i-1 end
             if q=='' or X.match(row.title) then
@@ -237,7 +254,7 @@ function X.music_queue_data()
                 rows[#rows+1]={id=row.id,title=row.title,place=row.place,current=active,display_index=i}
             end
         end
-        room.view_queue={source=snapshot,q=q,rows=rows,index=index,movable=movable}
+        room.view_queue={source=snapshot,snapshot=snap,revision=rev,count=#snapshot,q=q,rows=rows,index=index,movable=movable}
         return rows,index,movable
     end
     local index=gn('playlist-pos',-1)

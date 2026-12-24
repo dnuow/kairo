@@ -453,7 +453,7 @@ function X.sync_icons(blocked,sw,sh)
             end
         end
         -- Leave room for up to four packed planes when the icons overflow.
-        local individual=direct and direct_cap-4 or direct_cap or icon_limit-3
+        local individual=direct and math.max(0,direct_cap-4) or direct_cap or icon_limit-3
         local function queue(t,x,y,w,h)
             local key=table.concat({t.file,t.offset or 0,t.pixels or 128,x,y,w,h,sw,sh,t.nh or '',t.stride or ''},':')
             local p={icon=t,key=key,x=x,y=y,w=w,h=h}
@@ -518,15 +518,19 @@ function X.sync_icons(blocked,sw,sh)
             end
             local free_slot=0
             for _,p in ipairs(unassigned) do
-                while used[free_slot] do free_slot=free_slot+1 end
-                used[free_slot]=true;next_slots[p.key]=free_slot;p.slot=free_slot
-                free_slot=free_slot+1
+                while used[free_slot] and free_slot<64 do free_slot=free_slot+1 end
+                if free_slot<64 then
+                    used[free_slot]=true;next_slots[p.key]=free_slot;p.slot=free_slot
+                    free_slot=free_slot+1
+                end
             end
             X.canvas_icon_slots=next_slots
             for _,p in ipairs(direct) do
                 local t=p.icon;local n=t.pixels or 128
-                if not X.canvas_picture(p.slot,p.key,t.file,t.offset,p.x,p.y,p.w,p.h,n,t.nh or n,t.stride) then
-                    pending[#pending+1]=p
+                if not p.slot then
+                    if not X.canvas_live then pending[#pending+1]=p end
+                elseif not X.canvas_picture(p.slot,p.key,t.file,t.offset,p.x,p.y,p.w,p.h,n,t.nh or n,t.stride) then
+                    if not X.canvas_live then pending[#pending+1]=p end
                 end
             end
         end

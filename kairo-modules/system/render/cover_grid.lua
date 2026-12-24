@@ -71,7 +71,12 @@ local function hide()
 end
 function X.menu_gpu_reset(retry)
     if X.clear_blends then X.clear_blends();X.prime_motion(false);X.motion_loader() end
+    if X.music_entry_layer then X.music_entry_layer(0) end
     if retry or X.quitting or X.tray_hidden then stop();failed=nil;return end
+    if (not X.osd_w or not X.osd_h) and X.canvas_live then
+        if native and native.canvas then native.canvas(0,0,0,0,nil,'',0,'',0) end
+        X.canvas_live=nil
+    end
     -- Invalidate retained pictures even when an updated file keeps its name.
     if native and native.picture and native.pictures_end then
         for id in pairs(pictures) do native.picture(id,0,0,0,0,0,0,0,nil,0) end
@@ -532,6 +537,10 @@ function X.music_entry_ready()
 end
 function X.music_entry_layer(ms)
     if entry_timer then entry_timer:kill();entry_timer=nil end
+    if ms==0 then
+        if not native or not native.entry then return false end
+        return native.entry(0,0,0,0,0)==0
+    end
     if ms<0 and not device_ready() then return false end
     if not native or not native.entry then return false end
     local ok=native.entry(X.osd_w,X.osd_h,color(X.theme_background()),ms,prefs.motion_style=='Classic' and 1 or 0)==0
@@ -674,6 +683,7 @@ function X.upload_cover_grid(list,wanted,sw,sh)
     if flow then list={(table.unpack or unpack)(list)} end
     local left,top,right,bottom=sw,sh,0,0
     local keys={'grid'}
+    serial=serial+1
     for i,t in ipairs(list) do
         if t.dw%1~=0 or t.dh%1~=0 or t.w%1~=0 or t.h%1~=0 or t.x%1~=0 or t.y%1~=0
             or t.dw<1 or t.dh<1 or t.w<1 or t.h<1 or (not flow and not X.canvas_live and (t.dw>t.w or t.dh>t.h)) or t.w>512 or t.h>512
@@ -695,15 +705,20 @@ function X.upload_cover_grid(list,wanted,sw,sh)
     -- a composite plane; its byte and downsampling limits break wide hovers.
     if size<=0 or (not X.canvas_live and size>12*1024*1024) then return false end
     if flow and bytes>limit then
-        -- The current list retains its pixel buffers until the upload finishes.
-        tiles,bytes={},0
+        -- Evict stale sleeves before dropping visible ones; the current list
+        -- retains its pixel buffers until the upload finishes.
+        for k,t in pairs(tiles) do
+            if serial-t.used>24 or (bytes>limit and t.used<serial) then
+                bytes=bytes-t.size;tiles[k]=nil
+            end
+        end
+        if bytes>limit then tiles,bytes={},0 end
     end
     if gpu_grid(list,key,left,top,w,h) then X.menu_gpu_used=true;return true end
     if gpu_only or X.canvas_live then return false end
     if X.shown[slot]==key then wanted[slot]=key;return true end
     if size>capacity then plane=ffi.new('uint8_t[?]',size);capacity=size
     else ffi.fill(plane,size) end
-    serial=serial+1
     for _,t in ipairs(list) do
         local pixels=t.pixels or get_tile(t)
         if not pixels then X.release_cover_grid();return false end
