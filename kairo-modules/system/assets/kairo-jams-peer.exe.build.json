@@ -31,9 +31,9 @@
       "sha256": "33be7b7e8fa4fd19b1760e1a8ed8a668bdab852c91b692dd41424bcb725a9fca"
     },
     "kairo-jams-peer.exe": {
-      "bytes": 12638687,
+      "bytes": 12639061,
       "mode": "0777",
-      "sha256": "9c255062889c90743a27f87b13523ecd35dce08e3931093210e2d2447f3cb897"
+      "sha256": "b0ea3f6baf532a8c2edcae99671c50deeb8c799ec039dfa6118a257910d9432f"
     }
   },
   "libc": [
@@ -45,21 +45,21 @@
   "source_files": {
     ".github/workflows/build-jams-peer.yml": "ab02fc1a9482d506f980e23aa24f5d41ac79f5d780dacbcf3a1afe2a6a95af78",
     "tools/build_jams_peer.py": "ad1d1617fcb8aa202b85f82543ca53d7382a8444309321f3344d11045b56316e",
-    "tools/jams-worker/relay.mjs": "e54c2f01c35355708386e9360294e9034390072ddc8b24c3abf26fec926570b3",
+    "tools/jams-worker/relay.mjs": "e0171d98b79f7811acd3245550e4cd0f0be6f47aac616bf7bbd33e3b0ea0a83f",
     "tools/kairo_jam_relay.py": "5ed1b3165f0688d9a2e5bc698f1cf976d98f2e945e0c4322417cb2124a59117d",
     "tools/kairo_jams_peer.py": "0ca6ba2810145b6d3c4c379b66d52a3bd79c2a289a452ce328401935faad0d4a",
-    "tools/kairo_media_proxy.py": "c10229078bffda6575032e26e25fc0f44b2f88b00862a5931f1a02455fec1b0d",
+    "tools/kairo_media_proxy.py": "bbbf5fb02264e4e9c7b6a241f2e71948520fa42652e64234e16d81038063fa24",
     "tools/kairo_media_servers.py": "7c5a9817ffb7471e3a83593429e4fe150f39db7de29cd1fc396862eef827d999",
     "tools/kairo_transfers.py": "084725e882e0299947388d4076b2089bba903ee62254614a82005523abfc5edd"
   },
   "source_repository": "dnuow/kairo",
-  "source_revision": "c063ceec1bbc43a4c268b5f957fb32672ad66380",
-  "source_tree": "b418f4d3de711363f83858ca73240aaacf11068b",
+  "source_revision": "e492a73f59d98ab091590e4b2fff11a52ef7bfa3",
+  "source_tree": "995e6847ffe3e314449ba4dc08f9ba8a50b20956",
   "transport": {
     "archive": "dumbpipe-v0.40.3-windows-x86_64.zip",
     "sha256": "9dfb34cd7f5a453e6e13c33b03965de47eaaf31329347010dea8b14db0b02627",
     "version": "v0.40.3"
   },
   "workflow_attempt": "1",
-  "workflow_run": "51342666884"
+  "workflow_run": "51648485722"
 }

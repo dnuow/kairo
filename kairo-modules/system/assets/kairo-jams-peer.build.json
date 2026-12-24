@@ -23,9 +23,9 @@
       "sha256": "b801c8d677ef9701149e05cf98f28b82a56832dd67c94d96d36d25d063b1b353"
     },
     "kairo-jams-peer": {
-      "bytes": 26039464,
+      "bytes": 26040320,
       "mode": "0755",
-      "sha256": "01bff58c8c52f36f0b88dbe3f493599e2cec6190e5ac78d455ae00bb6bbe4ce1"
+      "sha256": "6f4304f0992e553e82ff9a87d6aae9fbb8a5b5b9b69fa4a3c91cddaa87304ff0"
     }
   },
   "libc": [
@@ -37,21 +37,21 @@
   "source_files": {
     ".github/workflows/build-jams-peer.yml": "ab02fc1a9482d506f980e23aa24f5d41ac79f5d780dacbcf3a1afe2a6a95af78",
     "tools/build_jams_peer.py": "ad1d1617fcb8aa202b85f82543ca53d7382a8444309321f3344d11045b56316e",
-    "tools/jams-worker/relay.mjs": "e54c2f01c35355708386e9360294e9034390072ddc8b24c3abf26fec926570b3",
+    "tools/jams-worker/relay.mjs": "e0171d98b79f7811acd3245550e4cd0f0be6f47aac616bf7bbd33e3b0ea0a83f",
     "tools/kairo_jam_relay.py": "5ed1b3165f0688d9a2e5bc698f1cf976d98f2e945e0c4322417cb2124a59117d",
     "tools/kairo_jams_peer.py": "0ca6ba2810145b6d3c4c379b66d52a3bd79c2a289a452ce328401935faad0d4a",
-    "tools/kairo_media_proxy.py": "c10229078bffda6575032e26e25fc0f44b2f88b00862a5931f1a02455fec1b0d",
+    "tools/kairo_media_proxy.py": "bbbf5fb02264e4e9c7b6a241f2e71948520fa42652e64234e16d81038063fa24",
     "tools/kairo_media_servers.py": "7c5a9817ffb7471e3a83593429e4fe150f39db7de29cd1fc396862eef827d999",
     "tools/kairo_transfers.py": "084725e882e0299947388d4076b2089bba903ee62254614a82005523abfc5edd"
   },
   "source_repository": "dnuow/kairo",
-  "source_revision": "c063ceec1bbc43a4c268b5f957fb32672ad66380",
-  "source_tree": "b418f4d3de711363f83858ca73240aaacf11068b",
+  "source_revision": "e492a73f59d98ab091590e4b2fff11a52ef7bfa3",
+  "source_tree": "995e6847ffe3e314449ba4dc08f9ba8a50b20956",
   "transport": {
     "archive": "dumbpipe-v0.40.3-linux-x86_64.tar.gz",
     "sha256": "c6677ab6fc621daa2e6f72a5c35673719455673a06e2c9fe6501c66dfdb5d445",
     "version": "v0.40.3"
   },
   "workflow_attempt": "1",
-  "workflow_run": "51342666884"
+  "workflow_run": "51648485722"
 }
