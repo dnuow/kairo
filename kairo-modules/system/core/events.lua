@@ -74,7 +74,27 @@ end
 local previous_volume=gn('volume',nil)
 if mp.commandv then mp.commandv('change-list','watch-later-options','remove','volume') end
 
+local observed,observed_set={},{}
+X.observed=observed;X.observed_set=observed_set
+local file_observed_props={'track-list','chapter-list','ab-loop-a','ab-loop-b','video-params','audio-params','audio-codec-name'}
+local function reset_file_observed()
+    for _,k in ipairs(file_observed_props) do observed[k]=nil;observed_set[k]=nil end
+end
+function X.obs_prop(k,default,fn)
+    if observed_set[k] then
+        local v=observed[k]
+        if v~=nil then return v end
+        return default
+    end
+    return fn(k,default)
+end
+function X.track_list()
+    if observed_set['track-list'] then return observed['track-list'] or {} end
+    return mp.get_property_native('track-list') or {}
+end
+
 mp.register_event('start-file',function()
+    reset_file_observed()
     -- mpv applies older watch-later entries before start-file, even when
     -- volume is no longer saved. Never raise a quieter level on load.
     local level=gn('volume',nil)
@@ -88,6 +108,7 @@ mp.register_event('start-file',function()
     if X.thumb_job and not X.thumb_job.item.discord_artwork then X.abort_thumbnail() end
     X.loading_media=mp.get_time();X.buffering=false;X.timeline_anchor=nil;X.timeline_visual=nil;X.music_visualizer_full=nil;X.music_tag_cache=nil; if X.integration_track_end then X.integration_track_end() end; X.osd_event=nil;X.osd_seek_pending=nil;X.osd_ready_at=math.huge; update_current();X.defer_playback_save();current=nil;dirty=true;if X.wake then X.wake('background') end end)
 mp.register_event('file-loaded',function()
+    reset_file_observed()
     if X.activity_log then
         local watch=X.watch_native_guest and X.watch_native_guest()
         X.activity_log(X.room_music_guest and X.room_music_guest() and 'Jams' or watch and 'Watch Together' or 'Playback','Media opened',
@@ -106,6 +127,7 @@ mp.register_event('file-loaded',function()
     if X.processing_media_loaded then X.processing_media_loaded() end
 end)
 mp.register_event('end-file',function(event)
+    reset_file_observed()
     X.history_candidate=nil
     if event.reason~='error' then return end
     if X.watch_native_guest and X.watch_native_guest() then
@@ -161,20 +183,6 @@ mp.observe_property('focused','bool',function(_,focused)
     -- A modal field must still own Ctrl+V when the user returns from another app.
     if mode~='text-entry' and X.settings_search_finish then X.settings_search_finish() end
 end)
-local observed,observed_set={},{}
-X.observed=observed;X.observed_set=observed_set
-function X.obs_prop(k,default,fn)
-    if observed_set[k] then
-        local v=observed[k]
-        if v~=nil then return v end
-        return default
-    end
-    return fn(k,default)
-end
-function X.track_list()
-    if observed_set['track-list'] then return observed['track-list'] or {} end
-    return mp.get_property_native('track-list') or {}
-end
 for _,spec in ipairs({
     {'current-vo','string'},{'chapter-list','native'},{'ab-loop-a','native'},{'ab-loop-b','native'},
     {'video-params','native'},{'audio-params','native'},{'audio-codec-name','string'},
@@ -205,9 +213,9 @@ local function playback_osd(k,v)
     end
     X.osd_observe(k,v)
 end
-mp.observe_property('sid','native',function(k,v) playback_osd(k,v);dirty=true end)
-for _,key in ipairs({'aid','chapter'}) do mp.observe_property(key,'native',function(k,v) playback_osd(k,v);dirty=true end) end
-mp.observe_property('secondary-sid','native',function() dirty=true end)
+mp.observe_property('sid','native',function(k,v) observed['track-list']=nil;observed_set['track-list']=nil;playback_osd(k,v);dirty=true end)
+for _,key in ipairs({'aid','chapter'}) do mp.observe_property(key,'native',function(k,v) if k=='aid' then observed['track-list']=nil;observed_set['track-list']=nil end;playback_osd(k,v);dirty=true end) end
+mp.observe_property('secondary-sid','native',function() observed['track-list']=nil;observed_set['track-list']=nil;dirty=true end)
 mp.observe_property('eof-reached','bool',function(_,reached)
     if reached then X.cancel_menu_pause() end
 end)
@@ -266,7 +274,7 @@ end)
 
 for _,key in ipairs({'pause','volume','speed','mute','fullscreen','window-maximized','sub-delay','audio-delay'}) do mp.observe_property(key,'native',function(k,v) observed[k]=v;observed_set[k]=true;if k=='pause' or k=='speed' then if X.history_candidate then X.history_candidate.at=nil end;X.timeline_anchor=nil;X.timeline_visual=nil elseif k=='fullscreen' or k=='window-maximized' then local now=mp.get_time();X.window_transition=now+.25;X.active_until=math.max(X.active_until or 0,now+.30) end;if k~='window-maximized' then playback_osd(k,v) end;dirty=true;if X.wake then X.wake((k=='fullscreen' or k=='window-maximized') and 'resize' or 'background') end end) end
 
-mp.register_event('video-reconfig',function() if X.processing_media_loaded then X.processing_media_loaded() end end)
+mp.register_event('video-reconfig',function() observed['video-params']=nil;observed_set['video-params']=nil;observed['track-list']=nil;observed_set['track-list']=nil;if X.processing_media_loaded then X.processing_media_loaded() end end)
 
 mp.register_event('seek',function() if X.shader_guard_reset then X.shader_guard_reset() end;if X.history_candidate then X.history_candidate.at=nil end;X.timeline_anchor=nil;X.timeline_visual=nil;if X.media_loaded and not (X.watch_internal_seek and X.watch_internal_seek()) and mp.get_time()>=(X.osd_ready_at or 0) then X.osd_seek_pending=true end end)
 mp.register_event('playback-restart',function() if X.osd_seek_pending then X.osd_seek_pending=nil;if not X.drag and not (X.osd_event and X.osd_event.kind=='Chapter' and X.osd_event.expires>mp.get_time()) then local pos=gn('time-pos',0);local duration=gn('duration',0);X.osd_emit('再生位置','Seek',clock(pos),duration>0 and clamp(pos/duration,0,1) or nil) end end end)

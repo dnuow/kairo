@@ -211,4 +211,43 @@ do
     assert(removed_id=='cur' and removed_op=='remove')
 end
 
-print('Render, overlay, icon slot, watch 1s target, and Jam queue fixes passed')
+-- 7. core/events.lua: file-loaded and track selection clear stale observed track-list cache.
+do
+    local handlers,observers={},{}
+    local live_tracks={{type='video',id=1,selected=true}}
+    local env=setmetatable({
+        prefs={music_mode='yes'},stored={},mode='home',
+        mp={
+            get_time=function() return 1 end,
+            register_event=function(name,fn) handlers[name]=handlers[name] or {};handlers[name][#handlers[name]+1]=fn end,
+            observe_property=function(name,_,fn) observers[name]=observers[name] or {};observers[name][#observers[name]+1]=fn end,
+            get_property_native=function(name) if name=='track-list' then return live_tracks end end,
+            set_property=function() end,set_property_number=function() end,commandv=function() end,
+        },
+        X={
+            osd_policy=function() end,apply_eq=function() end,normalize_apply=function() end,
+            remember_tags=function() end,audio_file=function() return false end,
+            cancel_menu_pause=function() end,defer_playback_save=function() end,
+            osd_observe=function() end,watch_media=function() return nil end,
+            preview_buffer_changed=function() end,wake=function() end,
+        },
+        gp=function() return '' end,gn=function(_,d) return d end,gb=function(_,d) return d end,
+        idle=function() return false end,remember=function() end,set_mode=function() end,
+        update_current=function() end,absolute=function(p) return p end,
+    },{__index=_G})
+    load_into(root..'core/events.lua',env)
+    -- Initial idle observation caches an empty track-list.
+    for _,fn in ipairs(observers['track-list']) do fn('track-list',{}) end
+    assert(#env.X.track_list()==0)
+    -- Firing file-loaded must clear the stale empty cache so synchronous readers see live tracks.
+    for _,fn in ipairs(handlers['file-loaded']) do fn() end
+    assert(#env.X.track_list()==1 and env.X.track_list()[1].type=='video',
+        'file-loaded must invalidate stale observed track-list')
+    -- Re-arm cache, then switching sid must invalidate it too.
+    for _,fn in ipairs(observers['track-list']) do fn('track-list',{}) end
+    assert(#env.X.track_list()==0)
+    for _,fn in ipairs(observers['sid']) do fn('sid',1) end
+    assert(#env.X.track_list()==1,'sid change must invalidate observed track-list')
+end
+
+print('Render, overlay, icon slot, watch 1s target, Jam queue, and event cache fixes passed')
