@@ -444,7 +444,7 @@ function X.sync_icons(blocked,sw,sh)
             if sprites then sprites[#sprites+1]=p end
             if not id then pending[#pending+1]=p end
         end
-        local direct_cap=direct and 64 or (sprites and 42 or nil)
+        local direct_cap=direct and 64 or nil
         local used=direct and {}
         if direct and X.canvas_thumb_slots then
             for slot in pairs(X.canvas_thumb_slots) do
@@ -453,7 +453,9 @@ function X.sync_icons(blocked,sw,sh)
             end
         end
         -- Leave room for up to four packed planes when the icons overflow.
-        local individual=direct and math.max(0,direct_cap-4) or direct_cap or icon_limit-3
+        -- Without the native canvas, stay within mpv's overlay-add budget so
+        -- sprite fallbacks never silently drop icons beyond icon_limit.
+        local individual=direct and math.max(0,direct_cap-4) or icon_limit-3
         local function queue(t,x,y,w,h)
             local key=table.concat({t.file,t.offset or 0,t.pixels or 128,x,y,w,h,sw,sh,t.nh or '',t.stride or ''},':')
             local p={icon=t,key=key,x=x,y=y,w=w,h=h}

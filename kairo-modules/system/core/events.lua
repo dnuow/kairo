@@ -184,13 +184,15 @@ mp.observe_property('focused','bool',function(_,focused)
     if mode~='text-entry' and X.settings_search_finish then X.settings_search_finish() end
 end)
 for _,spec in ipairs({
-    {'current-vo','string'},{'chapter-list','native'},{'ab-loop-a','native'},{'ab-loop-b','native'},
-    {'video-params','native'},{'audio-params','native'},{'audio-codec-name','string'},
-    {'loop-file','string'},{'loop-playlist','string'},{'seeking','bool'},{'volume-max','number'},
+    {'current-vo','string',false},{'chapter-list','native',true},{'ab-loop-a','native',true},{'ab-loop-b','native',true},
+    {'video-params','native',false},{'audio-params','native',true},{'audio-codec-name','string',true},
+    {'loop-file','string',true},{'loop-playlist','string',true},{'seeking','bool',false},{'volume-max','number',true},
 }) do
-    local k=spec[1]
+    local k,redraw=spec[1],spec[3]
     mp.observe_property(k,spec[2],function(_,v)
+        local changed=not observed_set[k] or observed[k]~=v
         observed[k]=v;observed_set[k]=true
+        if redraw and changed then dirty=true;if X.wake then X.wake('background') end end
     end)
 end
 

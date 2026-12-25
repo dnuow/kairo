@@ -114,7 +114,7 @@ function X.capture_progress(done)
     local old=X.library.progress[key]
     if old and math.abs((tonumber(old.pos) or 0)-pos)<.5 and math.abs((tonumber(old.duration) or 0)-duration)<.5 and (old.completed==true)==(completed==true) then return end
     X.library.progress[key]={pos=pos,duration=duration,updated=os.time(),completed=completed}
-    X.progress_dirty=true
+    X.progress_dirty=true;X.progress_rev=(X.progress_rev or 0)+1
 end
 function X.snapshot()
     local b=X.browser

@@ -965,7 +965,8 @@ local function fetch_transfer_batches(c,job,done)
     next_batch()
 end
 
-local function ready_tracks(job,state)
+local verified_ready_by_job={}
+local function ready_tracks(job,state,verify_disk)
     local ready,counts={},{}
     local added=type(job.imported_files)=='table' and job.imported_files or {}
     for _,file in ipairs(state.files or {}) do
@@ -976,8 +977,8 @@ local function ready_tracks(job,state)
     end
     -- slskd can report success just before it moves the file. Match each
     -- completed track by name and size, and skip ambiguous collision names.
-    local verified=job.verified_ready
-    if type(verified)~='table' then verified={};job.verified_ready=verified end
+    local verified=verified_ready_by_job[job.id]
+    if not verified then verified={};verified_ready_by_job[job.id]=verified end
     for _,file in ipairs(state.files or {}) do
         local name=file.local_name
         local key=windows and name:lower() or name
@@ -987,7 +988,7 @@ local function ready_tracks(job,state)
                 file.local_status='Downloaded names conflict'
             elseif X.library_audio_extension(name) then
                 local filename=job.folder..'/'..name
-                if verified[file.remote]==filename then
+                if not verify_disk and verified[file.remote]==filename then
                     file.local_status=nil
                     ready[#ready+1]={path=filename,remote=file.remote}
                 else
@@ -996,6 +997,8 @@ local function ready_tracks(job,state)
                         verified[file.remote]=filename
                         file.local_status=nil
                         ready[#ready+1]={path=filename,remote=file.remote}
+                    else
+                        verified[file.remote]=nil
                     end
                 end
             end
@@ -1222,6 +1225,7 @@ local function new_batch_id()
 end
 
 local function restart_downloads(c,job,files,state)
+    verified_ready_by_job[job.id]=nil
     local id=new_batch_id()
     local old_attempts,old_expected,old_added=job.retry_by_file,job.expected,job.imported_files
     local old_imported,old_peer=job.imported,job.username
@@ -1342,7 +1346,7 @@ function X.soulseek_import(job)
     local c=S.config
     local state=S.download_status[job.id]
     if not c or not valid_job(job,c) or job.imported or not state then return end
-    local ready=ready_tracks(job,state)
+    local ready=ready_tracks(job,state,true)
     if #ready==0 then notify('No completed tracks are ready to add');return end
     local files={}
     for _,file in ipairs(ready) do files[#files+1]=file.path end

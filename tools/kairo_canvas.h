@@ -116,9 +116,11 @@ struct Canvas {
         return S_OK;
     }
     HRESULT resize(Menu& m,int sw,int sh,int lw,int lh){
-        if(width==sw && height==sh && logicalW==lw && logicalH==lh) return S_OK;
+        const float nsx=float(sw)/lw,nsy=float(sh)/lh;
+        if(width==sw && height==sh && logicalW==lw && logicalH==lh && sx==nsx && sy==nsy) return S_OK;
         surface.Reset();bitmap.Reset();labels.clear();formats.clear();widths.clear();retained.clear();captions.Reset();
-        sx=float(sw)/lw;sy=float(sh)/lh;
+        width=0;height=0;logicalW=0;logicalH=0;shown=false;
+        sx=nsx;sy=nsy;
         auto props=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET,
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
         CHECK(dc->CreateBitmap(D2D1::SizeU(sw,sh),nullptr,0,props,&bitmap));
@@ -347,6 +349,7 @@ struct Canvas {
     }
     HRESULT paint(Menu& m,View base,View front){
         if(retained.empty() || View(retained)!=base){
+            retained.clear();
             dc->SetTarget(bitmap.Get());dc->BeginDraw();
             dc->Clear(D2D1::ColorF(0u,0.f));
             HRESULT hr=events(m,base);

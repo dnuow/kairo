@@ -19,6 +19,10 @@ local function native_prop(k)
     if X.obs_prop then return X.obs_prop(k,nil,mp.get_property_native) end
     return mp.get_property_native(k)
 end
+local function bool_prop(k,d)
+    if X.obs_prop then return X.obs_prop(k,d,gb) end
+    return gb(k,d)
+end
 function X.timeline_thumb(time,x,y)
     if prefs.timeline_preview~='yes' or prefs.thumbnails~='yes' then return end
     local abs_p=X.timeline_media_key(gp('path'))
@@ -110,8 +114,7 @@ end
 
 draw_panel=function()
     local h=X.playback_dock_height();local y=H-h
-    local obs=X.obs_prop
-    local duration,pos=gn('duration',0),X.timeline_position();local paused=obs and obs('pause',false,gb) or gb('pause',false)
+    local duration,pos=gn('duration',0),X.timeline_position();local paused=bool_prop('pause',false)
     local guest,track,watch_pos,watch_duration
     if X.watch_media then guest,track,watch_pos,watch_duration=X.watch_media() end
     X.panel_hit_guest=guest and true or false
@@ -259,7 +262,7 @@ draw_panel=function()
         {'ff','ff',seekable and function() relative_seek(step) end},
         {'next','next',controllable and function() advance(1) end}}
     for i,b in ipairs(buttons) do X.transport_button('transport-'..b[1],cluster_x+(i-1)*(btn_w+space),bottom_y,btn_w,bh,b[2],b[3]) end
-    local actions={{'audio','audio',function() set_mode('audio') end},{'subtitles','subtitle',function() set_mode('subtitles') end},{'chapters','chapters',not guest and function() set_mode('chapters') end},{'fullscreen',(obs and obs('fullscreen',false,gb) or gb('fullscreen',false)) and 'windowed' or 'fullscreen',function() X.toggle_fullscreen() end},{'info','info',function() set_mode('media-info') end},{'bookmark-add','bookmark-add',not guest and X.bookmark_quick},{'favorite','favorite',not guest and X.favorite_current},{'close','close',guest and X.jam_leave or X.close_media}}
+    local actions={{'audio','audio',function() set_mode('audio') end},{'subtitles','subtitle',function() set_mode('subtitles') end},{'chapters','chapters',not guest and function() set_mode('chapters') end},{'fullscreen',bool_prop('fullscreen',false) and 'windowed' or 'fullscreen',function() X.toggle_fullscreen() end},{'info','info',function() set_mode('media-info') end},{'bookmark-add','bookmark-add',not guest and X.bookmark_quick},{'favorite','favorite',not guest and X.favorite_current},{'close','close',guest and X.jam_leave or X.close_media}}
     for i,b in ipairs(actions) do X.transport_button('panel-'..b[1],action_x+(i-1)*(btn_w+space),bottom_y,btn_w,bh,b[2],b[3]) end
     local hint
     local action_focus=hover_id or (input_mode=='keyboard' and X.collection_focus)
@@ -280,7 +283,7 @@ draw_panel=function()
         txt(W-15,y+5,status,10,C.pearl,9,EN,nil,false,false,outline)
     elseif watching and room.waiting_for_guest then
         txt(W-15,y+5,X.language_text('ゲストの準備待ち…','Waiting for guest…'),10,C.pearl,9,EN,nil,false,false,outline)
-    elseif obs and obs('mute',false,gb) or gb('mute',false) then
+    elseif bool_prop('mute',false) then
         X.label(W-15,y+4,X.language_text('消音','Muted'),10,C.amber,9,EN,info_clip,false,true,outline)
     elseif duration>0 and not narrow then
         X.label(W-15,y+4,'−'..clock(math.max(0,duration-value)),10,C.mute,9,NUM,info_clip,false,true,outline)

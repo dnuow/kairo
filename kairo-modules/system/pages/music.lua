@@ -1181,7 +1181,11 @@ function X.draw_music()
     local received=guest and guest.listener_ready and guest.audio_info
     if (received or not guest and loaded) and g.infoh>=112 then
         local obs=X.obs_prop
-        local ap=received or (obs and obs('audio-params',nil,mp.get_property_native) or mp.get_property_native('audio-params')) or {}
+        local ap=received
+        if not ap then
+            if obs then ap=obs('audio-params',nil,mp.get_property_native) else ap=mp.get_property_native('audio-params') end
+            ap=ap or {}
+        end
         local kbps=received and received.kbps
         if not kbps then
             local now=X.frame_time or (mp and mp.get_time and mp.get_time())
@@ -1677,7 +1681,8 @@ function X.draw_music()
     local obs=X.obs_prop
     local vx=W-p-math.min(148,W*.25);local vw=W-p-vx;local volume=obs and obs('volume',70,gn) or gn('volume',70);local maximum=math.max(1,obs and obs('volume-max',100,gn) or gn('volume-max',100));X.control_geometry={}
     local labelw=math.min(63,vw*.48);local railx=vx+labelw;local railw=math.max(10,vw-labelw);local step=math.max(13,math.min(16,size/2));local speed=obs and obs('speed',1,gn) or gn('speed',1)
-    local muted=obs and obs('mute',false,gb) or gb('mute',false)
+    local muted
+    if obs then muted=obs('mute',false,gb) else muted=gb('mute',false) end
     local audio_off=not guest and X.music_audio_off and X.music_audio_off(file)
     local function slider(id,y,label,property,value,min,max)
         local color=id=='volume-control' and (muted or audio_off) and C.amber or C.pearl

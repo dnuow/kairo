@@ -1940,12 +1940,13 @@ function X.draw_file_browser()
 
     local pins=prefs.pinned_folders or {}
     local lib_roots=(X.library and X.library.roots) or {}
+    local drives=X.system_drives and X.system_drives() or b.roots or {}
     local loc_cache=b.locations_cache
     local slsk_dir=X.soulseek and X.soulseek.cache_dir or ''
     local locations
     if loc_cache and loc_cache.lang==prefs.language and loc_cache.pins==pins and loc_cache.pn==#pins
-        and loc_cache.roots==lib_roots and loc_cache.rn==#lib_roots and loc_cache.broots==b.roots
-        and loc_cache.slsk==slsk_dir then
+        and loc_cache.roots==lib_roots and loc_cache.rn==#lib_roots
+        and loc_cache.drives==drives and loc_cache.dn==#drives and loc_cache.slsk==slsk_dir then
         locations=loc_cache.items
     else
         locations={};local seen={}
@@ -1962,11 +1963,11 @@ function X.draw_file_browser()
                 if info and info.is_dir then add_loc(X.ui_text(n),full,'folder',location_art[n]) end
             end
         end
-        for _,p in ipairs(X.system_drives and X.system_drives() or b.roots or {}) do
+        for _,p in ipairs(drives) do
             if p:gsub('\\','/'):match('^%a:/?$') then add_loc(p:gsub('[\\/]+$',''),p,'drive') end
         end
         for _,p in ipairs(lib_roots) do add_loc(X.basename(p),p,'folder') end
-        b.locations_cache={lang=prefs.language,pins=pins,pn=#pins,roots=lib_roots,rn=#lib_roots,broots=b.roots,slsk=slsk_dir,items=locations}
+        b.locations_cache={lang=prefs.language,pins=pins,pn=#pins,roots=lib_roots,rn=#lib_roots,drives=drives,dn=#drives,slsk=slsk_dir,items=locations}
     end
 
     local nav_count=math.max(1,math.floor((h-146)/26))

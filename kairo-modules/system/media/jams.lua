@@ -556,7 +556,8 @@ local function snapshot(r,publishing)
         local c=r.snap_cache
         if c and c.pos==pos and c.count==count and c.interactive==r.interactive
             and c.watch==r.watch and c.index_rev==(X.index_rev or 0)
-            and c.meta_rev==(X.online_meta_rev or 0) and c.playing==X.playing then
+            and c.meta_rev==(X.online_meta_rev or 0) and c.playing==X.playing
+            and c.audio_only==X.audio_only and c.cd_rev==(X.cd_tags_rev or 0) then
             return c.queue,c.paths,c.indices,c.pl,c.pos
         end
     end
@@ -607,6 +608,7 @@ local function snapshot(r,publishing)
         playlist_dirty=false
         r.snap_cache={pos=pos,count=count,interactive=r.interactive,watch=r.watch,
             index_rev=X.index_rev or 0,meta_rev=X.online_meta_rev or 0,playing=X.playing,
+            audio_only=X.audio_only,cd_rev=X.cd_tags_rev or 0,
             queue=queue,paths=paths,indices=indices,pl=pl}
     else
         r.snap_cache=nil

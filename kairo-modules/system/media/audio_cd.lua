@@ -185,6 +185,7 @@ local function fetch_cover(disc)
     end)
 end
 local function refresh_tags()
+    X.cd_tags_rev=(X.cd_tags_rev or 0)+1
     X.music_queue_cache=nil;X.music_tag_cache=nil;dirty=true;X.wake()
 end
 local function apply_tags(disc,info)

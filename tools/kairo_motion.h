@@ -169,7 +169,7 @@ API HRESULT km_transition_hz(int w,int h,const RECT* boxes,int count,int ms,int 
     // press is the only tint that must also cover the artwork itself.
     CHECK(m.scene->AddVisual(group.Get(),kind==Press,m.root.Get()));
     available->layer=group;
-    available->until=GetTickCount64()+ms+30;
+    available->until=GetTickCount64()+ms+30+static_cast<ULONGLONG>(lead*1000.+.5);
     return m.desktop->Commit();
 }
 

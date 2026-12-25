@@ -174,7 +174,7 @@ mp.add_key_binding(nil,'click',function(e)
     end
     if e.event~='down' and e.event~='press' then return end
     if not p or not p.x or not sw or sw<=0 or not sh or sh<=0 then return end
-    if e.canceled or X.editing then return end
+    if e.canceled or X.editing or X.dialog then return end
     if sw~=X.osd_w or sh~=X.osd_h then X.resize_check(sw,sh,mp.get_time());render(mp.get_time(),sw,sh);return end
     local x,y=p.x*W/sw,p.y*H/sh
     if X.context_click and X.context_click(x,y) then return end

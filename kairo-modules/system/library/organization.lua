@@ -168,10 +168,10 @@ function X.context_rows(popup_mode)
         end
         action('Favorite','Toggle favorite status',function() X.favorite(r.path) end,X.library.favorites[X.key(r.path)] and 'ON' or 'OFF')
         action('Mark watched','Store completion without changing the media file',function()
-            local p=X.progress(r.path);X.library.progress[X.key(r.path)]={pos=p.pos or 0,duration=p.duration or 0,completed=true,updated=os.time()};X.progress_dirty=true;X.save_progress();X.invalidate()
+            local p=X.progress(r.path);X.library.progress[X.key(r.path)]={pos=p.pos or 0,duration=p.duration or 0,completed=true,updated=os.time()};X.progress_dirty=true;X.progress_rev=(X.progress_rev or 0)+1;X.save_progress();X.invalidate()
         end)
         action('Mark unwatched','Reset saved library progress',function()
-            X.library.progress[X.key(r.path)]={pos=0,duration=0,completed=false,updated=os.time()};X.progress_dirty=true;X.save_progress();X.invalidate()
+            X.library.progress[X.key(r.path)]={pos=0,duration=0,completed=false,updated=os.time()};X.progress_dirty=true;X.progress_rev=(X.progress_rev or 0)+1;X.save_progress();X.invalidate()
         end)
         if not remote and X.tag_editor_action then
             local entry=X.tag_editor_action(r.path,function() return X.context==r end)

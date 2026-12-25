@@ -607,7 +607,8 @@ end
 local function current_filter_key(b,view,filter,query,completed_pct,need_history)
     return table.concat({view or '',b.folder or '',b.group or '',tostring(b.season or ''),b.album or '',
         query,filter or '',prefs.music_library_view or '',prefs.language or '',tostring(completed_pct),
-        need_history and '1' or '0',tostring(X.index_rev or 0)},'\0')
+        need_history and '1' or '0',tostring(X.index_rev or 0),tostring(X.favorites_rev or 0),
+        tostring(X.progress_rev or 0)},'\0')
 end
 local function make_rows(records,checkpoint)
     local b=X.browser;local rows,groups={},{}

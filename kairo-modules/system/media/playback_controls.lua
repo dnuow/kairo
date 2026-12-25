@@ -12,10 +12,15 @@ end
 local last_margin_sig
 function X.apply_video_margins(m)
     local vis_active=prefs.visualizer~='Off' and X.visualizer_owned~=nil and X.audio_only
-    local sig=tostring(m)..'\0'..tostring(W)..'\0'..tostring(H)..'\0'..(X.narrow_playback and '1' or '0')..'\0'
-        ..tostring(prefs.panel_mode)..'\0'..tostring(prefs.panel_height)..'\0'..(vis_active and '1' or '0')..'\0'
-        ..(X.music_visualizer_full and '1' or '0')..'\0'..tostring(X.palette_revision or 0)..'\0'..tostring(X.video_margins~=nil)
-    if sig==last_margin_sig then return end
+    local jam_guest=X.jam_music_media and X.jam_music_media()~=nil or false
+    local room_guest=X.room_music_guest and X.room_music_guest() or false
+    local is_idle=idle and idle() or false
+    local base=tostring(m)..'\0'..tostring(W)..'\0'..tostring(H)..'\0'..tostring(X.osd_w or 0)..'\0'
+        ..(X.narrow_playback and '1' or '0')..'\0'..tostring(prefs.panel_mode)..'\0'..tostring(prefs.panel_height)..'\0'
+        ..(vis_active and '1' or '0')..'\0'..(X.music_visualizer_full and '1' or '0')..'\0'
+        ..(is_idle and '1' or '0')..'\0'..(jam_guest and '1' or '0')..'\0'..(room_guest and '1' or '0')..'\0'
+        ..tostring(X.palette_revision or 0)..'\0'
+    if (base..tostring(X.video_margins~=nil))==last_margin_sig then return end
     local bottom=X.panel_margin(m)
     local viewport=m=='music' and vis_active and X.music_geometry and X.music_geometry().viewport
     local full_visualizer=vis_active and m=='clean' and X.music_visualizer_full
@@ -29,9 +34,7 @@ function X.apply_video_margins(m)
     X.video_margins=margins
     X.visualizer_uses_deep_background=not not (viewport or full_visualizer)
     X.apply_theme_background()
-    last_margin_sig=tostring(m)..'\0'..tostring(W)..'\0'..tostring(H)..'\0'..(X.narrow_playback and '1' or '0')..'\0'
-        ..tostring(prefs.panel_mode)..'\0'..tostring(prefs.panel_height)..'\0'..(vis_active and '1' or '0')..'\0'
-        ..(X.music_visualizer_full and '1' or '0')..'\0'..tostring(X.palette_revision or 0)..'\0true'
+    last_margin_sig=base..'true'
 end
 function X.finish_close_media(target)
     if target=='server' then X.open_library(true)

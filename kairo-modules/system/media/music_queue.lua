@@ -3,7 +3,12 @@ function X.music_repeat()
     if gp('loop-file','no')=='inf' then mp.set_property('loop-file','no');mp.set_property('loop-playlist','no')
     elseif loop=='inf' then mp.set_property('loop-playlist','no');mp.set_property('loop-file','inf')
     else mp.set_property('loop-playlist','inf');mp.set_property('loop-file','no') end
-    stored['loop-playlist']=gp('loop-playlist','no');stored['loop-file']=gp('loop-file','no');save_prefs();dirty=true
+    stored['loop-playlist']=gp('loop-playlist','no');stored['loop-file']=gp('loop-file','no')
+    if X.observed and X.observed_set then
+        X.observed['loop-playlist']=stored['loop-playlist'];X.observed_set['loop-playlist']=true
+        X.observed['loop-file']=stored['loop-file'];X.observed_set['loop-file']=true
+    end
+    save_prefs();dirty=true
 end
 local shuffled_ids
 local function shuffle_matches(playlist)

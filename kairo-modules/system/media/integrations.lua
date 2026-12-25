@@ -580,7 +580,8 @@ function X.lrclib_lookup(meta,dur,shared)
     invoke('Lyrics',{artist=meta.artist,track=meta.title,album=meta.album or '',duration=math.floor(dur+.5)},function(ok,out)
         X.lrclib_pending=nil
         local data=ok and utils.parse_json(out) or nil
-        local text=type(data)=='table' and (data.syncedLyrics or data.plainLyrics) or nil
+        local synced=type(data)=='table' and type(data.syncedLyrics)=='string' and data.syncedLyrics~='' and data.syncedLyrics or nil
+        local text=synced or (type(data)=='table' and data.plainLyrics or nil)
         if type(text)=='string' and #text>0 and #text<=262144 then lyrics_cache[key]={text=text,time=os.time()}
         else lyrics_cache[key]={retry=os.time()+(ok and 86400 or 300),time=os.time()} end
         local keys={};for k,v in pairs(lyrics_cache) do keys[#keys+1]={k=k,t=type(v)=='table' and tonumber(v.time) or 0} end

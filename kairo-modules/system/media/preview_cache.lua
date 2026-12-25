@@ -1,11 +1,4 @@
 X.cache_index=read(path('~~/kairo-cache-index.json'))
-if type(X.cache_index)=='table' and next(X.cache_index) and X.cache_size==nil then
-    local total=0
-    for _,entry in pairs(X.cache_index) do
-        if type(entry)=='table' then total=total+(tonumber(entry.size) or 0) end
-    end
-    X.cache_size=total
-end
 local hex_to_byte={}
 for b=0,255 do hex_to_byte[string.format('%02x',b)]=string.char(b) end
 X.preview_seeks=read(path('~~/kairo-preview-seeks.json'))

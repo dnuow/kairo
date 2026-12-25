@@ -77,6 +77,7 @@ function X.favorite(p)
         X.library.favorite_metadata[k]=meta
     end
     if not X.save_library(true) then X.library.favorites[k]=old;X.library.favorite_paths[k]=oldp;X.library.favorite_metadata[k]=oldmeta;return false end
+    X.favorites_rev=(X.favorites_rev or 0)+1
     if not old and X.append_liked_song and not X.append_liked_song(p,X.library.favorite_metadata[k]) then
         refresh_favorite_views()
         toast('Favorite saved, but the playlist could not be updated')
@@ -93,7 +94,7 @@ function X.favorite_paths(checkpoint)
     if not next(favorites) then fav_paths_cache=nil;return {} end
     local fav_count=0
     for _ in pairs(favorites) do fav_count=fav_count+1 end
-    local sig=not checkpoint and table.concat({fav_count,tostring(favorites),#history,tostring(history[1]),tostring(X.index_rev or 0),#(X.library.files or {})},'\0')
+    local sig=not checkpoint and table.concat({fav_count,tostring(favorites),#history,tostring(history[1]),tostring(X.index_rev or 0),tostring(X.favorites_rev or 0),#(X.library.files or {})},'\0')
     if sig and fav_paths_cache and fav_paths_sig==sig then return fav_paths_cache end
     local paths,seen={},{}
     local visited=0
@@ -670,7 +671,8 @@ function X.recent_entries(filter,query,first,last,source,preview)
         local c=recent_cache
         local head=source[1]
         if c and c.source==source and c.n==#source and c.head==head
-            and c.head_pos==(head and head.pos) and c.head_title==(head and head.title)
+            and c.head_pos==(head and head.pos) and c.head_dur==(head and head.duration)
+            and c.head_title==(head and head.title)
             and c.filter==filter and c.query==query and c.rev==(X.index_rev or 0)
             and c.meta_rev==(X.online_meta_rev or 0) and c.library==X.library then
             return c.rows,c.counts
@@ -715,7 +717,8 @@ function X.recent_entries(filter,query,first,last,source,preview)
     end
     if not window then
         local head=source[1]
-        recent_cache={source=source,n=#source,head=head,head_pos=head and head.pos,head_title=head and head.title,
+        recent_cache={source=source,n=#source,head=head,head_pos=head and head.pos,
+            head_dur=head and head.duration,head_title=head and head.title,
             filter=filter,query=query,rev=X.index_rev or 0,meta_rev=X.online_meta_rev or 0,library=X.library,
             rows=rows,counts=counts}
     end

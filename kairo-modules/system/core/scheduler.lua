@@ -130,25 +130,27 @@ function X.wake(kind)
     end
     if ui_timer.timeout>interval+.001 then ui_timer.timeout=interval;ui_timer:kill();ui_timer:resume() end
 end
+local function obs_b(k,d)
+    if X.obs_prop then return X.obs_prop(k,d,gb) end
+    return gb(k,d)
+end
+local function obs_n(k,d)
+    if X.obs_prop then return X.obs_prop(k,d,gn) end
+    return gn(k,d)
+end
 function X.timeline_position(now)
     if X.watch_media then local room,_,position=X.watch_media();if room then return position or 0 end end
     local pos=gn('time-pos',0)
     local a=X.timeline_anchor
-    local obs=X.obs_prop
-    local paused=obs and obs('pause',false,gb) or gb('pause',false)
-    local pfc=obs and obs('paused-for-cache',false,gb) or gb('paused-for-cache',false)
-    local seeking=obs and obs('seeking',false,gb) or gb('seeking',false)
-    if not a or paused or pfc or seeking or idle() then return pos end
+    if not a or obs_b('pause',false) or obs_b('paused-for-cache',false) or obs_b('seeking',false) or idle() then return pos end
     now=now or mp.get_time();local elapsed=now-a.at
     if elapsed<0 or elapsed>.15 then return pos end
     local dur=(X.play_duration and X.play_duration>0) and X.play_duration or gn('duration',0);if dur<=0 then return pos end
-    local speed=obs and obs('speed',1,gn) or gn('speed',1)
-    return clamp(math.max(pos,a.pos+elapsed*math.max(0,speed)),0,dur)
+    return clamp(math.max(pos,a.pos+elapsed*math.max(0,obs_n('speed',1))),0,dur)
 end
 function X.timeline_frame(now,sw)
     if X.queue_meter_tick then X.queue_meter_tick(now) end
-    local paused=X.obs_prop and X.obs_prop('pause',false,gb) or gb('pause',false)
-    if (mode~='panel' and mode~='music') or idle() or paused or X.drag then X.timeline_visual=nil;return end
+    if (mode~='panel' and mode~='music') or idle() or obs_b('pause',false) or X.drag then X.timeline_visual=nil;return end
     local g=X.seek_geometry
     if not g then return end
     local pos=X.timeline_position(now)
@@ -189,8 +191,7 @@ function X.timeline_changed()
     else
         X.timeline_anchor={pos=X.play_pos,at=now}
     end
-    local obs=X.obs_prop
-    if (obs and obs('pause',false,gb) or gb('pause',false)) or (obs and obs('seeking',false,gb) or gb('seeking',false)) or not X.seek_geometry then dirty=true end
+    if obs_b('pause',false) or obs_b('seeking',false) or not X.seek_geometry then dirty=true end
     X.wake('timeline')
 end
 

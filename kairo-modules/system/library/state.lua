@@ -93,7 +93,9 @@ function X.defer_playback_save()
 end
 function X.save_progress()
     if not X.progress_dirty then return true end
-    if write(path('~~/kairo-progress.json'),X.library.progress) then X.progress_dirty=false;return true end
+    if write(path('~~/kairo-progress.json'),X.library.progress) then
+        X.progress_dirty=false;X.progress_rev=(X.progress_rev or 0)+1;return true
+    end
     toast('Playback progress could not be saved');return false
 end
 

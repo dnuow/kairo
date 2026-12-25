@@ -36,6 +36,7 @@ function X.mouse_back()
     if mode=='text-entry' then X.text_entry_cancel();return end
     if mode=='online-input' then X.url_cancel();return end
     if mode=='soulseek-sign-in' then back();return end
+    if mode=='language-priority-input' then if X.settings_search_finish then X.settings_search_finish() end;back();return end
     if mode=='soulseek' and X.soulseek_cancel_search_edit() then return end
     if mode=='media-server-browser' and X.media_servers_back() then return end
     local inline=X.inline_setting
