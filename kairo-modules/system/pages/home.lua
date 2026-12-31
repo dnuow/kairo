@@ -71,8 +71,9 @@ end
 local hh_cache,hh_sig
 function X.home_history()
     if prefs.hide_completed_recent~='yes' then return history end
+    local library=rawget(X,'library')
     local h1=history[1]
-    local sig=table.concat({#history,tostring(h1),tostring(h1 and h1.pos),tostring(h1 and h1.finished),tostring(prefs.library_completed),tostring(X.index_rev or 0),tostring(X.progress_rev or 0)},'\0')
+    local sig=table.concat({#history,tostring(library),tostring(h1),tostring(h1 and h1.pos),tostring(h1 and h1.finished),tostring(prefs.library_completed),tostring(X.index_rev or 0),tostring(X.progress_rev or 0)},'\0')
     if hh_cache and hh_sig==sig then return hh_cache end
     local visible={}
     local threshold=tonumber(prefs.library_completed) or 95
@@ -82,7 +83,7 @@ function X.home_history()
         -- Older entries reset to zero at EOF. Use library progress only
         -- when no newer playback session explicitly cleared the flag.
         if not finished and item.finished==nil and (tonumber(item.pos) or 0)==0 then
-            local record=X.library and X.library.progress[X.key(item.path)]
+            local record=library and library.progress[X.key(item.path)]
             finished=record and record.completed
         end
         if not finished then visible[#visible+1]=item end
@@ -254,11 +255,12 @@ local function draw_home_matrix()
     local preview=not filtered and total>0 and not rawget(X,'library') and getmetatable(X)~=nil
     if preview and not X.home_pending then
         X.home_pending=mp.add_timeout(.12,function()
-            X.home_pending=nil
-            if X.quitting or X.tray_hidden or mode~='home' then return end
-            X.ensure_library()
-            dirty=true
-            X.wake('background')
+            if X.quitting or X.tray_hidden or mode~='home' then X.home_pending=nil;return end
+            X.prepare_library(function()
+                X.home_pending=nil
+                dirty=true
+                X.wake('background')
+            end)
         end)
     end
     local entries=filtered or X.recent_entries('All',nil,first+1,first+max_cards,source,preview)

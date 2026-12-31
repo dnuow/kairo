@@ -9,7 +9,7 @@ local platform_setup=windows and 'windows' or 'linux'
 local helper=windows and 'soulseek-windows.ps1' or 'soulseek-linux.py'
 local startup_helper=path('~~/kairo-modules/system/assets/'..helper)
 S.managed_setup=(not windows or os.getenv('LOCALAPPDATA')~=nil) and utils.file_info(startup_helper)~=nil
-local jobs=read(jobs_file)
+local jobs
 local request_serial=0
 local request_files={}
 local curl=windows and 'curl.exe' or 'curl'
@@ -371,6 +371,8 @@ function X.soulseek_clear_search()
     repaint()
 end
 local function reload_config()
+    -- Large transfer histories are only needed when opening Soulseek.
+    if not jobs then jobs=read(jobs_file) end
     local new=config()
     if S.config and new and new.port==S.config.port and new.transfer_port==S.config.transfer_port and new.dir==S.config.initial_dir
         and new.managed==S.config.managed and new.signed_out==S.config.signed_out then return end

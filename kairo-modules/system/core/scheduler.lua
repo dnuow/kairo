@@ -226,7 +226,11 @@ mp.add_periodic_timer(60,function() update_current();if current then save_histor
 set_mode(idle() and 'home' or 'clean')
 
 mp.add_timeout(2,function()
-    if not X.quitting and prefs.watch_folders=='yes' and X.toggle_folder_monitor then X.toggle_folder_monitor(true) end
+    if not X.quitting and prefs.watch_folders=='yes' and X.toggle_folder_monitor then
+        X.prepare_library(function()
+            if prefs.watch_folders=='yes' then X.toggle_folder_monitor(true) end
+        end)
+    end
 end)
 mp.add_timeout(.15,function()
     for _,k in ipairs(X.profile_keys) do X.profile_original[k]=gp(k) end

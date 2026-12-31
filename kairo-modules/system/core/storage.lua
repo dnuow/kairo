@@ -28,7 +28,7 @@ function sync_prefs_baseline(ui,options)
     if encoded then local_prefs=encoded end
 end
 local runtime_cache
-function read(p)
+function read(p,decode)
     local is_runtime=p:match('[/\\]kairo%-runtime%.json$')~=nil
     if is_runtime and runtime_cache and runtime_cache.path==p then
         local info=utils.file_info and utils.file_info(p)
@@ -39,7 +39,7 @@ function read(p)
         end
     end
     local raw=contents(p)
-    local value=valid(raw)
+    local value=raw and type(decode)=='function' and decode(raw) or valid(raw)
     if generation[p]==nil and not p:find('%.sending%-') then
         generation[p]=token(raw);verified[p]=value~=nil
         if p==pp and value then local_prefs=raw;initial_prefs=raw end
