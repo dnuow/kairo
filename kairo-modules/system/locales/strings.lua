@@ -1332,6 +1332,7 @@ for e,j in pairs({
     ["External Soulseek connection"]="外部の Soulseek 接続",
     ["Sign in to Soulseek"]="Soulseek にサインイン",
     ["You can return to playback while Soulseek connects."]="Soulseek の接続中も再生に戻れます。",
+    ["First setup downloads about 55 MB. You can keep listening."]="初回設定で約 55 MB をダウンロードします。再生は続けられます。",
     ["KAIRO reconnects when you open Soulseek."]="Soulseek を開くと KAIRO が再接続します。",
     ["Use your Soulseek login, or choose a username and password if you are new."]="お持ちの Soulseek アカウントを使用するか、初めての場合はユーザー名とパスワードを選んでください。",
     ["Use a local slskd instance and its API key."]="ローカルの slskd とその API キーを使用します。",

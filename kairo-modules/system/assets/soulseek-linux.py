@@ -3,6 +3,7 @@
 
 import argparse
 import contextlib
+import errno
 import fcntl
 import hashlib
 import json
@@ -48,6 +49,7 @@ NO_ICU = 9
 DOWNLOADS_ACTIVE, BAD_FOLDER, FOLDER_FAILED = range(10, 13)
 TRANSFERS_ACTIVE, SIGN_OUT_FAILED = 18, 19
 SIGN_IN_INPUT_FAILED = 20
+API_UNAVAILABLE = 21
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
@@ -175,7 +177,7 @@ def offer_private_storage(labels):
     return run_dialog(args).returncode == 0
 
 
-def install_backend(root):
+def install_backend(root, marker=None):
     arch = {'x86_64': 'x64', 'aarch64': 'arm64', 'armv7l': 'arm'}.get(platform.machine())
     if not arch:
         raise StopSetup(INSTALL_FAILED)
@@ -189,10 +191,14 @@ def install_backend(root):
             with tempfile.TemporaryDirectory(dir=root) as workspace:
                 stage = Path(workspace)
                 archive = stage / 'slskd.zip'
+                if marker:
+                    with contextlib.suppress(OSError):
+                        save_private(marker, 'download:' + stage.name)
                 url = f'https://github.com/slskd/slskd/releases/download/{VERSION}/slskd-{VERSION}-linux-{arch}.zip'
                 subprocess.run(['curl', '--disable', '--silent', '--fail', '--location',
                                 '--proto', '=https', '--proto-redir', '=https', '--connect-timeout', '15',
-                                '--max-time', '210', '--retry', '2', '--retry-max-time', '220',
+                                '--max-time', '1200', '--speed-limit', '1024', '--speed-time', '60',
+                                '--retry', '2', '--retry-max-time', '180',
                                 '--output', str(archive), url], check=True,
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 digest = hashlib.sha256()
@@ -216,6 +222,17 @@ def free_port():
     with socket.socket() as server:
         server.bind(('127.0.0.1', 0))
         return server.getsockname()[1]
+
+
+def available_port(port):
+    with socket.socket() as server:
+        try:
+            server.bind(('127.0.0.1', port))
+        except OSError as error:
+            if error.errno in (errno.EADDRINUSE, errno.EACCES):
+                return False
+            raise
+        return True
 
 
 def local_api(port, key, endpoint, payload=None, method=None):
@@ -444,7 +461,9 @@ def start_backend(executable, directory, port, key, username, password, errors):
 
 
 def wait_for_login(process, port, key, errors):
-    deadline = time.monotonic() + 30
+    # A cold start can scan all shares before the API starts listening.
+    starting = process is not None
+    deadline = time.monotonic() + (300 if starting else 30)
     while time.monotonic() < deadline:
         if process is not None and process.poll() is not None:
             errors.seek(0)
@@ -452,10 +471,13 @@ def wait_for_login(process, port, key, errors):
                 raise StopSetup(NO_ICU)
             raise StopSetup(START_FAILED)
         state = server_state(port, key)
+        if starting and state is not None:
+            starting = False
+            deadline = time.monotonic() + 30
         if state and state.get('isLoggedIn'):
             return state
         time.sleep(0.3)
-    raise StopSetup(LOGIN_FAILED)
+    raise StopSetup(START_FAILED if starting else LOGIN_FAILED)
 
 
 def owned_backend(root, directory, port):
@@ -574,7 +596,13 @@ def connect(config, root, profile, sign_in, labels, action=None, input_file=None
         saved = {}
     if not isinstance(saved, dict):
         saved = {}
-    state = server_state(port, key)
+    # Do not send the key to another app now using the old port, or start a
+    # second instance on a profile whose daemon is temporarily unresponsive.
+    state = None
+    if port and owned_backend(root, directory, port) is not None:
+        state = server_state(port, key)
+        if not state:
+            raise StopSetup(API_UNAVAILABLE)
     if state and state.get('isLoggedIn'):
         print(json.dumps({'username': state.get('username') or saved.get('username')}))
         return
@@ -592,9 +620,10 @@ def connect(config, root, profile, sign_in, labels, action=None, input_file=None
     errors = tempfile.TemporaryFile(dir=root)
     try:
         if not state:
-            binary = install_backend(root)
+            binary = install_backend(root, input_file)
             directory.mkdir(mode=0o700, exist_ok=True)
-            port = port or free_port()
+            if not port or not available_port(port):
+                port = free_port()
             key = key or secrets.token_hex(32)
             process = start_backend(binary, directory, port, key, username, password, errors)
         state = wait_for_login(process, port, key, errors)
@@ -611,7 +640,10 @@ def connect(config, root, profile, sign_in, labels, action=None, input_file=None
             save_private(key_file, f'X-API-Key: {key}\n')
             settings = {'managed': 'linux', 'port': port, 'download_dir': str(directory / 'downloads')}
             save_private(settings_file, json.dumps(settings))
-        elif settings.pop('signed_out', None):
+        elif settings.pop('signed_out', None) or settings.get('port') != port:
+            if settings.get('port') != port:
+                settings.setdefault('transfer_port', settings.get('port'))
+                settings['port'] = port
             save_private(settings_file, json.dumps(settings))
         ready = True
         print(json.dumps({'username': (state or {}).get('username') or username}))

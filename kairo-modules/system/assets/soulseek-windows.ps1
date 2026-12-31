@@ -93,14 +93,27 @@ function Install-Backend {
         [IO.Directory]::CreateDirectory($stage) | Out-Null
         $zip = Join-Path $stage 'slskd.zip'
         $expanded = Join-Path $stage 'slskd'
+        # Publish only the staging folder name through the disposable sign-in marker.
+        if ($InputFile) {
+            try { Save-PrivateFile $InputFile ('download:' + [IO.Path]::GetFileName($stage)) } catch {}
+        }
         $url = "https://github.com/slskd/slskd/releases/download/$version/slskd-$version-win-$arch.zip"
         $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
-        & $curl --disable --silent --fail --location --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 210 --output $zip $url
+        # The verified archive is over 50 MB. Allow slow transfers but stop a stalled one.
+        $limits = @('--connect-timeout','15','--max-time','1200','--speed-limit','1024','--speed-time','60',
+                    '--retry','2','--retry-max-time','180')
+        & $curl --disable --silent --fail --location --proto '=https' --proto-redir '=https' @limits --output $zip $url
         if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $digest) {
             throw 'Backend download or verification failed.'
         }
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [IO.Compression.ZipFile]::ExtractToDirectory($zip,$expanded)
+        # A previous setup may have left an empty version directory. Never
+        # remove a nonempty folder, a junction or a user's preview installation.
+        if ($settings.managed -ne 'windows-preview' -and [IO.Directory]::Exists($programDir) -and
+            !([IO.File]::GetAttributes($programDir) -band [IO.FileAttributes]::ReparsePoint)) {
+            [IO.Directory]::Delete($programDir,$false)
+        }
         [IO.Directory]::Move($expanded,$programDir)
     } finally {
         if (Test-Path -LiteralPath $stage) { [IO.Directory]::Delete($stage,$true) }
@@ -112,6 +125,18 @@ function Install-Backend {
 function Get-Port {
     $socket = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
     try { $socket.Start(); return $socket.LocalEndpoint.Port } finally { $socket.Stop() }
+}
+
+function Test-AvailablePort([int]$number) {
+    $socket = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,$number)
+    try {
+        $socket.ExclusiveAddressUse = $true
+        $socket.Start()
+        return $true
+    } catch [Net.Sockets.SocketException] {
+        if ($_.Exception.SocketErrorCode -notin @('AddressAlreadyInUse','AccessDenied')) { throw }
+        return $false
+    } finally { $socket.Stop() }
 }
 
 function Save-PrivateFile($destination,$contents) {
@@ -172,14 +197,20 @@ function Invoke-LocalApi($endpoint, $method='Get', $body=$null) {
     Invoke-RestMethod @apiArgs
 }
 
-function Clear-ManagedSignIn {
+function Get-ManagedBackend {
     # Match only the app directory, executable and loopback port KAIRO owns.
+    if (!(Get-Process -Name slskd -ErrorAction SilentlyContinue)) { return }
     $expected = Join-Path $programDir 'slskd.exe'
     $appArg = '(?<!\S)--app-dir\s+"' + [Regex]::Escape($dataDir) + '"(?=\s|$)'
     $apiArg = '(?<!\S)--http-ip-address\s+127\.0\.0\.1\s+--http-port\s+' + $port + '(?=\s|$)'
-    $candidates = @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'slskd.exe'" | Where-Object {
+    Get-CimInstance -ClassName Win32_Process -Filter "Name = 'slskd.exe'" | Where-Object {
         $_.ExecutablePath -ieq $expected -and $_.CommandLine -match $appArg -and $_.CommandLine -match $apiArg
-    })
+    }
+}
+
+function Clear-ManagedSignIn {
+    $expected = Join-Path $programDir 'slskd.exe'
+    $candidates = @(Get-ManagedBackend)
     if ($candidates.Count -gt 1) { return 19 }
     if ($candidates.Count -eq 1) {
         $daemon = [Diagnostics.Process]::GetProcessById($candidates[0].ProcessId)
@@ -561,7 +592,13 @@ try {
         exit 0
     }
     if ($Action -eq 'Start' -and $settings.signed_out) { exit 3 }
-    $state = Get-ServerState
+    # A saved ephemeral port may now belong to another app. Check ownership
+    # before sending the API key or starting another copy on the same database.
+    $state = $null
+    if ($port -and (Get-ManagedBackend)) {
+        $state = Get-ServerState
+        if (!$state) { exit 21 }
+    }
     if ($state.isLoggedIn) {
         $account = $state.username
         if (!$account -and (Test-Path -LiteralPath $credentialFile -PathType Leaf)) {
@@ -592,7 +629,7 @@ try {
     if (!$state) {
         try { Install-Backend } catch { exit 7 }
         [IO.Directory]::CreateDirectory($dataDir) | Out-Null
-        if (!$port) { $port = Get-Port }
+        if (!$port -or !(Test-AvailablePort $port)) { $port = Get-Port }
         if (!$key) {
             $random = [Security.Cryptography.RandomNumberGenerator]::Create()
             try { $bytes = [byte[]]::new(32); $random.GetBytes($bytes) } finally { $random.Dispose() }
@@ -600,19 +637,31 @@ try {
         }
         $instance = Start-Backend $credential
     }
-    $limit = [DateTime]::UtcNow.AddSeconds(30)
+    # slskd can finish a full share scan before it starts the HTTP listener.
+    # Give the login its own budget starting with the first API response.
+    $starting = !$state
+    $limit = if ($starting) { [DateTime]::UtcNow.AddMinutes(5) } else { [DateTime]::UtcNow.AddSeconds(30) }
     do {
         if ($instance -and $instance.HasExited) { exit 4 }
         $state = Get-ServerState
+        if ($starting -and $state) {
+            $starting = $false
+            $limit = [DateTime]::UtcNow.AddSeconds(30)
+        }
         if (!$state.isLoggedIn) { Start-Sleep -Milliseconds 280 }
     } until ($state.isLoggedIn -or [DateTime]::UtcNow -ge $limit)
+    if ($starting) { exit 4 }
     if (!$state.isLoggedIn) { exit 5 }
     if ($Action -eq 'SignIn') { Save-PrivateFile $credentialFile ([Management.Automation.PSSerializer]::Serialize($credential)) }
     if (!$settings) {
         $settings = @{managed='windows';port=$port;download_dir=(Join-Path $dataDir 'downloads').Replace('\','/')}
         Save-PrivateFile $keyFile "X-API-Key: $key`n"
         Save-PrivateFile $config ($settings | ConvertTo-Json)
-    } elseif ($settings.signed_out) {
+    } elseif ($settings.signed_out -or $settings.port -ne $port) {
+        if ($settings.port -ne $port) {
+            if (!$settings.transfer_port) { $settings | Add-Member -NotePropertyName transfer_port -NotePropertyValue $settings.port }
+            $settings.port = $port
+        }
         $settings.PSObject.Properties.Remove('signed_out')
         Save-PrivateFile $config ($settings | ConvertTo-Json -Depth 20)
     }

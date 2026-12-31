@@ -32,6 +32,39 @@ class LinuxSoulseek(unittest.TestCase):
     def exercise(self, sign_in):
         self.helper.connect(self.config, self.root, self.profile, sign_in, self.helper.PROMPTS['en'])
 
+    def test_slow_scan_and_login_have_separate_deadlines(self):
+        process = Mock()
+        process.poll.return_value = None
+        # The scan takes almost three minutes. Login finishes 20 seconds later.
+        with (patch.object(self.helper.time, 'monotonic', side_effect=[0, 5, 178, 178, 198]),
+              patch.object(self.helper.time, 'sleep'),
+              patch.object(self.helper, 'server_state', side_effect=[
+                  None, {'isLoggedIn': False}, {'isLoggedIn': True}])):
+            result = self.helper.wait_for_login(process, 13579, 'fixture', None)
+        self.assertTrue(result['isLoggedIn'])
+
+    def test_login_timeout_still_applies_after_api_responds(self):
+        process = Mock()
+        process.poll.return_value = None
+        with (patch.object(self.helper.time, 'monotonic', side_effect=[0, 1, 1, 32]),
+              patch.object(self.helper.time, 'sleep'),
+              patch.object(self.helper, 'server_state', return_value={'isLoggedIn': False}),
+              self.assertRaises(self.helper.StopSetup) as caught):
+            self.helper.wait_for_login(process, 13579, 'fixture', None)
+        self.assertEqual(caught.exception.code, self.helper.LOGIN_FAILED)
+
+    def test_unresponsive_owned_backend_is_not_replaced(self):
+        self.seed_sign_out()
+        before = self.settings.read_bytes()
+        with (patch.object(self.helper, 'owned_backend', return_value=42),
+              patch.object(self.helper, 'server_state', return_value=None),
+              patch.object(self.helper, 'start_backend') as start,
+              self.assertRaises(self.helper.StopSetup) as caught):
+            self.exercise(False)
+        self.assertEqual(caught.exception.code, self.helper.API_UNAVAILABLE)
+        start.assert_not_called()
+        self.assertEqual(self.settings.read_bytes(), before)
+
     def test_sign_in_saves_keyring_and_cold_reopen_never_prompts(self):
         with (patch.object(self.helper, 'read_sign_in', return_value=('fixture-user', self.password)) as prompt,
               patch.object(self.helper, 'install_backend', return_value=self.root / 'slskd'),

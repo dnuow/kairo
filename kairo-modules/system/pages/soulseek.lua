@@ -413,7 +413,8 @@ local function draw_connection(left,top,width,bottom)
     local ax=rx+rw-bw
     local sign_out=X.soulseek_can_sign_out()
     local heading_right=sign_out and ax-9 or rx+rw
-    X.label(rx,y+18,X.ui_text(state),14,S.configured and C.jade or C.pearl,4,EN,{rx,y,heading_right,y+36},true,true)
+    local heading=S.setup_bytes and S.setup_bytes>0 and (X.ui_text('Downloading')..'  ·  '..size(S.setup_bytes)) or X.ui_text(state)
+    X.label(rx,y+18,heading,14,S.configured and C.jade or C.pearl,4,EN,{rx,y,heading_right,y+36},true,true)
     if sign_out then
         button('soulseek-action-sign-out',ax,y+5,bw,27,'サインアウト','Sign out',function()
             set_mode(sign_out_page)
@@ -421,7 +422,8 @@ local function draw_connection(left,top,width,bottom)
         end)
     end
     local detail
-    if S.connecting then detail='You can return to playback while Soulseek connects.'
+    if S.connecting and not S.config then detail='First setup downloads about 55 MB. You can keep listening.'
+    elseif S.connecting then detail='You can return to playback while Soulseek connects.'
     elseif can_set_up then
         detail=S.configured and 'KAIRO reconnects when you open Soulseek.' or 'Use your Soulseek login, or choose a username and password if you are new.'
     else detail='Use a local slskd instance and its API key.' end

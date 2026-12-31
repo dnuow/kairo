@@ -1902,6 +1902,7 @@ for e,p in pairs({
     ["External Soulseek connection"]="Conexão externa do Soulseek",
     ["Sign in to Soulseek"]="Entre no Soulseek",
     ["You can return to playback while Soulseek connects."]="Você pode voltar à reprodução enquanto o Soulseek conecta.",
+    ["First setup downloads about 55 MB. You can keep listening."]="A configuração inicial baixa cerca de 55 MB. Você pode continuar ouvindo.",
     ["KAIRO reconnects when you open Soulseek."]="O KAIRO reconecta ao abrir o Soulseek.",
     ["Use your Soulseek login, or choose a username and password if you are new."]="Use seu login do Soulseek ou escolha um usuário e uma senha na primeira vez.",
     ["Use a local slskd instance and its API key."]="Use uma instância local do slskd e a chave de API dela.",

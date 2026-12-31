@@ -5,6 +5,7 @@ import hashlib
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import tempfile
 from threading import Thread
@@ -73,7 +74,22 @@ local work=coroutine.create(function()
     end
     key('enter')
     assert(c.mode=='soulseek' and not X.soulseek.sign_in and not X.inline_setting)
-    while X.soulseek.connecting do coroutine.yield() end
+    local progress
+    while X.soulseek.connecting do
+        if X.soulseek.setup_bytes and not progress then
+            progress=X.soulseek.setup_bytes
+            local label,shown=X.label,false
+            X.label=function(x,y,text,...)
+                if text:find('2 KB',1,true) then shown=true end
+                return label(x,y,text,...)
+            end
+            draw(432,768)
+            X.label=label
+            assert(shown,'setup progress missing from the connection page')
+        end
+        coroutine.yield()
+    end
+    assert(progress==2048 and not X.soulseek.setup_bytes,'missing or stale setup progress')
     assert(X.soulseek.configured and X.soulseek.config.username=='fixture-user',X.soulseek.connection_status)
     X.soulseek_connect()
     while X.soulseek.connecting do coroutine.yield() end
@@ -95,7 +111,14 @@ mp.add_timeout(30,function() mp.commandv('quit','2') end)
 WINDOWS_FIXTURE_BACKEND = """
 # Exercise the real PowerShell credential handoff and persistence against a
 # disposable backend. All of the profile, login and restart logic stays intact.
-function Install-Backend {}
+function Install-Backend {
+    if (!$InputFile) { return }
+    $stage = Join-Path $root 'fixture'
+    [IO.Directory]::CreateDirectory($stage) | Out-Null
+    [IO.File]::WriteAllBytes((Join-Path $stage 'slskd.zip'),[byte[]]::new(2048))
+    Save-PrivateFile $InputFile 'download:fixture'
+    Start-Sleep -Milliseconds 1600
+}
 function Start-Backend($login) {
     if ($login.UserName -ne 'fixture-user' -or
         $login.GetNetworkCredential().Password -cne $env:KAIRO_SIGN_IN_CANARY) { throw 'Fixture login mismatch' }
@@ -116,7 +139,16 @@ spec = importlib.util.spec_from_file_location('soulseek', Path(os.environ['KAIRO
     'kairo-modules/system/assets/soulseek-linux.py')
 helper = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(helper)
-helper.install_backend = lambda root: None
+
+def install(root, marker):
+    if marker:
+        stage = root / 'fixture'
+        stage.mkdir()
+        (stage / 'slskd.zip').write_bytes(bytes(2048))
+        helper.save_private(marker, 'download:fixture')
+        helper.time.sleep(1.6)
+
+helper.install_backend = install
 helper.server_state = lambda *_: None
 helper.wait_for_login = lambda *_: {'username': 'fixture-user'}
 
@@ -461,9 +493,34 @@ class Fixture(BaseHTTPRequestHandler):
             self.respond({}, 404)
 
 
+def use_fixture_backend(cfg):
+    """Treat the local Python HTTP fixture as this profile's running slskd."""
+    assets = cfg / 'kairo-modules/system/assets'
+    if os.name == 'nt':
+        script = assets / 'soulseek-windows.ps1'
+        marker, stub = '$profileLock =', 'function Get-ManagedBackend { return $true }'
+    else:
+        script = assets / 'soulseek-linux.py'
+        marker, stub = 'def sign_out(', 'def owned_backend(*args): return 1\n'
+    source = script.read_text('utf-8')
+    script.write_text(source.replace(marker, stub + '\n' + marker, 1), encoding='utf-8')
+
+
 @unittest.skipUnless(MPV and CURL, 'mpv and curl are required')
 class Soulseek(unittest.TestCase):
     def test_in_player_sign_in_and_saved_reconnect(self):
+        self.exercise_login()
+
+    def test_recover_occupied_port_without_contacting_its_listener(self):
+        with socket.socket() as occupied:
+            occupied.bind(('127.0.0.1', 0))
+            occupied.listen()
+            self.exercise_login(occupied.getsockname()[1])
+            occupied.setblocking(False)
+            with self.assertRaises(BlockingIOError):
+                occupied.accept()
+
+    def exercise_login(self, occupied_port=None):
         with tempfile.TemporaryDirectory(prefix='kairo-soulseek-login-') as tmp:
             cfg = Path(tmp).resolve()
             assets = cfg / 'kairo-modules/system/assets'
@@ -476,6 +533,12 @@ class Soulseek(unittest.TestCase):
                 name = 'soulseek-linux.py'
                 source = LINUX_FIXTURE_BACKEND
             (assets / name).write_text(source, encoding='utf-8')
+            if occupied_port:
+                (cfg / 'kairo-soulseek.json').write_text(json.dumps({
+                    'port': occupied_port, 'signed_out': True, 'download_dir': cfg.as_posix(),
+                    'managed': 'windows' if os.name == 'nt' else 'linux',
+                }))
+                (cfg / 'kairo-soulseek-key.txt').write_text('X-API-Key: ' + KEY + '\n')
             (cfg / 'kairo-preferences.json').write_text('{"ui":{"auto_update_check":"no"}}')
             script = cfg / 'driver.lua'
             script.write_text(SIGN_IN_DRIVER, encoding='utf-8')
@@ -497,6 +560,11 @@ class Soulseek(unittest.TestCase):
             self.assertFalse(list(runtime.rglob('credentials')))
             settings = json.loads((cfg / 'kairo-soulseek.json').read_bytes())
             self.assertEqual(settings['managed'], 'windows' if os.name == 'nt' else 'linux')
+            if occupied_port:
+                self.assertNotEqual(settings['port'], occupied_port)
+                self.assertEqual(settings['transfer_port'], occupied_port)
+                self.assertEqual(settings['download_dir'], cfg.as_posix())
+                self.assertNotIn('signed_out', settings)
             if os.name == 'nt':
                 saved, = runtime.rglob('kairo-soulseek-login.clixml')
                 self.assertNotIn(SIGN_IN_PASSWORD, saved.read_text('utf-8'))
@@ -532,6 +600,7 @@ class Soulseek(unittest.TestCase):
             external_folder.mkdir()
             runtime = cfg / 'disposable-runtime'
             if managed:
+                use_fixture_backend(cfg)
                 profile = hashlib.sha256((str(cfg.resolve()).upper() if os.name == 'nt' else str(cfg.resolve())).encode()).hexdigest()
                 if os.name == 'nt':
                     area = runtime / 'KAIRO' / 'Soulseek' / profile.upper()

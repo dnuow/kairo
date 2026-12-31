@@ -10,7 +10,7 @@ import tempfile
 from threading import Thread
 import unittest
 
-from test_soulseek import BATCH_ID, CURL, Fixture, KEY, MPV, ROOT
+from test_soulseek import BATCH_ID, CURL, Fixture, KEY, MPV, ROOT, use_fixture_backend
 
 
 PEER = 'Disposable Peer'
@@ -167,6 +167,8 @@ class TransferControls(unittest.TestCase):
             with self.subTest(managed=managed), tempfile.TemporaryDirectory(prefix='kairo-control-') as tmp:
                 cfg = Path(tmp)
                 shutil.copytree(ROOT / 'kairo-modules/system', cfg / 'kairo-modules/system')
+                if managed:
+                    use_fixture_backend(cfg)
                 download = cfg / 'downloads'
                 album = download / 'Album'
                 album.mkdir(parents=True)
@@ -181,6 +183,7 @@ class TransferControls(unittest.TestCase):
                 }}
                 (cfg/'kairo-soulseek.json').write_text(json.dumps({
                     'port':server.server_port,'download_dir':download.as_posix(),
+                    'transfer_port':13579,
                     'managed': ('windows' if os.name=='nt' else 'linux') if managed else None,
                 }))
                 (cfg/'kairo-soulseek-key.txt').write_text('X-API-Key: '+KEY+'\n')
@@ -189,7 +192,7 @@ class TransferControls(unittest.TestCase):
                 }))
                 # An existing batch without the newer peer/expected fields.
                 (cfg/'kairo-soulseek-downloads.json').write_text(json.dumps([{
-                    'id':BATCH_ID,'port':server.server_port,'root':download.as_posix(),'relative':'Album',
+                    'id':BATCH_ID,'port':13579 if managed else server.server_port,'root':download.as_posix(),'relative':'Album',
                     'folder':album.as_posix(),'layout':2,'title':'Album','requested':3,
                 }]))
                 (cfg/'driver.lua').write_text(DRIVER)

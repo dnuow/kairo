@@ -49,6 +49,14 @@ local function cache_label_path(value)
     while dir:find('/./',1,true) do dir=dir:gsub('/%./','/') end
     return (dir:gsub('/%.$',''))
 end
+local function managed_root()
+    local data=windows and os.getenv('LOCALAPPDATA') or not windows and os.getenv('XDG_DATA_HOME')
+    if not windows and (not data or data=='') then
+        local home=os.getenv('HOME')
+        if home and home~='' then data=home..'/.local/share' end
+    end
+    return data and data~='' and (data..(windows and '/KAIRO/Soulseek' or '/kairo/soulseek'))
+end
 local managed_label_root
 function X.soulseek_cache_label(value,title)
     if type(value)~='string' then return end
@@ -57,12 +65,7 @@ function X.soulseek_cache_label(value,title)
     local full=cache_label_path(value)
     if not full then return end
     if managed_label_root==nil then
-        local data=windows and os.getenv('LOCALAPPDATA') or not windows and os.getenv('XDG_DATA_HOME')
-        if not windows and (not data or data=='') then
-            local home=os.getenv('HOME')
-            if home and home~='' then data=home..'/.local/share' end
-        end
-        local root=data and data~='' and cache_label_path(data..(windows and '/KAIRO/Soulseek' or '/kairo/soulseek'))
+        local root=cache_label_path(managed_root())
         managed_label_root=root and (windows and root:lower() or root) or false
     end
     if not managed_label_root then return end
@@ -98,7 +101,10 @@ local function config()
     if not key or #key<16 or #key>255 then return end
     local dir=download_root(c.download_dir)
     local managed=S.managed_setup and (c.managed==platform_setup or (windows and c.managed=='windows-preview'))
-    return {port=port,dir=dir,initial_dir=dir,managed=managed,signed_out=c.signed_out==true}
+    -- Jobs were keyed by the original port. A managed profile can move its
+    -- HTTP listener without changing its slskd database or transfer history.
+    local transfer_port=managed and tonumber(c.transfer_port) or port
+    return {port=port,transfer_port=transfer_port,dir=dir,initial_dir=dir,managed=managed,signed_out=c.signed_out==true}
 end
 local function repaint()
     dirty=true
@@ -366,7 +372,7 @@ function X.soulseek_clear_search()
 end
 local function reload_config()
     local new=config()
-    if S.config and new and new.port==S.config.port and new.dir==S.config.initial_dir
+    if S.config and new and new.port==S.config.port and new.transfer_port==S.config.transfer_port and new.dir==S.config.initial_dir
         and new.managed==S.config.managed and new.signed_out==S.config.signed_out then return end
     if S.config then
         S.search=nil;S.searching=false;S.search_status=nil;S.query='';S.draft=nil;S.results={};S.visible_results={};S.result_positions=nil;S.download_status={}
@@ -393,6 +399,7 @@ local connection_errors={
     [18]='Finish active Soulseek transfers before signing out',
     [19]='Could not sign out of Soulseek',
     [20]='Could not open the Soulseek sign-in',
+    [21]='Could not reach local slskd',
 }
 local function deliver_sign_in(ready,login)
     local file=io.open(ready,'rb')
@@ -427,8 +434,26 @@ local function managed_action(action,input,callback,login)
         args[#args+1]=windows and '-InputFile' or '--input-file'
         args[#args+1]=input_file
     end
-    local delivery,ready,stream
+    local delivery,ready,stream,progress
     if login then
+        -- Credentials travel only through the pipe. The marker may then name
+        -- the temporary download directory, never an arbitrary path.
+        local root=managed_root()
+        local archive
+        progress=mp.add_periodic_timer(1,function()
+            if not stream or not root then return end
+            if not archive then
+                local file=io.open(input_file,'rb')
+                if not file then return end
+                local stage=(file:read(128) or ''):match('^download:([%w_%-]+)$')
+                file:close()
+                if not stage then return end
+                archive=root..'/'..stage..'/slskd.zip'
+            end
+            local info=utils.file_info(archive)
+            local bytes=info and info.size
+            if S.setup_bytes~=bytes then S.setup_bytes=bytes;repaint() end
+        end)
         ready=input_file..'.ready'
         request_files[ready]=true
         local deadline=mp.get_time()+16
@@ -442,6 +467,7 @@ local function managed_action(action,input,callback,login)
     end
     mp.command_native_async({name='subprocess',args=args,playback_only=false,
         capture_stdout=action~='DownloadFolder' and action~='SignOut'},function(ok,result)
+        if progress then progress:kill();S.setup_bytes=nil end
         if stream then stream:close() end
         if delivery then delivery:kill();login=nil;discard_request(ready) end
         discard_request(input_file)
@@ -796,7 +822,7 @@ function X.soulseek_download(view,files,stay)
         end
         if X.activity_log then X.activity_log('Soulseek','Download queued',
             (#files-failures)..' accepted | '..failures..' rejected',failures>0 and 'warn' or 'info') end
-        local job={id=batch.id,port=c.port,relative=relative,root=root,folder=batch_folder(root,relative),layout=2,
+        local job={id=batch.id,port=c.transfer_port,relative=relative,root=root,folder=batch_folder(root,relative),layout=2,
             title=#files==1 and files[1].name or view.title,username=view.username,
             requested=#files,failed=failures,rejected=rejected,expected={}}
         for _,file in ipairs(files) do job.expected[file.filename]=file.size end
@@ -824,7 +850,7 @@ function X.soulseek_download(view,files,stay)
 end
 
 local function valid_job(job,c)
-    if type(job)~='table' or not uuid(job.id) or job.port~=c.port
+    if type(job)~='table' or not uuid(job.id) or job.port~=c.transfer_port
         or type(job.title)~='string'
         or type(job.requested)~='number' or job.requested<=0 or job.requested>1000 then return false end
     if job.layout==2 then
